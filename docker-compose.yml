@@ -106,6 +106,49 @@ services:
         condition: service_started
     mem_limit: 256m
 
+  # ── data 프로파일: 여기부터 core엔 안 딸려 나옴 (infra.md §1) ──────────────
+  kafka:
+    image: apache/kafka:3.9.1
+    profiles: ["data", "full"]
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    mem_limit: 1g
+
+  # 기동 1회용 — 채널 5개 생성 후 종료 (infra.md §3 파티션·보존기간 그대로)
+  kafka-init:
+    image: apache/kafka:3.9.1
+    profiles: ["data", "full"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-c"]
+    command: >
+      "
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic ingest.news --partitions 3 --replication-factor 1 --config retention.ms=604800000 &&
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic ingest.price.us --partitions 3 --replication-factor 1 --config retention.ms=259200000 &&
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic ingest.price.kr --partitions 3 --replication-factor 1 --config retention.ms=259200000 &&
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic ingest.fx --partitions 1 --replication-factor 1 --config retention.ms=604800000 &&
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic order.placed --partitions 3 --replication-factor 1 --config retention.ms=2592000000 &&
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
+      "
+
 volumes:
   pgdata:
   redisdata:
+  kafkadata:

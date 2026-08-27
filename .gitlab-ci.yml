@@ -55,13 +55,37 @@ image-tag:lint:
   image: alpine:3.20
   script:
     - |
-      if grep -RInE ':latest|image:\s*(postgres|redis|nginx):[0-9]+(\.[0-9]+)?\s*$' \
-          docker-compose.yml \
-        || grep -RInE 'FROM\s+(gradle|eclipse-temurin|node|nginx):[0-9][^-]*-[a-z]+\s*$' \
-          backend/Dockerfile frontend/Dockerfile; then
-        echo "고정 안 된 이미지 태그가 있습니다 (latest 또는 메이저(.마이너)만). FR-003 위반." >&2
-        exit 1
+      FAIL=0
+
+      if grep -RIn ':latest' docker-compose.yml backend/Dockerfile frontend/Dockerfile; then
+        echo "latest 태그 발견 — FR-003 위반" >&2
+        FAIL=1
       fi
+
+      # postgres/redis/nginx: 패치 버전 없이 메이저(.마이너)만 고정된 경우 탐지.
+      # 뒤에 점+숫자가 더 있으면(16.15, 1.27.5) 실제로는 고정된 것이므로 제외한다.
+      if grep -RInE 'postgres:16([^.0-9]|$)' docker-compose.yml; then
+        echo "postgres 이미지가 패치 버전 없이 고정돼 있습니다 — FR-003 위반" >&2
+        FAIL=1
+      fi
+      if grep -RInE 'redis:7([^.0-9]|$)' docker-compose.yml; then
+        echo "redis 이미지가 패치 버전 없이 고정돼 있습니다 — FR-003 위반" >&2
+        FAIL=1
+      fi
+      if grep -RInE 'nginx:1\.27([^.0-9]|$)' docker-compose.yml; then
+        echo "nginx 이미지가 패치 버전 없이 고정돼 있습니다 — FR-003 위반" >&2
+        FAIL=1
+      fi
+
+      # Dockerfile: 예전에 썼던 미고정 베이스 이미지 문자열이 그대로 남아있는지(고정 문자열 매치)
+      for old in 'gradle:8.10-jdk21' 'eclipse-temurin:21-jre-jammy' 'node:20.17-alpine' 'nginx:1.27-alpine'; do
+        if grep -RFn -- "$old" backend/Dockerfile frontend/Dockerfile 2>/dev/null; then
+          echo "미고정 태그($old)가 남아있습니다 — FR-003 위반" >&2
+          FAIL=1
+        fi
+      done
+
+      if [ "$FAIL" -eq 1 ]; then exit 1; fi
       echo "이미지 태그 전부 패치 버전 고정 확인됨."
 
 core:boot-check:

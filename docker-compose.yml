@@ -1,0 +1,111 @@
+# 펭귄밀크 — Docker Compose (core 프로파일)
+# 프로파일 3종(core/data/full)은 arch/infra.md §1을 따른다. 오늘은 core만 채운다.
+# 이미지는 전부 패치 버전까지 고정(FR-003). `latest`·메이저(.마이너)만 태그 금지.
+# 갱신 시 반드시 `docker manifest inspect <image>`로 존재 확인 후 이 파일과
+# backend/Dockerfile · frontend/Dockerfile을 함께 갱신할 것.
+
+services:
+  postgres:
+    image: postgres:16.15
+    profiles: ["core", "data", "full"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-penguinmilk}
+      POSTGRES_USER: ${POSTGRES_USER:-penguinmilk}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-penguinmilk}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 1g
+
+  redis:
+    image: redis:7.4.11
+    profiles: ["core", "data", "full"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 512m
+
+  backend-blue:
+    build: ./backend
+    profiles: ["core", "data", "full"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_HOST: postgres
+      REDIS_HOST: redis
+    ports:
+      - "18080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 1g
+
+  backend-green:
+    build: ./backend
+    profiles: ["core", "data", "full"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_HOST: postgres
+      REDIS_HOST: redis
+    ports:
+      - "18081:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 1g
+
+  frontend:
+    build: ./frontend
+    profiles: ["core", "data", "full"]
+    ports:
+      - "3000:80"
+    mem_limit: 512m
+
+  nginx:
+    image: nginx:1.27.5
+    profiles: ["core", "data", "full"]
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      backend-blue:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    mem_limit: 256m
+
+volumes:
+  pgdata:
+  redisdata:

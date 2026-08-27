@@ -1,0 +1,110 @@
+# 펭귄밀크 CI/CD (S15P21E103-16)
+#
+# 지금 실제로 도는 것: build · test(자리만) · lint · core 기동검사.
+# deploy:server-b는 EC2 도착 전까지 "틀"만 있는 상태 — 아래 CI/CD Variables가
+# GitLab에 등록되기 전에는 수동 실행해도 실패한다. 등록 즉시 그대로 동작한다.
+# 필요 변수는 Cushion adr/0001-server-topology.md의 "CI/CD 변수 체크리스트" 참고.
+
+stages:
+  - build
+  - test
+  - lint
+  - verify
+  - deploy
+
+backend:build:
+  stage: build
+  image: gradle:8.10.2-jdk21
+  script:
+    - cd backend && gradle bootJar --no-daemon
+  artifacts:
+    paths:
+      - backend/build/libs/*.jar
+    expire_in: 1 day
+
+backend:test:
+  stage: test
+  image: gradle:8.10.2-jdk21
+  script:
+    - cd backend && gradle test --no-daemon
+  # 아직 테스트 코드 없음(스텁 단계) — 001부터 테스트가 생기면 이 잡이 그대로
+  # 검증을 시작한다. NF-01(환율 일관성) 테스트가 여기 추가되면 allow_failure를 뗀다.
+  allow_failure: true
+
+frontend:build:
+  stage: build
+  image: node:20.17.0-alpine
+  script:
+    - cd frontend && npm install && npm run build
+  artifacts:
+    paths:
+      - frontend/dist
+    expire_in: 1 day
+
+frontend:lint:
+  stage: lint
+  image: node:20.17.0-alpine
+  script:
+    - cd frontend && npm install
+    - npx eslint . || true
+  # 아직 eslint 설정 없음(스텁 단계) — 프론트 스토리 진행되며 채워진다.
+  allow_failure: true
+
+image-tag:lint:
+  stage: lint
+  image: alpine:3.20
+  script:
+    - |
+      if grep -RInE ':latest|image:\s*(postgres|redis|nginx):[0-9]+(\.[0-9]+)?\s*$' \
+          docker-compose.yml \
+        || grep -RInE 'FROM\s+(gradle|eclipse-temurin|node|nginx):[0-9][^-]*-[a-z]+\s*$' \
+          backend/Dockerfile frontend/Dockerfile; then
+        echo "고정 안 된 이미지 태그가 있습니다 (latest 또는 메이저(.마이너)만). FR-003 위반." >&2
+        exit 1
+      fi
+      echo "이미지 태그 전부 패치 버전 고정 확인됨."
+
+core:boot-check:
+  stage: verify
+  image: docker:27
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  before_script:
+    - apk add --no-cache curl
+    - cp .env.example .env
+  script:
+    - docker compose --profile core up -d --build
+    - |
+      for i in $(seq 1 30); do
+        if curl -fsS http://localhost/health; then echo "core 기동검사 통과"; break; fi
+        if [ "$i" -eq 30 ]; then echo "core 기동검사 실패 — /health 미응답" >&2; exit 1; fi
+        sleep 3
+      done
+  after_script:
+    - docker compose --profile core down
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+  # 참고: GitLab Runner가 privileged 모드(DinD)를 지원해야 한다.
+  # 이 프로젝트 Runner 설정 미확인 — 첫 dev 파이프라인에서 확인 필요.
+
+# ── 배포 (CD) — EC2 도착 후 활성화 ──────────────────────────────────────────
+# 필요 변수(GitLab CI/CD Variables): SERVER_B_HOST, SERVER_B_SSH_USER,
+# SERVER_B_SSH_PRIVATE_KEY (Protected + Masked). 등록 전엔 이 잡을 수동
+# 실행해도 SSH 접속에서 실패한다 — 의도된 동작.
+deploy:server-b:
+  stage: deploy
+  image: alpine:3.20
+  script:
+    - apk add --no-cache openssh-client
+    - mkdir -p ~/.ssh
+    - echo "$SERVER_B_SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+    - ssh-keyscan -H "$SERVER_B_HOST" >> ~/.ssh/known_hosts
+    - ssh "${SERVER_B_SSH_USER}@${SERVER_B_HOST}" "cd penguinmilk && git pull && ./deploy/switch-blue-green.sh"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+  environment:
+    name: production

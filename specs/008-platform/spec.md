@@ -12,6 +12,12 @@
 
 **사용자** — 이 스펙의 사용자는 팀원이다: 프론트/백엔드 개발자, 데이터 개발자, 인프라 담당, 그리고 발표·시연자. 이 스펙에서는 **기술 선택 자체가 요구사항**이다(`arch/infra.md`와 헌법 V가 지정) — 다른 스펙과 달리 구성요소 이름을 그대로 쓴다.
 
+## Clarifications
+
+### Session 2026-08-28
+
+- Q: 프론트엔드 프레임워크·스타일링 스택은 무엇으로 확정하나? → A: **Next.js + React + Tailwind CSS** (오너 확정. `runbook/sdd-guide.md 부록 E`의 `React 18 / Vite`를 대체한다)
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - 프론트/백엔드 개발자는 core만 띄운다 (Priority: P1)
@@ -121,7 +127,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 **Compose · 프로파일**
 
-- **FR-001** (NF-11): Docker Compose 단일 기동. 프로파일 3종 — `core`(postgres·redis·backend blue/green·frontend·nginx, 약 3GB), `data`(+ kafka·hdfs·yarn·spark·ai-batch·report-generate·수집기·컨슈머·스케줄러), `full`(전부 + prometheus·grafana).
+- **FR-001** (NF-11): Docker Compose 단일 기동. 프로파일 3종 — `core`(postgres·redis·backend blue/green·frontend(Next.js + React + Tailwind CSS)·nginx, 약 3GB), `data`(+ kafka·hdfs·yarn·spark·ai-batch·report-generate·수집기·컨슈머·스케줄러), `full`(전부 + prometheus·grafana).
 - **FR-002** (헌법 추가 제약): `core`만으로 프론트/백엔드 개발·기동이 된다. core 밖 서비스에 대한 기동 의존은 dev 머지 검사가 차단한다.
 - **FR-003**: 이미지는 패치 버전으로 고정. `latest` 금지. 1주차 말까지 고정 완료.
 - **FR-004**: 리소스 가이드(`arch/infra.md §2`)를 서비스별 메모리 제한으로 반영. full 합계 약 12~14GB.
@@ -186,6 +192,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 - **HDFS + YARN(D0 결정 7)**: 트랙 요구사항으로 보고 포함한다(기본값). 요구사항이 아니라고 확정되면 Spark 단독(local) 모드로 축소하고 namenode·datanode·resourcemanager·nodemanager를 제거한다 — FR-007·리소스 가이드만 바뀐다.
 - Backend 언어·프레임워크(D0 결정 1, 기본 Spring Boot 3)는 plan Technical Context에서 확정. 이 스펙은 컨테이너 경계만 정한다.
+- Frontend 스택은 **Next.js + React + Tailwind CSS**로 확정(Clarifications 2026-08-28). `runbook/sdd-guide.md 부록 E`의 공통 Technical Context(`TypeScript 5 / React 18 / Vite`)와 `arch/infra.md §1`의 `frontend` 행은 이 결정에 맞춰 갱신해야 한다(Cushion 원본, 별도 docs MR).
 - 발표용 서버 사양은 남은 결정(`arch/infra.md §13`). 이 스펙은 개발 노트북 16GB 기준 리소스만 적는다.
 - 랭킹 ZSET 갱신 주기(틱 vs N초)는 남은 결정. 스트림 지연 30초 목표만 고정.
 - CI 실행 환경은 GitLab CI(gitlab-convention 기준). 잡 정의는 plan 단계.

@@ -1,0 +1,136 @@
+# 펭귄밀크 CI/CD (S15P21E103-16)
+#
+# 지금 실제로 도는 것: build · test(자리만) · lint · core 기동검사.
+# deploy:server-b는 EC2 도착 전까지 "틀"만 있는 상태 — 아래 CI/CD Variables가
+# GitLab에 등록되기 전에는 수동 실행해도 실패한다. 등록 즉시 그대로 동작한다.
+# 필요 변수는 Cushion adr/0001-server-topology.md의 "CI/CD 변수 체크리스트" 참고.
+
+stages:
+  - build
+  - test
+  - lint
+  - verify
+  - deploy
+
+backend:build:
+  stage: build
+  image: gradle:8.10.2-jdk21
+  script:
+    - cd backend && gradle bootJar --no-daemon
+  artifacts:
+    paths:
+      - backend/build/libs/*.jar
+    expire_in: 1 day
+
+backend:test:
+  stage: test
+  image: gradle:8.10.2-jdk21
+  script:
+    - cd backend && gradle test --no-daemon
+  # 아직 테스트 코드 없음(스텁 단계) — 001부터 테스트가 생기면 이 잡이 그대로
+  # 검증을 시작한다. NF-01(환율 일관성) 테스트가 여기 추가되면 allow_failure를 뗀다.
+  allow_failure: true
+
+frontend:build:
+  stage: build
+  image: node:20.17.0-alpine
+  script:
+    - cd frontend && npm install && npm run build
+  artifacts:
+    paths:
+      - frontend/dist
+    expire_in: 1 day
+
+frontend:lint:
+  stage: lint
+  image: node:20.17.0-alpine
+  script:
+    - cd frontend && npm install
+    - npx eslint . || true
+  # 아직 eslint 설정 없음(스텁 단계) — 프론트 스토리 진행되며 채워진다.
+  allow_failure: true
+
+image-tag:lint:
+  stage: lint
+  image: alpine:3.20
+  script:
+    - |
+      FAIL=0
+
+      if grep -RIn ':latest' docker-compose.yml backend/Dockerfile frontend/Dockerfile; then
+        echo "latest 태그 발견 — FR-003 위반" >&2
+        FAIL=1
+      fi
+
+      # postgres/redis/nginx: 패치 버전 없이 메이저(.마이너)만 고정된 경우 탐지.
+      # 뒤에 점+숫자가 더 있으면(16.15, 1.27.5) 실제로는 고정된 것이므로 제외한다.
+      if grep -RInE 'postgres:16([^.0-9]|$)' docker-compose.yml; then
+        echo "postgres 이미지가 패치 버전 없이 고정돼 있습니다 — FR-003 위반" >&2
+        FAIL=1
+      fi
+      if grep -RInE 'redis:7([^.0-9]|$)' docker-compose.yml; then
+        echo "redis 이미지가 패치 버전 없이 고정돼 있습니다 — FR-003 위반" >&2
+        FAIL=1
+      fi
+      if grep -RInE 'nginx:1\.27([^.0-9]|$)' docker-compose.yml; then
+        echo "nginx 이미지가 패치 버전 없이 고정돼 있습니다 — FR-003 위반" >&2
+        FAIL=1
+      fi
+
+      # Dockerfile: 예전에 썼던 미고정 베이스 이미지 문자열이 그대로 남아있는지(고정 문자열 매치)
+      for old in 'gradle:8.10-jdk21' 'eclipse-temurin:21-jre-jammy' 'node:20.17-alpine' 'nginx:1.27-alpine'; do
+        if grep -RFn -- "$old" backend/Dockerfile frontend/Dockerfile 2>/dev/null; then
+          echo "미고정 태그($old)가 남아있습니다 — FR-003 위반" >&2
+          FAIL=1
+        fi
+      done
+
+      if [ "$FAIL" -eq 1 ]; then exit 1; fi
+      echo "이미지 태그 전부 패치 버전 고정 확인됨."
+
+core:boot-check:
+  stage: verify
+  image: docker:27
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  before_script:
+    - apk add --no-cache curl
+    - cp .env.example .env
+  script:
+    - docker compose --profile core up -d --build
+    - |
+      # nginx는 dind 서비스 컨테이너 안에서 80을 열었으므로, 잡 컨테이너
+      # 자신의 localhost가 아니라 dind 서비스 별칭(docker)으로 접근해야 한다.
+      for i in $(seq 1 30); do
+        if curl -fsS http://docker/health; then echo "core 기동검사 통과"; break; fi
+        if [ "$i" -eq 30 ]; then echo "core 기동검사 실패 — /health 미응답" >&2; exit 1; fi
+        sleep 3
+      done
+  after_script:
+    - docker compose --profile core down
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+  # 검증됨(2026-08-27, dev 파이프라인 175367): Runner privileged 모드 정상 동작.
+  # 실패 원인은 DinD 네트워킹(localhost→docker 별칭)이었음 — 위에서 수정.
+
+# ── 배포 (CD) — EC2 도착 후 활성화 ──────────────────────────────────────────
+# 필요 변수(GitLab CI/CD Variables): SERVER_B_HOST, SERVER_B_SSH_USER,
+# SERVER_B_SSH_PRIVATE_KEY (Protected + Masked). 등록 전엔 이 잡을 수동
+# 실행해도 SSH 접속에서 실패한다 — 의도된 동작.
+deploy:server-b:
+  stage: deploy
+  image: alpine:3.20
+  script:
+    - apk add --no-cache openssh-client
+    - mkdir -p ~/.ssh
+    - echo "$SERVER_B_SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+    - ssh-keyscan -H "$SERVER_B_HOST" >> ~/.ssh/known_hosts
+    - ssh "${SERVER_B_SSH_USER}@${SERVER_B_HOST}" "cd penguinmilk && git pull && ./deploy/switch-blue-green.sh"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+  environment:
+    name: production

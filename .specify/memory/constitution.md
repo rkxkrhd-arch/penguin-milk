@@ -1,5 +1,11 @@
 <!--
 Sync Impact Report
+- Version change: 1.0.0 → 1.0.1 (PATCH, 문구) — 2026-08-27
+  - 개발 워크플로: "이슈"가 GitLab 이슈로 읽히던 것을 Jira 이슈(프로젝트 키 S15P21E103)로 명시.
+    MR 본문 예시를 `#23` → `S15P21E103-23`으로, 브랜치 `<jira>` 자리가 Jira 키임을 명시.
+    spec.md 변경 MR은 docs 이슈 하나로 묶는다는 문장 추가
+  - 원칙 I~IX 변경 없음 → 스펙 Constitution Check 재실행 불필요
+  - Cushion 원본 constitution.md 동기화 필요 (이 세션에서는 MCP 미연결로 미반영)
 - Version change: (template) → 1.0.0 — 최초 비준
 - Source: runbook/sdd-guide.md 부록 A 초안을 축약. 스펙·아키텍처 문서에 이미 있는 수치·상수는
   포인터로 바꾸고, Constitution Check에서 예/아니오로 판정 가능한 게이트만 남겼다
@@ -102,8 +108,11 @@ Commits, Squash and merge). 헌법은 그 위에 다음만 더한다.
 
 - MR은 `dev`로만. `main`은 `dev`에서 MR로만 받는다.
 - `spec.md` 변경은 `docs` 타입 브랜치의 별도 MR로, 스펙 오너가 승인한다. 코드 MR에 섞이면 거절.
-- MR 본문에 이슈와 구현한 FR을 적는다 — `#23 · FR-012, FR-013 (OR-06, OR-07)`.
-- 이슈는 유저 스토리 단위. 제목은 `[기능명세 ID]`로 시작한다.
+- 이슈 추적은 Jira 단일(프로젝트 키 `S15P21E103`). GitLab 이슈는 쓰지 않는다. 브랜치 이름의
+  `<jira>`는 이 Jira 이슈 키다 — `docs-S15P21E103-95-spec-006-001`.
+- MR 본문에 Jira 이슈 키와 구현한 FR을 적는다 — `S15P21E103-23 · FR-012, FR-013 (OR-06, OR-07)`.
+- Jira 이슈는 유저 스토리 단위. 제목은 `[기능명세 ID]`로 시작한다. `spec.md` 변경 MR은 여러 FR에
+  걸치므로 `docs` 이슈 하나로 묶는다.
 - 돈 경로(III·IX) MR은 리뷰어 2명.
 
 ## Governance
@@ -115,4 +124,4 @@ Commits, Squash and merge). 헌법은 그 위에 다음만 더한다.
 - 개정 시 버전·날짜와 Cushion 원본 `constitution.md`를 함께 갱신한다.
 - `plan.md`의 Complexity Tracking 표는 헌법 위반 정당화에 쓰지 않는다. 비어 있어야 한다.
 
-**Version**: 1.0.0 | **Ratified**: 2026-08-26 | **Last Amended**: 2026-08-26
+**Version**: 1.0.1 | **Ratified**: 2026-08-26 | **Last Amended**: 2026-08-27

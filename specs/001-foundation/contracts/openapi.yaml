@@ -1,0 +1,1314 @@
+openapi: 3.1.0
+info:
+  title: 펭귄밀크 API
+  version: 0.1.0
+  summary: 1차 MVP 백엔드 API — 공유 계약 4종(001 FR-028)과 001~006 화면이 호출하는 엔드포인트
+  description: |
+    근거: `specs/001-foundation/spec.md` FR-028(공유 계약), 각 스펙의 FR. 엔드포인트마다 `x-fr`에 근거 FR을 적는다.
+    데이터 모델은 `../data-model.md`·`../schema.sql`.
+
+    **규약**
+    - 원화 금액은 정수(원). 종목 통화 가격·환율은 소수. `*Pct` 필드는 % 단위(`4.12` = 4.12%).
+    - 시각은 ISO-8601 with offset(`2026-08-28T11:00:00+09:00`). 날짜는 `YYYY-MM-DD`.
+    - 원화 환산은 전부 환율 게이트(`GET /api/fx/usdkrw`와 같은 값)를 거친다(헌법 III). 응답의 `fx`는 그 시점 게이트 값이다.
+    - 인증은 세션 쿠키(Spring Security OAuth2 위임, 헌법 VII). `security: []`인 것만 비로그인 허용(001 FR-006).
+    - 401 = 로그인 필요(→ 로그인 유도 다이얼로그, 001 FR-007). 403 `NICKNAME_REQUIRED` = 구글 인증은 됐으나 닉네임 미확정(001 FR-003).
+    - 공유 조회 실패는 503 + `retryable: true` → 그 카드만 `일시적으로 불러올 수 없습니다 · 다시 시도`(001 FR-029).
+    - 파생 값(이동평균·핀·캡션·MAX 수량 등)은 서버가 계산해 내려준다. 클라이언트는 표시만 한다 — 랭킹·지갑·헤더가 같은 숫자여야 하기 때문(NF-01).
+
+servers:
+  - url: /
+    description: nginx → backend (blue/green). 모든 API는 `/api` 아래, 헬스체크만 `/health`.
+
+tags:
+  - name: shared
+    description: 001 FR-028 공유 계약 4종 — ① 인증 상태 ② 환율 ③ 현재가 ④ 에러 형식(`components/schemas/Error`)
+  - name: auth
+    description: 001 인증·닉네임·탈퇴
+  - name: wallet
+    description: 001 헤더 자산 · 003 지갑 화면
+  - name: companies
+    description: 002 스크리너·종목 상세 · 003 주문 패널 요약
+  - name: orders
+    description: 003 주문 확인·체결 · 004 내 주문 성적
+  - name: ranking
+    description: 004 랭킹·라이벌·포트폴리오
+  - name: news
+    description: 005 지구본·오늘의 토픽·레포트
+  - name: search
+    description: 006 키워드 검색
+  - name: platform
+    description: 008 헬스체크
+
+security:
+  - cookieAuth: []
+
+paths:
+  # ───────────────────────── shared (001 FR-028) ─────────────────────────
+  /api/auth/me:
+    get:
+      tags: [shared]
+      summary: 공유 계약 ① 인증 상태
+      x-fr: 001 FR-028 ①, FR-003, FR-005
+      security: []
+      responses:
+        '200':
+          description: 비로그인이어도 200. 응답에 실명·이메일·프로필 이미지는 없다(헌법 VII).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthStatus' }
+
+  /api/fx/usdkrw:
+    get:
+      tags: [shared]
+      summary: 공유 계약 ② 환율 — getUsdKrwRate()
+      description: 최대 1시간 재사용(FR-018). 원천 실패 시 마지막 성공값 + `stale=true`(FR-019). 성공값이 한 번도 없으면 503.
+      x-fr: 001 FR-017, FR-018, FR-019, FR-020, FR-028 ②
+      security: []
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FxRate' }
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/quotes/{companyId}:
+    get:
+      tags: [shared]
+      summary: 공유 계약 ③ 현재가
+      description: 미국은 15분 지연 값(`delayedMinutes=15`), 장 마감 후는 마지막 체결가. 등락률은 전일 종가 대비.
+      x-fr: 001 FR-028 ③, 002 FR-013
+      security: []
+      parameters: [ { $ref: '#/components/parameters/CompanyId' } ]
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quote' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  # ───────────────────────── auth (001) ─────────────────────────
+  /oauth2/authorization/google:
+    get:
+      tags: [auth]
+      summary: 구글 로그인 시작 (Spring Security 표준 경로)
+      description: 라이브러리가 처리한다 — 직접 구현하지 않는다(FR-002). 완료 후 `returnTo`로 302, 닉네임 미확정이면 닉네임 화면으로.
+      x-fr: 001 FR-001, FR-002, FR-007
+      security: []
+      parameters:
+        - name: returnTo
+          in: query
+          description: 로그인 후 돌아갈 경로(같은 오리진의 경로만 허용)
+          schema: { type: string, example: /stocks/12 }
+      responses:
+        '302': { description: 구글 인증 페이지로 리다이렉트 }
+
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      summary: 로그아웃
+      description: 이 세션만 종료. 다른 기기 세션은 유지(001 Assumptions).
+      x-fr: 001 FR-008
+      responses:
+        '204': { description: 세션 종료 }
+
+  /api/users/nickname-available:
+    get:
+      tags: [auth]
+      summary: 닉네임 실시간 중복 검사
+      description: 대소문자 무시. 제출 시 `POST /api/users/me/nickname`이 다시 검사한다(FR-004).
+      x-fr: 001 FR-004
+      security: []
+      parameters:
+        - name: nickname
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Nickname' }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available]
+                properties:
+                  available: { type: boolean }
+                  reason: { type: string, description: "false일 때 안내 문구 — `사용 중` 또는 형식 오류" }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/users/me/nickname:
+    post:
+      tags: [auth]
+      summary: 닉네임 확정 = 계정 생성 + 지갑 지급
+      description: 구글 인증만 마친 세션에서 호출. 성공 시 `users` 행과 `live` 지갑(₩10,000,000)이 함께 만들어진다. 재호출은 409.
+      x-fr: 001 FR-003, FR-004, FR-024, FR-025
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nickname]
+              properties:
+                nickname: { $ref: '#/components/schemas/Nickname' }
+      responses:
+        '201':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: "`NICKNAME_TAKEN`(제출 순간 타인이 먼저 확정) 또는 이미 확정된 계정"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/users/me:
+    delete:
+      tags: [auth]
+      summary: 회원 탈퇴
+      description: 계정·지갑·포지션·주문·랭킹 스냅샷·랭킹 ZSET 엔트리·나를 등록한 라이벌 관계를 함께 삭제. 되돌릴 수 없음 확인은 화면이 한다.
+      x-fr: 001 FR-009
+      responses:
+        '204': { description: "삭제 완료, 세션 종료" }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ───────────────────────── wallet (001 · 003) ─────────────────────────
+  /api/wallet:
+    get:
+      tags: [wallet]
+      summary: 지갑 — 헤더 자산과 지갑 화면이 같은 응답을 쓴다
+      description: |
+        총 평가자산 = 현금 + Σ(수량 × 현재가 × 환율)(001 FR-026). 랭킹의 같은 사용자 값과 원 단위까지 같다(NF-01).
+        손익 분해: 총 손익 = 주가 효과 + 환율 효과(003 FR-013). 매매 비용은 현금에서만 빠져 항등식에 없다.
+      x-fr: 001 FR-011, FR-026; 003 FR-012, FR-013
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Wallet' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/NicknameRequired' }
+
+  # ───────────────────────── companies (002 · 003 패널) ─────────────────────────
+  /api/companies:
+    get:
+      tags: [companies]
+      summary: 스크리너 — 업종 × 시장 × 정렬
+      description: 카드에는 재무 지표가 없다. `sort=per|revenueYoy`일 때만 `badge` 하나가 붙고 업종 평균이 병기된다(헌법 II).
+      x-fr: 002 FR-001~FR-007
+      security: []
+      parameters:
+        - name: industry
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Industry' }
+        - name: market
+          in: query
+          schema: { $ref: '#/components/schemas/Market', default: KR }
+        - name: sort
+          in: query
+          description: change=많이 오른 순 · volume=평소보다 많이 거래된 순 · per=이익 대비 싼 순(없음·적자는 뒤) · revenueYoy=잘 크고 있는 순
+          schema: { type: string, enum: [change, volume, per, revenueYoy], default: change }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Screener' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /api/companies/{companyId}:
+    get:
+      tags: [companies]
+      summary: 종목 상세 헤더 — 현재가·등락률·52주 위치·기준환율
+      x-fr: 002 FR-008, FR-012, FR-013; 001 FR-015, FR-016
+      security: []
+      parameters: [ { $ref: '#/components/parameters/CompanyId' } ]
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CompanyDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/chart:
+    get:
+      tags: [companies]
+      summary: 일봉 + 이동평균 20/60 + 거래량 20일 평균·급증
+      description: 거래일이 모자라는 선은 `null`(002 FR-010, 엣지 "20일 미만"). 핀·캡션은 `/topics` 응답과 이 응답을 날짜로 맞춰 화면이 그린다.
+      x-fr: 002 FR-009, FR-010, FR-011
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/CompanyId' }
+        - { $ref: '#/components/parameters/ChartRange' }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Chart' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/topics:
+    get:
+      tags: [companies]
+      summary: 이 종목 관련 토픽 — 핀·관련 뉴스·캡션의 단일 원천
+      description: 관련 = 직접 영향 대상 토픽 ∪ 이 종목 업종에 매핑된 토픽(002 FR-017). 최신순. `caption`은 토픽 발생일 ∩ 거래량 급증일 중 최근 1건(같은 날은 직접 영향 우선), 없으면 null.
+      x-fr: 002 FR-014, FR-015, FR-016, FR-017
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/CompanyId' }
+        - { $ref: '#/components/parameters/ChartRange' }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [range, items, caption]
+                properties:
+                  range: { type: string }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/TopicRow' }
+                  caption:
+                    oneOf:
+                      - $ref: '#/components/schemas/Caption'
+                      - type: 'null'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/metrics:
+    get:
+      tags: [companies]
+      summary: 참고 지표 7종 + 업종 평균 + 툴팁 3줄
+      description: '자료 없으면 `value: null`(0·`-` 금지). 업종 평균이 없거나 PER 음수면 `verdict: na`. `help.caveat`("다만")는 항상 있다.'
+      x-fr: 002 FR-019~FR-023
+      security: []
+      parameters: [ { $ref: '#/components/parameters/CompanyId' } ]
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    minItems: 7
+                    maxItems: 7
+                    items: { $ref: '#/components/schemas/Metric' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/order-panel:
+    get:
+      tags: [companies]
+      summary: 주문 패널 요약 — 장 개폐 · 가용현금 · 보유수량 · 최대매수
+      description: |
+        비로그인도 호출 가능 — `market`만 채워지고 나머지는 null(화면은 로그인 유도). 1분마다 폴링해 개장 전환을 반영한다(003 FR-004).
+        `maxBuyQty = floor(가용현금 / (현재가 × (1 + 위탁수수료율) × 환율))`(003 FR-001).
+      x-fr: 003 FR-001, FR-003, FR-004
+      security: []
+      parameters: [ { $ref: '#/components/parameters/CompanyId' } ]
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderPanel' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ───────────────────────── orders (003 · 004) ─────────────────────────
+  /api/orders/preview:
+    post:
+      tags: [orders]
+      summary: 주문 확인 다이얼로그 — 예상 비용 계산 + 중복 방지 식별자 발급
+      description: |
+        체결하지 않는다. `clientOrderId`를 발급해 돌려주며 `POST /api/orders`가 이를 요구한다(003 FR-008).
+        수치는 "예상"이다 — 확정 시점 현재가·환율로 다시 계산된다(003 엣지). 미국 매도는 `capitalGains` 블록(표시 전용, 잔고 미반영, FR-026).
+      x-fr: 003 FR-022~FR-027
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderRequestBase' }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderPreview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/NicknameRequired' }
+        '422':
+          description: "`MARKET_CLOSED` · `INSUFFICIENT_CASH` · `INSUFFICIENT_QTY` · `FX_UNAVAILABLE`(환율 성공값 없음, 미국만)"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /api/orders:
+    post:
+      tags: [orders]
+      summary: 주문 확정 — 즉시 전량 체결
+      description: |
+        장중이면 확정 시점 현재가·환율로 즉시 전량 체결. 잔고·수량·비용 차감은 원자적(003 FR-006). 같은 `clientOrderId`가 다시 오면 체결하지 않고 원래 결과를 200으로 돌려준다(FR-008).
+        결과는 즉시, 지갑·헤더는 5초 이내 반영(FR-009). `cutIn`은 체결 직후 판정 조건(①②④⑧)만 담는다(003 Assumptions).
+      x-fr: 003 FR-002, FR-005, FR-006, FR-007, FR-008, FR-011, FR-016, FR-017
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderConfirm' }
+      responses:
+        '201':
+          description: 체결 완료
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderResult' }
+        '200':
+          description: 중복 도착 — 이미 체결된 원래 결과
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/NicknameRequired' }
+        '422':
+          description: "`MARKET_CLOSED`(확인 중 마감) · `INSUFFICIENT_CASH`(확정 시점 재검사) · `INSUFFICIENT_QTY` · `FX_UNAVAILABLE`"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /api/users/me/orders:
+    get:
+      tags: [orders]
+      summary: 내 주문 목록 — 확인 체크리스트 + T+1 성과 (성적표)
+      description: 본인만. 타인의 체결 이력은 어디에도 노출하지 않는다(004 FR-015).
+      x-fr: 004 FR-019, FR-020
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, hasMore]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/MyOrder' }
+                  page: { type: integer }
+                  hasMore: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ───────────────────────── ranking (004) ─────────────────────────
+  /api/ranking:
+    get:
+      tags: [ranking]
+      summary: 랭킹 — 상위 N + 내 주변 ±3
+      description: 총 평가자산 내림차순, 동점은 확인율 → 닉네임(FR-001). `tab=rivals`는 나 + 라이벌만으로 다시 매긴 순위(FR-012). 사용자 수가 N 미만이면 `around`는 빈 배열.
+      x-fr: 004 FR-001~FR-004, FR-012; 001 FR-014, FR-015
+      parameters:
+        - name: tab
+          in: query
+          schema: { type: string, enum: [all, rivals], default: all }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ranking' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/NicknameRequired' }
+
+  /api/rivals:
+    post:
+      tags: [ranking]
+      summary: 라이벌 등록 (단방향, 알림 없음)
+      x-fr: 004 FR-010, FR-011
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId: { type: integer, format: int64 }
+      responses:
+        '201':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rivalCount]
+                properties:
+                  rivalCount: { type: integer, maximum: 20 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: "`RIVAL_LIMIT`(20명) · `RIVAL_SELF` · 이미 등록됨"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/rivals/{userId}:
+    delete:
+      tags: [ranking]
+      summary: 라이벌 해제
+      x-fr: 004 FR-011
+      parameters: [ { $ref: '#/components/parameters/UserId' } ]
+      responses:
+        '204': { description: 해제 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/users/{userId}/portfolio:
+    get:
+      tags: [ranking]
+      summary: 포트폴리오 열람 — `me`면 성적표·컷인 판정 포함
+      description: |
+        타인: 닉네임·순위·총 평가자산·수익률·확인율·보유 종목(업종·비중·수익률·평가액)·현금 비중. **수량·주문 시각·체결 이력은 없다**(FR-015, 헌법 VII).
+        본인(`userId=me`): 위 + `scorecard`(누적 수익률·확인율·MDD·기여도, FR-022) + `cutIn`(열람 시 판정 조건 ③⑤⑥⑦, FR-016).
+      x-fr: 004 FR-014, FR-015, FR-016, FR-022
+      parameters: [ { $ref: '#/components/parameters/UserIdOrMe' } ]
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Portfolio' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ───────────────────────── news (005) ─────────────────────────
+  /api/news/globe:
+    get:
+      tags: [news]
+      summary: 지구본 — 5개국 오늘 토픽 건수
+      description: "\"오늘\" = 최근 거래일 귀속. 당일 배치 전에는 직전 거래일과 그 날짜(FR-011)."
+      x-fr: 005 FR-004, FR-005, FR-011
+      security: []
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [date, countries]
+                properties:
+                  date: { type: string, format: date }
+                  countries:
+                    type: array
+                    minItems: 5
+                    maxItems: 5
+                    items: { $ref: '#/components/schemas/CountryCount' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /api/news/topics:
+    get:
+      tags: [news]
+      summary: 브리핑 패널 — 국가의 오늘 토픽 카드 (업종당 1건, 최대 6장)
+      x-fr: 005 FR-008, FR-009, FR-010, FR-011
+      security: []
+      parameters:
+        - name: country
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/CountryCode' }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [date, country, items]
+                properties:
+                  date: { type: string, format: date }
+                  country: { $ref: '#/components/schemas/Country' }
+                  items:
+                    type: array
+                    maxItems: 6
+                    items: { $ref: '#/components/schemas/TopicCard' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /api/topics/{topicId}:
+    get:
+      tags: [news]
+      summary: 토픽 레포트
+      description: 제목·요약은 배치 산출물(헌법 IV, FR-014). `fallback=true`면 `summary`는 null이고 `title`은 대표 키워드 나열. 기사 본문 없음. 종목 매핑이 없으면 같은 업종의 거래 가능 종목이 `representative=true`로 온다(FR-016).
+      x-fr: 005 FR-012~FR-017
+      security: []
+      parameters:
+        - name: topicId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TopicReport' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ───────────────────────── search (006) ─────────────────────────
+  /api/search:
+    get:
+      tags: [search]
+      summary: 키워드 검색 — 한 번의 호출로 결과·매칭 칩·공출현 칩·추이·제안·종목 바로가기
+      description: |
+        대조 순서(FR-002): ① 키워드 사전(부분·자모 유사, 상위 10개) ② 별칭 → 대표 키워드 ③ 업종명 ④ 토픽 제목(2순위). 같은 토픽은 1번.
+        `relatedKeywords`는 제안 — 결과에 섞지 않는다(FR-015). 3개 미만이면 빈 배열. `suggestions`는 0건일 때 최근 7일 급증 키워드 3개(FR-009).
+        `companyId`는 002에서 진입한 종목 스코프(FR-014). 검색어가 종목 별칭이면 `company`에 바로가기(FR-016).
+      x-fr: 006 FR-001~FR-016
+      security: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: 2자 이상. 공백만은 거부(FR-001).
+          schema: { type: string, minLength: 2, maxLength: 50 }
+        - name: period
+          in: query
+          schema: { type: string, enum: [all, 1w, 1m, 3m], default: all }
+        - name: country
+          in: query
+          schema: { $ref: '#/components/schemas/CountryCode' }
+        - name: industry
+          in: query
+          schema: { $ref: '#/components/schemas/Industry' }
+        - name: companyId
+          in: query
+          description: 종목 스코프(002 FR-017 관련 토픽 집합으로 제한). 필터 UI에서 해제 가능.
+          schema: { type: integer, format: int64 }
+        - name: date
+          in: query
+          description: 추이 그래프 막대 클릭 — 그 날짜 하루로 기간을 좁힌다(FR-007). `period`보다 우선.
+          schema: { type: string, format: date }
+        - { $ref: '#/components/parameters/Page' }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SearchResult' }
+        '400':
+          description: "`VALIDATION` — 2자 미만·공백"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  # ───────────────────────── platform (008) ─────────────────────────
+  /health:
+    get:
+      tags: [platform]
+      summary: 헬스체크 — core 기동 검사 · Blue-Green 전환 게이트
+      x-fr: 008 FR-014, FR-016
+      security: []
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [UP] }
+        '503': { description: DOWN }
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: SESSION
+      description: Spring Session. 인증 자체는 구글 OAuth2에 위임(헌법 VII).
+
+  parameters:
+    CompanyId:
+      name: companyId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    UserIdOrMe:
+      name: userId
+      in: path
+      required: true
+      description: 사용자 id 또는 `me`
+      schema:
+        oneOf:
+          - { type: integer, format: int64 }
+          - { type: string, enum: [me] }
+    ChartRange:
+      name: range
+      in: query
+      schema: { type: string, enum: [1M, 3M, 6M, 1Y], default: 3M }
+    Page:
+      name: page
+      in: query
+      description: 0부터. 페이지 크기 20 고정(006 FR-010).
+      schema: { type: integer, minimum: 0, default: 0 }
+
+  responses:
+    Unauthorized:
+      description: 로그인 필요 → 로그인 유도 다이얼로그(001 FR-007). `code=UNAUTHENTICATED`
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NicknameRequired:
+      description: 구글 인증은 됐으나 닉네임 미확정(001 FR-003). `code=NICKNAME_REQUIRED`
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: "`code=NOT_FOUND`"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ValidationError:
+      description: "`code=VALIDATION`, `details`에 필드별 사유"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unavailable:
+      description: 공유 조회 실패(001 FR-029). `retryable=true`, `message`는 `일시적으로 불러올 수 없습니다 · 다시 시도`. 화면은 그 카드만 대체하고 나머지는 정상.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    # ── 공유 계약 ④ 에러 형식 ──
+    Error:
+      type: object
+      description: 001 FR-028 ④. `message`는 그대로 화면에 보이는 사용자 안내 문구.
+      required: [code, message, retryable]
+      properties:
+        code:
+          type: string
+          enum:
+            - UNAUTHENTICATED
+            - NICKNAME_REQUIRED
+            - NICKNAME_TAKEN
+            - VALIDATION
+            - NOT_FOUND
+            - MARKET_CLOSED
+            - INSUFFICIENT_CASH
+            - INSUFFICIENT_QTY
+            - FX_UNAVAILABLE
+            - QUOTE_UNAVAILABLE
+            - RIVAL_LIMIT
+            - RIVAL_SELF
+            - UPSTREAM_UNAVAILABLE
+        message: { type: string, example: "일시적으로 불러올 수 없습니다 · 다시 시도" }
+        retryable: { type: boolean }
+        details:
+          type: object
+          additionalProperties: true
+
+    # ── 공통 값 ──
+    Market: { type: string, enum: [KR, US] }
+    Currency: { type: string, enum: [KRW, USD] }
+    Industry:
+      type: string
+      enum: [semiconductor, auto, oil, finance, telecom, renewable]
+      description: 반도체·자동차·석유·금융·통신·재생에너지
+    CountryCode: { type: string, enum: [kr, us, cn, jp, de] }
+    Direction: { type: string, enum: [up, down, mixed], description: 호재·악재·혼조 }
+    Impact: { type: string, enum: [direct, indirect] }
+    Side: { type: string, enum: [buy, sell] }
+    Nickname:
+      type: string
+      pattern: '^[가-힣A-Za-z0-9]{2,12}$'
+      description: 2~12자 한글·영문·숫자. 대소문자 무시 중복(001 Assumptions)
+    Money: { type: integer, format: int64, description: "원화, 원 단위 정수" }
+    Country:
+      type: object
+      required: [code, name, viewOnly]
+      properties:
+        code: { $ref: '#/components/schemas/CountryCode' }
+        name: { type: string, example: 미국 }
+        viewOnly: { type: boolean, description: cn·jp·de = 열람 전용(005 FR-005) }
+
+    # ── 공유 계약 ①②③ ──
+    AuthStatus:
+      type: object
+      required: [authenticated, nicknameConfirmed, user]
+      properties:
+        authenticated: { type: boolean }
+        nicknameConfirmed: { type: boolean }
+        user:
+          oneOf:
+            - $ref: '#/components/schemas/UserRef'
+            - type: 'null'
+    UserRef:
+      type: object
+      required: [id, nickname]
+      properties:
+        id: { type: integer, format: int64 }
+        nickname: { type: string }
+    FxRate:
+      type: object
+      description: getUsdKrwRate() 결과. 모든 원화 환산 지점이 이 값 하나를 본다(헌법 III).
+      required: [rate, asOf, stale]
+      properties:
+        rate: { type: number, example: 1384.20 }
+        asOf: { type: string, format: date-time, description: 고시 시각 }
+        stale: { type: boolean, description: "true면 `⚠ 환율 정보가 지연되고 있습니다`. 매매는 막지 않는다" }
+    Quote:
+      type: object
+      required: [companyId, price, currency, asOf, delayedMinutes, changePct, prevClose]
+      properties:
+        companyId: { type: integer, format: int64 }
+        price: { type: number, description: 종목 통화 }
+        currency: { $ref: '#/components/schemas/Currency' }
+        asOf: { type: string, format: date-time }
+        delayedMinutes: { type: integer, enum: [0, 15], description: 미국 15 → `15분 지연` 배지(001 FR-016) }
+        changePct: { type: number, description: "전일 종가 대비 %" }
+        prevClose: { type: number }
+
+    # ── 종목 ──
+    CompanyRef:
+      type: object
+      required: [id, market, code, name, industry, currency]
+      properties:
+        id: { type: integer, format: int64 }
+        market: { $ref: '#/components/schemas/Market' }
+        code: { type: string, example: '005930' }
+        name: { type: string, example: 삼성전자 }
+        industry: { $ref: '#/components/schemas/Industry' }
+        currency: { $ref: '#/components/schemas/Currency' }
+    Screener:
+      type: object
+      required: [industry, market, sort, count, industryAvgChangePct, items]
+      properties:
+        industry: { $ref: '#/components/schemas/Industry' }
+        market: { $ref: '#/components/schemas/Market' }
+        sort: { type: string }
+        count: { type: integer }
+        industryAvgChangePct: { type: number, description: "요약 줄 `반도체 · 4종목 · 업종 평균 +1.8%`" }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/CompanyCard' }
+    CompanyCard:
+      type: object
+      required: [company, price, priceKrw, changePct, volumeRatio, newsCount, badge]
+      properties:
+        company: { $ref: '#/components/schemas/CompanyRef' }
+        price: { type: number, description: 종목 통화 }
+        priceKrw: { $ref: '#/components/schemas/Money' }
+        changePct: { type: number }
+        volumeRatio:
+          type: [number, 'null']
+          description: 당일 거래량 ÷ 직전 20거래일 평균. 거래일 20일 미만이면 null(자리 비움). ≥2면 강조
+        newsCount: { type: integer, description: 최근 30일 관련 토픽 수. 0이면 칩 숨김 }
+        badge:
+          description: "`sort=per|revenueYoy`일 때만. 값 하나 + 업종 평균(헌법 II)"
+          oneOf:
+            - type: object
+              required: [metric, value, industryAvg]
+              properties:
+                metric: { type: string, enum: [per, revenue_yoy] }
+                value: { type: [number, 'null'], description: "null → `공시 자료 없음`" }
+                industryAvg: { type: [number, 'null'] }
+            - type: 'null'
+    CompanyDetail:
+      type: object
+      required: [company, quote, priceKrw, week52, fx]
+      properties:
+        company: { $ref: '#/components/schemas/CompanyRef' }
+        quote: { $ref: '#/components/schemas/Quote' }
+        priceKrw: { $ref: '#/components/schemas/Money' }
+        week52:
+          description: 신규 상장으로 52주 자료가 없으면 null
+          oneOf:
+            - type: object
+              required: [high, low, fromHighPct]
+              properties:
+                high: { type: number }
+                low: { type: number }
+                fromHighPct: { type: number, description: "`52주 최고 대비 -x.x%`" }
+            - type: 'null'
+        fx:
+          description: 미국 종목만. 국내는 null(기준환율·지연 배지 없음)
+          oneOf:
+            - $ref: '#/components/schemas/FxRate'
+            - type: 'null'
+    Chart:
+      type: object
+      required: [range, bars]
+      properties:
+        range: { type: string }
+        bars:
+          type: array
+          items: { $ref: '#/components/schemas/Bar' }
+    Bar:
+      type: object
+      required: [date, close, volume, ma20, ma60, volumeAvg20, volumeRatio, spike]
+      properties:
+        date: { type: string, format: date }
+        close: { type: number }
+        volume: { type: integer, format: int64 }
+        ma20: { type: [number, 'null'] }
+        ma60: { type: [number, 'null'], description: 상장 60거래일 미만이면 전 구간 null → 선을 그리지 않는다 }
+        volumeAvg20: { type: [number, 'null'] }
+        volumeRatio: { type: [number, 'null'] }
+        spike: { type: boolean, description: volumeRatio ≥ 2 }
+    TopicRow:
+      type: object
+      description: 002 관련 뉴스 행 · 006 검색 결과 행 공통
+      required: [id, date, country, industry, title, direction, impact, keywords]
+      properties:
+        id: { type: integer, format: int64 }
+        date: { type: string, format: date }
+        country: { $ref: '#/components/schemas/Country' }
+        industry: { $ref: '#/components/schemas/Industry' }
+        title: { type: string, maxLength: 40 }
+        direction: { $ref: '#/components/schemas/Direction' }
+        impact: { $ref: '#/components/schemas/Impact' }
+        keywords:
+          type: array
+          items: { $ref: '#/components/schemas/KeywordChip' }
+    Caption:
+      type: object
+      description: "`★ M/D 토픽 제목 · 거래량 N.N× · 주가 ±x.x%`"
+      required: [topicId, date, title, volumeRatio, changePct]
+      properties:
+        topicId: { type: integer, format: int64 }
+        date: { type: string, format: date }
+        title: { type: string }
+        volumeRatio: { type: number }
+        changePct: { type: number }
+    Metric:
+      type: object
+      required: [metric, value, industryAvg, verdict, help]
+      properties:
+        metric:
+          type: string
+          enum: [per, pbr, revenue_yoy, op_yoy, op_margin, debt_ratio, ocf_sign]
+        value:
+          type: [number, 'null']
+          description: "null → `공시 자료 없음`. ocf_sign은 -1|1. PER 음수는 화면이 `적자`"
+        industryAvg:
+          type: [number, 'null']
+          description: ocf_sign은 양수 비율(0~1) → `업종 N% 양수`
+        verdict: { type: string, enum: [good, bad, na], description: 초록·분홍·흐림(002 FR-022) }
+        help:
+          type: object
+          required: [whatIs, whatToLook, caveat]
+          properties:
+            whatIs: { type: string }
+            whatToLook: { type: string }
+            caveat: { type: string, minLength: 1, description: "`다만` — 생략 불가(헌법 II)" }
+    OrderPanel:
+      type: object
+      required: [market, quote, fx, cashKrw, holdingQty, maxBuyQty]
+      properties:
+        market:
+          type: object
+          required: [open, nextOpenAt, closesAt]
+          properties:
+            open: { type: boolean }
+            nextOpenAt: { type: [string, 'null'], format: date-time, description: "닫혀 있을 때 `장 마감 · 다음 개장 HH:MM (한국시간)`" }
+            closesAt: { type: [string, 'null'], format: date-time }
+        quote:
+          oneOf: [ { $ref: '#/components/schemas/Quote' }, { type: 'null' } ]
+          description: 조회 실패면 null → 주문 버튼 비활성
+        fx:
+          oneOf: [ { $ref: '#/components/schemas/FxRate' }, { type: 'null' } ]
+          description: 미국만. 성공값 없음이면 null → 미국 매매 차단
+        cashKrw: { type: [integer, 'null'], format: int64, description: 비로그인 null }
+        holdingQty: { type: [integer, 'null'] }
+        maxBuyQty: { type: [integer, 'null'], description: 위탁수수료 포함 최대 정수 수량. 0이면 `잔고가 부족합니다` }
+
+    # ── 지갑 ──
+    Wallet:
+      type: object
+      required: [totalAssetKrw, cashKrw, stockKrw, pnlKrw, pnlPct, priceEffectKrw, fxEffectKrw, cashRatioPct, fx, asOf, positions]
+      properties:
+        totalAssetKrw: { $ref: '#/components/schemas/Money' }
+        cashKrw: { $ref: '#/components/schemas/Money' }
+        stockKrw: { $ref: '#/components/schemas/Money' }
+        pnlKrw: { $ref: '#/components/schemas/Money' }
+        pnlPct: { type: number }
+        priceEffectKrw: { $ref: '#/components/schemas/Money' }
+        fxEffectKrw: { $ref: '#/components/schemas/Money' }
+        cashRatioPct: { type: number }
+        fx: { $ref: '#/components/schemas/FxRate' }
+        asOf: { type: string, format: date-time, description: 이 숫자를 계산한 시각. 랭킹 갱신 시각과 대조용 }
+        positions:
+          type: array
+          items: { $ref: '#/components/schemas/Position' }
+    Position:
+      type: object
+      required: [company, qty, avgPriceLocal, avgFxRate, priceLocal, valueKrw, pnlKrw, pnlPct, priceEffectKrw, fxEffectKrw, weightPct]
+      properties:
+        company: { $ref: '#/components/schemas/CompanyRef' }
+        qty: { type: integer }
+        avgPriceLocal: { type: number, description: 비용 미포함 평단 }
+        avgFxRate: { type: number, description: 국내 1 }
+        priceLocal: { type: number, description: 현재가(종목 통화). 미국은 달러 병기용 }
+        valueKrw: { $ref: '#/components/schemas/Money' }
+        pnlKrw: { $ref: '#/components/schemas/Money' }
+        pnlPct: { type: number }
+        priceEffectKrw: { $ref: '#/components/schemas/Money' }
+        fxEffectKrw: { $ref: '#/components/schemas/Money', description: 국내 0 }
+        weightPct: { type: number }
+
+    # ── 주문 ──
+    OrderRequestBase:
+      type: object
+      required: [companyId, side, qty]
+      properties:
+        companyId: { type: integer, format: int64 }
+        side: { $ref: '#/components/schemas/Side' }
+        qty: { type: integer, minimum: 1, description: 정수만(003 엣지) }
+    OrderConfirm:
+      allOf:
+        - $ref: '#/components/schemas/OrderRequestBase'
+        - type: object
+          required: [clientOrderId, saw]
+          properties:
+            clientOrderId: { type: string, format: uuid, description: "`/preview`가 발급한 값" }
+            saw: { $ref: '#/components/schemas/Saw' }
+    Saw:
+      type: object
+      description: 확인 정보 4항목(003 FR-007). 판정 기준은 003 Assumptions — 화면이 아는 상호작용만
+      required: [news, chart, volume, fin]
+      properties:
+        news: { type: boolean }
+        chart: { type: boolean }
+        volume: { type: boolean }
+        fin: { type: boolean }
+    Costs:
+      type: object
+      description: 003 FR-025. 항목별 원 단위 사사오입. 매수 tax=0
+      required: [amountKrw, feeKrw, taxKrw, settleKrw, cashAfterKrw]
+      properties:
+        amountKrw: { $ref: '#/components/schemas/Money', description: 체결금액 = 가격 × 수량 × 환율 }
+        feeKrw: { $ref: '#/components/schemas/Money', description: 위탁수수료 }
+        taxKrw: { $ref: '#/components/schemas/Money', description: "매도만 — 국내 증권거래세 | 미국 SEC 수수료" }
+        settleKrw: { $ref: '#/components/schemas/Money', description: 매수 총 출금액 | 매도 총 입금액 }
+        cashAfterKrw: { $ref: '#/components/schemas/Money' }
+    OrderPreview:
+      allOf:
+        - $ref: '#/components/schemas/Costs'
+        - type: object
+          required: [clientOrderId, company, side, qty, priceLocal, fx, marketInfo, capitalGains]
+          properties:
+            clientOrderId: { type: string, format: uuid }
+            company: { $ref: '#/components/schemas/CompanyRef' }
+            side: { $ref: '#/components/schemas/Side' }
+            qty: { type: integer }
+            priceLocal: { type: number }
+            fx:
+              oneOf: [ { $ref: '#/components/schemas/FxRate' }, { type: 'null' } ]
+              description: 미국만. `stale`이면 다이얼로그에 ⚠
+            marketInfo:
+              type: array
+              minItems: 3
+              maxItems: 3
+              items: { type: string }
+              description: 매수만. 시장별 기본 정보 3줄(상수, `spec/plan.md §14`). 매도는 빈 배열
+            capitalGains:
+              description: 미국 매도만. 표시 전용 — 잔고·평단·손익 어디에도 반영하지 않는다(003 FR-026)
+              oneOf:
+                - type: object
+                  required: [gainKrw, taxKrw, notes]
+                  properties:
+                    gainKrw: { $ref: '#/components/schemas/Money', description: 총 입금액 − 평단 × 수량 × 평균 체결 환율 }
+                    taxKrw: { type: [integer, 'null'], format: int64, description: "22%. 양도차익 ≤ 0이면 null → `해당 없음 (손실 매도)`" }
+                    notes: { type: array, minItems: 3, maxItems: 3, items: { type: string } }
+                - type: 'null'
+    OrderResult:
+      allOf:
+        - $ref: '#/components/schemas/Costs'
+        - type: object
+          required: [orderId, executedAt, company, side, qty, priceLocal, fx, qtyBefore, qtyAfter, saw, cutIn]
+          properties:
+            orderId: { type: integer, format: int64 }
+            executedAt: { type: string, format: date-time }
+            company: { $ref: '#/components/schemas/CompanyRef' }
+            side: { $ref: '#/components/schemas/Side' }
+            qty: { type: integer }
+            priceLocal: { type: number, description: 실제 체결가 }
+            fx:
+              oneOf: [ { $ref: '#/components/schemas/FxRate' }, { type: 'null' } ]
+              description: 실제 체결 환율(주문에 저장된 값). 국내 null
+            qtyBefore: { type: integer }
+            qtyAfter: { type: integer }
+            saw: { $ref: '#/components/schemas/Saw' }
+            cutIn:
+              description: 체결 직후 판정 조건(①②④⑧) 중 우선순위 최상 1개. 이미지가 없어도 매매는 정상(FR-018)
+              oneOf:
+                - type: object
+                  required: [key]
+                  properties:
+                    key: { type: string, description: "상수 맵의 이미지 키(003 FR-017)" }
+                - type: 'null'
+    MyOrder:
+      type: object
+      required: [orderId, executedAt, company, side, qty, priceLocal, saw, t1]
+      properties:
+        orderId: { type: integer, format: int64 }
+        executedAt: { type: string, format: date-time }
+        company: { $ref: '#/components/schemas/CompanyRef' }
+        side: { $ref: '#/components/schemas/Side' }
+        qty: { type: integer }
+        priceLocal: { type: number }
+        saw: { $ref: '#/components/schemas/Saw' }
+        t1:
+          type: object
+          required: [status, closeLocal, returnPct]
+          properties:
+            status: { type: string, enum: [pending, scored], description: "pending → `채점 대기`" }
+            closeLocal: { type: [number, 'null'], description: T+1 종가 }
+            returnPct: { type: [number, 'null'], description: "매수 (종가−체결가)/체결가, 매도 부호 반대(004 FR-019)" }
+
+    # ── 랭킹 ──
+    Ranking:
+      type: object
+      required: [tab, updatedAt, fx, total, rivalCount, me, top, around]
+      properties:
+        tab: { type: string, enum: [all, rivals] }
+        updatedAt: { type: string, format: date-time, description: "`갱신 HH:MM`" }
+        fx: { $ref: '#/components/schemas/FxRate' }
+        total: { type: integer }
+        rivalCount: { type: integer }
+        me:
+          oneOf: [ { $ref: '#/components/schemas/RankingRow' }, { type: 'null' } ]
+        top:
+          type: array
+          maxItems: 10
+          items: { $ref: '#/components/schemas/RankingRow' }
+        around:
+          type: array
+          maxItems: 7
+          description: 내 순위 ±3. 내가 top 안이면 빈 배열
+          items: { $ref: '#/components/schemas/RankingRow' }
+    RankingRow:
+      type: object
+      required: [rank, userId, nickname, totalAssetKrw, returnPct, checkRatePct, isRival, isMe]
+      properties:
+        rank: { type: integer }
+        userId: { type: integer, format: int64 }
+        nickname: { type: string }
+        totalAssetKrw: { $ref: '#/components/schemas/Money', description: 원화만 }
+        returnPct: { type: number }
+        checkRatePct: { type: [number, 'null'], description: "null = 주문 0건 `—`. 30 미만은 흐리게(004 FR-003)" }
+        isRival: { type: boolean }
+        isMe: { type: boolean }
+    Portfolio:
+      type: object
+      required: [userId, nickname, rank, totalAssetKrw, returnPct, checkRatePct, cashRatioPct, holdings, isRival, isMe, scorecard, cutIn]
+      properties:
+        userId: { type: integer, format: int64 }
+        nickname: { type: string }
+        rank: { type: integer }
+        totalAssetKrw: { $ref: '#/components/schemas/Money' }
+        returnPct: { type: number }
+        checkRatePct: { type: [number, 'null'] }
+        cashRatioPct: { type: number }
+        holdings:
+          type: array
+          description: 수량 없음 — 비중·평가액만(004 FR-015)
+          items:
+            type: object
+            required: [company, weightPct, returnPct, valueKrw]
+            properties:
+              company: { $ref: '#/components/schemas/CompanyRef' }
+              weightPct: { type: number }
+              returnPct: { type: number }
+              valueKrw: { $ref: '#/components/schemas/Money' }
+        isRival: { type: boolean }
+        isMe: { type: boolean }
+        scorecard:
+          description: 본인만. 타인은 null
+          oneOf:
+            - type: object
+              required: [cumulativeReturnPct, checkRatePct, mddPct, contributions]
+              properties:
+                cumulativeReturnPct: { type: number, description: (총 평가자산 − 시드) ÷ 시드 }
+                checkRatePct: { type: [number, 'null'] }
+                mddPct: { type: number, description: 일별 스냅샷 기준 최대 낙폭. 표본 하루면 0 }
+                contributions:
+                  type: array
+                  items:
+                    type: object
+                    required: [company, pctPoints]
+                    properties:
+                      company: { $ref: '#/components/schemas/CompanyRef' }
+                      pctPoints: { type: number, description: "(실현 + 미실현) ÷ 시드, %p" }
+            - type: 'null'
+        cutIn:
+          description: 본인 열람 시 판정 조건(③⑤⑥⑦) 1개. 같은 조건은 하루 1회
+          oneOf:
+            - type: object
+              required: [key]
+              properties:
+                key: { type: string }
+            - type: 'null'
+
+    # ── 뉴스 ──
+    CountryCount:
+      allOf:
+        - $ref: '#/components/schemas/Country'
+        - type: object
+          required: [topicCount]
+          properties:
+            topicCount: { type: [integer, 'null'], description: "조회 실패면 null → 툴팁 `—`" }
+    KeywordChip:
+      type: object
+      required: [id, term]
+      properties:
+        id: { type: integer, format: int64 }
+        term: { type: string }
+    TopicCard:
+      type: object
+      required: [id, industry, direction, impact, title, fallback, summaryFirstLine, changePct, sparkline, keywords]
+      properties:
+        id: { type: integer, format: int64 }
+        industry: { $ref: '#/components/schemas/Industry' }
+        direction: { $ref: '#/components/schemas/Direction' }
+        impact: { $ref: '#/components/schemas/Impact' }
+        title: { type: string, description: 폴백이면 대표 키워드 나열(`반도체 · 수출규제 · 상무부`) }
+        fallback: { type: boolean }
+        summaryFirstLine: { type: [string, 'null'] }
+        changePct: { type: [number, 'null'], description: 업종 당일 평균 등락률(005 Assumptions). 자료 없으면 null → 생략 }
+        sparkline:
+          type: [array, 'null']
+          items: { type: number }
+          description: 최근 5거래일
+        keywords:
+          type: array
+          items: { $ref: '#/components/schemas/KeywordChip' }
+    TopicReport:
+      type: object
+      required: [id, date, country, industry, direction, impact, title, fallback, summary, keywords, articleGroups, companies]
+      properties:
+        id: { type: integer, format: int64 }
+        date: { type: string, format: date }
+        country: { $ref: '#/components/schemas/Country' }
+        industry: { $ref: '#/components/schemas/Industry' }
+        direction: { $ref: '#/components/schemas/Direction' }
+        impact: { $ref: '#/components/schemas/Impact' }
+        title: { type: string }
+        fallback: { type: boolean }
+        summary: { type: [string, 'null'], description: 배치가 미리 만든 2~3문장. 폴백은 null }
+        keywords:
+          type: array
+          items: { $ref: '#/components/schemas/KeywordChip' }
+        articleGroups:
+          type: array
+          description: 발행국별 그룹 + 톤 평균 — 데이터만, 언어 모델 서술 없음(005 FR-014)
+          items:
+            type: object
+            required: [country, toneAvg, articles]
+            properties:
+              country: { type: [string, 'null'], description: 매체 국가 코드. 모르면 null }
+              toneAvg: { type: [number, 'null'] }
+              articles:
+                type: array
+                minItems: 1
+                items: { $ref: '#/components/schemas/Article' }
+        companies:
+          type: array
+          description: 영향 종목 칩. 매핑이 없으면 같은 업종 거래 가능 종목이 `representative=true`
+          items:
+            type: object
+            required: [company, changePct, representative]
+            properties:
+              company: { $ref: '#/components/schemas/CompanyRef' }
+              changePct: { type: [number, 'null'] }
+              representative: { type: boolean }
+    Article:
+      type: object
+      description: 본문 없음(005 FR-013)
+      required: [title, source, publishedAt, tone, url]
+      properties:
+        title: { type: string }
+        source: { type: string, description: 매체 }
+        publishedAt: { type: string, format: date-time }
+        tone: { type: [number, 'null'] }
+        url: { type: string, format: uri, description: 원문 링크 — 새 탭 외부 }
+
+    # ── 검색 ──
+    SearchResult:
+      type: object
+      required: [q, total, matchedKeywords, relatedKeywords, company, items, daily, suggestions, page, hasMore]
+      properties:
+        q: { type: string }
+        total: { type: integer, description: 필터 적용 후 합집합 건수. 공출현 제안은 포함하지 않는다 }
+        matchedKeywords:
+          type: array
+          maxItems: 10
+          description: 결과 상단 칩(FR-004). 클릭 → 그 키워드 단독 재검색
+          items: { $ref: '#/components/schemas/KeywordChip' }
+        relatedKeywords:
+          type: array
+          maxItems: 5
+          description: "`함께 언급된` 제안 칩(FR-015). 3개 미만이면 빈 배열 → 줄 숨김"
+          items: { $ref: '#/components/schemas/KeywordChip' }
+        company:
+          description: 검색어가 종목 별칭일 때 바로가기 1행(FR-016)
+          oneOf:
+            - type: object
+              required: [company, price, priceKrw, changePct]
+              properties:
+                company: { $ref: '#/components/schemas/CompanyRef' }
+                price: { type: number }
+                priceKrw: { $ref: '#/components/schemas/Money' }
+                changePct: { type: number }
+            - type: 'null'
+        items:
+          type: array
+          maxItems: 20
+          items:
+            allOf:
+              - $ref: '#/components/schemas/TopicRow'
+              - type: object
+                required: [articleHighlight]
+                properties:
+                  articleHighlight: { type: [string, 'null'], description: "검색어를 포함한 근거 기사 제목 1줄(FR-011, SHOULD)" }
+        daily:
+          type: array
+          description: 매칭 키워드 일별 문서 수 합, 최근 90일(FR-007)
+          items:
+            type: object
+            required: [date, count, spike]
+            properties:
+              date: { type: string, format: date }
+              count: { type: integer }
+              spike: { type: boolean, description: 90일 평균의 2배 이상 }
+        suggestions:
+          type: array
+          maxItems: 3
+          description: 0건일 때만. 최근 7일 급증 키워드(FR-009). 필터 때문에 0건이면 빈 배열(화면은 필터 해제 안내)
+          items: { $ref: '#/components/schemas/KeywordChip' }
+        page: { type: integer }
+        hasMore: { type: boolean }

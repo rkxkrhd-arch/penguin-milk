@@ -12,11 +12,11 @@
 | `frontend` | 자체 빌드(Next.js) | 3000 | — | core·data·full |
 | `postgres` | `postgres:16.x` | 5432 | `pgdata` | core·data·full |
 | `redis` | `redis:7.x` | 6379 | `redisdata` | core·data·full |
-| `kafka` | `apache/kafka:3.x`(KRaft) | 9092 | `kafkadata` | data·full |
-| `namenode`/`datanode` | `apache/hadoop:3.4.x`(R3) | 9870 | `hdfs-name`/`hdfs-data` | data·full |
-| `resourcemanager`/`nodemanager` | `apache/hadoop:3.4.x` | 8088 | — | data·full |
-| `spark-master`/`spark-worker` | `spark:3.5` | 8080 | `./jobs` | data·full |
-| `spark-stream` | `spark:3.5` | — | `streamckpt` | data·full |
+| `kafka` | `apache/kafka:3.9.2`(KRaft, research.md R5) | 9092 | `kafkadata` | data·full |
+| `namenode`/`datanode` | `apache/hadoop:3.4.3`(research.md R3) | 9870 | `hdfs-name`/`hdfs-data` | data·full |
+| `resourcemanager`/`nodemanager` | `apache/hadoop:3.4.3` | 8088 | — | data·full |
+| `spark-master`/`spark-worker` | `apache/spark:3.5.7-scala2.12-java17-python3-r-ubuntu`(research.md R5) | 8080 | `./jobs` | data·full |
+| `spark-stream` | `apache/spark:3.5.7-scala2.12-java17-python3-r-ubuntu` | — | `streamckpt` | data·full |
 | `ai-batch` | 자체 빌드(Python) | — | `./models`, `./data` | data·full |
 | `report-generate` | 자체 빌드(Python) | — | `./data` | data·full — **`ANTHROPIC_API_KEY` 유일 보유** |
 | `collector-stream`/`collector-batch` | 자체 빌드 | — | `./data` | data·full |
@@ -24,6 +24,8 @@
 | `prometheus`/`grafana` | `prom/prometheus`, `grafana/grafana` | 9090, 3001 | `promdata`, `grafanadata` | full |
 
 **프로파일 관계**: `core` ⊂ `data` ⊂ `full`. `core` 밖 서비스에 대한 기동 의존은 금지(FR-002) — Jenkins `verify` 스테이지가 이를 검사한다.
+
+**메모리 제한(FR-004, `arch/infra.md §2`)**: kafka 1G · namenode+datanode 1.5G · resourcemanager+nodemanager 1.5G · spark-master 512M · spark-worker 2G×1~2 · spark-stream 1G · ai-batch 2~4G · report-generate 512M · 기타 1G. `full` 합계 약 12~14G, `core`만 쓰면 약 3G. 정확한 `mem_limit` 반영은 tasks.md T016·T018~T022 참고.
 
 ## 2. Kafka 채널 — 5개 (FR-006)
 

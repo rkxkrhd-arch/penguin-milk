@@ -11,7 +11,7 @@
 
 ## `data`
 
-- **포함**: `core` 전체 + `kafka`·`namenode`·`datanode`·`resourcemanager`·`nodemanager`·`spark-master`·`spark-worker`·`spark-stream`·`ai-batch`·`report-generate`·`collector-stream`·`collector-batch`·`consumer`·`scheduler`
+- **포함**: `core` 전체 + `kafka`(`apache/kafka:3.9.2`)·`namenode`·`datanode`·`resourcemanager`·`nodemanager`(`apache/hadoop:3.4.3`)·`spark-master`·`spark-worker`·`spark-stream`(`apache/spark:3.5.7-scala2.12-java17-python3-r-ubuntu`)·`ai-batch`·`report-generate`·`collector-stream`·`collector-batch`·`consumer`·`scheduler` — 정확한 버전은 `research.md` R3·R5
 - **보장**: Kafka 채널 5개가 지정된 파티션·보존 기간으로 존재(FR-006). `ANTHROPIC_API_KEY`는 `report-generate`에만 존재(FR-011) — 다른 컨테이너에 있으면 기동검사 실패.
 - **용도**: 007-pipeline 개발.
 

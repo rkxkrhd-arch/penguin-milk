@@ -1,6 +1,6 @@
 # Implementation Plan: 펭귄밀크 실행 플랫폼과 운영 (008-platform)
 
-**Branch**: `docs-S15P21E103-8-008-platform-plan` | **Date**: 2026-08-28 | **Spec**: [spec.md](./spec.md)
+**Branch**: `docs-S15P21E103-8-008-platform-clarify` | **Date**: 2026-08-28 | **Spec**: [spec.md](./spec.md)
 
 **Input**: Feature specification from `/specs/008-platform/spec.md`
 
@@ -12,7 +12,9 @@
 
 **Language/Version**: Backend = Java 21 (Spring Boot 3.3.4, Gradle Kotlin DSL — `backend/build.gradle.kts`에 이미 구현), Frontend = TypeScript 5 / Next.js + React 18 + Tailwind CSS(Clarifications 2026-08-28 — `runbook/sdd-guide.md` 부록 E의 `React 18 / Vite`를 대체, 현재 `frontend/`는 아직 마이그레이션 전), Pipeline = Python 3.12
 
-**Primary Dependencies**: `spring-boot-starter-web`·`spring-boot-starter-actuator`, Spring Security OAuth2(구글 로그인, 라이브러리 위임 — 헌법 VII), Next.js·React·Tailwind CSS, `lightweight-charts`(주가 차트), `d3-geo`(뉴스 지구본), `sentence-transformers`·`hdbscan`(ai-batch 임베딩·군집), Anthropic SDK(**`report-generate` 전용**, 헌법 IV), Apache Spark 3.5, Kafka 3.x(KRaft) 클라이언트
+**Primary Dependencies**: `spring-boot-starter-web`·`spring-boot-starter-actuator`, **Flyway**(`flyway-core`·`flyway-database-postgresql` — `research.md` R6, PostgreSQL 스키마 적용 메커니즘), Next.js·React·Tailwind CSS, `lightweight-charts`(주가 차트), `d3-geo`(뉴스 지구본), `sentence-transformers`·`hdbscan`(ai-batch 임베딩·군집), Anthropic SDK(**`report-generate` 전용**, 헌법 IV), Apache Spark 3.5.7, Kafka 3.9.2(KRaft)
+
+> Spring Security OAuth2(구글 로그인)는 001-foundation이 실제로 의존성에 추가하고 구현한다 — 008은 인증 구현을 만들지 않으므로(Constitution Check VII 참고) 여기서는 나열하지 않는다(analyze finding C9, 2026-08-28 정정).
 
 **Storage**: PostgreSQL 16(`pg_trgm` 확장), Redis 7(AOF 활성·`noeviction`), HDFS(raw 적재·Parquet)
 

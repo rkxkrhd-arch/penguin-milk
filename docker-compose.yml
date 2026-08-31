@@ -122,6 +122,22 @@ services:
         condition: service_started
     mem_limit: 256m
 
+  # data 프로파일 — Spark on YARN (research.md R7, data-model.md §1)
+  # 실제 연산은 네이티브 YARN(pm+pma)이 배정하므로 이 컨테이너는 얇은 제출 클라이언트일 뿐이다.
+  # Standalone spark-master/spark-worker/spark-stream은 두지 않는다 — YARN 클러스터가 안 쓰이는 모순이었다.
+  spark-client:
+    image: apache/spark:3.5.7-scala2.12-java17-python3-r-ubuntu
+    profiles: ["data", "full"]
+    environment:
+      HADOOP_CONF_DIR: /opt/hadoop-conf
+      YARN_CONF_DIR: /opt/hadoop-conf
+    volumes:
+      - ./jobs:/opt/spark-jobs
+      - ${HADOOP_CONF_HOST_DIR:-/opt/hadoop/etc/hadoop}:/opt/hadoop-conf:ro
+    # 상시 서버가 아니라 spark-submit --master yarn을 실행하는 클라이언트라 컨테이너 자체 프로세스는 대기만 한다.
+    entrypoint: ["tail", "-f", "/dev/null"]
+    mem_limit: 1g
+
 volumes:
   pgdata:
   redisdata:

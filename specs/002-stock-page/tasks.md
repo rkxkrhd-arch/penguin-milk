@@ -37,7 +37,7 @@
 
 **Purpose**: 002가 쓸 자리를 만든다. `-9`가 만든 구조 위에 얹는다.
 
-- [ ] T001 `backend/src/main/java/com/penguinmilk/backend/company/` 패키지와 하위 `calc/` 디렉터리 생성 (plan.md Structure Decision)
+- [X] T001 `backend/src/main/java/com/penguinmilk/backend/company/` 패키지와 하위 `calc/` 디렉터리 생성 (plan.md Structure Decision)
 - [ ] T002 [P] `frontend/src/app/stocks/` · `frontend/src/components/stock/` 디렉터리 생성
 - [ ] T003 [P] `frontend/package.json`에 `gen:api` 스크립트가 001 `openapi.yaml`을 가리키는지 확인하고 `frontend/src/lib/api/schema.d.ts` 재생성
 - [ ] T004 [P] `frontend/package.json`에 prism 목 서버 스크립트 추가 — `mock:api` (research.md R-04, `-9` 전 정적 컴포넌트 개발용)
@@ -50,14 +50,14 @@
 
 **⚠️ CRITICAL**: T005~T007은 US1·US2·US3가 모두 의존한다.
 
-- [ ] T005 `backend/src/main/java/com/penguinmilk/backend/company/PriceWindow.java` — 표시 구간 + **선행 60거래일**을 읽고 계산 후 잘라내는 조회 창 유틸 (data-model.md §1). 이걸 빠뜨리면 MA60이 전 구간 null이 된다
-- [ ] T006 [P] `backend/src/test/java/com/penguinmilk/backend/company/calc/VolumeRatioTest.java` — **먼저 실패시킨다.** 자기 제외 20거래일 평균, 20일 미만 null, `spike = ratio >= 2` 경계값
-- [ ] T007 `backend/src/main/java/com/penguinmilk/backend/company/calc/VolumeRatio.java` — T006을 통과시킨다 (data-model.md §2-2). **US1 급증 강조 · US2 겹침 판정 · US3 카드 배수가 전부 이 함수를 쓴다**
-- [ ] T008 [P] `backend/src/test/java/com/penguinmilk/backend/contract/OpenApiDiffTest.java`에 002 소유 경로 5개 추가 (contracts/README.md §1)
+- [X] T005 `backend/src/main/java/com/penguinmilk/backend/company/calc/PriceWindow.java` — 차트 한 화면을 만드는 단일 진입점 `build(Collection<Candle>, Range)` (data-model.md §1). 표시 구간 + **선행 60거래일**을 읽어 정렬·계산 후 잘라낸다. 셋을 한 번에 하는 이유는 나눠두면 순서를 틀릴 수 있어서다 — `findRecent`가 내림차순이라 그대로 넘기면 가장 오래된 구간이 나오고, 자르고 계산하면 표시 첫 20봉의 급증 표시가 사라진다
+- [X] T006 [P] `backend/src/test/java/com/penguinmilk/backend/company/calc/VolumeRatioTest.java` — **먼저 실패시킨다.** 자기 제외 20거래일 평균, 20일 미만 null, `spike = ratio >= 2` 경계값
+- [X] T007 `backend/src/main/java/com/penguinmilk/backend/company/calc/VolumeRatio.java` — T006을 통과시킨다 (data-model.md §2-2). **US1 급증 강조 · US2 겹침 판정 · US3 카드 배수가 전부 이 함수를 쓴다**
+- [X] T008 [P] `backend/src/test/java/com/penguinmilk/backend/contract/CompanyContractTest.java` 신설 — 002 소유 경로 5개를 계약과 대조 (contracts/README.md §1). 비교 규칙은 `contract/ContractDocs.java`로 새로 빼고 소유 목록만 스펙별 테스트가 갖는다. **001 `OpenApiDiffTest`는 건드리지 않았다** — 그 파일 `OWNED` 상수가 "001 소유 전체"라 002를 밀어넣으면 소유가 뒤섞인다
 - [ ] T009 [P] `frontend/src/lib/api/stocks.ts` — 001 `client.ts` 위에 002 경로 5개 타입 바인딩. **`/api/fx/usdkrw`·`/api/quotes`를 직접 호출하지 않는다**(헌법 III)
 - [ ] T010 [P] `frontend/src/app/stocks/page.tsx` · `frontend/src/app/stocks/[companyId]/page.tsx` 라우트 껍데기와 로딩 스켈레톤 (차트는 격자 먼저 — FR-028)
 - [ ] T011 [P] `frontend/src/components/stock/AreaState.tsx` — 영역별 상태 3종: 스켈레톤 / `일시적으로 불러올 수 없습니다 · 다시 시도`(001 FR-029) / 빈 상태. **한 영역이 실패해도 나머지는 정상**(FR-028)
-- [ ] T012 [P] `backend/src/test/java/com/penguinmilk/backend/arch/ConstitutionArchTest.java` — 001의 fx 격리 규칙이 `company` 패키지도 덮는지 확인. 002는 규칙을 추가하지 않고 **통과만** 한다 (plan.md Constitution Check III)
+- [X] T012 [P] `backend/src/test/java/com/penguinmilk/backend/company/CompanyArchTest.java` 신설 — ① 헌법 III(fx 원천 직접 접근 금지)을 `company` 패키지에 한정해 **다시 건다.** 001 `ConstitutionArchTest`가 `backend` 전체에 같은 규칙을 걸어두었지만 그 범위가 좁아지면 002가 조용히 보호를 잃는다 ② 002 plan의 구조 결정을 잠근다 — `calc/`는 스프링·JPA·리포지터리에 의존하지 않는다
 
 **Checkpoint**: 파생 값 공용 함수와 화면 껍데기가 섰다 — 스토리 넷을 병렬로 시작할 수 있다
 
@@ -75,14 +75,14 @@
 
 - [ ] T013 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/calc/MovingAverageTest.java` — 자기 포함 20/60, 선행 부족 시 null (data-model.md §2-1)
 - [ ] T014 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/calc/Week52PositionTest.java` — 종가 기준 max/min, 자료 없으면 null
-- [ ] T015 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/ChartControllerTest.java` — Testcontainers 통합. `3M` 요청 시 **첫 봉부터 ma60이 채워지는지**(T005 검증), 상장 60일 미만이면 전 구간 null
+- [ ] T015 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/ChartControllerTest.java` — Testcontainers 통합. `3M` 요청 시 표시 구간이 **최근 62봉**인지(가장 오래된 구간이 아니라), 거래량 기준선이 표시 전 구간에 있는지, 상장 60일 미만이면 ma60이 전 구간 null인지. ⚠️ **"첫 봉부터 ma60"은 seed로 검증할 수 없다** — seed가 90거래일뿐이라 3M(122 요청)에서 앞 31봉의 ma60이 비는 것이 정상이다. 122봉 이상 있는 종목에서만 성립하므로 007 이후로 미룬다
 - [ ] T016 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/CompanyDetailControllerTest.java` — 미국은 `fx` 있고 국내는 null, `delayedMinutes` 15/0
 
 ### Implementation for User Story 1
 
 - [ ] T017 [P] [US1] `backend/src/main/java/com/penguinmilk/backend/company/calc/MovingAverage.java`
 - [ ] T018 [P] [US1] `backend/src/main/java/com/penguinmilk/backend/company/calc/Week52Position.java`
-- [ ] T019 [US1] `backend/src/main/java/com/penguinmilk/backend/company/ChartService.java` — T005·T007·T017 조합 → `Bar[]` (FR-009~011)
+- [ ] T019 [US1] `backend/src/main/java/com/penguinmilk/backend/company/ChartService.java` — `DailyPriceRepository.findRecent(id, PriceWindow.fetchSize(range))` → `DailyPrice`를 `PriceWindow.Candle`로 매핑 → `PriceWindow.build`. **순서·정렬은 build가 책임진다**(T005). 여기서 할 일은 조회와 매핑, 그리고 T017 이동평균을 `Bar`에 붙이는 것 (FR-009~011)
 - [ ] T020 [US1] `backend/src/main/java/com/penguinmilk/backend/company/ChartController.java` — `GET /api/companies/{companyId}/chart`
 - [ ] T021 [US1] `backend/src/main/java/com/penguinmilk/backend/company/CompanyDetailService.java` — `priceKrw`는 **001 `FxGate.getUsdKrwRate()` 하나만** 호출 (헌법 III). T018로 `week52`
 - [ ] T022 [US1] `backend/src/main/java/com/penguinmilk/backend/company/CompanyQueryController.java` — `GET /api/companies/{companyId}`

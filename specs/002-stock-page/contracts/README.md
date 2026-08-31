@@ -32,7 +32,9 @@
 
 ### 검증
 
-`OpenApiDiffTest`가 002 소유 경로 5개에 대해 springdoc `/v3/api-docs`와 `openapi.yaml`을 대조한다(001 `T030`과 같은 방식). 어긋나면 머지 차단.
+`CompanyContractTest`(`backend/src/test/.../contract/`)가 002 소유 경로 5개에 대해 springdoc `/v3/api-docs`와 `openapi.yaml`을 대조한다. 어긋나면 머지 차단.
+
+비교 규칙은 `ContractDocs`에 있다 — 001 `OpenApiDiffTest`(T030)와 같은 방식이지만 **별도 파일**이다. 001 파일은 자기 사본을 그대로 갖고 있으며, 한 벌로 합칠지는 001 오너가 정한다.
 
 ---
 

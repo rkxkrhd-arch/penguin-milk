@@ -17,6 +17,9 @@
 ### Session 2026-08-28
 
 - Q: 프론트엔드 프레임워크·스타일링 스택은 무엇으로 확정하나? → A: **Next.js + React + Tailwind CSS** (오너 확정. `runbook/sdd-guide.md 부록 E`의 `React 18 / Vite`를 대체한다)
+- Q: HDFS + YARN을 이번 1차 MVP의 필수 트랙 요구사항으로 포함할까요? (FR-007) → A: **포함한다** — HDFS+YARN 그대로 유지(舊 D0 결정 7 확정, `namenode`·`datanode`·`resourcemanager`·`nodemanager` 4개 컨테이너 유지)
+- Q: GitLab CI 폐기·Jenkins 전환 결정을 스펙의 CI/CD 기술 가정에 반영할까요? → A: **반영한다** — Assumptions의 CI 실행 환경을 GitLab CI → Jenkins로 교체(2026-08-28). 잡 정의는 여전히 plan 단계에서 확정
+- Q: 랭킹 ZSET(총 평가자산) 갱신은 틱마다 즉시 반영할까요, 일정 주기로 모아서 갱신할까요? → A: **N초 간격 마이크로배치, 5초** — Spark Structured Streaming 트리거 5초로 확정. "스트림 지연 30초 이내" 목표에 여유를 둔다
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -136,8 +139,8 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 **메시지 · 저장소**
 
 - **FR-006**: Kafka(KRaft, ZooKeeper 없음) 채널 5개 — `ingest.news`(3파티션·7일), `ingest.price.us`(3·3일), `ingest.price.kr`(3·3일), `ingest.fx`(1·7일), `order.placed`(3·30일). 파티션 키: 시세 = 종목, 주문 = 사용자. 컨슈머는 처리 완료 후 수동 커밋. 개발 복제 1.
-- **FR-007**: HDFS + YARN — raw 적재·Spark 자원 관리. 개발은 datanode·nodemanager 1대. (D0 결정 7 — Assumptions)
-- **FR-008**: Spark 배치(전처리·재무 정규화) + Structured Streaming(현재가·환율 반영·총 평가자산 재계산). 스트림 체크포인트 볼륨 필수.
+- **FR-007**: HDFS + YARN — raw 적재·Spark 자원 관리. 개발은 datanode·nodemanager 1대. (포함 확정 — Clarifications 2026-08-28)
+- **FR-008**: Spark 배치(전처리·재무 정규화) + Structured Streaming(현재가·환율 반영·총 평가자산 재계산, 트리거 5초 마이크로배치 — Clarifications 2026-08-28). 스트림 체크포인트 볼륨 필수.
 - **FR-009**: PostgreSQL 16 — `pg_trgm` 확장, 핵심 인덱스(키워드 trgm·토픽-키워드·토픽 시각·토픽 국가/업종·일봉·토픽-종목·주문 사용자/지갑·랭킹 스냅샷) + 2차 대비 `financial_fact(company_id, disclosed_at)`. 1차는 파티셔닝 없음.
 - **FR-010**: Redis 7 — AOF 활성, `noeviction`, `maxmemory` 명시. 키·TTL은 `arch/infra.md §5` 표를 따른다. `fx:usdkrw:last`·`ranking:live`는 TTL 없음.
 - **FR-011**: `ai-batch`·`report-generate`는 별도 Python 컨테이너. 언어 모델 API 키는 `report-generate`에만 주입(헌법 IV). 기동 검사가 다른 컨테이너의 키 존재를 실패로 처리.
@@ -190,13 +193,14 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 ## Assumptions
 
-- **HDFS + YARN(D0 결정 7)**: 트랙 요구사항으로 보고 포함한다(기본값). 요구사항이 아니라고 확정되면 Spark 단독(local) 모드로 축소하고 namenode·datanode·resourcemanager·nodemanager를 제거한다 — FR-007·리소스 가이드만 바뀐다.
+- **HDFS + YARN**: 포함 확정(Clarifications 2026-08-28, 舊 D0 결정 7). 트랙 요구사항으로 보고 유지한다 — `namenode`·`datanode`·`resourcemanager`·`nodemanager` 4개 컨테이너, 리소스 가이드의 1.5~3GB를 그대로 둔다.
 - Backend 언어·프레임워크(D0 결정 1, 기본 Spring Boot 3)는 plan Technical Context에서 확정. 이 스펙은 컨테이너 경계만 정한다.
 - Frontend 스택은 **Next.js + React + Tailwind CSS**로 확정(Clarifications 2026-08-28). `runbook/sdd-guide.md 부록 E`의 공통 Technical Context(`TypeScript 5 / React 18 / Vite`)와 `arch/infra.md §1`의 `frontend` 행은 이 결정에 맞춰 갱신해야 한다(Cushion 원본, 별도 docs MR).
 - 발표용 서버 사양은 남은 결정(`arch/infra.md §13`). 이 스펙은 개발 노트북 16GB 기준 리소스만 적는다.
-- 랭킹 ZSET 갱신 주기(틱 vs N초)는 남은 결정. 스트림 지연 30초 목표만 고정.
-- CI 실행 환경은 GitLab CI(gitlab-convention 기준). 잡 정의는 plan 단계.
+- 랭킹 ZSET 갱신 주기는 5초 마이크로배치로 확정(Clarifications 2026-08-28). 스트림 지연 30초 목표에 여유를 둔다.
+- CI 실행 환경은 Jenkins(전환 결정 2026-08-28 — 기존 GitLab CI `.gitlab-ci.yml` 폐기, `runbook/ci-cd-status.md` 참고). 잡 정의는 plan 단계.
 - 의존: 없음(플랫폼). 001~007 전부가 이 위에서 실행된다. 007의 스케줄·채널·저장소 요구를 이 스펙이 제공한다.
+- FR-021의 "조회 p95 200ms·검색 p95 300ms"는 001·006의 백엔드/DB 쿼리 코드가 있어야 측정 가능하다(analyze finding C7, 2026-08-28) — 008은 그 코드를 만들지 않으므로(Out of Scope), 인프라로 직접 보장 가능한 항목(스트림 지연 30초·일일 배치 1시간·환율 캐시 히트 1ms)만 008 tasks.md에서 다루고 나머지 두 항목은 001·006 완료 후 US5에서 함께 측정한다.
 
 ## Out of Scope
 

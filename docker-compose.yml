@@ -138,6 +138,15 @@ services:
     entrypoint: ["tail", "-f", "/dev/null"]
     mem_limit: 1g
 
+networks:
+  # 서브넷을 고정한다 — 안 그러면 Docker가 `docker compose down`/`up` 시점의 빈 /16 대역을
+  # 그때그때 새로 골라서(예: 172.19.0.0/16) ufw의 spark-client 허용 규칙(172.18.0.0/16,
+  # runbook/hadoop-native-cluster-setup.md §11)이 조용히 안 맞게 될 수 있다.
+  default:
+    ipam:
+      config:
+        - subnet: 172.18.0.0/16
+
 volumes:
   pgdata:
   redisdata:

@@ -1,0 +1,95 @@
+#!/usr/bin/env sh
+# Jenkins Multibranch 빌드에서 이번 커밋이 건드린 실행 영역을 계산한다.
+# stdout은 Jenkins가 읽을 KEY=VALUE만 사용하고, 사람이 볼 변경 목록은 stderr로 보낸다.
+set -eu
+
+base="${1:-}"
+
+if [ -z "$base" ] && [ -n "${CHANGE_TARGET:-}" ]; then
+  git fetch --no-tags origin "$CHANGE_TARGET" >&2
+  base="$(git merge-base HEAD "origin/$CHANGE_TARGET")"
+fi
+
+if [ -z "$base" ] && [ -n "${GIT_PREVIOUS_SUCCESSFUL_COMMIT:-}" ]; then
+  if git cat-file -e "${GIT_PREVIOUS_SUCCESSFUL_COMMIT}^{commit}" 2>/dev/null; then
+    base="$GIT_PREVIOUS_SUCCESSFUL_COMMIT"
+  fi
+fi
+
+if [ -z "$base" ] && [ -n "${BRANCH_NAME:-}" ] \
+    && [ "$BRANCH_NAME" != dev ] && [ "$BRANCH_NAME" != main ]; then
+  git fetch --no-tags origin dev >&2
+  base="$(git merge-base HEAD origin/dev)"
+fi
+
+# Jenkins에 Job을 처음 연결한 빌드는 일부만 우연히 통과하지 않도록 전체를 검사한다.
+if [ -z "$base" ] && [ "${BUILD_NUMBER:-}" != 1 ] \
+    && git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+  base="HEAD^"
+fi
+
+if [ -n "$base" ]; then
+  changed_files="$(git diff --name-only "$base" HEAD)"
+  echo "변경 기준: $base..HEAD" >&2
+else
+  changed_files="$(git ls-files)"
+  echo "이전 커밋 없음: 첫 빌드이므로 전체 영역을 검사" >&2
+fi
+
+echo "$changed_files" >&2
+
+backend=false
+frontend=false
+ai=false
+data=false
+platform=false
+
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  case "$path" in
+    backend/*|seed/*)
+      backend=true
+      ;;
+    frontend/*)
+      frontend=true
+      ;;
+    ai/*)
+      ai=true
+      ;;
+    jobs/*|pipeline/*)
+      data=true
+      ;;
+    infra/scheduler/*)
+      ai=true
+      ;;
+    docker-compose.yml|nginx/*|deploy/*)
+      platform=true
+      ;;
+  esac
+done <<EOF
+$changed_files
+EOF
+
+# Compose/Nginx/배포 계약 변경은 core 전체와 데이터 컨테이너 정의에 영향을 줄 수 있다.
+if [ "$platform" = true ]; then
+  backend=true
+  frontend=true
+  data=true
+  if [ -d ai/docker ]; then
+    ai=true
+  fi
+fi
+
+app=false
+if [ "$backend" = true ] || [ "$frontend" = true ] || [ "$ai" = true ] || [ "$data" = true ]; then
+  app=true
+fi
+
+cat <<EOF
+BACKEND_CHANGED=$backend
+FRONTEND_CHANGED=$frontend
+AI_CHANGED=$ai
+DATA_CHANGED=$data
+PLATFORM_CHANGED=$platform
+APP_CHANGED=$app
+EOF

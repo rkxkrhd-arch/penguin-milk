@@ -9,7 +9,7 @@
 - [x] T001 Docker Compose `core` 프로파일 골격 — `docker-compose.yml`(postgres·redis·backend-blue/green·frontend·nginx) (완료, 8b19395)
 - [x] T002 [P] 이미지 패치 버전 고정 — `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile` (완료, 8827054, FR-003)
 - [x] T003 [P] `.env.example` 작성 — `.env.example` (완료)
-- [ ] T004 [P] `Jenkinsfile` 골격 생성 — 레포 루트, Declarative Pipeline, 5 스테이지(`build`/`test`/`lint`/`verify`/`deploy`) 이름만 선언(research.md R1)
+- [x] T004 [P] `Jenkinsfile` 골격 생성 — 레포 루트, Declarative Pipeline, 5 스테이지(`build`/`test`/`lint`/`verify`/`deploy`) 이름만 선언(research.md R1) (완료, 96654a5)
 
 **체크포인트**: Setup 완료 — Foundational 진행 가능
 
@@ -19,11 +19,11 @@
 
 **⚠️ 이 phase가 끝나야 이후 스토리의 dev 머지가 헌법 IX(NF-01 게이트) 보호를 받는다**
 
-- [ ] T005 `Jenkinsfile`의 `build` 스테이지 구현 — `Jenkinsfile` (`backend:build`=`gradle bootJar --no-daemon`, `frontend:build`=`npm ci && npm run build`, 폐기된 `.gitlab-ci.yml`과 동일 커맨드)
-- [ ] T006 [P] `Jenkinsfile`의 `lint` 스테이지 이식 — `Jenkinsfile` (`image-tag:lint`의 grep 기반 검사 로직을 셸 스텝으로 그대로 이식, FR-003 — data 프로파일 이미지도 전부 정확한 패치 버전이어야 통과: `apache/kafka:3.9.2`·`apache/hadoop:3.4.3`·`apache/spark:3.5.7-scala2.12-java17-python3-r-ubuntu`, research.md R3·R5)
-- [ ] T007 [P] `Jenkinsfile`의 `test` 스테이지 골격 — `Jenkinsfile` (`gradle test --no-daemon`, `allow_failure` 동등 처리 — 001부터 테스트 실질화 전까지 결과 기록만)
-- [ ] T008 Jenkins 에이전트 등록(임시) — 인프라 담당 PC, Docker executor(research.md R4), Docker 소켓 마운트(R2 Testcontainers 대비)
-- [ ] T009 `dev` 브랜치 푸시로 Jenkins 파이프라인 스모크 테스트 — `build`/`lint`/`test` 3스테이지 통과 확인
+- [x] T005 `Jenkinsfile`의 `build` 스테이지 구현 — `Jenkinsfile` (`backend:build`=`gradle bootJar --no-daemon`, `frontend:build`=`npm install && npm run build`, 각각 `gradle:8.10.2-jdk21`·`node:20.17.0-alpine` 도커 에이전트, 폐기된 `.gitlab-ci.yml`과 동일 커맨드) (완료, 2026-08-30)
+- [x] T006 [P] `Jenkinsfile`의 `lint` 스테이지 이식 — `Jenkinsfile` (`image-tag:lint`의 grep 기반 검사 로직을 셸 스텝으로 그대로 이식, FR-003 — data 프로파일 이미지도 전부 정확한 패치 버전이어야 통과: `apache/kafka:3.9.2`·`apache/hadoop:3.4.3`·`apache/spark:3.5.7-scala2.12-java17-python3-r-ubuntu`, research.md R3·R5) (완료, 2026-08-30)
+- [x] T007 [P] `Jenkinsfile`의 `test` 스테이지 골격 — `Jenkinsfile` (`gradle test --no-daemon` + `npx eslint .`, `catchError(stageResult: 'UNSTABLE')`로 non-blocking 처리 — 001부터 테스트 실질화 전까지 결과 기록만) (완료, 2026-08-30)
+- [x] T008 Jenkins 에이전트 등록(임시) — 로컬 PC, Docker 컨테이너로 Jenkins 컨트롤러 실행(`docker run jenkins/jenkins:lts`, Docker 소켓 마운트 + `docker`/`docker compose` CLI 컨테이너 내 설치, `jenkins` 유저를 `root` 그룹에 추가해 소켓 권한 확보) — 별도 에이전트 노드 없이 컨트롤러 내장 노드(`built-in`)를 그대로 씀(research.md R4, 임시) (완료, 2026-08-29)
+- [ ] T009 `dev` 브랜치 푸시로 Jenkins 파이프라인 스모크 테스트 — `build`/`lint`/`test` 3스테이지 통과 확인 — **Jenkins Job(Multibranch Pipeline 등)이 이 레포에 아직 연결 안 됨, 그거부터 필요**
 
 **체크포인트**: Jenkins가 `dev` 머지마다 build/lint/test를 돈다 — 이제 스토리 작업을 시작할 수 있다
 
@@ -39,7 +39,7 @@
 - [x] T011 [P] [US1] nginx Blue-Green 진입점 설정 — `nginx/conf.d/default.conf` (완료, `contracts/health-check.md` 계약대로 `/health` 프록시)
 - [ ] T012 [US1] Flyway 도입 + 001 스키마 이관 — `backend/build.gradle.kts`(`flyway-core`·`flyway-database-postgresql` 추가), `backend/src/main/resources/db/migration/V1__init.sql`(`specs/001-foundation/schema.sql` 내용 그대로 이관) (FR-009, research.md R6, analyze C2 수정)
 - [ ] T013 [US1] 목 데이터 적재 스크립트 작성 — `seed/load-mock-data.sh`(신규) + backend 기동 시 자동 실행 훅, 시세·환율·토픽·재무 목 데이터 (FR-005 — 현재 미구현, 화면이 비어 있음) — depends on T012(스키마가 있어야 삽입 가능)
-- [ ] T014 [US1] `Jenkinsfile`의 `verify` 스테이지에 `core:boot-check` 이식 — `Jenkinsfile`, `when { branch 'dev' }`, `contracts/health-check.md`의 폴링 로직(3초 간격 30회) 그대로, Docker-in-Docker 에이전트 필요
+- [x] T014 [US1] `Jenkinsfile`의 `verify` 스테이지에 `core:boot-check` 이식 — `Jenkinsfile`, `when { branch 'dev' }`, `contracts/health-check.md`의 폴링 로직(3초 간격 30회) 그대로 (완료, 2026-08-30 — 아직 실제 파이프라인 실행으로 검증은 못함, T009 참고)
 - [ ] T015 [US1] `quickstart.md` US1 시나리오 전체 재실행 검증 — 로컬, T012·T013 반영 후 화면이 비어 있지 않음까지 확인
 
 **체크포인트**: core 프로파일이 완전히 독립적으로 동작·검증 가능 (MVP 완료)
@@ -74,7 +74,7 @@
 **Independent Test**: `quickstart.md` US3 시나리오 — NF-01 깨는 MR 실패 확인, green 배포 후 전환 중 5xx 0건
 
 - [x] T026 [US3] Blue-Green 전환 스크립트 — `deploy/switch-blue-green.sh` (완료 — 헬스체크·nginx upstream 전환·reload·실패 시 롤백까지 구현됨)
-- [ ] T027 [US3] `Jenkinsfile`의 `deploy` 스테이지 — 서버 B SSH 배포(`SERVER_B_HOST` 등 Jenkins Credentials, `main`에서만 수동 승인) → `deploy/switch-blue-green.sh` 원격 실행 (`contracts/ci-pipeline.md`) — **EC2 도착 전까지는 Credentials 미등록으로 의도된 실패 상태**
+- [x] T027 [US3] `Jenkinsfile`의 `deploy` 스테이지 — 서버 B SSH 배포(`main`에서만 수동 승인 `input`) → `deploy/switch-blue-green.sh` 원격 실행 (`contracts/ci-pipeline.md`) — 코드 완료(2026-08-30). Jenkins Credentials ID `server-b-host`·`server-b-ssh-user`·`server-b-ssh-key`를 참조하도록 `withCredentials`까지 다 짜뒀다 — **EC2 도착 후 `adr/0001-server-topology.md`의 체크리스트대로 이 3개 Credential만 등록하면 코드 수정 없이 바로 동작.** 등록 전까지는 `withCredentials` 자체에서 실패하는 게 의도된 동작
 - [ ] T028 [US3] DB 마이그레이션 앞뒤 호환 규칙 문서화 — `backend/`README 또는 마이그레이션 디렉터리 주석(FR-015 — 컬럼 삭제는 2단계 배포로 분리, T012의 Flyway 마이그레이션 파일 작성 규칙에 포함)
 - [ ] T029 [US3] `quickstart.md` US3 시나리오 검증 — NF-01 실패 MR 머지 차단 + green 배포 무중단 확인 (부하 스크립트는 T036과 공유)
 

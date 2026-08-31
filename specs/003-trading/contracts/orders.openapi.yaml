@@ -1,0 +1,16 @@
+# TOMBSTONE — 이 파일은 폐기되었다 (plan.md rev2, 2026-08-31)
+#
+# 003의 HTTP 계약은 specs/001-foundation/contracts/openapi.yaml 에 이미 정의돼 있고
+# (operationId: getOrderPanel · previewOrder · placeOrder · listMyOrders · getWallet),
+# backend 의 OpenApiDiffTest 가 그 파일 하나만 /v3/api-docs 와 대조한다.
+#
+# 무엇을 구현하고 무엇을 정합해야 하는지는 ./README.md 를 본다.
+# rev1 이 여기 두었던 독립 슬라이스(로컬 복제 Error/FxRate 스키마 포함)는
+# 001 계약과 이름·구조가 어긋나 혼동을 일으키므로 제거했다.
+#
+# git 에서 완전히 지우려면: git rm specs/003-trading/contracts/orders.openapi.yaml
+openapi: 3.1.0
+info:
+  title: (폐기됨 — specs/001-foundation/contracts/openapi.yaml 및 ../README.md 참조)
+  version: 0.0.0-tombstone
+paths: {}

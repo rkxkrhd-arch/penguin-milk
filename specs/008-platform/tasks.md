@@ -52,8 +52,8 @@
 
 **Independent Test**: `quickstart.md` US2 스크립트 — `data` 기동 → Kafka 채널 5개 확인 → `ANTHROPIC_API_KEY` 컨테이너별 grep → `pm`·`pma` 네이티브 클러스터 `hdfs dfsadmin -report`로 2개 DataNode 확인
 
-- [ ] T016 [P] [US2] Kafka(KRaft) 서비스 정의 — `docker-compose.yml`(`data`/`full` 프로파일), 이미지 `apache/kafka:3.9.2`(research.md R5), `mem_limit: 1g`(`arch/infra.md §2`)
-- [ ] T017 [US2] Kafka 채널 5개 초기화 스크립트 — `infra/kafka/create-topics.sh` (`ingest.news`(3파티션·7일) 등 5개, data-model.md §2 표 그대로) — depends on T016
+- [x] T016 [US2] Kafka(KRaft) 서비스 정의 — `docker-compose.yml`(`data`/`full` 프로파일), 이미지 `apache/kafka:3.9.2`(research.md R5), `mem_limit: 1g`(`arch/infra.md §2`) (완료, 2026-08-31 — 로컬에서 기동 후 `healthy` 확인)
+- [x] T017 [US2] Kafka 채널 5개 초기화 — `docker-compose.yml`의 `kafka-init`(기동 1회용 잡, `infra/kafka/create-topics.sh` 별도 파일 대신 인라인 커맨드로 구현) — `ingest.news`(3파티션·7일) 등 5개, data-model.md §2 표 그대로 — depends on T016 (완료, 2026-08-31 — `kafka-topics.sh --describe`로 5개 채널 전부 파티션 수·`retention.ms`이 표와 정확히 일치 확인)
 - [x] T018 [US2] `pm`·`pma` 상호 방화벽 개방 — **AWS 콘솔이 아니라 `ufw`였다**(둘 다 웹 콘솔 미제공, SSH만 가능한 환경이라 AWS 보안그룹 자체를 못 만짐; 실측 결과 AWS 계층은 이미 통과였고 각 서버 OS의 `ufw`가 `deny incoming` 기본값으로 막고 있었음). `sudo ufw allow from <상대 사설 IP>`로 `pm`↔`pma`(172.26.6.120↔172.26.7.47) 간 전체 포트 상호 허용, 그 외 출처는 여전히 차단. 규칙은 `/etc/ufw/user.rules`에 저장(`sudo ufw status verbose`로 확인). (완료, 2026-08-31 — `timeout`→`Connection refused`로 재테스트 확인)
 - [x] T019 [US2] `pm`에 Hadoop 네이티브 설치 — Hadoop 3.4.3 + Java 11(OpenJDK), NameNode+SecondaryNameNode+DataNode1+ResourceManager+NodeManager1 (완료, 2026-08-31 — `hdfs dfsadmin -report`로 검증). 상세 절차는 Cushion `runbook/hadoop-native-cluster-setup.md`
 - [x] T020 [US2] `pma`에 Hadoop 네이티브 설치 — DataNode2+NodeManager2가 `pm`의 NameNode/ResourceManager에 워커로 합류 (완료, 2026-08-31 — `hdfs dfsadmin -report`에 `Live datanodes (2)`, `yarn node -list`에 `Total Nodes:2` 확인)

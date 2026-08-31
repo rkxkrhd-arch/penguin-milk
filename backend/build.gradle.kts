@@ -39,6 +39,9 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
     implementation("org.springframework.session:spring-session-data-redis")
+    // 003: order.placed 프로듀서. classpath에만 — core 프로파일은 NoOpOrderPlacedProducer로 기동
+    // (penguin.events.enabled 미설정/false). Kafka 기동 의존 없음(헌법 추가 제약, research.md R-10).
+    implementation("org.springframework.kafka:spring-kafka")
     implementation("org.flywaydb:flyway-core")
     implementation("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")

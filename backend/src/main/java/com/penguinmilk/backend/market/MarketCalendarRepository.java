@@ -14,4 +14,11 @@ public interface MarketCalendarRepository extends JpaRepository<MarketCalendar, 
             where m.market = :market and m.calDate <= :date and m.tradingDay = true
             """)
     Optional<LocalDate> findLatestTradingDayOnOrBefore(@Param("market") String market, @Param("date") LocalDate date);
+
+    /** 003 장 개폐 판정 — 그 날짜의 캘린더 행(research.md R-06, FR-003). */
+    Optional<MarketCalendar> findByMarketAndCalDate(String market, LocalDate calDate);
+
+    /** 003 다음 개장 — 기준일 이상의 첫 거래일(FR-004). 금요일 마감 후 = 월요일(또는 다음 거래일). */
+    Optional<MarketCalendar> findFirstByMarketAndCalDateGreaterThanEqualAndTradingDayTrueOrderByCalDateAsc(
+            String market, LocalDate calDate);
 }

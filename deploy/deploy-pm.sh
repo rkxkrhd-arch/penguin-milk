@@ -41,6 +41,8 @@ if [ ! -f "$SHARED_ROOT/.env" ]; then
 fi
 ln -sfn "$SHARED_ROOT/.env" "$RELEASE_DIR/.env"
 
+mkdir -p "$SHARED_ROOT/certbot/www"
+
 for shared_dir in data models; do
   mkdir -p "$SHARED_ROOT/$shared_dir"
   if [ ! -e "$RELEASE_DIR/$shared_dir" ]; then
@@ -50,6 +52,7 @@ done
 
 cd "$RELEASE_DIR"
 export COMPOSE_PROJECT_NAME="$PROJECT_NAME"
+export COMPOSE_FILE="$RELEASE_DIR/docker-compose.yml:$RELEASE_DIR/deploy/compose.pm.yml"
 
 docker compose --profile core config --quiet
 docker compose --profile data config --quiet
@@ -62,7 +65,7 @@ wait_http() {
   url="$1"
   label="$2"
   i=0
-  until curl -fsS "$url" >/dev/null 2>&1; do
+  until curl -fsSLk "$url" >/dev/null 2>&1; do
     i=$((i + 1))
     if [ "$i" -ge 30 ]; then
       echo "$label 확인 실패: $url" >&2

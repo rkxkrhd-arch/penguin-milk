@@ -13,6 +13,7 @@ services:
       PM_DEPLOY_ROOT: ${PM_DEPLOY_ROOT:-/home/ubuntu/penguinmilk-deploy}
       PM_COMPOSE_PROJECT: ${PM_COMPOSE_PROJECT:-s15p21e103}
       TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
+      JENKINS_OPTS: "--prefix=${JENKINS_CONTEXT_PATH:-/jenkins}"
       JAVA_OPTS: >-
         -Djenkins.install.runSetupWizard=true
         -Dfile.encoding=UTF-8
@@ -28,7 +29,7 @@ services:
       # Docker daemon도 같은 절대경로를 보도록 host/container 경로를 일치시킨다.
       - ${PM_DEPLOY_ROOT:-/home/ubuntu/penguinmilk-deploy}:${PM_DEPLOY_ROOT:-/home/ubuntu/penguinmilk-deploy}
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8080/login"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080${JENKINS_CONTEXT_PATH:-/jenkins}/login"]
       interval: 10s
       timeout: 5s
       retries: 18
@@ -38,6 +39,7 @@ services:
 
 networks:
   default:
+    name: penguinmilk_jenkins
     ipam:
       config:
         - subnet: 172.29.0.0/24

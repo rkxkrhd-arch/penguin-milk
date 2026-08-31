@@ -117,8 +117,13 @@ pipeline {
             steps {
                 sh 'docker compose --profile core up -d --build'
                 sh '''
+                    # Jenkins 컨트롤러가 Docker-outside-of-Docker(호스트 소켓 마운트)로
+                    # docker compose를 실행하므로, 뜨는 컨테이너는 Jenkins 컨테이너 자신이
+                    # 아니라 호스트에 포트를 낸다. 그래서 Jenkins 컨테이너 안의 localhost가
+                    # 아니라 Docker Desktop의 host.docker.internal로 접근해야 한다
+                    # (2026-08-31 로컬 검증: localhost=000, host.docker.internal=200).
                     for i in $(seq 1 30); do
-                        if curl -fsS http://localhost/health; then echo "core 기동검사 통과"; break; fi
+                        if curl -fsS http://host.docker.internal/health; then echo "core 기동검사 통과"; break; fi
                         if [ "$i" -eq 30 ]; then echo "core 기동검사 실패 — /health 미응답" >&2; exit 1; fi
                         sleep 3
                     done

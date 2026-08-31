@@ -39,7 +39,7 @@
 - [x] T011 [P] [US1] nginx Blue-Green 진입점 설정 — `nginx/conf.d/default.conf` (완료, `contracts/health-check.md` 계약대로 `/health` 프록시)
 - [ ] T012 [US1] Flyway 도입 + 001 스키마 이관 — `backend/build.gradle.kts`(`flyway-core`·`flyway-database-postgresql` 추가), `backend/src/main/resources/db/migration/V1__init.sql`(`specs/001-foundation/schema.sql` 내용 그대로 이관) (FR-009, research.md R6, analyze C2 수정)
 - [ ] T013 [US1] 목 데이터 적재 스크립트 작성 — `seed/load-mock-data.sh`(신규) + backend 기동 시 자동 실행 훅, 시세·환율·토픽·재무 목 데이터 (FR-005 — 현재 미구현, 화면이 비어 있음) — depends on T012(스키마가 있어야 삽입 가능)
-- [x] T014 [US1] `Jenkinsfile`의 `verify` 스테이지에 `core:boot-check` 이식 — `Jenkinsfile`, `when { branch 'dev' }`, `contracts/health-check.md`의 폴링 로직(3초 간격 30회) 그대로 (완료, 2026-08-30 — 아직 실제 파이프라인 실행으로 검증은 못함, T009 참고)
+- [x] T014 [US1] `Jenkinsfile`의 `verify` 스테이지에 `core:boot-check` 이식 — `Jenkinsfile`, `when { branch 'dev' }`, `contracts/health-check.md`의 폴링 로직(3초 간격 30회) 그대로 (완료, 2026-08-31 — Docker-outside-of-Docker 특성상 `localhost`가 아니라 `host.docker.internal`로 접근해야 함을 로컬 실측으로 확인·수정. Jenkins Job 연결 후 실제 파이프라인 실행 검증은 아직, T009 참고)
 - [ ] T015 [US1] `quickstart.md` US1 시나리오 전체 재실행 검증 — 로컬, T012·T013 반영 후 화면이 비어 있지 않음까지 확인
 
 **체크포인트**: core 프로파일이 완전히 독립적으로 동작·검증 가능 (MVP 완료)

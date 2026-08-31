@@ -1,0 +1,339 @@
+---
+
+description: "Task list for 001-foundation implementation"
+---
+
+# Tasks: 펭귄밀크 기반 기능 (001-foundation)
+
+**Input**: Design documents from `/specs/001-foundation/` — plan.md · spec.md(Clarifications 2026-08-28) · research.md(R-01~R-12) · data-model.md · schema.sql · contracts/openapi.yaml · contracts/jamo-decomposition.md · quickstart.md
+
+**Prerequisites**: plan.md (required), spec.md (required for user stories), research.md, data-model.md, contracts/
+
+**Tests**: 헌법 IX — **돈 경로(환율 게이트·총 평가자산·시드 지급·탈퇴 연쇄 삭제)는 테스트 태스크가 구현 태스크 앞에 온다.** NF-01 통합 테스트는 머지 게이트(008 FR-016). 계약·헌법 검사(OpenAPI diff·ArchUnit·Jamo 벡터)도 테스트로 둔다. UI는 quickstart 수동 시나리오로 대체(헌법 IX).
+
+**Organization**: Phase 1·2 = Jira **`S15P21E103-9` [001] 골격**. Phase 3~7 = 스토리 이슈 **`-17`(US1 AU-01) · `-18`(US2 FX-01) · `-19`(US3 GL-01) · `-20`(US4 AU-06) · `-21`(US5 AU-08)**. 런북 §7-1: Phase 2가 dev에 머지된 뒤 스토리가 Ready.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependencies)
+- **[Story]**: Which user story this task belongs to (US1~US5)
+- 경로는 저장소 루트 기준. 백엔드 패키지 루트 `backend/src/main/java/com/penguinmilk/backend/` = `B/`, 테스트 루트 `backend/src/test/java/com/penguinmilk/backend/` = `BT/`, 프론트 `frontend/src/` = `F/`
+
+## Path Conventions
+
+- Web app (plan.md): `backend/`(Spring Boot 3.3 · Java 21) · `frontend/`(Next.js 15 · React 19 · TS 5 · Tailwind 4) · `seed/`(Flyway `R__` 목 데이터) · `specs/001-foundation/`(문서)
+- 스키마 진실 `specs/001-foundation/schema.sql`, 계약 진실 `specs/001-foundation/contracts/openapi.yaml`
+
+---
+
+## Phase 1: Setup (Shared Infrastructure) — Jira `S15P21E103-9` ①
+
+**Purpose**: 스캐폴드(Spring Boot 3.3.4 · Vite)를 plan의 스택으로 맞춘다. 코드 로직 없음.
+
+- [ ] T001 `backend/build.gradle.kts`에 의존성 추가 — `spring-boot-starter-security`, `spring-boot-starter-oauth2-client`, `spring-session-data-redis`, `spring-boot-starter-data-jpa`, `spring-boot-starter-data-redis`, `spring-boot-starter-validation`, `flyway-core` + `flyway-database-postgresql`, `org.postgresql:postgresql`, `springdoc-openapi-starter-webmvc-ui`, `micrometer-registry-prometheus`; test: `spring-boot-starter-test`, `spring-boot-testcontainers`, `testcontainers:postgresql`, `testcontainers:junit-jupiter`, `com.tngtech.archunit:archunit-junit5`, `org.openapitools.openapidiff:openapi-diff-core`. Java 21 toolchain 유지 (R-09·plan Technical Context)
+- [ ] T002 [P] `frontend/`를 Next.js 15 App Router로 교체 — `package.json`(next 15 · react 19 · react-dom 19 · typescript 5 · tailwindcss 4 · `openapi-typescript` dev · 스크립트 `dev/build/start/gen:api`), `next.config.ts`, `tsconfig.json`, `postcss.config.mjs`, `F/app/globals.css`(Tailwind 4 `@import`), `F/app/layout.tsx`·`F/app/page.tsx` 최소 껍데기. Vite 파일(`vite.config.ts`·`index.html`·`src/main.tsx`) 삭제 (008 Clarifications 2026-08-28)
+- [ ] T003 [P] `backend/src/main/resources/application.yml` — datasource(`POSTGRES_*`), `spring.data.redis`, 세션은 `spring-session-data-redis` 의존성으로 자동 구성(Boot 3에서 `spring.session.store-type`은 제거됨 — 쓰지 않음) + `spring.session.redis.namespace=session` + `spring.session.timeout=7d` + `server.servlet.session.cookie.name=SESSION`, `spring.flyway.locations=classpath:db/migration`, `management.endpoints.web.base-path=/`·`exposure.include=health,prometheus`·`health.show-details=never`, `springdoc.api-docs.path=/v3/api-docs`; `application-seed.yml` — `spring.flyway.locations=classpath:db/migration,filesystem:/seed` (R-10·R-12)
+- [ ] T004 [P] `backend/src/main/resources/logback-spring.xml` — JSON 한 줄 로그(`ts, level, logger, requestId, userId, method, path, status, ms, msg`), MDC 키 `requestId`·`userId`. 콘솔 appender만 (R-12)
+- [ ] T005 [P] `docker-compose.yml` — backend-blue/green에 `./seed:/seed:ro` 마운트 + `SPRING_PROFILES_ACTIVE=core,seed` + 환경 변수(`arch/infra.md §7` DB·Redis·GOOGLE_*·SESSION_SECRET·SEED_KRW·FX_CACHE_TTL); frontend 서비스를 Next.js(`npm run build && npm run start`, 3000)로; `nginx/conf.d/default.conf`가 `/api/`·`/health`만 backend로 프록시하고 `/prometheus`·`/v3/api-docs`는 프록시하지 않음을 확인 (R-12)
+- [ ] T006 [P] `B/common/config/Constants.java` — `SEED_KRW = 10_000_000L`, `FX_CACHE_TTL_SECONDS = 3600`, `NICKNAME_PATTERN = "^[가-힣A-Za-z0-9]{2,12}$"`, `SESSION_TTL_DAYS = 7`, `RIVAL_MAX = 20` — 값은 `spec/plan.md §14`와 동일(헌법 추가 제약). 환경 변수 `SEED_KRW`·`FX_CACHE_TTL`은 개발용 오버라이드로만 읽음
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites) — Jira `S15P21E103-9` ②
+
+**Purpose**: 스키마·엔티티·에러 출구·보안 골격·목 seed·계약 골격·프론트 셸 뼈대. **이 Phase가 dev에 머지되기 전에는 US1~US5 스토리를 집지 않는다**(런북 §7-1).
+
+**⚠️ CRITICAL**: `-9` 완료 조건 = "`docker compose --profile core up` 후 프론트에서 목 종목 목록이 보인다" + "마이그레이션이 빈 DB에서 처음부터 돈다".
+
+### 스키마 · 엔티티
+
+- [ ] T007 `backend/src/main/resources/db/migration/V1__baseline.sql` = `specs/001-foundation/schema.sql` 복사. `backend/build.gradle.kts`에 Gradle 태스크 `verifySchemaSync`(두 파일 SHA-256 비교, 불일치 시 실패)를 만들고 `check`에 연결 (R-09)
+- [ ] T008 [P] JPA 엔티티 + Spring Data 리포지토리 — `B/user/User.java`·`UserRepository`(`google_sub`·`nickname`·`created_at`만, `existsByNicknameIgnoreCase`), `B/user/Rival.java`·`RivalRepository`(복합 PK, `deleteByRivalUserId`), `B/wallet/Wallet.java`·`WalletRepository`(`kind`·`run_id`·`cash_krw`·`seeded_at`, `findByUserIdAndKind`), `B/wallet/Position.java`·`PositionRepository`(복합 PK, `findByWalletId`) — 컬럼·타입은 `data-model.md §3-1` 그대로, `ddl-auto=validate`
+- [ ] T009 [P] JPA 엔티티 + 리포지토리 — `B/company/Company.java`·`CompanyRepository`(`market`·`code`·`name`·`industry`·`currency`), `B/fx/FxRate.java`·`FxRateRepository`(`findTopByOrderByAsOfDesc`), `B/market/MarketCalendar.java`·`MarketCalendarRepository`(`findLatestTradingDayOnOrBefore(market, date)`), `B/wallet/Order.java`(읽기 전용 매핑 — `orders` 컬럼 전부, 쓰기는 003) — `data-model.md §3-1·3-2`
+
+### 에러 출구 · 요청 ID · 관측 (R-06 · R-07 · R-12)
+
+- [ ] T010 [P] `B/common/error/ErrorCode.java` — `openapi.yaml` `Error.code` enum과 1:1(`UNAUTHENTICATED`·`NICKNAME_REQUIRED`·`NICKNAME_TAKEN`·`VALIDATION`·`NOT_FOUND`·`MARKET_CLOSED`·`INSUFFICIENT_CASH`·`INSUFFICIENT_QTY`·`FX_UNAVAILABLE`·`QUOTE_UNAVAILABLE`·`RIVAL_LIMIT`·`RIVAL_SELF`·`UPSTREAM_UNAVAILABLE`·`INTERNAL`) + HTTP 상태·`retryable` 기본값; `B/common/error/CustomError.java`(RuntimeException — `code`·`userMessage`·`retryable`·`details`); `B/common/error/ErrorResponse.java`(`code, message, retryable, requestId, timestamp, details?`)
+- [ ] T011 `BT/common/error/GlobalExceptionHandlerTest.java` — (MockMvc) CustomError → 매핑된 상태·본문, `MethodArgumentNotValidException` → 400 `VALIDATION` + `details`, `DataIntegrityViolationException`(닉네임 유니크) → 409 `NICKNAME_TAKEN`, 미상 `RuntimeException` → 500 `INTERNAL` **본문에 스택·원인 문구 없음** + ERROR 로그 1건, 모든 응답에 `requestId`가 `X-Request-Id` 헤더와 같음. **실패 상태로 먼저 커밋**
+- [ ] T012 `B/common/error/GlobalExceptionHandler.java`(`@RestControllerAdvice`) — T011을 통과시키는 유일한 출구. 서비스·컨트롤러에 try/catch를 두지 않는다는 규칙을 클래스 Javadoc에 명시
+- [ ] T013 [P] `BT/common/web/FilterExceptionBridgeTest.java` — 필터 안에서 던진 `CustomError`·`RuntimeException`이 `HandlerExceptionResolver`를 거쳐 같은 `ErrorResponse`로 나오는지. 먼저 실패
+- [ ] T014 `B/common/web/RequestIdFilter.java`(`X-Request-Id` 수신 또는 UUID 생성 → MDC `requestId` → 응답 헤더) + `B/common/web/FilterExceptionBridge.java`(`OncePerRequestFilter`, 예외를 `HandlerExceptionResolver.resolveException(req, res, null, ex)`로 위임). 필터 순서: RequestId → Bridge → Security
+- [ ] T015 [P] `B/common/observability/RequestLogFilter.java`(요청 완료 시 JSON 한 줄 — `method`·`path`·`status`·`ms`, MDC에 `userId`가 있으면 포함) + `B/common/observability/Metrics.java`(`Counter fx_cache_hit_total{result=hit|miss|last}` 등록, `http_server_requests` 태그 `uri`·`status`·`outcome`는 기본)
+
+### 자모 분해 계약 (R-11)
+
+- [ ] T016 [P] `BT/common/text/JamoTest.java` — `contracts/jamo-decomposition.md` 테스트 벡터 11개 전부(`엔비디아`→`ㅇㅔㄴㅂㅣㄷㅣㅇㅏ` 포함). 먼저 실패
+- [ ] T017 `B/common/text/Jamo.java` — `decompose(String)`: U+AC00~D7A3 분해(초성 19·중성 21·종성 28, 종성 0 생략, 호환 자모), 그 외 문자 그대로. 006이 사용
+
+### 보안 골격 (R-01 · R-02)
+
+- [ ] T018 `B/common/config/SecurityConfig.java` — OAuth2 Login(구글, Spring 표준 `/oauth2/authorization/google`), `SESSION` 쿠키·Redis 세션, **CSRF = `CookieCsrfTokenRepository.withHttpOnlyFalse()` + `XorCsrfTokenRequestAttributeHandler`(쿠키 `XSRF-TOKEN` → 프론트가 `X-XSRF-TOKEN` 헤더로 되돌림, R-13)** — 상태 변경 요청(POST/DELETE) 전부 보호, `/health`·`/v3/api-docs/**`는 제외, `permitAll` 목록 = `openapi.yaml`에서 `security: []`인 경로(`/api/auth/me`·`/api/fx/usdkrw`·`/api/quotes/**`·`/api/users/nickname-available`·`/api/companies/**`·`/api/news/**`·`/api/topics/**`·`/api/search`·`/health`·`/v3/api-docs/**`) + 나머지 `authenticated`, `AuthenticationEntryPoint` → `CustomError(UNAUTHENTICATED)` → resolver, `AccessDeniedHandler` → `CustomError(NICKNAME_REQUIRED 또는 FORBIDDEN)` → resolver
+- [ ] T019 [P] `B/auth/GoogleOAuth2UserService.java` — `OAuth2UserService` 커스텀: 속성에서 **`sub`만** 꺼내 `PenguinPrincipal(googleSub, userId?)`를 만든다. 이메일·이름·사진은 principal에 싣지 않음(헌법 VII). `users`에 행이 있으면 `userId` 채움, 없으면 null(= 닉네임 미확정)
+- [ ] T020 [P] `B/auth/AuthStatusController.java` — `GET /api/auth/me` 계약 ①: 비로그인 `{authenticated:false, nicknameConfirmed:false, user:null}`, 구글 인증만 `{true, false, null}`, 확정 `{true, true, {id, nickname}}`. 응답 스키마 `AuthStatus`
+
+### 환율·현재가 골격 (계약 ②③ — 전체 동작은 US2)
+
+- [ ] T021 [P] `B/fx/FxGate.java` 인터페이스 `FxQuote getUsdKrwRate(@Nullable Instant at)` + `B/fx/FxQuote.java`(`rate, asOf, stale`) + `B/fx/FxUnavailableException extends CustomError(FX_UNAVAILABLE, 503, retryable)` + `B/fx/FxCacheWarmer.java`(`warmFromDb()` — `fx_rate` 최신 1행을 `fx:usdkrw`·`fx:usdkrw:last`에 SET; **`fx:` Redis 키를 쓰는 유일한 다른 진입점**, SeedRunner·007 수집기 훅이 호출) + **임시 구현** `B/fx/DbOnlyFxGate.java`(`fx_rate` 최신 1행, `stale=false`, 없으면 예외) — US2가 `RedisFxGate`로 교체. `at`은 무시(헌법 VI 시그니처만)
+- [ ] T022 [P] `B/quote/QuoteService.java`(Redis `price:{mkt}:{code}` → `{price, currency, asOf, delayedMinutes(US 15/KR 0), prevClose, changePct}`, 키 없으면 `CustomError(QUOTE_UNAVAILABLE, 503, retryable)`) + `B/quote/QuoteController.java` `GET /api/quotes/{companyId}` 계약 ③ (404 `NOT_FOUND` 종목 없음)
+
+### 목 seed (R-10)
+
+- [ ] T023 [P] `seed/R__001_company.sql` — 종목 48(업종 6 × KR 4 · US 4, `spec/plan.md §14` 유니버스 후보; 코드·이름·통화) `TRUNCATE company CASCADE` 후 INSERT
+- [ ] T024 [P] `seed/R__002_calendar_fx.sql` — `market_calendar` KR·US 2026-01-01~2026-12-31(주말·주요 공휴일·개폐 시각, 미국 서머타임) + `fx_rate` 1행(`as_of` = 최근 영업일 11:00 KST, `rate` 1384.2000)
+- [ ] T025 [P] `seed/R__003_prices.sql` — `daily_price` 48종목 × 최근 90거래일(결정적 난수 — 시드 고정 함수, 거래량 급증일 종목당 2~3일 포함)
+- [ ] T026 [P] `seed/R__004_topics.sql` — `topic` ~30건(5개국 × 업종, 최근 3개월, 라벨 있음/없음 혼합, `cluster_id` 결정적) · `topic_company` · `topic_article`(발행국 포함) · `keyword`(`term_jamo`는 `contracts/jamo-decomposition.md` 규칙으로 미리 계산) · `keyword_alias`(`Fed`→금리, `semiconductor`→반도체, `NVDA`·`엔비디아`→종목) · `topic_keyword` · `keyword_related` · `keyword_daily` 90일 · `keyword_blacklist` 3행
+- [ ] T027 [P] `seed/R__005_financial.sql` — `financial_fact`·`financial_snapshot` 48종목(결손 지표 일부 NULL) · `metric_help` 7행(`caveat` 필수)
+- [ ] T028 [P] `seed/R__006_users.sql` — 사용자 `penguin1`(US 종목 보유 · 주문 3건)·`penguin2`·`penguin3`(펭귄2가 3을 라이벌 등록) + 지갑·포지션·주문·`ranking_snapshot`. `google_sub`는 `mock-sub-1..3`. **NF-01 테스트 픽스처와 같은 값**
+- [ ] T029 `B/common/config/SeedRunner.java`(`@Profile("seed")`, `ApplicationRunner`) — Flyway 적용 후 DB에서 읽어 Redis 채움: `price:{mkt}:{code}`(최근 종가 기준 현재가, `QuoteService` 경유), 환율 캐시는 **`FxCacheWarmer.warmFromDb()` 호출**(SeedRunner가 `fx:` 키를 직접 쓰지 않음 — 헌법 III·T031), `ranking:live` ZSET은 seed 사용자마다 **`AssetValuationService.valuate(walletId).totalAssetKrw`로 ZADD**(별도 계산 금지 — NF-01·R-05). 멱등
+
+### 계약·헌법 검사 (테스트 인프라)
+
+- [ ] T030 [P] `BT/contract/OpenApiDiffTest.java` — 컨텍스트 기동 후 `/v3/api-docs`를 받아 `specs/001-foundation/contracts/openapi.yaml`과 `openapi-diff`: **구현된 경로가 계약에 없는 것은 실패**, 계약에 있지만 미구현인 경로는 경고(다른 스펙 담당) — 001 소유 경로 **명시 목록**(`GET /api/auth/me`·`POST /api/auth/logout`·`GET /api/users/nickname-available`·`POST /api/users/me/nickname`·`DELETE /api/users/me`·`GET /api/fx/usdkrw`·`GET /api/quotes/{companyId}`·`GET /api/wallet`·`GET /health`)은 스키마까지 일치 필수. `/api/users/me/orders`·`/api/users/{userId}/portfolio`는 004 소유라 목록에서 제외
+- [ ] T031 [P] `BT/arch/ConstitutionArchTest.java`(ArchUnit) — (III) `fx:` Redis 키 문자열·`FxRateRepository`·`fx_rate` 접근은 `..fx..` 패키지만; (VI) `EntityManager`·`JdbcTemplate`·`RedisTemplate` 직접 사용은 `..repository..`/`@Repository`·`..fx..`·`..quote..`·`SeedRunner`만; 컨트롤러는 리포지토리를 직접 주입받지 않음
+- [ ] T032 [P] `BT/support/PostgresRedisContainers.java` — Testcontainers 공용 베이스(`postgres:16.15`·`redis:7.4.11`, Flyway V1 + `seed/` 적용, `@DynamicPropertySource`)
+
+### 프론트 뼈대 (R-01 · 셸 골격)
+
+- [ ] T033 [P] `frontend/package.json` 스크립트 `gen:api` = `openapi-typescript ../specs/001-foundation/contracts/openapi.yaml -o src/api/schema.d.ts` 실행 → `F/api/schema.d.ts` 커밋
+- [ ] T034 `F/api/client.ts` — `fetch` 래퍼: 쿠키 포함, **상태 변경 요청에 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 자동 첨부**(R-13), `Error` 스키마 파싱 → `ApiError{code, message, retryable, requestId}`; `401 UNAUTHENTICATED` → 전역 이벤트 `auth:required`(US4의 LoginDialog가 구독), `403 NICKNAME_REQUIRED` → `/onboarding/nickname`으로; `retryable`이면 호출자가 `RetryCard`(T060)로 카드 단위 재시도를 그릴 수 있게 `ApiError`를 그대로 반환
+- [ ] T035 [P] `F/app/layout.tsx`(셸 자리 — `<Header/>`·`<main>`·`<Footer/>` 슬롯, z-index `screens.md §3`) + 라우트 껍데기 `F/app/page.tsx`(뉴스)·`F/app/stocks/page.tsx`·`F/app/stocks/[companyId]/page.tsx`·`F/app/wallet/page.tsx`·`F/app/ranking/page.tsx`·`F/app/onboarding/nickname/page.tsx` — 각 페이지는 제목만. `stocks/page.tsx`는 `GET /api/companies`를 호출해 **목 종목 목록**을 표로 보임(`-9` 완료 조건; 002가 스크리너로 교체)
+- [ ] T036 [P] `B/company/CompanyController.java` `GET /api/companies` **최소 구현**(정렬·필터 없이 48종목 + 현재가·등락률, `openapi.yaml` `CompanyCard` 스키마 준수) — 002가 FR-001~007로 확장. T035 목록의 데이터 원천
+- [ ] T037 `-9` 완료 조건 검증 — 빈 볼륨에서 `docker compose --profile core up` → `/health` `UP` → Flyway V1 + `seed/` 적용 로그 → `http://localhost/stocks`에 목 종목 48개 → `./gradlew check`(verifySchemaSync·T011·T013·T016·T030·T031 녹색). 결과를 `specs/001-foundation/quickstart.md §0`에 맞춰 확인하고 Jira `-9` 코멘트
+
+**Checkpoint**: Foundation ready — `-9` MR → dev. 이후 US1~US5 스토리 이슈 Ready.
+
+---
+
+## Phase 3: User Story 1 - 첫 로그인과 지갑 지급 (Priority: P1) 🎯 MVP — Jira `S15P21E103-17`
+
+**Goal**: 구글 로그인 → 닉네임 확정(실시간 중복 검사) → 계정 + live 지갑 ₩10,000,000 한 트랜잭션 → 헤더에 자산·현금. 재로그인 시 재지급 없음. PII 0건.
+
+**Independent Test**: quickstart §1 US1 1~6. 자동: `SeedGrantIT`·`NicknameServiceTest`.
+
+### Tests for User Story 1 (돈 경로 — 먼저 작성, 실패 확인)
+
+- [ ] T038 [P] [US1] `BT/user/SeedGrantIT.java` — 닉네임 확정 시 `users` 1행 + `wallet(kind='live', cash_krw=10_000_000, run_id NULL)` 1행이 **같은 트랜잭션**(지갑 INSERT 실패 시 users도 롤백); 같은 `google_sub` 재확정 시도 → 409 `NICKNAME_TAKEN`; 대소문자만 다른 닉네임 → 409; 확정 후 `GET /api/auth/me` = `{true, true, {id, nickname}}`
+- [ ] T039 [P] [US1] `BT/user/NicknameServiceTest.java` — 형식 검사(`a`·13자·공백·`!` 거절, `한글abc12` 통과), `available` 판정 대소문자 무시, `reason` 값(`FORMAT`·`TAKEN`)
+
+### Implementation for User Story 1
+
+- [ ] T040 [US1] `B/user/NicknameService.java` — `check(nickname) → {available, reason}`(정규식 `Constants.NICKNAME_PATTERN` → `existsByNicknameIgnoreCase`) (R-08)
+- [ ] T041 [US1] `B/user/RegistrationService.java` — `@Transactional confirmNickname(googleSub, nickname)`: `users` INSERT → `wallet` INSERT(`Constants.SEED_KRW`) → principal 갱신(`userId` 채움). 유니크 위반은 잡지 않고 던짐(전역 핸들러가 `NICKNAME_TAKEN`) (R-06·R-08, FR-003·004·024·025)
+- [ ] T042 [US1] `B/user/UserController.java` — `GET /api/users/nickname-available?nickname=`(`security: []`, 200 `{available, reason?}`) · `POST /api/users/me/nickname`(구글 인증 세션 필요, 201 `AuthStatus`, 400 `VALIDATION`) — `openapi.yaml` `/api/users/**`
+- [ ] T043 [US1] `B/common/config/SecurityConfig.java` 보강 — 닉네임 미확정 principal(`userId == null`)이 `permitAll`·`/api/users/me/nickname`·`/api/auth/**` 밖의 경로에 접근하면 `AccessDeniedHandler` → 403 `NICKNAME_REQUIRED` (FR-003 "확정 전 진입 불가")
+- [ ] T044 [US1] `B/wallet/WalletController.java` `GET /api/wallet` — `AssetValuationService.valuate(walletId)` 결과(`totalAssetKrw, cashKrw, stockKrw, pnlKrw, pnlPct, priceEffectKrw, fxEffectKrw, cashRatioPct, fx, asOf, positions[]`). 이 Phase에서는 `B/wallet/AssetValuationService.java`를 **현금 + Σ(수량 × 현재가 × FxGate 환율)** 골격으로 만들고(환율 1회 조회, 합산 후 1회 반올림), 손익 분해·NF-01 확정은 US2 (FR-011·026)
+- [ ] T045 [P] [US1] `F/app/onboarding/nickname/page.tsx` — 입력 300ms 디바운스 → `GET /api/users/nickname-available`, 형식/`사용 중` 안내, 응답 전·불가 시 제출 비활성, 제출 → `POST /api/users/me/nickname` → 성공 시 `returnTo` 또는 `/`; 409면 재입력 안내 (FR-004, US1-2)
+- [ ] T046 [P] [US1] `F/components/shell/Header.tsx` 1차 — `GET /api/auth/me` + `GET /api/wallet`로 총 평가자산·현금(원화) 표시, 비로그인은 `로그인` 버튼(US3에서 탭·랭킹·색 완성) · `F/lib/money.ts`(`₩10,000,000` 포맷)
+- [ ] T047 [US1] `B/auth/OAuth2SuccessHandler.java` — 로그인 성공 시 `users` 조회: 없으면 `/onboarding/nickname?returnTo=`, 있으면 `returnTo`(기본 `/`). `returnTo`는 같은 오리진 상대 경로만 허용 (FR-003; US4가 `returnTo` 보존 완성)
+- [ ] T048 [US1] `BT/user/PiiLeakTest.java` — `/api/auth/me`·`/api/wallet`·`/api/users/**` 응답 JSON에 `email`·`name`·`picture`·`given_name` 키 0건, 로그 라인에 닉네임·이메일 0건 (SC-005, US1-5)
+
+**Checkpoint**: quickstart US1 1~6 통과. `SeedGrantIT`·`NicknameServiceTest`·`PiiLeakTest` 녹색.
+
+---
+
+## Phase 4: User Story 2 - 어디서나 같은 환율 (Priority: P1) — Jira `S15P21E103-18`
+
+**Goal**: 환율 게이트 하나(Redis 1h → last → DB), stale은 직전 영업일 고시 기준, 성공값 없음만 미국 매매 차단. 지갑·랭킹·헤더 총 평가자산 원 단위 일치(NF-01, 머지 게이트).
+
+**Independent Test**: quickstart §1 US2 1~6. 자동: `FxGateTest`·`Nf01FxConsistencyIT`·`AssetValuationTest`.
+
+### Tests for User Story 2 (돈 경로 — 먼저 작성, 실패 확인)
+
+- [ ] T049 [P] [US2] `BT/fx/FxGateTest.java` — Redis hit → 그대로(`fx_cache_hit_total{hit}` +1); miss → `fx_rate` 최신 → `fx:usdkrw` EX 3600 + `fx:usdkrw:last` SET; DB 비어 있고 `last` 있음 → `stale=true`; 전부 없음 → `FxUnavailableException`(503 `FX_UNAVAILABLE`, retryable); **주말**(`market_calendar` 비거래일)에 금요일 11:00 `as_of` → `stale=false`; 거래일 11:00 이후 `as_of`가 어제 → `stale=true`; `at` 인자는 무시 (FR-017~020, R-03·R-04)
+- [ ] T050 [P] [US2] `BT/fx/Nf01FxConsistencyIT.java` — seed `penguin1`(US 포지션) 기준 환율 고정 → `AssetValuationService.valuate` 결과 `totalAssetKrw` == `ranking:live` 점수(seed/004 재계산 함수 동일 호출) **원 단위 동일**; 환율을 바꿔도 두 값이 함께 움직임; 국내 종목만 보유한 `penguin2`는 환율 무관. **이 테스트 실패 = 머지 차단**(008 FR-016) (FR-023, SC-002)
+- [ ] T051 [P] [US2] `BT/wallet/AssetValuationTest.java` — 현금 + Σ(수량 × 현재가 × 환율), 국내 환율 1, **합산 후 1회 반올림**(포지션별 반올림 아님), 손익 = 주가 효과 + 환율 효과 항등식(003 FR-013 정의 재사용), `cashRatioPct`, 현재가 조회 실패 시 `QUOTE_UNAVAILABLE` 전파 (FR-026)
+
+### Implementation for User Story 2
+
+- [ ] T052 [US2] `B/fx/RedisFxGate.java` — T049를 통과시키는 구현(`FxGate` 주 구현으로 교체, `DbOnlyFxGate` 삭제): `StringRedisTemplate` `fx:usdkrw`/`fx:usdkrw:last`, `FxRateRepository`, `MarketCalendarRepository`로 기대 고시 시각 계산, `Metrics.fxCacheHit(result)` (R-03·R-04)
+- [ ] T053 [US2] `B/fx/FxController.java` `GET /api/fx/usdkrw` 계약 ② — `FxRate{rate, asOf, stale}`, 503 `FX_UNAVAILABLE` (FR-028 ②)
+- [ ] T054 [US2] `B/wallet/AssetValuationService.java` 완성 — T051 통과: 손익 분해(`priceEffectKrw`·`fxEffectKrw`), `pnlPct`, `cashRatioPct`, `fx` 스냅샷 1회. `public` API로 노출해 004(랭킹 점수)·007(FR-023 재계산)이 **같은 함수**를 호출 (FR-026, R-05)
+- [ ] T055 [P] [US2] `F/components/shell/FxRateLabel.tsx`(`오늘의 기준환율 ₩1,3xx.xx · 고시 HH:MM`) + `F/components/shell/StaleFxBadge.tsx`(`⚠ 환율 정보가 지연되고 있습니다` — `stale`이면 라벨 옆 + 헤더 자산 옆) + `F/lib/fx.ts`(`GET /api/fx/usdkrw` SWR 1분) — 미국 종목 화면·랭킹 화면에 배치(002·004가 그 화면에 삽입) (FR-015·FR-019, US2-2·3)
+- [ ] T056 [P] [US2] `F/components/shell/FxUnavailable.tsx` — 503 `FX_UNAVAILABLE`이면 미국 종목 원화 금액 자리에 `환율 정보 없음`, 미국 매매 버튼 비활성 신호(`useFx().unavailable`), 국내는 영향 없음 (clarify Q4, Edge Case)
+- [ ] T057 [US2] `BT/fx/FxGateCacheConsistencyIT.java` — 환율 갱신 후 1시간 안에 `/api/wallet`·`/api/fx/usdkrw`·`/api/ranking`(004 미구현이면 `AssetValuationService` 직접)이 같은 `rate`·`asOf` (FR-018, US2-5)
+
+**Checkpoint**: quickstart US2 1~6 통과. NF-01 녹색 = 머지 가능.
+
+---
+
+## Phase 5: User Story 3 - 전역 셸 (Priority: P2) — Jira `S15P21E103-19`
+
+**Goal**: 모든 화면 위 헤더(`뉴스 / 주식` 탭 · 총 평가자산 원화 · 🏆 랭킹 · 비로그인 `로그인`) + 면책 푸터 + 미국 종목 `15분 지연` 배지 + 랭킹 면책 문구. 002~006 화면이 이 셸 안에 들어간다.
+
+**Independent Test**: quickstart §1 US3 1~6. 컴포넌트 테스트 `Header.test.tsx`.
+
+### Tests for User Story 3
+
+- [ ] T058 [P] [US3] `frontend/src/components/shell/__tests__/Header.test.tsx` — 로그인 상태: 탭 2개·자산(원화, `pnlKrw` 부호에 따라 emerald/pink 클래스)·🏆 버튼·자산 클릭 시 `/wallet` 이동; 비로그인: `로그인` 버튼; 모드 토글 요소 없음 (FR-010·011·012)
+
+### Implementation for User Story 3
+
+- [ ] T059 [US3] `F/components/shell/Header.tsx` 완성 — `screens.md §3` 토큰(플로팅 glass, `font-mono`, 활성 탭 `neon-blue`), 탭 라우팅(`/` 뉴스 · `/stocks` 주식), 자산 `▾` 클릭 → `/wallet`, 🏆 → `/ranking`, 비로그인 `로그인` → `/oauth2/authorization/google?returnTo=<현재 경로>`, stale이면 자산 옆 `⚠`(T055 재사용)
+- [ ] T060 [P] [US3] `F/components/shell/Footer.tsx` — 면책 문구 고정 "※ 본 서비스는 투자 조언이 아닌 데이터 기반 뉴스·재무 학습 및 모의 투자 훈련 목적입니다. 실제 투자와는 무관합니다." (FR-013) + `F/components/shell/RankingDisclaimer.tsx` "모의 투자 성적이며 실제 수익과 무관합니다"(004가 랭킹 화면에 삽입, FR-014) + **`F/components/shell/RetryCard.tsx`** — `ApiError.retryable`인 카드 자리에 `일시적으로 불러올 수 없습니다 · 다시 시도`(문구 고정, `onRetry` 콜백, 화면 나머지는 정상). 002~006이 공유 조회 실패 시 이 컴포넌트만 쓴다(FR-029)
+- [ ] T061 [P] [US3] `F/components/shell/DelayedBadge.tsx` — `quote.delayedMinutes > 0`이면 `15분 지연` 배지(현재가 근처, 002가 삽입). 국내는 렌더 안 함 (FR-016)
+- [ ] T062 [US3] `F/app/layout.tsx` 완성 — Header·Footer 고정(z-30), `<main>` z-20, 지구본 배경 슬롯(005), 다이얼로그 포털(z-40) — `screens.md §3` z-index 표
+- [ ] T063 [US3] `F/lib/perf.ts` + 수동 확인 — 화면 진입 → 헤더 자산·기준환율 표시 p95 1초(`/api/wallet`·`/api/fx/usdkrw` 병렬 호출, SWR 캐시) — quickstart US3-6 (SC-009)
+
+**Checkpoint**: quickstart US3 1~6 통과. 002~006이 `layout.tsx` 안에서 개발 가능.
+
+---
+
+## Phase 6: User Story 4 - 로그인 없이 체험, 필요할 때 로그인 유도 (Priority: P2) — Jira `S15P21E103-20`
+
+**Goal**: 비로그인 뉴스·주식 열람. 매매·지갑·랭킹·포트폴리오·라이벌 시도 → 로그인 유도 다이얼로그(배경 유지) → 로그인 후 원래 위치 복귀.
+
+**Independent Test**: quickstart §1 US4 1~4. 자동: `SecurityConfigIT`.
+
+### Tests for User Story 4
+
+- [ ] T064 [P] [US4] `BT/auth/SecurityConfigIT.java` — 익명 `GET /api/companies`·`/api/auth/me`·`/api/fx/usdkrw`·`/api/quotes/1` 200; 익명 `GET /api/wallet`·`POST /api/orders`·`GET /api/ranking` 401 `UNAUTHENTICATED` **Error 형식**(requestId 포함); 구글 인증만(닉네임 미확정) `GET /api/wallet` 403 `NICKNAME_REQUIRED`; `returnTo=/stocks/3` 로그인 후 302 `/stocks/3`, `returnTo=https://evil` 무시 → `/` (FR-006·007, US4-1·2·3)
+
+### Implementation for User Story 4
+
+- [ ] T065 [US4] `B/auth/OAuth2SuccessHandler.java` 완성 — `returnTo` 검증(상대 경로·같은 오리진만) + 세션에 보존(닉네임 화면 경유 후에도 복귀) (FR-007, US4-3)
+- [ ] T066 [P] [US4] `F/components/shell/LoginDialog.tsx` — `auth:required` 이벤트(T034) 또는 보호 라우트 진입 시 열림, 배경 화면 유지(z-40 포털), `구글로 로그인` → `/oauth2/authorization/google?returnTo=<현재 경로>`; 닫기 가능 (FR-007, US4-2)
+- [ ] T067 [P] [US4] `F/components/shell/RequireAuth.tsx` — `/wallet`·`/ranking`·포트폴리오 등 보호 라우트 래퍼: `GET /api/auth/me`가 비로그인이면 **뉴스 페이지를 배경으로** `LoginDialog` (Edge Case "URL 직접 진입"); `nicknameConfirmed=false`면 `/onboarding/nickname` (FR-003)
+- [ ] T068 [US4] `F/app/page.tsx`·`F/app/stocks/page.tsx` 비로그인 접근 확인 + 매수 버튼(003 패널 자리) 클릭 시 `auth:required` 발생하는 훅 `F/lib/useRequireLogin.ts` (002·003·004가 매매·라이벌 버튼에 사용) (US4-2)
+
+**Checkpoint**: quickstart US4 1~4 통과. SC-007.
+
+---
+
+## Phase 7: User Story 5 - 로그아웃과 탈퇴 (Priority: P3) — Jira `S15P21E103-21`
+
+**Goal**: 로그아웃은 현재 세션만. 탈퇴는 확인 단계 후 계정·지갑·포지션·주문·랭킹 스냅샷·ZSET 엔트리·나를 등록한 라이벌·세션 전부 정리.
+
+**Independent Test**: quickstart §1 US5 1~4. 자동: `WithdrawCascadeIT`·`LogoutIT`.
+
+### Tests for User Story 5 (돈 경로 — 지갑·주문 삭제, 먼저 작성)
+
+- [ ] T069 [P] [US5] `BT/user/WithdrawCascadeIT.java` — seed `penguin3` 탈퇴 → `users`·`wallet`·`position`·`orders`·`ranking_snapshot` 0행(CASCADE), `ranking:live`에서 ZREM, `rival(rival_user_id=3)` 0행 → `penguin2` 라이벌 수 1 감소, `penguin3`의 Redis 세션 전부 삭제(다른 기기 포함), 이후 `GET /api/auth/me` 비로그인; 같은 `mock-sub-3`로 재가입 시 새 `users.id` + 시드 재지급 (FR-009, SC-006, clarify Q2)
+- [ ] T070 [P] [US5] `BT/auth/LogoutIT.java` — 세션 A·B 생성 후 A `POST /api/auth/logout` 204 → A 401, **B 200 유지** (FR-008, Edge Case)
+
+### Implementation for User Story 5
+
+- [ ] T071 [US5] `B/user/WithdrawalService.java` — `@Transactional withdraw(userId)`: `RivalRepository.deleteByRivalUserId` → `UserRepository.deleteById`(CASCADE가 지갑·포지션·주문·스냅샷·내가 등록한 라이벌 삭제) → 커밋 후 `ranking:live` ZREM + `FindByIndexNameSessionRepository.findByPrincipalName`으로 세션 전부 삭제 (R-02, FR-009)
+- [ ] T072 [US5] `B/auth/AuthController.java` — `POST /api/auth/logout`(현재 세션 무효화, 204) · `B/user/UserController.java`에 `DELETE /api/users/me`(204) 추가 (FR-008·009)
+- [ ] T073 [P] [US5] `F/components/shell/AccountMenu.tsx`(헤더 `⋮` — 로그아웃 · 탈퇴) + `F/components/shell/WithdrawDialog.tsx`("되돌릴 수 없습니다" 확인 단계 → `DELETE /api/users/me` → `/`로) (US5-1·3)
+- [ ] T074 [US5] `F/lib/auth.ts` — 로그아웃 후 `auth/me` 재조회로 헤더가 `로그인` 버튼으로 바뀌는 흐름, 탭 간 상태 동기(`storage` 이벤트)
+
+**Checkpoint**: quickstart US5 1~4 통과. SC-006.
+
+---
+
+## Phase 8: Polish & Cross-Cutting Concerns
+
+**Purpose**: 스토리 전부 끝난 뒤 정합·성능·문서.
+
+- [ ] T075 [P] `README.md` — `seed` 프로파일, `gen:api`, Testcontainers(Docker 필요), NF-01 실행법, `/prometheus`는 내부 전용 갱신
+- [ ] T076 [P] `BT/arch/ConstitutionArchTest.java` 보강 — SC-004: `BigDecimal`/`long` 곱셈에 환율 리터럴·`fx_rate` 조회가 `..fx..`·`AssetValuationService` 밖에 없음(정적 스캔 규칙 추가)
+- [ ] T077 [P] `frontend/` 접근성·반응형 — `screens.md §8` 모바일(헤더 축약, 푸터 2줄), 키보드로 LoginDialog 닫기
+- [ ] T078 `specs/001-foundation/quickstart.md` 전체 실행 — §1 US1~US5 · §2 6항목 · §3 전 테스트, 결과를 Jira `-17`~`-21`·`-9` 코멘트에 기록
+- [ ] T079 `docs`: `arch/api.md`·`arch/data-model.md`와 구현 어긋남 0건 확인(OpenApiDiffTest 결과), 어긋나면 **계약 먼저** docs MR
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Phase 1 Setup**: 즉시. T001~T006 전부 병렬 가능(파일 겹침 없음)
+- **Phase 2 Foundational**: Phase 1 후. **모든 스토리를 막는다.** 내부 순서 — T007(스키마) → T008·T009(엔티티) → 나머지 병렬. T011·T013·T016·T030·T031은 테스트 먼저(구현 T012·T014·T017 뒤에 녹색). T037은 마지막
+- **Phase 3~7 (US1~US5)**: Phase 2 dev 머지 후. **권장 순서 US1 → US2 → US3 → US4 → US5**(오너 지시). 병렬 가능하지만 아래 공유 파일 주의
+- **Phase 8 Polish**: 스토리 전부 후
+
+### User Story Dependencies
+
+- **US1**: Phase 2만. `AssetValuationService` 골격(T044)을 만들고 US2가 완성
+- **US2**: Phase 2만. T052가 `DbOnlyFxGate`(T021)를 교체 — US1이 먼저 끝나 있으면 `/api/wallet`이 즉시 정확해짐. **NF-01(T050)은 머지 게이트**
+- **US3**: US1의 `Header.tsx` 1차(T046)·US2의 `FxRateLabel`(T055)을 완성·배치. 두 스토리 뒤가 자연스럽지만 컴포넌트 단위로 독립 테스트 가능
+- **US4**: Phase 2 `SecurityConfig`(T018)·`client.ts`(T034) 위. US1의 `OAuth2SuccessHandler`(T047)를 완성(T065)
+- **US5**: US1(계정이 있어야 탈퇴)·seed 사용자. 나머지 독립
+
+### 공유 파일 (같은 파일을 두 스토리가 수정 — 순서 지킬 것)
+
+| 파일 | 만드는 태스크 | 완성하는 태스크 |
+| --- | --- | --- |
+| `B/common/config/SecurityConfig.java` | T018 (Phase 2) | T043 (US1) |
+| `B/auth/OAuth2SuccessHandler.java` | T047 (US1) | T065 (US4) |
+| `B/wallet/AssetValuationService.java` | T044 (US1) | T054 (US2) |
+| `B/user/UserController.java` | T042 (US1) | T072 (US5) |
+| `F/components/shell/Header.tsx` | T046 (US1) | T059 (US3) |
+| `F/app/layout.tsx` | T035 (Phase 2) | T062 (US3) |
+| `B/fx/FxGate` 구현 | T021 `DbOnlyFxGate` (Phase 2) | T052 `RedisFxGate` (US2, 교체) |
+
+### Within Each User Story
+
+- 테스트 태스크(돈 경로) → 실패 확인 → 구현 → 녹색
+- 엔티티/리포지토리(Phase 2) → 서비스 → 컨트롤러 → 프론트
+- 스토리 완료 = quickstart 해당 절 통과 + Jira 스토리 이슈 코멘트
+
+### Parallel Opportunities
+
+- Phase 1: T001~T006 6개 동시
+- Phase 2: T008·T009·T010·T013·T015·T016·T019·T020·T021·T022·T023~T028·T030·T031·T032·T033·T035·T036 — 파일이 다 다름. 사람 2명이면 백엔드(T008~T022, T029~T032) / 프론트+seed(T023~T028, T033~T036)로 나눔
+- US2: T049·T050·T051 세 테스트 동시 작성 → T052·T054 순차
+- US3·US4·US5 프론트 컴포넌트(T060·T061·T066·T067·T073)는 서로 독립
+
+---
+
+## Parallel Example: Phase 2 (사람 2명)
+
+```bash
+# 개발자 A — 백엔드 골격
+Task: "T008 users·rival·wallet·position 엔티티+리포지토리"
+Task: "T010 ErrorCode·CustomError·ErrorResponse"
+Task: "T011 GlobalExceptionHandlerTest (실패 상태 커밋)"
+Task: "T018 SecurityConfig"
+Task: "T021 FxGate 인터페이스 + DbOnlyFxGate"
+
+# 개발자 B — seed + 프론트 뼈대
+Task: "T023~T028 seed/R__001~006.sql"
+Task: "T033 gen:api → schema.d.ts"
+Task: "T035 layout.tsx + 라우트 껍데기 + /stocks 목 목록"
+```
+
+## Parallel Example: User Story 2
+
+```bash
+# 테스트 3개를 먼저, 동시에 (전부 실패해야 정상)
+Task: "T049 FxGateTest — hit/miss/last/unavailable/주말 stale=false"
+Task: "T050 Nf01FxConsistencyIT — 지갑 == 랭킹 원 단위"
+Task: "T051 AssetValuationTest — 합산 후 1회 반올림·손익 항등식"
+
+# 그다음 구현
+Task: "T052 RedisFxGate" → Task: "T053 FxController" → Task: "T054 AssetValuationService 완성"
+```
+
+---
+
+## Implementation Strategy
+
+### MVP First (Phase 1 + 2 + US1)
+
+1. Phase 1·2 = `-9` 골격 MR → dev (팀 전체의 병행 개발 언블록 — 002~006이 목 데이터·셸 위에서 시작)
+2. US1 → 구글 로그인 → 닉네임 → ₩10,000,000 표시. **여기까지가 데모 가능한 첫 조각**
+3. quickstart US1로 검증
+
+### Incremental Delivery
+
+1. US2 — 환율 게이트 완성 + NF-01 녹색 → 003(주문)·004(랭킹)가 `FxGate`·`AssetValuationService`를 호출할 수 있는 상태
+2. US3 — 셸 완성 → 002~006 화면이 최종 레이아웃 안에 들어감
+3. US4 — 비로그인 체험 + 로그인 유도 → 데모 진입 경로 완성
+4. US5 — 로그아웃·탈퇴 → 헌법 VII 마무리
+5. Phase 8 — quickstart 전체 실행, 문서 정합
+
+### Parallel Team Strategy
+
+001 오너 1명(최성우) 기준: Phase 2를 먼저 혼자 끝내고 dev 머지 → US1·US2를 순차(둘 다 돈 경로) → US3·US4·US5는 프론트 비중이 커서 프론트 담당과 나눌 수 있음(Header·LoginDialog·WithdrawDialog는 백엔드 없이 prism 목 서버로 개발 가능).
+
+---
+
+## Notes
+
+- [P] = 다른 파일·의존 없음. 공유 파일 표의 순서는 지킬 것
+- 돈 경로 테스트(T038·T049·T050·T051·T069)는 **실패하는 상태로 먼저 커밋**해 리뷰어가 테스트 선행을 확인할 수 있게 한다(헌법 IX)
+- `verifySchemaSync`(T007)·`OpenApiDiffTest`(T030)·`ConstitutionArchTest`(T031)는 `./gradlew check`에 포함 — 매 MR CI에서 돈다(008 FR-016)
+- 스펙에 없는 기능(닉네임 변경·비밀번호·이메일 로그인·프로필 이미지)은 만들지 않는다(헌법 I)
+- **타 스펙 경계** — FR-021(주문 체결 환율 보존)은 001이 `orders.fx_rate` 컬럼을 확정(T009)하고 **쓰기는 003**. FR-015·016(기준환율 라벨·15분 지연 배지)은 001이 컴포넌트를 만들고(T055·T061) **화면 배치는 002·004**. `GET /api/companies` 최소 구현(T036)은 `-9` 완료 조건용 스텁 — 002 골격(`-10`)이 덮어쓴다
+- 각 Phase 완료 시 Jira 이슈(`-9`, `-17`~`-21`)에 quickstart 결과를 코멘트

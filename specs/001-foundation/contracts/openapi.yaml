@@ -707,7 +707,7 @@ components:
     Error:
       type: object
       description: 001 FR-028 ④. `message`는 그대로 화면에 보이는 사용자 안내 문구.
-      required: [code, message, retryable]
+      required: [code, message, retryable, requestId]
       properties:
         code:
           type: string
@@ -725,8 +725,11 @@ components:
             - RIVAL_LIMIT
             - RIVAL_SELF
             - UPSTREAM_UNAVAILABLE
+            - INTERNAL
         message: { type: string, example: "일시적으로 불러올 수 없습니다 · 다시 시도" }
         retryable: { type: boolean }
+        requestId: { type: string, description: "요청 ID. 응답 헤더 X-Request-Id와 같다 — 서버 로그와 대조하는 열쇠" }
+        timestamp: { type: string, format: date-time, description: "서버가 에러를 만든 시각(선택)" }
         details:
           type: object
           additionalProperties: true

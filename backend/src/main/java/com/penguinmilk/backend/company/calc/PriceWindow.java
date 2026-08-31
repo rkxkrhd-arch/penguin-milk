@@ -49,20 +49,22 @@ public final class PriceWindow {
 
     /** 기간 탭 — 001 계약 {@code ChartRange} enum({@code 1M/3M/6M/1Y})과 1:1. */
     public enum Range {
-        M1("1M", 21),
-        M3("3M", 62),
-        M6("6M", 124),
-        Y1("1Y", 250);
+        M1("1M", 21, 30),
+        M3("3M", 62, 91),
+        M6("6M", 124, 182),
+        Y1("1Y", 250, 365);
 
         /** 002 spec.md Assumptions — 미니 백필 3개월과 일치시킨다. 계약의 default와 같다. */
         public static final Range DEFAULT = M3;
 
         private final String code;
         private final int displayDays;
+        private final int calendarDays;
 
-        Range(String code, int displayDays) {
+        Range(String code, int displayDays, int calendarDays) {
             this.code = code;
             this.displayDays = displayDays;
+            this.calendarDays = calendarDays;
         }
 
         /** 계약의 query 값 그대로 — {@code 1M}·{@code 3M}·{@code 6M}·{@code 1Y}. */
@@ -73,6 +75,14 @@ public final class PriceWindow {
         /** 화면에 그릴 거래일 수(달력 기간의 거래일 근사). */
         public int displayDays() {
             return displayDays;
+        }
+
+        /**
+         * 같은 기간의 달력 일수. 시세가 없어 거래일로 구간을 정할 수 없을 때 쓴다 —
+         * 시세 결손이 관련 뉴스 목록까지 지우지 않게 하는 폴백(002 T032).
+         */
+        public int calendarDays() {
+            return calendarDays;
         }
 
         /**

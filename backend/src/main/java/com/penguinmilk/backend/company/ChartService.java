@@ -3,13 +3,8 @@ package com.penguinmilk.backend.company;
 import com.penguinmilk.backend.common.error.CustomError;
 import com.penguinmilk.backend.common.error.ErrorCode;
 import com.penguinmilk.backend.company.calc.PriceWindow;
-import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,24 +14,21 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>하는 일은 <b>조회와 매핑</b>뿐이다. 정렬·파생 값 계산·잘라내기는
  * {@link PriceWindow#build}가 한다 — 나눠두면 순서를 틀릴 수 있어서 하나로 묶었다.
  *
- * <p>표시 구간보다 {@link PriceWindow#LOOKBACK}거래일 더 읽는다. 그래야 MA60이 표시 첫 봉부터
- * 나온다({@code data-model.md §1}). {@code findRecent}가 내림차순이지만 {@code build}가 안에서
- * 세우므로 그대로 넘긴다.
+ * <p>일봉 로딩은 {@link CandleLoader}가 한다 — {@code /topics}도 같은 구간을 읽어야 하므로
+ * 조회 크기와 매핑을 한 곳에 둔다.
+ *
+ * <p>기간 파라미터 해석은 {@link ChartRangeParam}이 한다 — {@code /topics}도 같은 파라미터를
+ * 받으므로 판정을 한 곳에 둔다.
  */
 @Service
 public class ChartService {
 
-    /** 계약 {@code ChartRange} enum 그대로 — 문자열을 따로 적지 않는다. */
-    private static final Set<String> RANGE_CODES = Arrays.stream(PriceWindow.Range.values())
-            .map(PriceWindow.Range::code)
-            .collect(Collectors.toUnmodifiableSet());
-
     private final CompanyRepository companyRepository;
-    private final DailyPriceRepository dailyPriceRepository;
+    private final CandleLoader candleLoader;
 
-    public ChartService(CompanyRepository companyRepository, DailyPriceRepository dailyPriceRepository) {
+    public ChartService(CompanyRepository companyRepository, CandleLoader candleLoader) {
         this.companyRepository = companyRepository;
-        this.dailyPriceRepository = dailyPriceRepository;
+        this.candleLoader = candleLoader;
     }
 
     /**
@@ -61,35 +53,9 @@ public class ChartService {
                     Map.of("companyId", String.valueOf(companyId)));
         }
 
-        PriceWindow.Range range = parseRange(rangeCode);
+        PriceWindow.Range range = ChartRangeParam.parse(rangeCode);
 
-        List<DailyPrice> rows = dailyPriceRepository.findRecent(
-                companyId, PageRequest.of(0, PriceWindow.fetchSize(range)));
-
-        List<PriceWindow.Candle> candles = rows.stream()
-                .map(p -> new PriceWindow.Candle(p.getTradeDate(), p.getCloseLocal(), p.getVolume()))
-                .toList();
-
+        List<PriceWindow.Candle> candles = candleLoader.load(companyId, range);
         return new Chart(range.code(), PriceWindow.build(candles, range));
-    }
-
-    /**
-     * 계약 밖 기간 값은 400으로 돌려준다. {@code PriceWindow.Range}는 순수 함수라
-     * {@code CustomError}(HttpStatus 의존)를 던질 수 없으므로 여기서 판정한다.
-     *
-     * <p>{@code try/catch}를 쓰지 않는다 — 에러의 유일한 출구는 {@code GlobalExceptionHandler}이고
-     * "서비스·컨트롤러는 try/catch를 두지 않는다"(R-06). 001 {@code CompanyService.validate}와
-     * 같은 방식으로 허용 집합을 먼저 확인한다.
-     */
-    private static PriceWindow.Range parseRange(String rangeCode) {
-        if (rangeCode == null || rangeCode.isBlank()) {
-            return PriceWindow.Range.DEFAULT;
-        }
-        String normalized = rangeCode.trim().toUpperCase(Locale.ROOT);
-        if (!RANGE_CODES.contains(normalized)) {
-            throw new CustomError(ErrorCode.VALIDATION, "지원하지 않는 기간입니다",
-                    Map.of("range", "allowed: " + String.join(", ", new java.util.TreeSet<>(RANGE_CODES))));
-        }
-        return PriceWindow.Range.from(normalized);
     }
 }

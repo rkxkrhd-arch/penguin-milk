@@ -107,14 +107,14 @@
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T029 [P] [US2] `backend/src/test/java/com/penguinmilk/backend/company/calc/OverlapCaptionTest.java` — **SC-005 검증의 핵심.** 겹침 0건 → null, 여러 건 → 최근 1건, 같은 날 → `direct` 우선, 그래도 같으면 id 큰 것 (data-model.md §2-8)
-- [ ] T030 [P] [US2] `backend/src/test/java/com/penguinmilk/backend/company/CompanyTopicControllerTest.java` — 관련 = 직접 ∪ 업종 합집합, 최신순, 기간 밖 제외
+- [X] T029 [P] [US2] `backend/src/test/java/com/penguinmilk/backend/company/calc/OverlapCaptionTest.java` — **SC-005 검증의 핵심.** 겹침 0건 → null, 여러 건 → 최근 1건, 같은 날 → `direct` 우선, 그래도 같으면 id 큰 것 (data-model.md §2-8)
+- [X] T030 [P] [US2] `backend/src/test/java/com/penguinmilk/backend/company/CompanyTopicControllerTest.java` — 관련 = 직접 ∪ 업종 합집합, 최신순, 기간 밖 제외
 
 ### Implementation for User Story 2
 
-- [ ] T031 [US2] `backend/src/main/java/com/penguinmilk/backend/company/calc/OverlapCaption.java` — T007의 `spike`를 입력으로 받는다
-- [ ] T032 [US2] `backend/src/main/java/com/penguinmilk/backend/company/CompanyTopicService.java` — `topic_company`(직접) ∪ `topic.industry`(업종) 합집합 (FR-017, data-model.md §2-7). **핀·뉴스·캡션의 단일 원천**
-- [ ] T033 [US2] `backend/src/main/java/com/penguinmilk/backend/company/CompanyTopicController.java` — `GET /api/companies/{companyId}/topics`
+- [X] T031 [US2] `backend/src/main/java/com/penguinmilk/backend/company/calc/OverlapCaption.java` — T007의 `spike`를 입력으로 받는다
+- [X] T032 [US2] `backend/src/main/java/com/penguinmilk/backend/company/CompanyTopicService.java` — `topic_company`(직접) ∪ `topic.industry`(업종) 합집합 (FR-017, data-model.md §2-7). **핀·뉴스·캡션의 단일 원천.** 구간은 차트 표시 봉의 첫날~마지막날이고 시세가 없으면 달력으로 폴백한다. 조회는 `CompanyTopicRepository`(002 소유 신규, 네이티브 SQL — topic에 JPA 엔티티가 없다), 일봉은 `CandleLoader`(`/chart`와 공유). 겹침 2순위는 **`topic.impact`**이고 `topic_company` 멤버십이 아니다
+- [X] T033 [US2] `backend/src/main/java/com/penguinmilk/backend/company/CompanyTopicController.java` — `GET /api/companies/{companyId}/topics`. 기간 파라미터는 `ChartRangeParam`(`/chart`와 공유)
 - [ ] T034 [P] [US2] `frontend/src/components/stock/TopicPin.tsx` — 국가색 핀 + `pulse-ring` 애니메이션, 같은 날 여러 건이면 핀 1개 + 건수, 클릭 → 토픽 식별자 들고 이동 (FR-014)
 - [ ] T035 [P] [US2] `frontend/src/components/stock/RelatedNewsList.tsx` + `TopicRow.tsx` — 국가 배지·날짜·제목·방향·영향, 최신순, 모바일 2줄. 빈 상태 `이 기간에 이 종목과 관련된 뉴스가 없습니다` (FR-015)
 - [ ] T036 [US2] `frontend/src/components/stock/OverlapCaption.tsx` — `★ M/D 제목 · 거래량 N.N× · 주가 ±x.x%` 차트 하단 accent 한 줄 (FR-016)

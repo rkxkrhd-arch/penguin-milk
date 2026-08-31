@@ -10,14 +10,14 @@
 | --- | --- | --- | --- |
 | collector-stream | GDELT·RSS·KIS·수출입은행 | Kafka `ingest.news`·`ingest.price.us/kr`·`ingest.fx` | 오프셋 기록(FR-027), URL·시각 자연키는 하류에서 |
 | collector-batch | EDGAR·DART·매크로·캘린더·일봉 | `financial_fact`(insert) · `macro_daily`·`market_calendar`·`daily_price`(upsert) | 자연키 PK |
-| spark-stream | `ingest.price.*`·`ingest.fx` + `wallet`·`position`(읽기) | Redis `price:{mkt}:{code}`(60s) · `fx_rate`(insert, `as_of` PK) · **총 평가자산 재계산 → `ranking:live` ZSET**(산식 001 FR-026, 환율은 `fx:usdkrw:last` 읽기 전용 — 헌법 III, 008 담당 합의 2026-08-31) | `as_of`·최신값 덮어쓰기 |
+| 스트림 잡 stream-realtime (`jobs/`, spark-client → YARN 제출) | `ingest.price.*`·`ingest.fx` + `wallet`·`position`(읽기) | Redis `price:{mkt}:{code}`(60s) · `fx_rate`(insert, `as_of` PK) · **총 평가자산 재계산 → `ranking:live` ZSET**(산식 001 FR-026, 환율은 `fx:usdkrw:last` 읽기 전용 — 헌법 III, 008 담당 합의 2026-08-31) | `as_of`·최신값 덮어쓰기 |
 | Spark ETL (`jobs/`) | `ingest.news` 누적 + 필터 파일 | HDFS `raw/news` Parquet — 매체 필터·URL 정규화 병합(FR-003·005)·거래일 귀속(FR-004) | 파티션 overwrite + `_SUCCESS` |
 | Spark 재무 정규화 (`jobs/`) | `financial_fact` + 태그 사전 | `financial_snapshot`(upsert, 결손 NULL) — 뷰 `industry_metric_avg`는 자동 | `company_id` PK |
 | ai-batch ①~④ | `raw/news` + 사전 6종 + `macro_daily` | HDFS `emb`·`topics` Parquet → PostgreSQL `topic`·`topic_article`·`topic_company`·`keyword`·`keyword_alias`·`topic_keyword`·`keyword_related`·`keyword_daily` | `cluster_id` 기반 upsert(아래 §2) |
 | report-generate ⑤ | `topics` Parquet(라벨 있는 군집) + 프롬프트 | `topic.title`·`summary`·`prompt_version`·`generated_at` UPDATE | `title IS NOT NULL`이면 불변(FR-018) |
 | quality | 배치 산출물 전체 | Prometheus 메트릭(§4) — DB 쓰기 없음 | — |
 
-읽기 전용 소비: `keyword_blacklist`(FR-013, 사람이 쓴다) · `company`(사전 검증·매핑) · `wallet`·`position`(spark-stream 재계산 입력 — 007은 이 두 테이블에 쓰지 않는다).
+읽기 전용 소비: `keyword_blacklist`(FR-013, 사람이 쓴다) · `company`(사전 검증·매핑) · `wallet`·`position`(스트림 잡 재계산 입력 — 007은 이 두 테이블에 쓰지 않는다).
 
 ## 2. PostgreSQL 쓰기 규약 (001 스키마 위에서)
 

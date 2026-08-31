@@ -12,7 +12,7 @@
 
 ## Technical Context
 
-**Language/Version**: Pipeline **Python 3.12** (이 스펙의 전부. Backend Java 21 / Spring Boot 3.3.x·Frontend TS 5 / Next.js 15는 001·008이 고정 — 007은 backend 코드를 만들지 않는다. **총 평가자산 재계산은 007 spark-stream이 수행**(008 FR-008, 008 담당 합의 2026-08-31) — 산식은 001 FR-026, 환율은 FxGate가 유지하는 `fx:usdkrw:last` 읽기 전용)
+**Language/Version**: Pipeline **Python 3.12** (이 스펙의 전부. Backend Java 21 / Spring Boot 3.3.x·Frontend TS 5 / Next.js 15는 001·008이 고정 — 007은 backend 코드를 만들지 않는다. **총 평가자산 재계산은 007 스트림 잡(stream-realtime)이 수행**(008 FR-008, 008 담당 합의 2026-08-31) — 산식은 001 FR-026, 환율은 FxGate가 유지하는 `fx:usdkrw:last` 읽기 전용)
 
 **Primary Dependencies**: `sentence-transformers`(임베딩, R1) · scikit-learn ≥1.3(`HDBSCAN`, R2 — `hdbscan` 패키지 대신 내장) · `kiwipiepy`(한국어 형태소, R3) · `pyspark` 3.5.7(ETL·스트림, 008 이미지와 버전 일치) · `feedparser`(RSS) · `anthropic` SDK(**report-generate만**, 헌법 IV) · `pandas`·`pyarrow`(Parquet)
 
@@ -20,9 +20,9 @@
 
 **Messaging**: Kafka 3.9.2 KRaft — `ingest.news`·`ingest.price.us`·`ingest.price.kr`·`ingest.fx`(008 FR-006 채널 정의 그대로). 컨슈머는 처리 완료 후 수동 오프셋 커밋(FR-027)
 
-**Testing**: `pytest` — 사전·매핑·확신식·URL 정규화·cluster_id·자모 분해(001 계약 벡터)는 **순수 함수 단위 테스트**, 군집·키워드는 목 기사 90일치 픽스처로 파티션 단위 검증, 멱등·재개는 quickstart 시나리오. **돈 경로 — 총 평가자산 재계산이 007 spark-stream에 있으므로**(008 담당 합의 2026-08-31) 산식 테스트(001 FR-026 대조·NF-01 동일 환율)는 007이 선행 작성(T061), 해당 MR은 리뷰어 2명(헌법 IX·워크플로)
+**Testing**: `pytest` — 사전·매핑·확신식·URL 정규화·cluster_id·자모 분해(001 계약 벡터)는 **순수 함수 단위 테스트**, 군집·키워드는 목 기사 90일치 픽스처로 파티션 단위 검증, 멱등·재개는 quickstart 시나리오. **돈 경로 — 총 평가자산 재계산이 007 스트림 잡(stream-realtime)에 있으므로**(008 담당 합의 2026-08-31) 산식 테스트(001 FR-026 대조·NF-01 동일 환율)는 007이 선행 작성(T061), 해당 MR은 리뷰어 2명(헌법 IX·워크플로)
 
-**Target Platform**: Docker Compose `data` 프로파일(kafka·hdfs·yarn·spark·ai-batch·report-generate·수집기·스케줄러, 008 FR-001) — Windows 16GB 노트북 / 서버 A·B. `ai-batch` 메모리 상한 2~4G
+**Target Platform**: Docker Compose `data` 프로파일(kafka·spark-client·ai-batch·report-generate·수집기·컨슈머·스케줄러, 008 FR-001) — **HDFS+YARN은 컨테이너가 아니라 `pm`·`pma` 네이티브 상시 설치, Spark 잡은 `spark-client`가 `spark-submit --master yarn`으로 제출**(008 Clarifications 2026-08-31, 008 R7 — 舊 spark-master/worker/stream 3종 폐기). Windows 16GB 노트북 / 서버 A·B. `ai-batch` 메모리 상한 2~4G
 
 **Project Type**: web application의 파이프라인 파트 — `ai/`(Python 컨테이너 소스) + `jobs/`(Spark 잡, compose `./jobs` 마운트 그대로)
 
@@ -40,13 +40,13 @@
 | --- | --- | --- |
 | **I 스펙이 진실** | **예** | FR-001~031만 구현, 새 FR 없음. plan 전에 clarify 결정을 `arch/ai-pipeline.md`에 동기화(sha 15600ae)해 스펙↔arch 불일치 해소. R6이 발견한 arch §5-4 custom_id 어긋남은 후속 docs 반영 목록에 기록 |
 | II 정보 위계 | N/A | 007은 화면을 만들지 않는다. 업종 평균 뷰(FR-022)가 002의 II 준수를 데이터로 지지 |
-| **III 환율 단일 통과** | **예** | 수집기·ai-batch·report-generate 어디에도 USD→KRW 환산 코드 없음 — 007은 환율을 수집·적재만(`fx_rate` insert), 캐시·stale 판정은 001 FxGate. **총 평가자산 재계산은 007 spark-stream이 수행**(008 FR-008, 008 담당 합의 2026-08-31): 환산에 쓰는 rate는 자체 조회·계산·캐시 없이 FxGate가 유지하는 `fx:usdkrw:last`(TTL 없음)를 **읽기만** 한다 — rate의 단일 원천 유지, NF-01(랭킹 = 지갑 동일 환율)이 증명(T061). ※ "게이트의 캐시 값을 읽는 것은 별도 조회가 아니다"라는 해석은 MR 리뷰에서 재확인 대상 |
+| **III 환율 단일 통과** | **예** | 수집기·ai-batch·report-generate 어디에도 USD→KRW 환산 코드 없음 — 007은 환율을 수집·적재만(`fx_rate` insert), 캐시·stale 판정은 001 FxGate. **총 평가자산 재계산은 007 스트림 잡(stream-realtime)이 수행**(008 FR-008, 008 담당 합의 2026-08-31): 환산에 쓰는 rate는 자체 조회·계산·캐시 없이 FxGate가 유지하는 `fx:usdkrw:last`(TTL 없음)를 **읽기만** 한다 — rate의 단일 원천 유지, NF-01(랭킹 = 지갑 동일 환율)이 증명(T061). ※ "게이트의 캐시 값을 읽는 것은 별도 조회가 아니다"라는 해석은 MR 리뷰에서 재확인 대상 |
 | **IV LLM 격리** | **예** | 키워드·군집·매핑 전부 Python 규칙(R1~R4, R11). LLM은 report-generate의 Batches 호출 하나(FR-015), `ANTHROPIC_API_KEY`는 그 컨테이너에만(008 FR-011이 기동검사). 서빙 경로 호출 0(SC-009). 키워드 한국어화도 정규화 사전으로(FR-011 — LLM 번역 기각) |
 | **V 단순성** | **예** | 새 테이블·새 Kafka 채널·새 인프라 0 — 001 스키마·008 채널 5개 그대로. ES 없음(검색은 006/PG). 3순위 폴백 미채택 유지(§4-6). BERTopic 등 대형 프레임워크 기각(R11), sklearn 내장으로 의존성 -1(R2) |
 | **VI 2차 확장 대비** | **예** | 백필 재개 패턴을 1차부터(FR-025·031, R12) · `financial_fact`에 회계기간·공시일 보존(2차 as-of) · 2σ 확신식이 롤링 as-of(R4) · 산출물 Parquet 보존·재계산 없음 |
 | VII 인증·개인정보 | **예** | 수집 데이터에 개인 식별 정보 없음. RSS 기자명은 파싱만 하고 저장하지 않는다(`topic_article`에 컬럼 없음 — 001 스키마가 강제) |
 | **VIII 용어** | **예** | Kafka 채널은 항상 `ingest.news` 꼴로 풀어쓴다. 도메인 `토픽` = `topic` 테이블 |
-| **IX 테스트** | **예** | 매핑·확신식·멱등 등 규칙 로직은 테스트 선행(pytest). 총 평가자산 재계산(spark-stream)은 T061 테스트 선행 + NF-01 게이트 대상·MR 리뷰어 2명. UI 없음 — quickstart는 배치 검증 시나리오 |
+| **IX 테스트** | **예** | 매핑·확신식·멱등 등 규칙 로직은 테스트 선행(pytest). 총 평가자산 재계산(스트림 잡 stream-realtime)은 T061 테스트 선행 + NF-01 게이트 대상·MR 리뷰어 2명. UI 없음 — quickstart는 배치 검증 시나리오 |
 | 추가 제약 — 확정 상수 | 예 | 시드·TTL 등 무관. 파이프라인 튜닝 값(0.3·0.4·5·70%·20건·k=2·N=20)은 스펙·arch가 정의, 코드에서는 설정 파일 1곳 |
 | 추가 제약 — core 프로파일 | 예 | 007 전체가 `data` 프로파일. backend는 007 미기동 시에도 정상(스펙 "서비스 이용자는 결과만 본다") |
 
@@ -95,7 +95,7 @@ ai/                              # Python 컨테이너 소스 (008 구조 그대
 jobs/                            # Spark 잡 (compose ./jobs 마운트) — ETL·재무 정규화·스트림
 ```
 
-**Structure Decision**: 008이 정의한 컨테이너·볼륨 경계를 그대로 코드 트리에 대응시킨다 — `ai/`는 자체 빌드 Python 컨테이너 4종(collector 2·ai-batch·report-generate)의 단일 소스 루트(공용 유틸·사전·테스트 공유), `jobs/`는 spark-master가 마운트하는 경로 그대로. 새 디렉터리 발명 없음. `anthropic` 의존성은 `report/`의 컨테이너 이미지에만 설치된다(requirements 분리) — 헌법 IV를 빌드 단계에서 강제.
+**Structure Decision**: 008이 정의한 컨테이너·볼륨 경계를 그대로 코드 트리에 대응시킨다 — `ai/`는 자체 빌드 Python 컨테이너 4종(collector 2·ai-batch·report-generate)의 단일 소스 루트(공용 유틸·사전·테스트 공유), `jobs/`는 spark-client가 마운트하는 경로 그대로(`spark-submit --master yarn` 제출, 008 R7). 새 디렉터리 발명 없음. `anthropic` 의존성은 `report/`의 컨테이너 이미지에만 설치된다(requirements 분리) — 헌법 IV를 빌드 단계에서 강제.
 
 ## Complexity Tracking
 

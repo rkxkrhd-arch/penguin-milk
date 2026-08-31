@@ -1,6 +1,6 @@
 # Quickstart: 007-pipeline 검증 시나리오
 
-**전제**: Docker Compose `data` 프로파일 기동(`docker compose --profile data up -d`, 008 quickstart), 001 `schema.sql` 적용(Flyway V1), 사전 6종·필터 파일 존재(형식은 [contracts/dictionaries.md](contracts/dictionaries.md) — 검증 배치가 거절하면 시작 안 됨), 목 데이터 `seed/`(90일 × 5개국 × 200~600건 목 기사 · 목 시세 · 목 공시).
+**전제**: Docker Compose `data` 프로파일 기동(`docker compose --profile data up -d`, 008 quickstart) + **HDFS·YARN은 `pm`·`pma` 네이티브 상시 기동**(008 Clarifications 2026-08-31 — 컨테이너 아님), 001 `schema.sql` 적용(Flyway V1), 사전 6종·필터 파일 존재(형식은 [contracts/dictionaries.md](contracts/dictionaries.md) — 검증 배치가 거절하면 시작 안 됨), 목 데이터 `seed/`(90일 × 5개국 × 200~600건 목 기사 · 목 시세 · 목 공시).
 
 자동 테스트: `cd ai && pytest` — 순수 함수(URL 정규화·cluster_id·확신식·오염 제외·자모 벡터·사전 검증)는 인프라 없이 돈다.
 
@@ -8,7 +8,7 @@
 
 ```bash
 # 하루치 목 기사로 전체 체인 실행 (ETL → ai-batch → report-generate 순차, 008 스케줄러가 하는 것을 수동으로)
-docker compose exec spark-master spark-submit /jobs/etl_news.py --date 2026-08-28
+docker compose exec spark-client spark-submit --master yarn /jobs/etl_news.py --date 2026-08-28
 docker compose exec ai-batch python -m batch.run --date 2026-08-28
 docker compose exec report-generate python -m report.run --date 2026-08-28   # 목 LLM 모드 지원
 ```
@@ -31,14 +31,14 @@ docker compose exec collector-stream python -m collector.mock_price --code NVDA 
 ```
 
 - 30초 안에 Redis `price:us:NVDA` 갱신 + NVDA 보유 목 유저의 `ranking:live` 점수 변동(SC-006).
-- 목 환율 주입 → `fx_rate`에 새 행, 1시간(캐시 만료) 안에 전체 재계산 → `ranking:live` 전체 갱신 — **재계산은 007 spark-stream(T040)이 수행**, rate는 FxGate의 `fx:usdkrw:last` 읽기(헌법 III). 랭킹 점수와 지갑 총 평가자산이 같은 환율인지 대조(NF-01, T061).
+- 목 환율 주입 → `fx_rate`에 새 행, 1시간(캐시 만료) 안에 전체 재계산 → `ranking:live` 전체 갱신 — **재계산은 007 스트림 잡 stream-realtime(T040)이 수행**, rate는 FxGate의 `fx:usdkrw:last` 읽기(헌법 III). 랭킹 점수와 지갑 총 평가자산이 같은 환율인지 대조(NF-01, T061).
 - 수집기 강제 중단 → 재시작 → 오프셋부터 재개, 중복 반영 0(FR-027).
 
 ## US3 — 재무 지표 7종 (P2)
 
 ```bash
 docker compose exec collector-batch python -m collector.batch_daily --only financial --mock
-docker compose exec spark-master spark-submit /jobs/financial_normalize.py
+docker compose exec spark-client spark-submit --master yarn /jobs/financial_normalize.py
 ```
 
 - `financial_snapshot` 48행, 태그 매핑 불가 지표는 **NULL**(0인 행 0건 — SC-010: `WHERE per=0 OR pbr=0 ...` 결과 0).

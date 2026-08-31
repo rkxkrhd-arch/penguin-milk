@@ -16,11 +16,11 @@
 
 > Spring Security OAuth2(구글 로그인)는 001-foundation이 실제로 의존성에 추가하고 구현한다 — 008은 인증 구현을 만들지 않으므로(Constitution Check VII 참고) 여기서는 나열하지 않는다(analyze finding C9, 2026-08-28 정정).
 
-**Storage**: PostgreSQL 16(`pg_trgm` 확장), Redis 7(AOF 활성·`noeviction`), HDFS(raw 적재·Parquet)
+**Storage**: PostgreSQL 16(`pg_trgm` 확장), Redis 7(AOF 활성·`noeviction`), HDFS(raw 적재·Parquet — `pm`+`pma` 네이티브 2노드, 컨테이너 아님. `research.md` R3)
 
 **Testing**: Backend 단위+통합 — 실제 PostgreSQL·Redis 컨테이너 대상(Testcontainers, `research.md` R2). Frontend 컴포넌트 테스트는 최소. 돈 경로(주문 체결·지갑·환율 환산·랭킹·손익 분해)를 바꾸는 MR은 그 경로의 테스트를 구현보다 먼저 포함해야 머지 가능(헌법 IX). NF-01 환율 일관성 테스트 실패는 CI가 머지를 막는다.
 
-**Target Platform**: Docker Compose(`core`/`data`/`full` 프로파일), Nginx Blue-Green, Jenkins CI/CD(2026-08-28 전환 — `runbook/ci-cd-status.md`), 개발 16GB 노트북 / 서버 A(스테이징)·서버 B(발표, EC2 ~08-31 도착 예정)
+**Target Platform**: Docker Compose(`core`/`data`/`full` 프로파일), Nginx Blue-Green, Jenkins CI/CD(2026-08-28 전환 — `runbook/ci-cd-status.md`), 개발 16GB 노트북 / `pm`(서버 A·스테이징)·`pma`(서버 B·발표, EC2 2026-08-31 도착) — 서버 실명 확정, HDFS+YARN은 `pm`+`pma` 네이티브 2노드(`adr/0001-server-topology.md`)
 
 **Project Type**: web application — `backend/`·`frontend/`·인프라 실행 자원(`infra/`·`deploy/`·`nginx/`). 이 스펙 자체가 그 실행 플랫폼이라 "애플리케이션 로직"은 없다(Out of Scope).
 
@@ -28,7 +28,7 @@
 
 **Constraints**: 기준 통화 KRW · 환율 환산은 `getUsdKrwRate()` 단일 게이트만 통과(헌법 III) · LLM은 `report-generate`에만, 서빙 경로 호출 금지(헌법 IV) · Elasticsearch·MSA 금지(헌법 V) · `core` 프로파일만으로 프론트/백엔드 기동·개발, core 밖 서비스 기동 의존 금지 · 이미지 패치 버전 고정, `latest` 금지(FR-003) · CI/CD 도구 = Jenkins(Clarifications 2026-08-28)
 
-**Scale/Scope**: 유저 수백 명 · 종목 48개 · 토픽 일 30건 + 백필 2,700건 · 시세 약 2만 행 · 서비스(컨테이너) 22종 + 프로파일 3종 · Kafka 채널 5개 · Redis 키 10종 · PostgreSQL 핵심 인덱스 12개
+**Scale/Scope**: 유저 수백 명 · 종목 48개 · 토픽 일 30건 + 백필 2,700건 · 시세 약 2만 행 · 서비스(컨테이너) 16종(Spark는 `spark-client` 단일 컨테이너로 YARN 제출, research.md R7) + 네이티브 HDFS+YARN 2노드(`pm`+`pma`) + 프로파일 3종 · Kafka 채널 5개 · Redis 키 10종 · PostgreSQL 핵심 인덱스 12개
 
 ## Constitution Check
 
@@ -80,7 +80,7 @@ frontend/                 # Next.js + React + Tailwind CSS (마이그레이션 �
 ├── src/
 └── Dockerfile
 
-infra/                    # data/full 프로파일 인프라 정의 — Kafka·HDFS+YARN·Spark·Prometheus/Grafana compose 조각, Jenkinsfile 보조 스크립트 (현재 골격만)
+infra/                    # data/full 프로파일 인프라 정의 — Kafka·Spark·Prometheus/Grafana compose 조각, Jenkinsfile 보조 스크립트 (현재 골격만). HDFS+YARN은 여기 없음 — pm·pma 네이티브 설치(2026-08-31)
 ai/                        # ai-batch·report-generate Python 컨테이너 소스 (현재 골격만)
 deploy/                   # switch-blue-green.sh 등 배포 스크립트 (Jenkins가 호출, CI 도구 무관하게 재사용)
 nginx/conf.d/              # Blue-Green 진입점 설정

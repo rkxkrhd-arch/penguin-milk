@@ -14,17 +14,20 @@ Phase 0. Technical Context의 항목 대부분은 헌법·`arch/infra.md`·`runb
 - **Rationale**: 헌법 IX가 "돈 경로 테스트는 구현보다 먼저" + 실제 목표는 "실제 PostgreSQL·Redis 컨테이너" — Testcontainers는 JVM 테스트 안에서 컨테이너 생명주기를 관리해 Jenkins 파이프라인에 별도 compose 기동 스텝을 추가하지 않아도 된다.
 - **Alternatives considered**: `docker compose --profile core up`을 테스트 전 별도 스텝으로 띄우고 고정 포트로 접속 — 파이프라인 스텝이 늘고 포트 충돌·정리(teardown) 책임이 CI 스크립트로 넘어간다. Testcontainers는 JUnit 생명주기에 정리를 맡길 수 있어 더 단순하다(헌법 V — 단순성).
 
-## R3. HDFS + YARN Docker 이미지
+## R3. HDFS + YARN 설치 방식 — 네이티브 vs 컨테이너 (2026-08-31 재결정)
 
-- **Decision**: `apache/hadoop:3.4.3`(단일 배포 이미지에서 namenode/datanode/resourcemanager/nodemanager 역할을 커맨드로 분기). 2026-08-28 기준 Docker Hub 최신 패치 버전으로 고정(analyze 후속 조치, C3).
-- **Rationale**: `arch/infra.md §1`이 "Hadoop 3.x"까지만 지정하고 배포사는 남겨뒀다. Apache 공식 이미지가 유지보수·CVE 대응 측면에서 서드파티 배포판보다 안전하고, 이미 같은 방식으로 고정한 `postgres`·`redis`·`nginx`(공식 이미지 + 패치 버전 고정)와 정책이 일관된다.
-- **Alternatives considered**: `bde2020/hadoop` 시리즈 — 커뮤니티에서 널리 쓰이고 문서가 많지만 유지보수 주기가 불규칙하다. Bitnami Hadoop — 라이선스·이미지 크기가 이 프로젝트 규모에 과하다.
+- **Decision**: **네이티브 설치**(Apache "Cluster Setup" 가이드), 컨테이너 아님. `pm`(서버 A) = NameNode + ResourceManager + DataNode1/NodeManager1(마스터+로컬 워커), `pma`(서버 B) = DataNode2 + NodeManager2(두 번째 워커, YARN 자원 캡).
+- **이전 결정 폐기**: 2026-08-28에는 `apache/hadoop:3.4.3` 컨테이너로 `docker-compose.yml` 안에서 4개 서비스(namenode/datanode/resourcemanager/nodemanager)를 띄우기로 했었다. EC2 2대가 실제로 도착(2026-08-31)한 뒤 "두 서버에 걸친 진짜 분산 클러스터"를 원하는 것으로 방향이 바뀌면서 이 결정은 무효가 됐다.
+- **Rationale**: Docker Compose는 기본적으로 한 호스트 전제라 두 EC2에 걸친 분산을 컨테이너로 하려면 `network_mode: host`나 Docker Swarm 같은 별도 멀티호스트 네트워킹이 필요하다. 처음 해보는 Hadoop 멀티노드 설정에 컨테이너 멀티호스트 네트워킹까지 동시에 얹는 리스크를 피하고자 네이티브를 택했다 — Hadoop 멀티노드는 원래 네이티브가 표준 경로라 공식 문서 그대로 따라갈 수 있다.
+- **트레이드오프**: 실질 이득(복제·용량)은 데이터량이 작아 거의 없다. 목적은 "필요해서"가 아니라 물리적으로 분리된 두 서버가 네트워크로 통신하는 분산 처리 구조를 실제로 다뤄보고 문서화하는 것. `pma`는 YARN 자원 캡으로 Blue-Green 데모 안정성을 지킨다. 상세는 `adr/0001-server-topology.md`.
+- **Alternatives considered**: 컨테이너 + `network_mode: host` — 컨테이너의 이점(이미지 버전 고정)은 유지하면서 분산도 가능한 절충안이었으나, 로컬 개발용 `docker-compose.yml`과 서버용 설정을 분리해야 하는 추가 복잡도 대비 이득이 크지 않다고 판단해 보류. Docker Swarm — 오버레이 네트워크로 정석대로 되지만 이거 하나 때문에 Swarm 개념을 새로 들여오는 게 배보다 배꼽이 크다. 컨테이너 1대(기존 R3, 2026-08-28) — 분산 자체가 없어져 이번 목표(2노드 분산 경험)를 못 채운다.
 
-## R4. Jenkins 에이전트 실행 위치 (임시)
+## R4. Jenkins 에이전트 실행 위치
 
-- **Decision**: 서버 A/B 도착(EC2, ~08-31) 전까지는 인프라 담당 PC를 Jenkins 에이전트(Docker executor)로 임시 등록한다. 기존 GitLab Runner를 그 자리에서 대체.
-- **Rationale**: GitLab CI 때도 동일한 임시 구성으로 `core:boot-check`까지 검증을 마쳤다(`runbook/ci-cd-status.md`). 서버가 아직 없으니 선택지가 없다 — EC2 도착 후 에이전트를 서버 A로 이전하는 것으로 후속 처리.
-- **Alternatives considered**: 없음 — 서버 미도착 상태에서의 유일한 실행 가능 옵션.
+- **Decision**: Jenkins 컨트롤러는 **`pm`(서버 A)에서 실행**한다(EC2 도착 즉시 확정, 2026-08-31). 컨트롤러 내장 노드(`built-in`)를 그대로 실행 노드로 쓴다 — 별도 에이전트 노드 추가 안 함.
+- **Rationale**: GitLab CI 때 인프라 담당 PC에 임시로 Docker 컨테이너로 Jenkins를 띄워 Docker 소켓 마운트 + `docker`/`docker compose` CLI 설치까지 검증한 구성(`runbook/ci-cd-status.md`, 2026-08-29)을 그대로 `pm`으로 옮긴다 — 로컬 PC 의존을 없애는 게 원래 목적이었던 이전이라, EC2가 왔으니 그대로 실행한다.
+- **진행 상태**: `pm`으로의 실제 이전 작업은 진행 중 — 완료 여부는 tasks.md T008·T009 참고(문서 갱신 시점에 완료 단정하지 않음).
+- **Alternatives considered**: 별도 에이전트 노드 추가 — 지금 규모(파이프라인 1개, 담당자 1인)에는 과하다. 컨트롤러가 직접 도는 것으로 충분.
 
 ## R5. Kafka · Spark 이미지 정확한 패치 버전 (analyze 후속 조치, C3)
 
@@ -38,6 +41,14 @@ Phase 0. Technical Context의 항목 대부분은 헌법·`arch/infra.md`·`runb
 - **Rationale**: `specs/001-foundation/schema.sql`에 FR-009가 요구하는 인덱스 12개(`pg_trgm` 포함)가 이미 전부 구현돼 있었지만, 이를 실제 컨테이너의 PostgreSQL에 적용하는 메커니즘이 008에 없었다(analyze finding C2). Flyway는 버전드 마이그레이션이라 FR-015(DB 마이그레이션 앞뒤 호환, 컬럼 삭제 2단계)와 자연스럽게 맞물리고, `backend-blue`/`backend-green` 중 먼저 뜨는 쪽이 마이그레이션을 실행하는 표준 패턴을 그대로 쓸 수 있다.
 - **Alternatives considered**: `postgres` 컨테이너의 `docker-entrypoint-initdb.d`에 `schema.sql`을 볼륨 마운트 — 별도 의존성 없이 바로 되지만, 컨테이너 최초 생성 시 1회만 실행돼 이후 스키마 변경(FR-015가 예정하는 컬럼 삭제 2단계 배포 등)을 반영할 수 없다. Liquibase — Flyway와 기능상 대동소이하나 XML/YAML 위주라 SQL 그대로 재사용하려는 이번 케이스엔 Flyway가 더 직접적이다.
 
+## R7. Spark 실행 모드 — YARN vs Standalone (2026-08-31)
+
+- **Decision**: **YARN 모드**(`spark-submit --master yarn`). `spark-master`·`spark-worker`·`spark-stream` 3개 컨테이너를 **`spark-client` 1개**로 대체 — Spark 클라이언트 라이브러리 + `pm`의 Hadoop 설정(`core-site.xml`·`hdfs-site.xml`·`yarn-site.xml`)을 마운트한 가벼운 컨테이너 하나만 두고, 실제 연산 자원은 네이티브 YARN(`pm`+`pma`)이 배정한다.
+- **왜 재검토했나**: 기존 설계(`spark-master`/`spark-worker`)는 Spark Standalone 모드 — Spark가 자기 자신의 클러스터 매니저를 쓴다는 뜻이다. 그런데 R3에서 `pm`+`pma`에 네이티브 YARN을 따로 만든 이유가 "Spark 작업을 두 서버에 분산 실행"이었다 — Standalone으로 두면 Spark가 YARN의 존재 자체를 모르니, 방금 만든 YARN 클러스터(특히 `pma` 워커)가 한 번도 안 쓰이는 모순이 생긴다.
+- **Rationale**: YARN 모드는 Spark 애플리케이션(드라이버)이 `pm`의 ResourceManager에 작업을 제출하면, ResourceManager가 `pm`·`pma` NodeManager 양쪽에 실행기(executor)를 배정한다 — R3에서 의도한 "두 서버가 실제로 나눠 계산"이 이 경로로만 실현된다. 부수 효과로 컨테이너 자원 예산도 줄었다(`spark-master` 512M + `spark-worker` 2G×1~2 + `spark-stream` 1G → `spark-client` 1G, 실제 연산 자원은 YARN 쪽에서 이미 배정하므로 컨테이너 쪽엔 거의 필요 없음).
+- **체크포인트 위치도 변경**: `spark-stream`(Structured Streaming)의 체크포인트를 기존엔 Docker 볼륨(`streamckpt`)에 뒀는데, 이제 실제 HDFS가 있으니 **HDFS 경로**(`hdfs://172.26.6.120:8020/checkpoints/stream`)에 두는 게 더 자연스럽다 — 컨테이너 재생성과 무관하게 살아남고, Spark Structured Streaming의 정석적인 체크포인트 저장 위치이기도 하다.
+- **Alternatives considered**: Standalone 유지 — 네이티브 YARN을 만든 이유 자체가 없어짐(R3와 정면 모순). Standalone + YARN 둘 다 유지 — 관리 부담만 늘고 실제로 쓸 이유가 없다(단순성, 헌법 V).
+
 ## 해결됨 (참고용 — 상세는 spec.md·tasks.md)
 
 **Clarifications 2026-08-28** (spec.md):
@@ -45,9 +56,15 @@ Phase 0. Technical Context의 항목 대부분은 헌법·`arch/infra.md`·`runb
 - CI 실행 환경 GitLab CI → Jenkins
 - 랭킹 ZSET 갱신 주기 5초 마이크로배치
 
-**Analyze 후속 조치 2026-08-28** (tasks.md):
-- C1: 태스크 상호 참조 오류(구 T028→T033 오기) 수정
-- C2: PostgreSQL 스키마 적용 메커니즘 = Flyway (R6)
-- C3: Kafka·Hadoop·Spark 이미지 정확한 패치 버전 고정 (R3, R5)
+**Analyze 후속 조치 2026-08-28** (tasks.md, 이후 2026-08-31 재번호됨 — 옛 T번호는 무시):
+- C1: 태스크 상호 참조 오류 수정
+- C2: PostgreSQL 스키마 적용 메커니즘 = Flyway (R6) — 이후 001-foundation 팀원이 실제 구현
+- C3: Kafka·Spark 이미지 정확한 패치 버전 고정 (R5). Hadoop 이미지 결정(옛 R3)은 2026-08-31 네이티브 결정으로 대체됨
 - C4: data/full 프로파일 신규 서비스에 `arch/infra.md §2` 메모리 가이드 반영
 - C5·C6·C7: 007/001/006 애플리케이션 코드 경계로 남겨두고 008 tasks.md에는 스코프 노트만 남김(신규 태스크 추가 안 함)
+
+**서버 토폴로지 확정 2026-08-31** (spec.md·plan.md·data-model.md·research.md·tasks.md·contracts/):
+- 서버 실명 확정: 서버 A = `pm`, 서버 B = `pma`(Jenkins는 `pm`)
+- HDFS+YARN: 컨테이너(옛 R3) 폐기 → **네이티브 2노드 분산**(`pm`+`pma`, `pma`는 YARN 자원 캡) 확정 — 근거는 `adr/0001-server-topology.md`
+- 네이티브 클러스터 실제 구축·검증 완료(T018~T021) — 상세 절차는 Cushion `runbook/hadoop-native-cluster-setup.md`
+- Spark 실행 모드: Standalone(`spark-master`/`spark-worker`) 폐기 → **YARN 모드**(`spark-client` 1개) 확정(R7) — 안 그러면 네이티브 YARN이 안 쓰임

@@ -73,19 +73,19 @@
 
 ### Tests for User Story 1 ⚠️ 먼저 쓰고 실패시킨다
 
-- [ ] T013 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/calc/MovingAverageTest.java` — 자기 포함 20/60, 선행 부족 시 null (data-model.md §2-1)
-- [ ] T014 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/calc/Week52PositionTest.java` — 종가 기준 max/min, 자료 없으면 null
-- [ ] T015 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/ChartControllerTest.java` — Testcontainers 통합. `3M` 요청 시 표시 구간이 **최근 62봉**인지(가장 오래된 구간이 아니라), 거래량 기준선이 표시 전 구간에 있는지, 상장 60일 미만이면 ma60이 전 구간 null인지. ⚠️ **"첫 봉부터 ma60"은 seed로 검증할 수 없다** — seed가 90거래일뿐이라 3M(122 요청)에서 앞 31봉의 ma60이 비는 것이 정상이다. 122봉 이상 있는 종목에서만 성립하므로 007 이후로 미룬다
-- [ ] T016 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/CompanyDetailControllerTest.java` — 미국은 `fx` 있고 국내는 null, `delayedMinutes` 15/0
+- [X] T013 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/calc/MovingAverageTest.java` — 자기 포함 20/60, 선행 부족 시 null (data-model.md §2-1)
+- [X] T014 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/calc/Week52PositionTest.java` — 종가 기준 max/min, 자료 없으면 null
+- [X] T015 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/ChartControllerTest.java` — Testcontainers 통합. `3M` 요청 시 표시 구간이 **최근 62봉**인지(가장 오래된 구간이 아니라), 거래량 기준선이 표시 전 구간에 있는지, 상장 60일 미만이면 ma60이 전 구간 null인지. ⚠️ **"첫 봉부터 ma60"은 seed로 검증할 수 없다** — seed가 90거래일뿐이라 3M(122 요청)에서 앞 31봉의 ma60이 비는 것이 정상이다. 122봉 이상 있는 종목에서만 성립하므로 007 이후로 미룬다
+- [X] T016 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/CompanyDetailControllerTest.java` — 미국은 `fx` 있고 국내는 null, `delayedMinutes` 15/0
 
 ### Implementation for User Story 1
 
-- [ ] T017 [P] [US1] `backend/src/main/java/com/penguinmilk/backend/company/calc/MovingAverage.java`
-- [ ] T018 [P] [US1] `backend/src/main/java/com/penguinmilk/backend/company/calc/Week52Position.java`
-- [ ] T019 [US1] `backend/src/main/java/com/penguinmilk/backend/company/ChartService.java` — `DailyPriceRepository.findRecent(id, PriceWindow.fetchSize(range))` → `DailyPrice`를 `PriceWindow.Candle`로 매핑 → `PriceWindow.build`. **순서·정렬은 build가 책임진다**(T005). 여기서 할 일은 조회와 매핑, 그리고 T017 이동평균을 `Bar`에 붙이는 것 (FR-009~011)
-- [ ] T020 [US1] `backend/src/main/java/com/penguinmilk/backend/company/ChartController.java` — `GET /api/companies/{companyId}/chart`
-- [ ] T021 [US1] `backend/src/main/java/com/penguinmilk/backend/company/CompanyDetailService.java` — `priceKrw`는 **001 `FxGate.getUsdKrwRate()` 하나만** 호출 (헌법 III). T018로 `week52`
-- [ ] T022 [US1] `backend/src/main/java/com/penguinmilk/backend/company/CompanyQueryController.java` — `GET /api/companies/{companyId}`
+- [X] T017 [P] [US1] `backend/src/main/java/com/penguinmilk/backend/company/calc/MovingAverage.java`
+- [X] T018 [P] [US1] `backend/src/main/java/com/penguinmilk/backend/company/calc/Week52Position.java`
+- [X] T019 [US1] `backend/src/main/java/com/penguinmilk/backend/company/ChartService.java` — `DailyPriceRepository.findRecent(id, PriceWindow.fetchSize(range))` → `DailyPrice`를 `PriceWindow.Candle`로 매핑 → `PriceWindow.build`. **순서·정렬은 build가 책임진다**(T005). 여기서 할 일은 조회와 매핑, 그리고 T017 이동평균을 `Bar`에 붙이는 것 (FR-009~011)
+- [X] T020 [US1] `backend/src/main/java/com/penguinmilk/backend/company/ChartController.java` — `GET /api/companies/{companyId}/chart`
+- [X] T021 [US1] `backend/src/main/java/com/penguinmilk/backend/company/CompanyDetailService.java` — `priceKrw`는 **001 `FxGate.getUsdKrwRate()` 하나만** 호출 (헌법 III). T018로 `week52`
+- [X] T022 [US1] `backend/src/main/java/com/penguinmilk/backend/company/CompanyDetailController.java` — `GET /api/companies/{companyId}`. **`CompanyQueryController`가 아니다** — `GET /api/companies`(목록)는 001 `CompanyController`가 갖고 있고 T043이 그쪽을 확장한다
 - [ ] T023 [P] [US1] `frontend/src/components/stock/PriceHeader.tsx` — 원화 최대 크기, 달러 위에 작게, **등락률 `%`만**(FR-008), `DualCurrency`·`DelayBadge`·`Week52` 포함
 - [ ] T024 [P] [US1] `frontend/src/components/stock/RangeTabs.tsx` — `1M/3M/6M/1Y`, 기본 `3M`
 - [ ] T025 [US1] `frontend/src/components/stock/PriceChart.tsx` — **커스텀 SVG**(research.md R-01). 가격 라인(상승 emerald·하락 pink) + MA20 실선 + MA60 dash. `ma`가 null인 구간은 **선을 끊지 않고 그리지 않는다**
@@ -142,7 +142,7 @@
 
 - [ ] T041 [P] [US3] `backend/src/main/java/com/penguinmilk/backend/company/calc/IndustryChangeAverage.java`
 - [ ] T042 [US3] `backend/src/main/java/com/penguinmilk/backend/company/ScreenerService.java` — 정렬 4종 + `badge` + `newsCount`(최근 30일) + `volumeRatio`(T007) + `priceKrw`(FxGate)
-- [ ] T043 [US3] `backend/src/main/java/com/penguinmilk/backend/company/CompanyQueryController.java`에 `GET /api/companies` 확장 — **`-9` T036의 최소 구현 위에** 얹는다(티켓 명시)
+- [ ] T043 [US3] `backend/src/main/java/com/penguinmilk/backend/company/CompanyController.java`(001 소유)의 `GET /api/companies` 확장 — **`-9` T036의 최소 구현 위에** 얹는다(티켓 명시)
 - [ ] T044 [P] [US3] `frontend/src/components/stock/IndustryTabs.tsx` · `MarketTabs.tsx` · `SortTabs.tsx` — 정렬 라벨은 **`spec.md` FR-003 문구 그대로**, 시장 기본 `국내`, 정렬 기본 `많이 오른 순`
 - [ ] T045 [P] [US3] `frontend/src/components/stock/CompanyCard.tsx` — 코드·이름·현재가·등락률·배수·`뉴스 N건`만. **뉴스 0건이면 칩 숨김**, 배수 2배 이상 강조, 뱃지는 정렬 2종에서만 + 업종 평균 병기 (FR-004·005)
 - [ ] T046 [US3] `frontend/src/app/stocks/page.tsx` 조립 — `업종 · N종목 · 업종 평균 ±x.x%` 요약 줄 + 카드 그리드 + 카드 클릭 → 상세 (FR-001·007)

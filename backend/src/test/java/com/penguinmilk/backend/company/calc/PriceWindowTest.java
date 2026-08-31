@@ -161,6 +161,41 @@ class PriceWindowTest {
     }
 
     @Test
+    @DisplayName("★ 122봉을 읽으면 표시 첫 봉부터 MA60이 있다 — 선행 60을 더 읽는 이유")
+    void ma60ReachesFirstDisplayedBar() {
+        List<PriceWindow.Bar> bars = PriceWindow.build(candles(122, 100), PriceWindow.Range.M3);
+
+        assertThat(bars.get(0).ma60())
+                .as("null이면 선행 60거래일을 안 읽었거나 자르고 계산한 것이다")
+                .isEqualTo(100.0);
+        assertThat(bars).allSatisfy(b -> {
+            assertThat(b.ma20()).isEqualTo(100.0);
+            assertThat(b.ma60()).isEqualTo(100.0);
+        });
+    }
+
+    @Test
+    @DisplayName("seed 90거래일에서는 MA60이 앞부분에 없다 — 007 전까지의 한계")
+    void ma60GapsWithNinetyDaySeed() {
+        // 표시 구간은 전체 인덱스 28~89. ma60은 인덱스 59부터라 앞 31봉이 빈다.
+        // 봉을 줄이는 대신 선만 안 그린다(FR-010). seed가 122봉 이상이 되면 사라지는 현상이다.
+        List<PriceWindow.Bar> bars = PriceWindow.build(candles(90, 100), PriceWindow.Range.M3);
+
+        assertThat(bars).hasSize(62);
+        assertThat(bars.subList(0, 31)).allSatisfy(b -> assertThat(b.ma60()).isNull());
+        assertThat(bars.subList(31, 62)).allSatisfy(b -> assertThat(b.ma60()).isEqualTo(100.0));
+        assertThat(bars).allSatisfy(b -> assertThat(b.ma20()).isNotNull());
+    }
+
+    @Test
+    @DisplayName("상장 60거래일 미만이면 MA60은 전 구간 null — 선을 그리지 않는다(FR-010)")
+    void ma60AllNullWhenTooShort() {
+        List<PriceWindow.Bar> bars = PriceWindow.build(candles(40, 100), PriceWindow.Range.M3);
+
+        assertThat(bars).allSatisfy(b -> assertThat(b.ma60()).isNull());
+    }
+
+    @Test
     @DisplayName("빈 입력은 빈 결과 — 예외를 던지지 않는다")
     void emptyInput() {
         assertThat(PriceWindow.build(List.of(), PriceWindow.Range.M3)).isEmpty();

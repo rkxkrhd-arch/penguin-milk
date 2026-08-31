@@ -77,13 +77,19 @@ spike[i]       = volumeRatio[i] >= 2
 ### 2-3. 52주 위치 `week52`
 
 ```
-high = max(close, 최근 약 250 거래일)
-low  = min(close, 같은 구간)
+구간 = 오늘 - 364일 이후의 거래일               // 달력 52주. 거래일 개수로 세지 않는다
+high = max(close, 구간)
+low  = min(close, 구간)
 fromHighPct = (현재가 - high) / high * 100      // 음수 → `52주 최고 대비 -8.2%`
-자료가 없으면(신규 상장) week52 = null → 표시하지 않음
+
+구간 거래일 < 20 이면 week52 = null → 표시하지 않음
 ```
 
 종가 기준이다. 장중 고가·저가는 `daily_price`에 없다.
+
+**엔티티를 끌어오지 않고 집계 한 줄을 받는다** — `CompanyPriceStatsRepository.findWeek52Stats`가 `max·min·count`를 반환한다. 상세 요청마다 250행을 영속성 컨텍스트에 올릴 이유가 없다. 001 `DailyPriceRepository`에 메서드를 더하지 않고 002 소유 인터페이스를 따로 둔다.
+
+**최소 20거래일은 002 오너 판단이다.** `spec.md` Edge Case가 *"52주 데이터가 없음(신규 상장)"*이면 표시하지 말라고 하면서 "없음"의 기준을 정하지 않았다. 상장 1일차면 `high == low == 그 종가`라 `52주 최고 대비 0.0%`가 나오는데, 숫자는 맞지만 뜻이 없다. 한 달치(약 20거래일)를 최소로 잡았다. 바꾸려면 `Week52Position.MIN_TRADING_DAYS` 하나다.
 
 ### 2-4. 업종 평균 등락률 `industryAvgChangePct`
 

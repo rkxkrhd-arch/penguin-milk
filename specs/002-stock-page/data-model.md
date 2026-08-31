@@ -135,7 +135,18 @@ ocf_sign:                                    → value > 0 ? good : bad
 ```
 관련(companyId) = topic_company에서 직접 영향인 토픽
                 ∪ 그 종목의 industry에 매핑된 토픽 (직접·간접 모두)
+
+구간 = 차트 표시 봉의 첫날 ~ 마지막날            // 상·하한 둘 다 필요
+       시세가 아예 없으면 오늘 - Range.calendarDays() ~ 오늘 (폴백)
+업종 라벨 없는 토픽(industry IS NULL) 제외        // 007 FR-014 "저장되되 미노출"
+상한 200행                                       // 계약에 페이징이 없어 서버가 자른다
 ```
+
+**구간에 상한이 필요하다.** 하한만 두면 차트 마지막 봉보다 최신인 토픽이 목록에 들어와 **핀을 찍을 봉이 없다** — 시세 백필이 토픽보다 늦거나 휴장이 이어질 때 실제로 난다.
+
+**시세가 없을 때 목록을 비우지 않는다.** 신규 상장이나 시세 백필 실패로 봉이 0개면 구간을 정할 수 없는데, 그때 `items`를 비우면 화면이 *"이 기간에 관련된 뉴스가 없습니다"*라고 **거짓말**한다. 원인은 시세인데 뉴스 탓으로 보인다. 달력 구간으로 폴백한다.
+
+**상한 200행은 002 판단이다.** 계약에 `/topics` 페이징이 없는데 `1Y` × 업종 매핑이면 실데이터에서 수백 건이 되고, 그 id를 전부 `in (:topicIds)`에 넣으면 바인드 파라미터 한계에 닿는다. 계약에 페이징을 넣을지는 001에 문의 중([contracts/README.md](contracts/README.md)).
 
 `spec.md` FR-017. 계약 `/{id}/topics` description과 같다. **핀·관련 뉴스·캡션이 전부 이 한 집합**에서 나오므로 세 곳이 어긋날 수 없다.
 
@@ -158,6 +169,8 @@ caption = { topicId, date, title, volumeRatio: volumeRatio[d], changePct: 그날
 `spec.md` FR-016 · Edge Case. **SC-005가 "겹치면 100% 표시, 안 겹치면 0건"을 요구**하므로 이 함수의 단위 테스트를 먼저 쓴다.
 
 `changePct`는 그날 종가의 전 거래일 대비다 — 현재가 기준이 아니다.
+
+⚠️ **2순위는 `topic.impact` 컬럼이다.** `topic_company` 멤버십(이 종목을 직접 가리키는가)과 **다른 것**이다 — 화면에 배지로 나오는 값은 `impact`이고(FR-015 acceptance ②) 스펙이 지정한 것도 이쪽이다. 구현 중 한 번 혼동해 `topic_company`로 판정했고, seed에 실제 반례가 있었다(`mock-kr-semi-2`는 `impact='indirect'`인데 `topic_company`로 000660에 연결됨).
 
 ---
 

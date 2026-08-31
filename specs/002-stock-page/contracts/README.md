@@ -119,6 +119,54 @@ currency === 'KRW'                         →  원화만
 
 ---
 
+## 2-3. 001에 새로 요청하는 것 2건 (2026-08-31, US2 구현 중 발견)
+
+### 요청 ⑤ `TopicRow.title`·`Caption.title`을 nullable로
+
+`schema.sql`이 `topic.title`을 **NULL 허용**으로 두고 주석에 이렇게 적었다:
+
+```sql
+title TEXT CHECK (char_length(title) <= 40),   -- NULL = 폴백(대표 키워드 나열은 화면에서 파생)
+```
+
+**화면이 파생한다**고 스키마가 정했으므로 서버는 `null`을 그대로 내려야 한다. 그런데 계약은 둘 다 non-null이다:
+
+```yaml
+TopicRow:  required: [id, date, country, industry, title, direction, impact, keywords]
+           title: { type: string, maxLength: 40 }
+Caption:   required: [topicId, date, title, volumeRatio, changePct]
+           title: { type: string }
+```
+
+**계약대로면 서버가 제목을 만들어야 하는데, 스키마는 화면이 만든다고 합니다.** 둘 중 하나가 바뀌어야 합니다.
+
+`Metric.value`가 이미 `type: [number, 'null']`을 쓰고 있으니 같은 방식이면 됩니다:
+
+```yaml
+title:
+  type: [string, 'null']
+  maxLength: 40
+  description: NULL이면 화면이 대표 키워드 나열로 대체한다(schema.sql topic.title 주석)
+```
+
+> ⚠️ 지금 002 구현은 `null`을 그대로 내립니다 — 스키마 주석을 따랐습니다. 계약이 그대로면 엄격한 클라이언트가 역직렬화에 실패합니다.
+
+### 요청 ⑥ `/topics`에 페이징을 넣을지 — 판단 요청
+
+계약에 `limit`·`page`가 없습니다. 그런데 관련 = **직접 ∪ 업종 매핑**이라(FR-017) `1Y` × 반도체면 5개국 1년치 반도체 토픽이 다 걸립니다. 실데이터에서 수백 건이 되고, 그 id를 전부 `in (:topicIds)`(키워드 조회)에 넣으면 **PostgreSQL 바인드 파라미터 한계**에 닿습니다.
+
+002는 임시로 **서버에서 최신 200행으로 잘랐습니다**(`CompanyTopicRepository.MAX_ROWS`). 화면이 스크롤 목록이라 당장은 문제없지만 계약에 없는 동작입니다.
+
+| | 무엇 | 결과 |
+| --- | --- | --- |
+| A | `/topics`에 `Page` 파라미터 추가 | 006 `/api/search`가 이미 쓰는 방식과 통일됨 |
+| B | 계약 description에 "서버가 최신 N건으로 자른다"만 명시 | 코드 변경 없음. 화면이 옛 토픽을 못 봄 |
+| C | 지금대로 | 계약과 구현이 어긋난 채로 남음 |
+
+**002는 어느 쪽이든 따릅니다** — 화면(FR-015)이 기간 탭 안의 목록이라 페이징이 꼭 필요하지는 않습니다.
+
+---
+
 ## 3. 002 `spec.md` Edge Case — ✅ 반영 완료
 
 정정 ②에 대응하는 화면 규칙을 `spec.md` Edge Cases에 추가했다 — `S15P21E103-107`로 `dev`에 머지됐다.

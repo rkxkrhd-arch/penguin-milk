@@ -28,7 +28,7 @@
 
 **Constraints**: 기준 통화 KRW · 환율 환산은 `getUsdKrwRate()` 단일 게이트만 통과(헌법 III) · LLM은 `report-generate`에만, 서빙 경로 호출 금지(헌법 IV) · Elasticsearch·MSA 금지(헌법 V) · `core` 프로파일만으로 프론트/백엔드 기동·개발, core 밖 서비스 기동 의존 금지 · 이미지 패치 버전 고정, `latest` 금지(FR-003) · CI/CD 도구 = Jenkins(Clarifications 2026-08-28)
 
-**Scale/Scope**: 유저 수백 명 · 종목 48개 · 토픽 일 30건 + 백필 2,700건 · 시세 약 2만 행 · 서비스(컨테이너) 18종 + 네이티브 HDFS+YARN 2노드(`pm`+`pma`) + 프로파일 3종 · Kafka 채널 5개 · Redis 키 10종 · PostgreSQL 핵심 인덱스 12개
+**Scale/Scope**: 유저 수백 명 · 종목 48개 · 토픽 일 30건 + 백필 2,700건 · 시세 약 2만 행 · 서비스(컨테이너) 16종(Spark는 `spark-client` 단일 컨테이너로 YARN 제출, research.md R7) + 네이티브 HDFS+YARN 2노드(`pm`+`pma`) + 프로파일 3종 · Kafka 채널 5개 · Redis 키 10종 · PostgreSQL 핵심 인덱스 12개
 
 ## Constitution Check
 

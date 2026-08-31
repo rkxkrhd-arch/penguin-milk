@@ -41,6 +41,14 @@ Phase 0. Technical Context의 항목 대부분은 헌법·`arch/infra.md`·`runb
 - **Rationale**: `specs/001-foundation/schema.sql`에 FR-009가 요구하는 인덱스 12개(`pg_trgm` 포함)가 이미 전부 구현돼 있었지만, 이를 실제 컨테이너의 PostgreSQL에 적용하는 메커니즘이 008에 없었다(analyze finding C2). Flyway는 버전드 마이그레이션이라 FR-015(DB 마이그레이션 앞뒤 호환, 컬럼 삭제 2단계)와 자연스럽게 맞물리고, `backend-blue`/`backend-green` 중 먼저 뜨는 쪽이 마이그레이션을 실행하는 표준 패턴을 그대로 쓸 수 있다.
 - **Alternatives considered**: `postgres` 컨테이너의 `docker-entrypoint-initdb.d`에 `schema.sql`을 볼륨 마운트 — 별도 의존성 없이 바로 되지만, 컨테이너 최초 생성 시 1회만 실행돼 이후 스키마 변경(FR-015가 예정하는 컬럼 삭제 2단계 배포 등)을 반영할 수 없다. Liquibase — Flyway와 기능상 대동소이하나 XML/YAML 위주라 SQL 그대로 재사용하려는 이번 케이스엔 Flyway가 더 직접적이다.
 
+## R7. Spark 실행 모드 — YARN vs Standalone (2026-08-31)
+
+- **Decision**: **YARN 모드**(`spark-submit --master yarn`). `spark-master`·`spark-worker`·`spark-stream` 3개 컨테이너를 **`spark-client` 1개**로 대체 — Spark 클라이언트 라이브러리 + `pm`의 Hadoop 설정(`core-site.xml`·`hdfs-site.xml`·`yarn-site.xml`)을 마운트한 가벼운 컨테이너 하나만 두고, 실제 연산 자원은 네이티브 YARN(`pm`+`pma`)이 배정한다.
+- **왜 재검토했나**: 기존 설계(`spark-master`/`spark-worker`)는 Spark Standalone 모드 — Spark가 자기 자신의 클러스터 매니저를 쓴다는 뜻이다. 그런데 R3에서 `pm`+`pma`에 네이티브 YARN을 따로 만든 이유가 "Spark 작업을 두 서버에 분산 실행"이었다 — Standalone으로 두면 Spark가 YARN의 존재 자체를 모르니, 방금 만든 YARN 클러스터(특히 `pma` 워커)가 한 번도 안 쓰이는 모순이 생긴다.
+- **Rationale**: YARN 모드는 Spark 애플리케이션(드라이버)이 `pm`의 ResourceManager에 작업을 제출하면, ResourceManager가 `pm`·`pma` NodeManager 양쪽에 실행기(executor)를 배정한다 — R3에서 의도한 "두 서버가 실제로 나눠 계산"이 이 경로로만 실현된다. 부수 효과로 컨테이너 자원 예산도 줄었다(`spark-master` 512M + `spark-worker` 2G×1~2 + `spark-stream` 1G → `spark-client` 1G, 실제 연산 자원은 YARN 쪽에서 이미 배정하므로 컨테이너 쪽엔 거의 필요 없음).
+- **체크포인트 위치도 변경**: `spark-stream`(Structured Streaming)의 체크포인트를 기존엔 Docker 볼륨(`streamckpt`)에 뒀는데, 이제 실제 HDFS가 있으니 **HDFS 경로**(`hdfs://172.26.6.120:8020/checkpoints/stream`)에 두는 게 더 자연스럽다 — 컨테이너 재생성과 무관하게 살아남고, Spark Structured Streaming의 정석적인 체크포인트 저장 위치이기도 하다.
+- **Alternatives considered**: Standalone 유지 — 네이티브 YARN을 만든 이유 자체가 없어짐(R3와 정면 모순). Standalone + YARN 둘 다 유지 — 관리 부담만 늘고 실제로 쓸 이유가 없다(단순성, 헌법 V).
+
 ## 해결됨 (참고용 — 상세는 spec.md·tasks.md)
 
 **Clarifications 2026-08-28** (spec.md):
@@ -58,3 +66,5 @@ Phase 0. Technical Context의 항목 대부분은 헌법·`arch/infra.md`·`runb
 **서버 토폴로지 확정 2026-08-31** (spec.md·plan.md·data-model.md·research.md·tasks.md·contracts/):
 - 서버 실명 확정: 서버 A = `pm`, 서버 B = `pma`(Jenkins는 `pm`)
 - HDFS+YARN: 컨테이너(옛 R3) 폐기 → **네이티브 2노드 분산**(`pm`+`pma`, `pma`는 YARN 자원 캡) 확정 — 근거는 `adr/0001-server-topology.md`
+- 네이티브 클러스터 실제 구축·검증 완료(T018~T021) — 상세 절차는 Cushion `runbook/hadoop-native-cluster-setup.md`
+- Spark 실행 모드: Standalone(`spark-master`/`spark-worker`) 폐기 → **YARN 모드**(`spark-client` 1개) 확정(R7) — 안 그러면 네이티브 YARN이 안 쓰임

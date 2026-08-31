@@ -23,7 +23,8 @@
 
 ### Session 2026-08-31
 
-- Q: EC2 2대가 도착했다 — 서버 실명과 HDFS+YARN 배치를 어떻게 확정할까요? → A: **서버 실명 = `pm`(서버 A, 스테이징·Jenkins) / `pma`(서버 B, 발표·실서버). HDFS+YARN은 컨테이너(舊 D0 결정 7/2026-08-28 결정)가 아니라 `pm`+`pma` 네이티브 2노드 분산으로 재확정** — `pma`는 YARN 자원 캡(리소스 제한 워커)으로 참여해 Blue-Green 데모 안정성을 지킨다. 실질적 성능·용량 이득은 적으나, 물리적으로 분리된 두 서버가 네트워크로 통신하는 분산 구조를 의도적으로 설계·문서화하는 것이 목적이다. 근거는 Cushion `adr/0001-server-topology.md`.
+- Q: EC2 2대가 도착했다 — 서버 실명과 HDFS+YARN 배치를 어떻게 확정할까요? → A: **서버 실명 = `pm`(서버 A, 스테이징·Jenkins) / `pma`(서버 B, 발표·실서버). HDFS+YARN은 컨테이너(舊 D0 결정 7/2026-08-28 결정)가 아니라 `pm`+`pma` 네이티브 2노드 분산으로 재확정** — `pma`는 YARN 자원 캡(리소스 제한 워커)으로 참여해 Blue-Green 데모 안정성을 지킨다. 실질적 성능·용량 이득은 적으나, 물리적으로 분리된 두 서버가 네트워크로 통신하는 분산 구조를 의도적으로 설계·문서화하는 것이 목적이다. 근거는 Cushion `adr/0001-server-topology.md`. **네이티브 클러스터는 실제로 구축·검증 완료**(`hdfs dfsadmin -report`에 `Live datanodes (2)`, `yarn node -list`에 `Total Nodes:2` 확인) — 절차는 `runbook/hadoop-native-cluster-setup.md`.
+- Q: Spark를 이 네이티브 YARN 클러스터에서 실제로 쓰려면 어떻게 배치해야 할까요? → A: **Spark를 YARN 모드로 확정** — `spark-master`/`spark-worker`(Standalone)를 없애고 `spark-client` 컨테이너 1개로 대체, `spark-submit --master yarn`으로 제출한다. Standalone으로 두면 방금 만든 YARN 클러스터(특히 `pma` 워커)가 전혀 안 쓰이는 모순이 있어 정정했다. Structured Streaming 체크포인트도 Docker 볼륨(`streamckpt`) 대신 HDFS 경로를 쓴다. 근거는 `research.md` R7.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -46,7 +47,7 @@
 
 ### User Story 2 - 데이터 개발자는 data 프로파일로 파이프라인을 돈다 (Priority: P1)
 
-데이터 담당이 `data` 프로파일(core + 메시지 브로커 + 분산 저장/자원 관리 + 배치/스트림 처리 + ai-batch + report-generate)을 띄워 007을 개발한다. 언어 모델 API 키는 report-generate 컨테이너에만 주입된다. 스트림 처리 위치는 볼륨에 보존되어 재시작해도 이어서 읽는다.
+데이터 담당이 `data` 프로파일(core + 메시지 브로커 + 분산 저장/자원 관리 + 배치/스트림 처리 + ai-batch + report-generate)을 띄워 007을 개발한다. 언어 모델 API 키는 report-generate 컨테이너에만 주입된다. 스트림 처리 위치는 HDFS 경로(체크포인트)에 보존되어 재시작해도 이어서 읽는다(Clarifications 2026-08-31, research.md R7).
 
 **Why this priority**: 007의 실행 기반. 헌법 IV(키 격리)가 컨테이너 경계로 구현되는 곳.
 
@@ -54,10 +55,10 @@
 
 **Acceptance Scenarios**:
 
-1. **Given** data 프로파일 기동, **Then** kafka(KRaft)·spark-master·spark-worker·spark-stream·ai-batch·report-generate·collector-stream·collector-batch·consumer·scheduler가 추가로 뜬다. HDFS+YARN(namenode·datanode·resourcemanager·nodemanager)은 이 기동이 띄우지 않는다 — `pm`·`pma`에 네이티브로 상시 설치돼 있어야 하며(Clarifications 2026-08-31), Spark가 그 클러스터에 설정으로 연결된다.
+1. **Given** data 프로파일 기동, **Then** kafka(KRaft)·spark-client·ai-batch·report-generate·collector-stream·collector-batch·consumer·scheduler가 추가로 뜬다. HDFS+YARN(namenode·datanode·resourcemanager·nodemanager)은 이 기동이 띄우지 않는다 — `pm`·`pma`에 네이티브로 상시 설치돼 있어야 하며, `spark-client`가 `spark-submit --master yarn`으로 그 클러스터에 job을 제출한다(Clarifications 2026-08-31, research.md R7).
 2. **Given** 메시지 채널, **Then** `ingest.news`·`ingest.price.us`·`ingest.price.kr`·`ingest.fx`·`order.placed` 5개가 지정 파티션·보존 기간으로 존재하고, 시세는 종목 키, 주문은 사용자 키로 파티션된다.
 3. **Given** 컨테이너별 환경 변수, **Then** `ANTHROPIC_API_KEY`는 report-generate에만 있고 backend·ai-batch·frontend·그 외 어디에도 없다.
-4. **Given** 스트림 처리 컨테이너 재시작, **Then** 체크포인트 볼륨에서 이어 읽어 유실·중복이 없다. 컨슈머는 처리 완료 후 위치를 기록한다.
+4. **Given** 스트림 처리 컨테이너 재시작, **Then** HDFS 체크포인트 경로에서 이어 읽어 유실·중복이 없다. 컨슈머는 처리 완료 후 위치를 기록한다.
 5. **Given** 저장소에 `latest` 태그 이미지, **When** 검사, **Then** 실패한다. 모든 이미지는 패치 버전으로 고정.
 
 ---
@@ -118,7 +119,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 ### Edge Cases
 
-- 체크포인트 볼륨을 지우고 재기동: 스트림이 처음부터 다시 읽어 중복 처리가 생길 수 있다 — 볼륨 삭제는 운영 절차상 금지, 실수 시 멱등 덮어쓰기가 흡수.
+- HDFS 체크포인트 경로를 지우고 재기동: 스트림이 처음부터 다시 읽어 중복 처리가 생길 수 있다 — 체크포인트 삭제는 운영 절차상 금지, 실수 시 멱등 덮어쓰기가 흡수.
 - Redis 축출 정책이 LRU로 바뀜: 기동 검사가 `noeviction`을 확인해 실패시킨다.
 - 16GB 노트북에서 full 기동: 컨테이너만 약 9~11GB(HDFS+YARN 네이티브 제외)라 이전보다는 여유 있지만 여전히 빡빡하다. data/full은 발표용 서버 또는 메모리 여유 머신에서.
 - Blue-Green 전환 중 헬스체크 실패: 전환하지 않고 대기 쪽만 롤백. 활성은 그대로.
@@ -144,7 +145,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 - **FR-006**: Kafka(KRaft, ZooKeeper 없음) 채널 5개 — `ingest.news`(3파티션·7일), `ingest.price.us`(3·3일), `ingest.price.kr`(3·3일), `ingest.fx`(1·7일), `order.placed`(3·30일). 파티션 키: 시세 = 종목, 주문 = 사용자. 컨슈머는 처리 완료 후 수동 커밋. 개발 복제 1.
 - **FR-007**: HDFS + YARN — raw 적재·Spark 자원 관리. **`pm`(서버 A) + `pma`(서버 B) 네이티브 2노드**(컨테이너 아님, `docker compose`가 관리하지 않음) — `pm`이 NameNode+ResourceManager+로컬 워커, `pma`가 리소스 캡이 걸린 두 번째 워커로 참여. (포함 확정 — Clarifications 2026-08-28, 배치 방식 재확정 — Clarifications 2026-08-31)
-- **FR-008**: Spark 배치(전처리·재무 정규화) + Structured Streaming(현재가·환율 반영·총 평가자산 재계산, 트리거 5초 마이크로배치 — Clarifications 2026-08-28). 스트림 체크포인트 볼륨 필수.
+- **FR-008**: Spark 배치(전처리·재무 정규화) + Structured Streaming(현재가·환율 반영·총 평가자산 재계산, 트리거 5초 마이크로배치 — Clarifications 2026-08-28). `spark-client` 단일 컨테이너가 `spark-submit --master yarn`으로 네이티브 YARN 클러스터에 제출한다(Standalone `spark-master`/`spark-worker` 폐기, Clarifications 2026-08-31, research.md R7). 스트림 체크포인트는 HDFS 경로 필수(Docker 볼륨 아님).
 - **FR-009**: PostgreSQL 16 — `pg_trgm` 확장, 핵심 인덱스(키워드 trgm·토픽-키워드·토픽 시각·토픽 국가/업종·일봉·토픽-종목·주문 사용자/지갑·랭킹 스냅샷) + 2차 대비 `financial_fact(company_id, disclosed_at)`. 1차는 파티셔닝 없음.
 - **FR-010**: Redis 7 — AOF 활성, `noeviction`, `maxmemory` 명시. 키·TTL은 `arch/infra.md §5` 표를 따른다. `fx:usdkrw:last`·`ranking:live`는 TTL 없음.
 - **FR-011**: `ai-batch`·`report-generate`는 별도 Python 컨테이너. 언어 모델 API 키는 `report-generate`에만 주입(헌법 IV). 기동 검사가 다른 컨테이너의 키 존재를 실패로 처리.
@@ -177,8 +178,8 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 애플리케이션 엔티티를 만들지 않는다. 이 스펙의 대상은 **실행 자원**이다.
 
-- 서비스(컨테이너) 18종과 프로파일 3종 — `arch/infra.md §1`. HDFS+YARN 4종은 컨테이너가 아니라 `pm`+`pma` 네이티브 2노드(Clarifications 2026-08-31, `data-model.md` 네이티브 인프라 절 참고).
-- Kafka 채널 5개, Redis 키 10종, PostgreSQL 인덱스 12개, Docker 볼륨(pgdata·redisdata·kafkadata·streamckpt·promdata·grafanadata).
+- 서비스(컨테이너) 16종과 프로파일 3종 — `arch/infra.md §1`. HDFS+YARN 4종은 컨테이너가 아니라 `pm`+`pma` 네이티브 2노드(Clarifications 2026-08-31, `data-model.md` 네이티브 인프라 절 참고). Spark는 `spark-client` 단일 컨테이너로 YARN에 제출(舊 `spark-master`/`spark-worker`/`spark-stream` 3종 폐기, research.md R7).
+- Kafka 채널 5개, Redis 키 10종, PostgreSQL 인덱스 12개, Docker 볼륨(pgdata·redisdata·kafkadata·promdata·grafanadata). Structured Streaming 체크포인트는 Docker 볼륨이 아니라 HDFS 경로(`data-model.md §5`).
 - 환경 변수 목록(`arch/infra.md §7`), 대시보드 4장, 백업 아티팩트.
 
 ## Success Criteria *(mandatory)*

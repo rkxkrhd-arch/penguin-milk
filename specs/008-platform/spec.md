@@ -21,6 +21,10 @@
 - Q: GitLab CI 폐기·Jenkins 전환 결정을 스펙의 CI/CD 기술 가정에 반영할까요? → A: **반영한다** — Assumptions의 CI 실행 환경을 GitLab CI → Jenkins로 교체(2026-08-28). 잡 정의는 여전히 plan 단계에서 확정
 - Q: 랭킹 ZSET(총 평가자산) 갱신은 틱마다 즉시 반영할까요, 일정 주기로 모아서 갱신할까요? → A: **N초 간격 마이크로배치, 5초** — Spark Structured Streaming 트리거 5초로 확정. "스트림 지연 30초 이내" 목표에 여유를 둔다
 
+### Session 2026-08-31
+
+- Q: EC2 2대가 도착했다 — 서버 실명과 HDFS+YARN 배치를 어떻게 확정할까요? → A: **서버 실명 = `pm`(서버 A, 스테이징·Jenkins) / `pma`(서버 B, 발표·실서버). HDFS+YARN은 컨테이너(舊 D0 결정 7/2026-08-28 결정)가 아니라 `pm`+`pma` 네이티브 2노드 분산으로 재확정** — `pma`는 YARN 자원 캡(리소스 제한 워커)으로 참여해 Blue-Green 데모 안정성을 지킨다. 실질적 성능·용량 이득은 적으나, 물리적으로 분리된 두 서버가 네트워크로 통신하는 분산 구조를 의도적으로 설계·문서화하는 것이 목적이다. 근거는 Cushion `adr/0001-server-topology.md`.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - 프론트/백엔드 개발자는 core만 띄운다 (Priority: P1)
@@ -50,7 +54,7 @@
 
 **Acceptance Scenarios**:
 
-1. **Given** data 프로파일 기동, **Then** kafka(KRaft)·namenode·datanode·resourcemanager·nodemanager·spark-master·spark-worker·spark-stream·ai-batch·report-generate·collector-stream·collector-batch·consumer·scheduler가 추가로 뜬다.
+1. **Given** data 프로파일 기동, **Then** kafka(KRaft)·spark-master·spark-worker·spark-stream·ai-batch·report-generate·collector-stream·collector-batch·consumer·scheduler가 추가로 뜬다. HDFS+YARN(namenode·datanode·resourcemanager·nodemanager)은 이 기동이 띄우지 않는다 — `pm`·`pma`에 네이티브로 상시 설치돼 있어야 하며(Clarifications 2026-08-31), Spark가 그 클러스터에 설정으로 연결된다.
 2. **Given** 메시지 채널, **Then** `ingest.news`·`ingest.price.us`·`ingest.price.kr`·`ingest.fx`·`order.placed` 5개가 지정 파티션·보존 기간으로 존재하고, 시세는 종목 키, 주문은 사용자 키로 파티션된다.
 3. **Given** 컨테이너별 환경 변수, **Then** `ANTHROPIC_API_KEY`는 report-generate에만 있고 backend·ai-batch·frontend·그 외 어디에도 없다.
 4. **Given** 스트림 처리 컨테이너 재시작, **Then** 체크포인트 볼륨에서 이어 읽어 유실·중복이 없다. 컨슈머는 처리 완료 후 위치를 기록한다.
@@ -116,7 +120,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 - 체크포인트 볼륨을 지우고 재기동: 스트림이 처음부터 다시 읽어 중복 처리가 생길 수 있다 — 볼륨 삭제는 운영 절차상 금지, 실수 시 멱등 덮어쓰기가 흡수.
 - Redis 축출 정책이 LRU로 바뀜: 기동 검사가 `noeviction`을 확인해 실패시킨다.
-- 16GB 노트북에서 full 기동: 12~14GB라 빡빡하다. data/full은 발표용 서버 또는 메모리 여유 머신에서.
+- 16GB 노트북에서 full 기동: 컨테이너만 약 9~11GB(HDFS+YARN 네이티브 제외)라 이전보다는 여유 있지만 여전히 빡빡하다. data/full은 발표용 서버 또는 메모리 여유 머신에서.
 - Blue-Green 전환 중 헬스체크 실패: 전환하지 않고 대기 쪽만 롤백. 활성은 그대로.
 - 두 백엔드 버전이 다른 스키마 가정: 마이그레이션 규칙 위반. 리뷰에서 차단.
 - KIS·네이버·DART 키가 없는 개발자: 목 데이터로 core 개발 가능. 키 필요 컨테이너만 기동 실패 안내.
@@ -130,16 +134,16 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 **Compose · 프로파일**
 
-- **FR-001** (NF-11): Docker Compose 단일 기동. 프로파일 3종 — `core`(postgres·redis·backend blue/green·frontend(Next.js + React + Tailwind CSS)·nginx, 약 3GB), `data`(+ kafka·hdfs·yarn·spark·ai-batch·report-generate·수집기·컨슈머·스케줄러), `full`(전부 + prometheus·grafana).
+- **FR-001** (NF-11): Docker Compose 단일 기동. 프로파일 3종 — `core`(postgres·redis·backend blue/green·frontend(Next.js + React + Tailwind CSS)·nginx, 약 3GB), `data`(+ kafka·spark·ai-batch·report-generate·수집기·컨슈머·스케줄러 — HDFS+YARN은 제외, 아래 FR-007 참고), `full`(전부 + prometheus·grafana).
 - **FR-002** (헌법 추가 제약): `core`만으로 프론트/백엔드 개발·기동이 된다. core 밖 서비스에 대한 기동 의존은 dev 머지 검사가 차단한다.
 - **FR-003**: 이미지는 패치 버전으로 고정. `latest` 금지. 1주차 말까지 고정 완료.
-- **FR-004**: 리소스 가이드(`arch/infra.md §2`)를 서비스별 메모리 제한으로 반영. full 합계 약 12~14GB.
+- **FR-004**: 리소스 가이드(`arch/infra.md §2`)를 서비스별 메모리 제한으로 반영. 컨테이너 합계 약 9~11GB(HDFS+YARN은 네이티브라 별도, `pm`·`pma` 자체 자원 사용).
 - **FR-005**: 목 데이터 적재 스크립트로 core 기동 직후 화면이 비어 있지 않게 한다.
 
 **메시지 · 저장소**
 
 - **FR-006**: Kafka(KRaft, ZooKeeper 없음) 채널 5개 — `ingest.news`(3파티션·7일), `ingest.price.us`(3·3일), `ingest.price.kr`(3·3일), `ingest.fx`(1·7일), `order.placed`(3·30일). 파티션 키: 시세 = 종목, 주문 = 사용자. 컨슈머는 처리 완료 후 수동 커밋. 개발 복제 1.
-- **FR-007**: HDFS + YARN — raw 적재·Spark 자원 관리. 개발은 datanode·nodemanager 1대. (포함 확정 — Clarifications 2026-08-28)
+- **FR-007**: HDFS + YARN — raw 적재·Spark 자원 관리. **`pm`(서버 A) + `pma`(서버 B) 네이티브 2노드**(컨테이너 아님, `docker compose`가 관리하지 않음) — `pm`이 NameNode+ResourceManager+로컬 워커, `pma`가 리소스 캡이 걸린 두 번째 워커로 참여. (포함 확정 — Clarifications 2026-08-28, 배치 방식 재확정 — Clarifications 2026-08-31)
 - **FR-008**: Spark 배치(전처리·재무 정규화) + Structured Streaming(현재가·환율 반영·총 평가자산 재계산, 트리거 5초 마이크로배치 — Clarifications 2026-08-28). 스트림 체크포인트 볼륨 필수.
 - **FR-009**: PostgreSQL 16 — `pg_trgm` 확장, 핵심 인덱스(키워드 trgm·토픽-키워드·토픽 시각·토픽 국가/업종·일봉·토픽-종목·주문 사용자/지갑·랭킹 스냅샷) + 2차 대비 `financial_fact(company_id, disclosed_at)`. 1차는 파티셔닝 없음.
 - **FR-010**: Redis 7 — AOF 활성, `noeviction`, `maxmemory` 명시. 키·TTL은 `arch/infra.md §5` 표를 따른다. `fx:usdkrw:last`·`ranking:live`는 TTL 없음.
@@ -173,8 +177,8 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 애플리케이션 엔티티를 만들지 않는다. 이 스펙의 대상은 **실행 자원**이다.
 
-- 서비스(컨테이너) 22종과 프로파일 3종 — `arch/infra.md §1`.
-- Kafka 채널 5개, Redis 키 10종, PostgreSQL 인덱스 12개, 볼륨(pgdata·redisdata·kafkadata·hdfs-name/data·streamckpt·promdata·grafanadata).
+- 서비스(컨테이너) 18종과 프로파일 3종 — `arch/infra.md §1`. HDFS+YARN 4종은 컨테이너가 아니라 `pm`+`pma` 네이티브 2노드(Clarifications 2026-08-31, `data-model.md` 네이티브 인프라 절 참고).
+- Kafka 채널 5개, Redis 키 10종, PostgreSQL 인덱스 12개, Docker 볼륨(pgdata·redisdata·kafkadata·streamckpt·promdata·grafanadata).
 - 환경 변수 목록(`arch/infra.md §7`), 대시보드 4장, 백업 아티팩트.
 
 ## Success Criteria *(mandatory)*
@@ -193,10 +197,10 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 ## Assumptions
 
-- **HDFS + YARN**: 포함 확정(Clarifications 2026-08-28, 舊 D0 결정 7). 트랙 요구사항으로 보고 유지한다 — `namenode`·`datanode`·`resourcemanager`·`nodemanager` 4개 컨테이너, 리소스 가이드의 1.5~3GB를 그대로 둔다.
+- **HDFS + YARN**: 포함 확정(Clarifications 2026-08-28, 舊 D0 결정 7). **배치 방식은 2026-08-31 재확정** — 컨테이너가 아니라 `pm`(서버 A)+`pma`(서버 B) 네이티브 2노드 분산. `pma`는 YARN 자원 캡(`yarn.nodemanager.resource.memory-mb`·`cpu-vcores` 하향 고정)으로 참여해 Blue-Green 데모 자원과 공존한다. 근거·트레이드오프는 `adr/0001-server-topology.md`.
 - Backend 언어·프레임워크(D0 결정 1, 기본 Spring Boot 3)는 plan Technical Context에서 확정. 이 스펙은 컨테이너 경계만 정한다.
 - Frontend 스택은 **Next.js + React + Tailwind CSS**로 확정(Clarifications 2026-08-28). `runbook/sdd-guide.md 부록 E`의 공통 Technical Context(`TypeScript 5 / React 18 / Vite`)와 `arch/infra.md §1`의 `frontend` 행은 이 결정에 맞춰 갱신해야 한다(Cushion 원본, 별도 docs MR).
-- 발표용 서버 사양은 남은 결정(`arch/infra.md §13`). 이 스펙은 개발 노트북 16GB 기준 리소스만 적는다.
+- 발표용 서버는 **2026-08-31 도착 완료** — EC2 2대, 서버 실명 `pm`(서버 A)·`pma`(서버 B) 확정(Clarifications 2026-08-31). 사양(vCPU·RAM 등)은 실제 인스턴스 확인 후 `arch/infra.md`에 반영 예정.
 - 랭킹 ZSET 갱신 주기는 5초 마이크로배치로 확정(Clarifications 2026-08-28). 스트림 지연 30초 목표에 여유를 둔다.
 - CI 실행 환경은 Jenkins(전환 결정 2026-08-28 — 기존 GitLab CI `.gitlab-ci.yml` 폐기, `runbook/ci-cd-status.md` 참고). 잡 정의는 plan 단계.
 - 의존: 없음(플랫폼). 001~007 전부가 이 위에서 실행된다. 007의 스케줄·채널·저장소 요구를 이 스펙이 제공한다.
@@ -207,4 +211,4 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 - 애플리케이션 로직 전부 (001~007)
 - Kubernetes·클라우드 관리형 서비스·오토스케일링 (4~5주 규모에 과함, `arch/architecture.md §5`)
 - Elasticsearch (헌법 V 금지)
-- 발표용 서버 조달·사양 결정 (남은 결정)
+- 발표용 서버 정확한 사양(vCPU·RAM) 확인 — 조달은 완료(2026-08-31, `pm`·`pma`), 사양 확인만 남음

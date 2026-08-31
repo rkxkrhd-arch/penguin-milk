@@ -1,0 +1,4 @@
+# seed 프로파일 — 목 데이터(R__*.sql)를 Flyway 위치에 추가한다. 운영 프로파일에는 없다(R-10).
+spring:
+  flyway:
+    locations: classpath:db/migration,filesystem:/seed

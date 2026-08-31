@@ -1,12 +1,59 @@
+spring:
+  application:
+    name: penguinmilk-backend
+
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:penguinmilk}
+    username: ${POSTGRES_USER:penguinmilk}
+    password: ${POSTGRES_PASSWORD:changeme}
+
+  jpa:
+    hibernate:
+      ddl-auto: validate            # 스키마 진실은 Flyway V1(= schema.sql) — 코드가 스키마를 만들지 않는다(R-09)
+    open-in-view: false
+
+  flyway:
+    locations: classpath:db/migration
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+  # 세션: spring-session-data-redis 의존성으로 자동 구성 (Boot 3 — spring.session.store-type 없음, R-02)
+  session:
+    redis:
+      namespace: session
+    timeout: 7d
+
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: ${GOOGLE_CLIENT_ID:unset}
+            client-secret: ${GOOGLE_CLIENT_SECRET:unset}
+            scope: openid           # sub만 필요 — email·profile 스코프를 요청하지 않는다(헌법 VII)
+
 server:
   port: 8080
+  servlet:
+    session:
+      cookie:
+        name: SESSION
+        http-only: true
+        same-site: lax
 
 management:
   endpoints:
     web:
       base-path: /
       exposure:
-        include: health
+        include: health,prometheus
   endpoint:
     health:
       show-details: never
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs

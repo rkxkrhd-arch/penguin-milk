@@ -209,11 +209,14 @@ paths:
       parameters:
         - name: industry
           in: query
-          required: true
+          required: false
+          description: 생략 = 전체 업종 — 골격 /stocks 목 목록이 한 호출로 48종목을 받는 용도. 002 스크리너 화면은 항상 지정한다.
           schema: { $ref: '#/components/schemas/Industry' }
         - name: market
           in: query
-          schema: { $ref: '#/components/schemas/Market', default: KR }
+          required: false
+          description: 생략 = 전체 시장. 002 스크리너 화면은 항상 지정한다(기본 탭 KR).
+          schema: { $ref: '#/components/schemas/Market' }
         - name: sort
           in: query
           description: change=많이 오른 순 · volume=평소보다 많이 거래된 순 · per=이익 대비 싼 순(없음·적자는 뒤) · revenueYoy=잘 크고 있는 순
@@ -810,8 +813,16 @@ components:
       type: object
       required: [industry, market, sort, count, industryAvgChangePct, items]
       properties:
-        industry: { $ref: '#/components/schemas/Industry' }
-        market: { $ref: '#/components/schemas/Market' }
+        industry:
+          description: 요청에 준 필터의 에코 — 생략했으면 null
+          oneOf:
+            - $ref: '#/components/schemas/Industry'
+            - type: 'null'
+        market:
+          description: 요청에 준 필터의 에코 — 생략했으면 null
+          oneOf:
+            - $ref: '#/components/schemas/Market'
+            - type: 'null'
         sort: { type: string }
         count: { type: integer }
         industryAvgChangePct: { type: number, description: "요약 줄 `반도체 · 4종목 · 업종 평균 +1.8%`" }
@@ -824,7 +835,13 @@ components:
       properties:
         company: { $ref: '#/components/schemas/CompanyRef' }
         price: { type: number, description: 종목 통화 }
-        priceKrw: { $ref: '#/components/schemas/Money' }
+        priceKrw:
+          description: >
+            환율 성공값이 한 번도 없으면 null → 화면은 `환율 정보 없음`(001 FR-019, clarify Q4).
+            stale은 null이 아니다 — 마지막 성공값으로 환산하고 ⚠만 붙인다. 국내 종목은 항상 값.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
         changePct: { type: number }
         volumeRatio:
           type: [number, 'null']
@@ -846,7 +863,13 @@ components:
       properties:
         company: { $ref: '#/components/schemas/CompanyRef' }
         quote: { $ref: '#/components/schemas/Quote' }
-        priceKrw: { $ref: '#/components/schemas/Money' }
+        priceKrw:
+          description: >
+            환율 성공값이 한 번도 없으면 null → 화면은 `환율 정보 없음`(001 FR-019, clarify Q4).
+            stale은 null이 아니다 — 마지막 성공값으로 환산하고 ⚠만 붙인다. 국내 종목은 항상 값.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
         week52:
           description: 신규 상장으로 52주 자료가 없으면 null
           oneOf:
@@ -909,7 +932,7 @@ components:
         changePct: { type: number }
     Metric:
       type: object
-      required: [metric, value, industryAvg, verdict, help]
+      required: [metric, value, industryAvg, industryCount, verdict, help]
       properties:
         metric:
           type: string
@@ -920,6 +943,12 @@ components:
         industryAvg:
           type: [number, 'null']
           description: ocf_sign은 양수 비율(0~1) → `업종 N% 양수`
+        industryCount:
+          type: integer
+          minimum: 0
+          description: >
+            그 지표의 업종 평균 집계에 실제로 든 종목 수(자료 결손 종목 제외) — 화면 분수 표기의 분모(002 screens.md S5).
+            0이면 industryAvg는 null이고 화면은 그 지표를 렌더하지 않는다(002 FR-023a, 헌법 II).
         verdict: { type: string, enum: [good, bad, na], description: 초록·분홍·흐림(002 FR-022) }
         help:
           type: object
@@ -1285,7 +1314,11 @@ components:
               properties:
                 company: { $ref: '#/components/schemas/CompanyRef' }
                 price: { type: number }
-                priceKrw: { $ref: '#/components/schemas/Money' }
+                priceKrw:
+                  description: 환율 성공값이 한 번도 없으면 null(001 FR-019) — CompanyCard.priceKrw와 같은 규칙
+                  oneOf:
+                    - $ref: '#/components/schemas/Money'
+                    - type: 'null'
                 changePct: { type: number }
             - type: 'null'
         items:

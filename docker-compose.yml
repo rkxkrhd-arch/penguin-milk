@@ -47,6 +47,13 @@ services:
     environment:
       POSTGRES_HOST: postgres
       REDIS_HOST: redis
+      SPRING_PROFILES_ACTIVE: core,seed          # seed = 목 데이터(R__) + SeedRunner (R-10). 운영에선 core만
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-unset}        # 실로그인 시나리오에만 필요 — 없어도 기동 (quickstart §0)
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-unset}
+      SEED_KRW: ${SEED_KRW:-10000000}                     # 개발용 오버라이드 — 값의 진실은 Constants(spec/plan.md §14)
+      FX_CACHE_TTL: ${FX_CACHE_TTL:-3600}
+    volumes:
+      - ./seed:/seed:ro
     ports:
       - "18080:8080"
     depends_on:
@@ -70,6 +77,13 @@ services:
     environment:
       POSTGRES_HOST: postgres
       REDIS_HOST: redis
+      SPRING_PROFILES_ACTIVE: core,seed
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-unset}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-unset}
+      SEED_KRW: ${SEED_KRW:-10000000}
+      FX_CACHE_TTL: ${FX_CACHE_TTL:-3600}
+    volumes:
+      - ./seed:/seed:ro
     ports:
       - "18081:8080"
     depends_on:
@@ -85,6 +99,8 @@ services:
     mem_limit: 1g
 
   frontend:
+    # TODO(프론트 담당, T002·T005): Next.js 전환 시 이 서비스를 `npm run build && npm run start`(3000)로 바꾸고
+    # nginx의 `proxy_pass http://frontend:80`도 3000으로 함께 수정할 것. 지금은 Vite 스캐폴드 그대로.
     build: ./frontend
     profiles: ["core", "data", "full"]
     ports:

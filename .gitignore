@@ -3,3 +3,19 @@
 !.env.example
 
 .idea/
+
+# backend (Gradle/Java)
+backend/build/
+backend/.gradle/
+backend/bin/
+*.class
+*.log
+
+# frontend (Node)
+frontend/node_modules/
+frontend/.next/
+frontend/dist/
+
+# OS
+.DS_Store
+Thumbs.db

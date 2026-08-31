@@ -54,7 +54,7 @@
 
 - [ ] T016 [P] [US2] Kafka(KRaft) 서비스 정의 — `docker-compose.yml`(`data`/`full` 프로파일), 이미지 `apache/kafka:3.9.2`(research.md R5), `mem_limit: 1g`(`arch/infra.md §2`)
 - [ ] T017 [US2] Kafka 채널 5개 초기화 스크립트 — `infra/kafka/create-topics.sh` (`ingest.news`(3파티션·7일) 등 5개, data-model.md §2 표 그대로) — depends on T016
-- [ ] T018 [US2] `pm`·`pma` 보안그룹 상호 개방 — AWS 콘솔/CLI, NameNode RPC(8020)·DataNode(9866/9864)·ResourceManager(8032)·NodeManager(8042) 포트를 두 서버의 사설 IP 간 인바운드로 개방 (research.md R3, `adr/0001-server-topology.md`)
+- [x] T018 [US2] `pm`·`pma` 상호 방화벽 개방 — **AWS 콘솔이 아니라 `ufw`였다**(둘 다 웹 콘솔 미제공, SSH만 가능한 환경이라 AWS 보안그룹 자체를 못 만짐; 실측 결과 AWS 계층은 이미 통과였고 각 서버 OS의 `ufw`가 `deny incoming` 기본값으로 막고 있었음). `sudo ufw allow from <상대 사설 IP>`로 `pm`↔`pma`(172.26.6.120↔172.26.7.47) 간 전체 포트 상호 허용, 그 외 출처는 여전히 차단. 규칙은 `/etc/ufw/user.rules`에 저장(`sudo ufw status verbose`로 확인). (완료, 2026-08-31 — `timeout`→`Connection refused`로 재테스트 확인)
 - [ ] T019 [US2] `pm`에 Hadoop 네이티브 설치 — NameNode + ResourceManager + DataNode1 + NodeManager1. Apache "Cluster Setup" 가이드 기준(Single Node 아님, 처음부터 멀티노드 설정으로) — depends on T018
 - [ ] T020 [US2] `pma`에 Hadoop 네이티브 설치 — DataNode2 + NodeManager2를 `pm`의 NameNode/ResourceManager에 워커로 합류 — depends on T019
 - [ ] T021 [US2] `pma` YARN 자원 캡 설정 — `yarn-site.xml`의 `yarn.nodemanager.resource.memory-mb`·`cpu-vcores`를 낮게 고정(Blue-Green 데모 자원 보호, `adr/0001` 안전장치) — depends on T020
@@ -137,7 +137,7 @@
 ### 스토리 간 의존성
 
 - **US1(P1)**: Foundational 이후 착수 가능, 대부분 완료(T012·T013은 001-foundation 팀원이 완료) — 다른 스토리 선행 조건 아님
-- **US2(P1)**: Foundational 이후 착수 가능, US1과 독립. 007-pipeline이 이 스토리 완료를 전제로 함. **T018~T021(네이티브 Hadoop)은 순차 진행 필요** — 보안그룹 → `pm` 마스터 설치 → `pma` 워커 합류 → 자원 캡, 이 순서를 지켜야 한다(병렬 불가)
+- **US2(P1)**: Foundational 이후 착수 가능, US1과 독립. 007-pipeline이 이 스토리 완료를 전제로 함. **T018~T021(네이티브 Hadoop)은 순차 진행 필요** — 방화벽(ufw) 개방 → `pm` 마스터 설치 → `pma` 워커 합류 → 자원 캡, 이 순서를 지켜야 한다(병렬 불가)
 - **US3(P2)**: Foundational의 Jenkins 골격 위에 `deploy` 스테이지만 추가 — US1·US2와 독립
 - **US4(P2)**: US2가 만든 서비스들의 메트릭을 수집하므로 US2 완료 후 착수 권장
 - **US5(P2)**: 전 스토리의 산출물을 실측하므로 US1~US4 완료 후 착수
@@ -145,7 +145,7 @@
 ### 병렬 실행 기회
 
 - Foundational의 T006·T007은 서로 다른 파일이라 병렬 가능
-- US2의 T016·T022·T023·T024(서로 다른 서비스/파일)는 병렬 작성 가능. **T018~T021(네이티브 Hadoop 설치)은 순차 전용 — 병렬 불가**(보안그룹 없이 설치해도 통신 안 됨, 마스터 없이 워커 합류 불가)
+- US2의 T016·T022·T023·T024(서로 다른 서비스/파일)는 병렬 작성 가능. **T018~T021(네이티브 Hadoop 설치)은 순차 전용 — 병렬 불가**(방화벽 안 열고 설치해도 통신 안 됨, 마스터 없이 워커 합류 불가)
 - US4의 T033·T034, US5의 T037~T039는 서로 다른 스크립트라 병렬 가능
 - 이 프로젝트는 인프라 고정 담당 1인 — 순차 진행이 현실적
 
@@ -161,7 +161,7 @@ Task: "ai-batch Dockerfile — ai/ai-batch/Dockerfile"
 Task: "report-generate Dockerfile — ai/report-generate/Dockerfile"
 
 # 반대로 네이티브 Hadoop(T018~T021)은 반드시 순서대로:
-# 보안그룹 개방 → pm 마스터 설치 → pma 워커 합류 → pma 자원 캡
+# ufw 방화벽 개방 → pm 마스터 설치 → pma 워커 합류 → pma 자원 캡
 ```
 
 ---

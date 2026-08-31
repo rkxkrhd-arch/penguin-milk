@@ -37,7 +37,7 @@
 
 Spark(컨테이너, `pm`에서 실행)는 `core-site.xml`/`yarn-site.xml`을 마운트해 이 네이티브 클러스터에 job을 제출한다(tasks.md T022). `ai-batch`·`report-generate`는 Spark/YARN 밖 단일 노드라 이 클러스터와 무관(`arch/ai-pipeline.md §0`) — `pma`가 워커로 참여해도 이 둘은 계속 `pm`에서만 돈다.
 
-보안그룹: `pm`·`pma` 사설 IP 간 NameNode RPC(8020)·DataNode(9866/9864)·ResourceManager(8032)·NodeManager(8042) 상호 개방 필요(tasks.md T018).
+방화벽: `pm`·`pma` 사설 IP 간 상호 개방 필요(tasks.md T018) — **AWS 보안그룹이 아니라 `ufw`**였다(두 서버 다 웹 콘솔 미제공, SSH 전용이라 AWS 보안그룹은 애초에 못 만짐; 실측상 AWS 계층은 이미 통과, 각 서버 OS의 `ufw` 기본 정책이 막고 있었음). `sudo ufw allow from <상대 사설 IP>`로 해결(완료, 2026-08-31).
 
 ## 2. Kafka 채널 — 5개 (FR-006)
 

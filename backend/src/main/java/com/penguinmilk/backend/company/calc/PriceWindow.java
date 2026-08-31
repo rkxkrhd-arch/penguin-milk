@@ -41,11 +41,9 @@ public final class PriceWindow {
     public record Candle(LocalDate date, BigDecimal close, long volume) {
     }
 
-    /**
-     * 화면에 그릴 한 봉. 001 계약 {@code Bar}와 대응한다.
-     * {@code ma20}·{@code ma60}은 T017·T019에서 붙는다.
-     */
+    /** 화면에 그릴 한 봉. 001 계약 {@code Bar} 스키마와 1:1이다. */
     public record Bar(LocalDate date, BigDecimal close, long volume,
+                      Double ma20, Double ma60,
                       Double volumeAvg20, Double volumeRatio, boolean spike) {
     }
 
@@ -124,10 +122,14 @@ public final class PriceWindow {
         asc.sort(Comparator.comparing(Candle::date));
 
         long[] volumes = new long[asc.size()];
+        BigDecimal[] closes = new BigDecimal[asc.size()];
         for (int i = 0; i < asc.size(); i++) {
             volumes[i] = asc.get(i).volume();
+            closes[i] = asc.get(i).close();
         }
         List<VolumeRatio.Stat> stats = VolumeRatio.compute(volumes);
+        List<Double> ma20 = MovingAverage.compute(closes, MovingAverage.SHORT);
+        List<Double> ma60 = MovingAverage.compute(closes, MovingAverage.LONG);
 
         // 계산이 끝난 뒤에 자른다. 반대로 하면 표시 첫 20봉의 기준선이 사라진다.
         int keep = Math.min(range.displayDays(), asc.size());
@@ -137,7 +139,8 @@ public final class PriceWindow {
         for (int i = from; i < asc.size(); i++) {
             Candle c = asc.get(i);
             VolumeRatio.Stat s = stats.get(i);
-            bars.add(new Bar(c.date(), c.close(), c.volume(), s.avg20(), s.ratio(), s.spike()));
+            bars.add(new Bar(c.date(), c.close(), c.volume(),
+                    ma20.get(i), ma60.get(i), s.avg20(), s.ratio(), s.spike()));
         }
         return List.copyOf(bars);
     }

@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.penguinmilk.backend.auth.PenguinPrincipal;
 import com.penguinmilk.backend.company.Company;
@@ -83,10 +84,12 @@ class OrderServiceIT extends PostgresRedisContainers {
     private long penguin2Id;
     private long penguin2WalletId;
     private long penguin1Id;
+    private long penguin1WalletId;
 
     @BeforeEach
     void setUp() {
         clock.set(FixedTradingClockConfig.KR_TRADING_11AM);
+        clearFxCache();   // 001 US2가 환율에 1시간 캐시를 붙였다 — 테스트 간 값이 새지 않게 비운다(FR-018)
         Instant asOf = OffsetDateTime.parse(FixedTradingClockConfig.KR_TRADING_11AM).toInstant();
 
         Company samsung = companyRepository.findByIndustryAndMarketOrderByCode("semiconductor", "KR").stream()
@@ -102,9 +105,15 @@ class OrderServiceIT extends PostgresRedisContainers {
         penguin2Id = userRepository.findByGoogleSub("mock-sub-2").orElseThrow().getId();
         penguin2WalletId = walletRepository.findByUserIdAndKind(penguin2Id, Wallet.KIND_LIVE).orElseThrow().getId();
         penguin1Id = userRepository.findByGoogleSub("mock-sub-1").orElseThrow().getId();
+        penguin1WalletId = walletRepository.findByUserIdAndKind(penguin1Id, Wallet.KIND_LIVE).orElseThrow().getId();
     }
 
     // ── quickstart 시나리오 1: 국내 3주 매수 ────────────────────────
+
+    /** 환율 게이트는 fx:usdkrw(1h)·fx:usdkrw:last를 본다. fx_rate만 바꾸면 캐시가 옛 값을 계속 낸다. */
+    private void clearFxCache() {
+        redis.delete(java.util.List.of("fx:usdkrw", "fx:usdkrw:last"));
+    }
 
     @Test
     void preview_then_confirm_executes_atomically() throws Exception {
@@ -134,7 +143,8 @@ class OrderServiceIT extends PostgresRedisContainers {
                 .andExpect(jsonPath("$.saw.news").value(true))
                 .andExpect(jsonPath("$.saw.fin").value(false))
                 .andExpect(jsonPath("$.fx", nullValue()))
-                .andExpect(jsonPath("$.cutIn", nullValue()));
+                // penguin2의 계정 첫 주문 → 컷인 ①(우선순위 1위라 ②⑧이 겹쳐도 이게 이긴다, US6 T065)
+                .andExpect(jsonPath("$.cutIn.key").value(CutInRule.FIRST_BUY.imageKey()));
 
         // wallet·position·orders가 원자적으로 갱신됐다
         assertThat(walletRepository.findById(penguin2WalletId).orElseThrow().getCashKrw())
@@ -300,6 +310,7 @@ class OrderServiceIT extends PostgresRedisContainers {
     @Test
     void us_order_returns_503_when_no_fx_rate_ever_domestic_unaffected() throws Exception {
         em.createNativeQuery("DELETE FROM fx_rate").executeUpdate();
+        clearFxCache();   // 캐시에 남은 값이 있으면 게이트가 그걸 내서 503이 안 난다
 
         // 미국 — 성공한 환율값이 전무 → 503 FX_UNAVAILABLE (retryable, R-17)
         clock.set(US_TRADING_NOON);
@@ -311,10 +322,152 @@ class OrderServiceIT extends PostgresRedisContainers {
 
         // 국내 — 환율을 보지 않으므로 정상
         clock.set(FixedTradingClockConfig.KR_TRADING_11AM);
+        clearFxCache();   // 001 US2가 환율에 1시간 캐시를 붙였다 — 테스트 간 값이 새지 않게 비운다(FR-018)
         mvc.perform(post("/api/orders/preview").with(penguin2()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewBody(3)))
                 .andExpect(status().isOk());
+    }
+
+    // ── 매도 (T051, US4) — FR-014, R-08 ────────────────────────────
+
+    @Test
+    void sell_reduces_position_credits_cash_and_leaves_avg_unchanged() throws Exception {
+        // penguin1 삼성 20주 보유(평단 71,000 / 평균환율 1). 5주 @ 71,200 매도
+        String coid = objectMapper.readTree(mvc.perform(post("/api/orders/preview")
+                        .with(penguin1()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":5}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.amountKrw").value(356_000))
+                .andExpect(jsonPath("$.feeKrw").value(53))       // 356,000 × 0.015% = 53.4 → 53
+                .andExpect(jsonPath("$.taxKrw").value(534))      // 356,000 × 0.15% = 534
+                .andExpect(jsonPath("$.settleKrw").value(355_413))
+                .andReturn().getResponse().getContentAsString())
+                .get("clientOrderId").asText();
+
+        long cashBefore = walletRepository.findById(penguin1WalletId).orElseThrow().getCashKrw();
+
+        mvc.perform(post("/api/orders").with(penguin1()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":5,\"clientOrderId\":\""
+                                + coid + "\",\"saw\":{\"news\":false,\"chart\":false,\"volume\":false,\"fin\":false}}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.qtyBefore").value(20))
+                .andExpect(jsonPath("$.qtyAfter").value(15))
+                .andExpect(jsonPath("$.taxKrw").value(534));
+
+        var pos = positionRepository.findByWalletIdAndCompanyId(penguin1WalletId, samsungId).orElseThrow();
+        assertThat(pos.getQty()).isEqualTo(15);
+        assertThat(pos.getAvgPriceLocal()).isEqualByComparingTo("71000"); // 평단 불변
+        assertThat(pos.getAvgFxRate()).isEqualByComparingTo("1");
+        assertThat(walletRepository.findById(penguin1WalletId).orElseThrow().getCashKrw())
+                .isEqualTo(cashBefore + 355_413L);
+    }
+
+    @Test
+    void full_sell_deletes_the_position_row() throws Exception {
+        String coid = objectMapper.readTree(mvc.perform(post("/api/orders/preview")
+                        .with(penguin1()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":20}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString())
+                .get("clientOrderId").asText();
+
+        mvc.perform(post("/api/orders").with(penguin1()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":20,\"clientOrderId\":\""
+                                + coid + "\",\"saw\":{\"news\":false,\"chart\":false,\"volume\":false,\"fin\":false}}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.qtyAfter").value(0));
+
+        assertThat(positionRepository.findByWalletIdAndCompanyId(penguin1WalletId, samsungId)).isEmpty();
+    }
+
+    @Test
+    void sell_more_than_held_returns_409_insufficient_qty() throws Exception {
+        mvc.perform(post("/api/orders/preview").with(penguin1()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":21}")) // 20주 보유
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INSUFFICIENT_QTY"));
+    }
+
+    @Test
+    void sell_a_stock_not_held_returns_409_insufficient_qty() throws Exception {
+        // penguin2는 아무 포지션도 없다
+        mvc.perform(post("/api/orders/preview").with(penguin2()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":1}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INSUFFICIENT_QTY"));
+    }
+
+    // ── 컷인 (T065, US6) — FR-016·017 ──────────────────────────────
+
+    @Test
+    void take_profit_cut_in_fires_on_a_ten_percent_gain_sell() throws Exception {
+        // penguin1 삼성 평단 71,000 → 현재가 78,100(+10.0%) 로 올려 ④ 조건을 만든다
+        long epoch = OffsetDateTime.parse(FixedTradingClockConfig.KR_TRADING_11AM).toInstant().getEpochSecond();
+        redis.opsForValue().set("price:KR:005930", "78100.0000|70000.0000|" + epoch);
+
+        String coid = objectMapper.readTree(mvc.perform(post("/api/orders/preview")
+                        .with(penguin1()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":5}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString())
+                .get("clientOrderId").asText();
+
+        mvc.perform(post("/api/orders").with(penguin1()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":5,\"clientOrderId\":\""
+                                + coid + "\",\"saw\":{\"news\":false,\"chart\":false,\"volume\":false,\"fin\":false}}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.cutIn.key").value(CutInRule.TAKE_PROFIT.imageKey()));
+    }
+
+    @Test
+    void ordinary_sell_has_no_cut_in() throws Exception {
+        // 현재가 71,200 vs 평단 71,000 = +0.28% → ④ 미달, 매도라 ①② 해당 없음, 비중도 80% 미만
+        String coid = objectMapper.readTree(mvc.perform(post("/api/orders/preview")
+                        .with(penguin1()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":5}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString())
+                .get("clientOrderId").asText();
+
+        mvc.perform(post("/api/orders").with(penguin1()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":5,\"clientOrderId\":\""
+                                + coid + "\",\"saw\":{\"news\":false,\"chart\":false,\"volume\":false,\"fin\":false}}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.cutIn", nullValue()));
+    }
+
+    // ── 장 마감 (T047, US3) — FR-004, spec Edge Case ────────────────
+
+    @Test
+    void order_panel_when_market_closed_carries_next_open_at() throws Exception {
+        clock.set("2026-08-31T20:00:00+09:00"); // KR 15:30 마감 이후
+
+        JsonNode market = objectMapper.readTree(mvc.perform(
+                        get("/api/companies/{id}/order-panel", samsungId).with(penguin2()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString())
+                .get("market");
+
+        assertThat(market.get("open").asBoolean()).isFalse();
+        assertThat(market.get("nextOpenAt").isNull()).isFalse(); // 닫혀 있으면 다음 개장 안내
+        assertThat(market.get("closesAt").isNull()).isTrue();    // 닫혀 있으면 마감 시각 없음
+    }
+
+    @Test
+    void preview_rejects_with_market_closed_when_market_shut() throws Exception {
+        clock.set("2026-08-31T20:00:00+09:00");
+        mvc.perform(post("/api/orders/preview").with(penguin2()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(previewBody(3)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MARKET_CLOSED"));
     }
 
     // ── helpers ───────────────────────────────────────────────────

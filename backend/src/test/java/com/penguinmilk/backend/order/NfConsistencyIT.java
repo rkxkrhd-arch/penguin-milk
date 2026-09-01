@@ -79,6 +79,7 @@ class NfConsistencyIT extends PostgresRedisContainers {
     @BeforeEach
     void setUp() {
         clock.set(FixedTradingClockConfig.KR_TRADING_11AM);
+        clearFxCache();   // 001 US2가 환율에 1시간 캐시를 붙였다 — 테스트 간 값이 새지 않게 비운다(FR-018)
         long epoch = OffsetDateTime.parse(FixedTradingClockConfig.KR_TRADING_11AM).toInstant().getEpochSecond();
 
         samsungId = companyRepository.findByIndustryAndMarketOrderByCode("semiconductor", "KR").stream()
@@ -89,6 +90,11 @@ class NfConsistencyIT extends PostgresRedisContainers {
 
         penguin1Id = userRepository.findByGoogleSub("mock-sub-1").orElseThrow().getId();
         penguin1WalletId = walletRepository.findByUserIdAndKind(penguin1Id, Wallet.KIND_LIVE).orElseThrow().getId();
+    }
+
+    /** 환율 게이트는 fx:usdkrw(1h)·fx:usdkrw:last를 본다. fx_rate만 바꾸면 캐시가 옛 값을 계속 낸다. */
+    private void clearFxCache() {
+        redis.delete(java.util.List.of("fx:usdkrw", "fx:usdkrw:last"));
     }
 
     @Test
@@ -140,6 +146,7 @@ class NfConsistencyIT extends PostgresRedisContainers {
                 .setParameter("rate", new BigDecimal("1400.0000"))
                 .executeUpdate();
         em.clear();
+        clearFxCache();   // 새 고시를 게이트가 보게 한다 — 안 비우면 1시간 캐시가 옛 값을 계속 낸다
 
         long after = assetValuationService.valuate(penguin1WalletId).totalAssetKrw();
 

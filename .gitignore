@@ -23,3 +23,5 @@ Thumbs.db
 
 # 목 데이터 생성 산출물 (T018)
 seed/pipeline/out/
+jobs/__pycache__/
+seed/pipeline/__pycache__/

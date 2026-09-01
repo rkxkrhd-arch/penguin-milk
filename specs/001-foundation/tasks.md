@@ -112,21 +112,21 @@ description: "Task list for 001-foundation implementation"
 
 ### Tests for User Story 1 (돈 경로 — 먼저 작성, 실패 확인)
 
-- [ ] T038 [P] [US1] `BT/user/SeedGrantIT.java` — 닉네임 확정 시 `users` 1행 + `wallet(kind='live', cash_krw=10_000_000, run_id NULL)` 1행이 **같은 트랜잭션**(지갑 INSERT 실패 시 users도 롤백); 같은 `google_sub` 재확정 시도 → 409 `NICKNAME_TAKEN`; 대소문자만 다른 닉네임 → 409; 확정 후 `GET /api/auth/me` = `{true, true, {id, nickname}}`
-- [ ] T039 [P] [US1] `BT/user/NicknameServiceTest.java` — 형식 검사(`a`·13자·공백·`!` 거절, `한글abc12` 통과), `available` 판정 대소문자 무시, `reason` 값(`FORMAT`·`TAKEN`)
+- [X] T038 [P] [US1] `BT/user/SeedGrantIT.java` — 닉네임 확정 시 `users` 1행 + `wallet(kind='live', cash_krw=10_000_000, run_id NULL)` 1행이 **같은 트랜잭션**(지갑 INSERT 실패 시 users도 롤백); 같은 `google_sub` 재확정 시도 → 409 `NICKNAME_TAKEN`; 대소문자만 다른 닉네임 → 409; 확정 후 `GET /api/auth/me` = `{true, true, {id, nickname}}`
+- [X] T039 [P] [US1] `BT/user/NicknameServiceTest.java` — 형식 검사(`a`·13자·공백·`!` 거절, `한글abc12` 통과), `available` 판정 대소문자 무시, `reason` 값(`FORMAT`·`TAKEN`)
 
 ### Implementation for User Story 1
 
-- [ ] T040 [US1] `B/user/NicknameService.java` — `check(nickname) → {available, reason}`(정규식 `Constants.NICKNAME_PATTERN` → `existsByNicknameIgnoreCase`) (R-08)
-- [ ] T041 [US1] `B/user/RegistrationService.java` — `@Transactional confirmNickname(googleSub, nickname)`: `users` INSERT → `wallet` INSERT(`Constants.SEED_KRW`) → principal 갱신(`userId` 채움). 유니크 위반은 잡지 않고 던짐(전역 핸들러가 `NICKNAME_TAKEN`) (R-06·R-08, FR-003·004·024·025)
-- [ ] T042 [US1] `B/user/UserController.java` — `GET /api/users/nickname-available?nickname=`(`security: []`, 200 `{available, reason?}`) · `POST /api/users/me/nickname`(구글 인증 세션 필요, 201 `AuthStatus`, 400 `VALIDATION`) — `openapi.yaml` `/api/users/**`
-- [ ] T043 [US1] `B/common/config/SecurityConfig.java` 보강 — 닉네임 미확정 principal(`userId == null`)이 `permitAll`·`/api/users/me/nickname`·`/api/auth/**` 밖의 경로에 접근하면 `AccessDeniedHandler` → 403 `NICKNAME_REQUIRED` (FR-003 "확정 전 진입 불가")
-- [ ] T044 [US1] `B/wallet/WalletController.java` `GET /api/wallet` — `AssetValuationService.valuate(walletId)` 결과(`totalAssetKrw, cashKrw, stockKrw, pnlKrw, pnlPct, priceEffectKrw, fxEffectKrw, cashRatioPct, fx, asOf, positions[]`). 이 Phase에서는 `B/wallet/AssetValuationService.java`를 **현금 + Σ(수량 × 현재가 × FxGate 환율)** 골격으로 만들고(환율 1회 조회, 합산 후 1회 반올림), 손익 분해·NF-01 확정은 US2 (FR-011·026)
+- [X] T040 [US1] `B/user/NicknameService.java` — `check(nickname) → {available, reason}`(정규식 `Constants.NICKNAME_PATTERN` → `existsByNicknameIgnoreCase`) (R-08)
+- [X] T041 [US1] `B/user/RegistrationService.java` — `@Transactional confirmNickname(googleSub, nickname)`: `users` INSERT → `wallet` INSERT(`Constants.SEED_KRW`) → principal 갱신(`userId` 채움). 유니크 위반은 잡지 않고 던짐(전역 핸들러가 `NICKNAME_TAKEN`) (R-06·R-08, FR-003·004·024·025)
+- [X] T042 [US1] `B/user/UserController.java` — `GET /api/users/nickname-available?nickname=`(`security: []`, 200 `{available, reason?}`) · `POST /api/users/me/nickname`(구글 인증 세션 필요, 201 `AuthStatus`, 400 `VALIDATION`) — `openapi.yaml` `/api/users/**`
+- [X] T043 [US1] `B/common/config/SecurityConfig.java` 보강 — 닉네임 미확정 principal(`userId == null`)이 `permitAll`·`/api/users/me/nickname`·`/api/auth/**` 밖의 경로에 접근하면 `AccessDeniedHandler` → 403 `NICKNAME_REQUIRED` (FR-003 "확정 전 진입 불가")
+- [X] T044 [US1] `B/wallet/WalletController.java` `GET /api/wallet` — `AssetValuationService.valuate(walletId)` 결과(`totalAssetKrw, cashKrw, stockKrw, pnlKrw, pnlPct, priceEffectKrw, fxEffectKrw, cashRatioPct, fx, asOf, positions[]`). 이 Phase에서는 `B/wallet/AssetValuationService.java`를 **현금 + Σ(수량 × 현재가 × FxGate 환율)** 골격으로 만들고(환율 1회 조회, 합산 후 1회 반올림), 손익 분해·NF-01 확정은 US2 (FR-011·026)
 - [ ] T045 [P] [US1] `F/app/onboarding/nickname/page.tsx` — 입력 300ms 디바운스 → `GET /api/users/nickname-available`, 형식/`사용 중` 안내, 응답 전·불가 시 제출 비활성, 제출 → `POST /api/users/me/nickname` → 성공 시 `returnTo` 또는 `/`; 409면 재입력 안내 (FR-004, US1-2)
 - [x] T046 [P] [US1] `F/components/shell/Header.tsx` 1차 — `GET /api/auth/me` + `GET /api/wallet`로 총 평가자산·현금(원화) 표시, 비로그인은 `로그인` 버튼(US3에서 탭·랭킹·색 완성) · `F/lib/money.ts`(`₩10,000,000` 포맷)
   - 2026-09-01 — US3 T059가 헤더를 통째로 완성하면서 함께 끝났다. 별도 작업 없음.
-- [ ] T047 [US1] `B/auth/OAuth2SuccessHandler.java` — 로그인 성공 시 `users` 조회: 없으면 `/onboarding/nickname?returnTo=`, 있으면 `returnTo`(기본 `/`). `returnTo`는 같은 오리진 상대 경로만 허용 (FR-003; US4가 `returnTo` 보존 완성)
-- [ ] T048 [US1] `BT/user/PiiLeakTest.java` — `/api/auth/me`·`/api/wallet`·`/api/users/**` 응답 JSON에 `email`·`name`·`picture`·`given_name` 키 0건, 로그 라인에 닉네임·이메일 0건 (SC-005, US1-5)
+- [X] T047 [US1] `B/auth/OAuth2SuccessHandler.java` — 로그인 성공 시 `users` 조회: 없으면 `/onboarding/nickname?returnTo=`, 있으면 `returnTo`(기본 `/`). `returnTo`는 같은 오리진 상대 경로만 허용 (FR-003; US4가 `returnTo` 보존 완성)
+- [X] T048 [US1] `BT/user/PiiLeakTest.java` — `/api/auth/me`·`/api/wallet`·`/api/users/**` 응답 JSON에 `email`·`name`·`picture`·`given_name` 키 0건, 로그 라인에 닉네임·이메일 0건 (SC-005, US1-5)
 
 **Checkpoint**: quickstart US1 1~6 통과. `SeedGrantIT`·`NicknameServiceTest`·`PiiLeakTest` 녹색.
 
@@ -140,20 +140,20 @@ description: "Task list for 001-foundation implementation"
 
 ### Tests for User Story 2 (돈 경로 — 먼저 작성, 실패 확인)
 
-- [ ] T049 [P] [US2] `BT/fx/FxGateTest.java` — Redis hit → 그대로(`fx_cache_hit_total{hit}` +1); miss → `fx_rate` 최신 → `fx:usdkrw` EX 3600 + `fx:usdkrw:last` SET; DB 비어 있고 `last` 있음 → `stale=true`; 전부 없음 → `FxUnavailableException`(503 `FX_UNAVAILABLE`, retryable); **주말**(`market_calendar` 비거래일)에 금요일 11:00 `as_of` → `stale=false`; 거래일 11:00 이후 `as_of`가 어제 → `stale=true`; `at` 인자는 무시 (FR-017~020, R-03·R-04)
-- [ ] T050 [P] [US2] `BT/fx/Nf01FxConsistencyIT.java` — seed `penguin1`(US 포지션) 기준 환율 고정 → `AssetValuationService.valuate` 결과 `totalAssetKrw` == `ranking:live` 점수(seed/004 재계산 함수 동일 호출) **원 단위 동일**; 환율을 바꿔도 두 값이 함께 움직임; 국내 종목만 보유한 `penguin2`는 환율 무관. **이 테스트 실패 = 머지 차단**(008 FR-016) (FR-023, SC-002)
-- [ ] T051 [P] [US2] `BT/wallet/AssetValuationTest.java` — 현금 + Σ(수량 × 현재가 × 환율), 국내 환율 1, **합산 후 1회 반올림**(포지션별 반올림 아님), 손익 = 주가 효과 + 환율 효과 항등식(003 FR-013 정의 재사용), `cashRatioPct`, 현재가 조회 실패 시 `QUOTE_UNAVAILABLE` 전파 (FR-026)
+- [X] T049 [P] [US2] `BT/fx/FxGateTest.java` — Redis hit → 그대로(`fx_cache_hit_total{hit}` +1); miss → `fx_rate` 최신 → `fx:usdkrw` EX 3600 + `fx:usdkrw:last` SET; DB 비어 있고 `last` 있음 → `stale=true`; 전부 없음 → `FxUnavailableException`(503 `FX_UNAVAILABLE`, retryable); **주말**(`market_calendar` 비거래일)에 금요일 11:00 `as_of` → `stale=false`; 거래일 11:00 이후 `as_of`가 어제 → `stale=true`; `at` 인자는 무시 (FR-017~020, R-03·R-04)
+- [X] T050 [P] [US2] `BT/fx/Nf01FxConsistencyIT.java` — seed `penguin1`(US 포지션) 기준 환율 고정 → `AssetValuationService.valuate` 결과 `totalAssetKrw` == `ranking:live` 점수(seed/004 재계산 함수 동일 호출) **원 단위 동일**; 환율을 바꿔도 두 값이 함께 움직임; 국내 종목만 보유한 `penguin2`는 환율 무관. **이 테스트 실패 = 머지 차단**(008 FR-016) (FR-023, SC-002)
+- [X] T051 [P] [US2] `BT/wallet/AssetValuationTest.java` — 현금 + Σ(수량 × 현재가 × 환율), 국내 환율 1, **합산 후 1회 반올림**(포지션별 반올림 아님), 손익 = 주가 효과 + 환율 효과 항등식(003 FR-013 정의 재사용), `cashRatioPct`, 현재가 조회 실패 시 `QUOTE_UNAVAILABLE` 전파 (FR-026)
 
 ### Implementation for User Story 2
 
-- [ ] T052 [US2] `B/fx/RedisFxGate.java` — T049를 통과시키는 구현(`FxGate` 주 구현으로 교체, `DbOnlyFxGate` 삭제): `StringRedisTemplate` `fx:usdkrw`/`fx:usdkrw:last`, `FxRateRepository`, `MarketCalendarRepository`로 기대 고시 시각 계산, `Metrics.fxCacheHit(result)` (R-03·R-04)
-- [ ] T053 [US2] `B/fx/FxController.java` `GET /api/fx/usdkrw` 계약 ② — `FxRate{rate, asOf, stale}`, 503 `FX_UNAVAILABLE` (FR-028 ②)
-- [ ] T054 [US2] `B/wallet/AssetValuationService.java` 완성 — T051 통과: 손익 분해(`priceEffectKrw`·`fxEffectKrw`), `pnlPct`, `cashRatioPct`, `fx` 스냅샷 1회. `public` API로 노출해 004(랭킹 점수)·007(FR-023 재계산)이 **같은 함수**를 호출 (FR-026, R-05)
+- [X] T052 [US2] `B/fx/RedisFxGate.java` — T049를 통과시키는 구현(`FxGate` 주 구현으로 교체, `DbOnlyFxGate` 삭제): `StringRedisTemplate` `fx:usdkrw`/`fx:usdkrw:last`, `FxRateRepository`, `MarketCalendarRepository`로 기대 고시 시각 계산, `Metrics.fxCacheHit(result)` (R-03·R-04)
+- [X] T053 [US2] `B/fx/FxController.java` `GET /api/fx/usdkrw` 계약 ② — `FxRate{rate, asOf, stale}`, 503 `FX_UNAVAILABLE` (FR-028 ②)
+- [X] T054 [US2] `B/wallet/AssetValuationService.java` 완성 — T051 통과: 손익 분해(`priceEffectKrw`·`fxEffectKrw`), `pnlPct`, `cashRatioPct`, `fx` 스냅샷 1회. `public` API로 노출해 004(랭킹 점수)·007(FR-023 재계산)이 **같은 함수**를 호출 (FR-026, R-05)
 - [ ] T055 [P] [US2] `F/components/shell/FxRateLabel.tsx`(`오늘의 기준환율 ₩1,3xx.xx · 고시 HH:MM`) + `F/components/shell/StaleFxBadge.tsx`(`⚠ 환율 정보가 지연되고 있습니다` — `stale`이면 라벨 옆 + 헤더 자산 옆) + `F/lib/fx.ts`(`GET /api/fx/usdkrw` 1분 폴링) — 미국 종목 화면·랭킹 화면에 배치(002·004가 그 화면에 삽입) (FR-015·FR-019, US2-2·3)
   - 2026-09-01 — 파일 3개(`lib/fx.ts`·`StaleFxBadge.tsx`·`FxRateLabel.tsx`)는 US3 T059가 먼저 만들었다.
     **남은 것은 002·004 화면에 배치하는 것뿐**이다.
 - [ ] T056 [P] [US2] `F/components/shell/FxUnavailable.tsx` — 503 `FX_UNAVAILABLE`이면 미국 종목 원화 금액 자리에 `환율 정보 없음`, 미국 매매 버튼 비활성 신호(`useFx().unavailable`), 국내는 영향 없음 (clarify Q4, Edge Case)
-- [ ] T057 [US2] `BT/fx/FxGateCacheConsistencyIT.java` — 환율 갱신 후 1시간 안에 `/api/wallet`·`/api/fx/usdkrw`·`/api/ranking`(004 미구현이면 `AssetValuationService` 직접)이 같은 `rate`·`asOf` (FR-018, US2-5)
+- [X] T057 [US2] `BT/fx/FxGateCacheConsistencyIT.java` — 환율 갱신 후 1시간 안에 `/api/wallet`·`/api/fx/usdkrw`·`/api/ranking`(004 미구현이면 `AssetValuationService` 직접)이 같은 `rate`·`asOf` (FR-018, US2-5)
 
 **Checkpoint**: quickstart US2 1~6 통과. NF-01 녹색 = 머지 가능.
 
@@ -182,7 +182,7 @@ description: "Task list for 001-foundation implementation"
 > 2026-09-01 — Phase 5(T058~T063) 완료. `pnpm test` 10 pass · `pnpm lint` 0 error · `pnpm build` 통과.
 > T059가 `stale` 배지를 쓰려면 T055의 파일이 먼저 있어야 해서 `F/lib/fx.ts`·`StaleFxBadge.tsx`·`FxRateLabel.tsx`를
 > 여기서 만들었다. **T055에 남은 것은 002·004 화면 배치뿐**이고, T056 `FxUnavailable.tsx`는 손대지 않았다.
-> `GET /api/fx/usdkrw`는 아직 404다(US2 백엔드 T053 미구현) — 헤더는 배지를 숨기고 정상 동작한다.
+> ~~`GET /api/fx/usdkrw`는 아직 404다~~ → **dev 머지로 T053 완료**(2026-09-01). 헤더의 stale 배지가 실제 값으로 동작한다.
 > 2026-09-01 — 서버 상태 라이브러리를 **SWR → TanStack Query**로 이관(오너 결정). 위 "SWR" 표기는
 > 라이브러리 이름이 아니라 stale-while-revalidate 패턴을 뜻했으므로 문구만 바꿨다. 규칙은 `frontend/AGENTS.md §4`.
 > 헤더는 `auth/me` → `wallet` 워터폴이다(비로그인 401 가드 때문). 병렬인 것은 환율뿐.
@@ -198,11 +198,11 @@ description: "Task list for 001-foundation implementation"
 
 ### Tests for User Story 4
 
-- [ ] T064 [P] [US4] `BT/auth/SecurityConfigIT.java` — 익명 `GET /api/companies`·`/api/auth/me`·`/api/fx/usdkrw`·`/api/quotes/1` 200; 익명 `GET /api/wallet`·`POST /api/orders`·`GET /api/ranking` 401 `UNAUTHENTICATED` **Error 형식**(requestId 포함); 구글 인증만(닉네임 미확정) `GET /api/wallet` 403 `NICKNAME_REQUIRED`; `returnTo=/stocks/3` 로그인 후 302 `/stocks/3`, `returnTo=https://evil` 무시 → `/` (FR-006·007, US4-1·2·3)
+- [X] T064 [P] [US4] `BT/auth/SecurityConfigIT.java` — 익명 `GET /api/companies`·`/api/auth/me`·`/api/fx/usdkrw`·`/api/quotes/1` 200; 익명 `GET /api/wallet`·`POST /api/orders`·`GET /api/ranking` 401 `UNAUTHENTICATED` **Error 형식**(requestId 포함); 구글 인증만(닉네임 미확정) `GET /api/wallet` 403 `NICKNAME_REQUIRED`; `returnTo=/stocks/3` 로그인 후 302 `/stocks/3`, `returnTo=https://evil` 무시 → `/` (FR-006·007, US4-1·2·3)
 
 ### Implementation for User Story 4
 
-- [ ] T065 [US4] `B/auth/OAuth2SuccessHandler.java` 완성 — `returnTo` 검증(상대 경로·같은 오리진만) + 세션에 보존(닉네임 화면 경유 후에도 복귀) (FR-007, US4-3)
+- [X] T065 [US4] `B/auth/OAuth2SuccessHandler.java` 완성 — `returnTo` 검증(상대 경로·같은 오리진만) + 세션에 보존(닉네임 화면 경유 후에도 복귀) (FR-007, US4-3)
 - [ ] T066 [P] [US4] `F/components/shell/LoginDialog.tsx` — `auth:required` 이벤트(T034) 또는 보호 라우트 진입 시 열림, 배경 화면 유지(z-40 포털), `구글로 로그인` → `/oauth2/authorization/google?returnTo=<현재 경로>`; 닫기 가능 (FR-007, US4-2)
 - [ ] T067 [P] [US4] `F/components/shell/RequireAuth.tsx` — `/wallet`·`/ranking`·포트폴리오 등 보호 라우트 래퍼: `GET /api/auth/me`가 비로그인이면 **뉴스 페이지를 배경으로** `LoginDialog` (Edge Case "URL 직접 진입"); `nicknameConfirmed=false`면 `/onboarding/nickname` (FR-003)
 - [ ] T068 [US4] `F/app/page.tsx`·`F/app/stocks/page.tsx` 비로그인 접근 확인 + 매수 버튼(003 패널 자리) 클릭 시 `auth:required` 발생하는 훅 `F/lib/useRequireLogin.ts` (002·003·004가 매매·라이벌 버튼에 사용) (US4-2)

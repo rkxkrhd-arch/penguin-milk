@@ -127,7 +127,12 @@ paths:
         - name: nickname
           in: query
           required: true
-          schema: { $ref: '#/components/schemas/Nickname' }
+          description: >
+            형식 검사를 여기서 하지 않는 것이 의도다 — 입력 중 매 글자가 400이 되면
+            "실시간 안내"라는 이 API의 목적이 사라진다(FR-004 "입력 중 실시간으로 형식과 중복을 검사").
+            형식 위반은 200 + `available: false` · `reason: FORMAT`으로 돌려준다.
+            400은 파라미터 자체가 빠졌을 때다.
+          schema: { type: string }
       responses:
         '200':
           description: 성공
@@ -138,8 +143,11 @@ paths:
                 required: [available]
                 properties:
                   available: { type: boolean }
-                  reason: { type: string, description: "false일 때 안내 문구 — `사용 중` 또는 형식 오류" }
-        '422': { $ref: '#/components/responses/ValidationError' }
+                  reason:
+                    type: string
+                    enum: [FORMAT, TAKEN]
+                    description: "false일 때만. FORMAT=형식 위반 · TAKEN=이미 사용 중(대소문자 무시)"
+        '400': { $ref: '#/components/responses/ValidationError' }
 
   /api/users/me/nickname:
     post:
@@ -168,7 +176,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-        '422': { $ref: '#/components/responses/ValidationError' }
+        '400': { $ref: '#/components/responses/ValidationError' }
 
   /api/users/me:
     delete:
@@ -991,7 +999,11 @@ components:
         priceEffectKrw: { $ref: '#/components/schemas/Money' }
         fxEffectKrw: { $ref: '#/components/schemas/Money' }
         cashRatioPct: { type: number }
-        fx: { $ref: '#/components/schemas/FxRate' }
+        fx:
+          description: 미국 종목을 보유해 실제로 환율을 쓴 경우만 채워진다. 국내 종목만 보유하면 null — 국내 평가는 환율과 무관하다(001 FR-019 "국내는 정상", tasks T050)
+          oneOf:
+            - $ref: '#/components/schemas/FxRate'
+            - type: 'null'
         asOf: { type: string, format: date-time, description: 이 숫자를 계산한 시각. 랭킹 갱신 시각과 대조용 }
         positions:
           type: array

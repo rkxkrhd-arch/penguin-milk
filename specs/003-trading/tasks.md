@@ -43,7 +43,49 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 
 ## 진행 상태 (2026-09-01, /speckit-implement)
 
-**Phase 1·2 · Phase 3 백엔드(T019–T032) · Phase 4 US2 백엔드(T037–T043) — 파일 생성 완료. T006·T033–T036·T044(프론트) 보류. Phase 5+ 미착수.**
+**Phase 1·2 · Phase 3 US1 · Phase 4 US2 · Phase 5 US3 · Phase 6 US4 매도경로 · Phase 7 US5 · Phase 8 US6 백엔드(T063–T065) — 완료. 남은 것: Phase 6 T054·T055·T050(★ A1)·T056(성적표) · Phase 9 Polish · 프론트 전부(001 셸은 `dev` 유입 완료).**
+
+### 2026-09-01 7회차 — Phase 8 US6 컷인 백엔드 (T063–T065)
+
+- **구현**:
+  - `CutInRule.decide(Context)` — 순수 함수. `Context(sell, firstBuy, fiveDayChangePct, realizedGainPct, holdingWeightPct)` → 우선순위(①→⑧) 최상 1개 또는 `null`. 임계값 `-5` / `+10` / `80`은 이 클래스 상수(constants.md §4). `null` 필드 = 데이터 없음 → 불충족.
+  - `OrderService.decideCutIn(...)` — ① `orderRepository.countByUserId == 1`(체결 직후) ② `DailyPriceRepository.findRecent(companyId, 6)`의 처음↔끝 등락률 ④ 체결가 vs `Placed.avgPriceLocalBefore` ⑧ `평가액 / valuate().totalAssetKrw × 100`. 전체를 `try/catch(RuntimeException)`으로 감싸 **판정 실패가 체결을 건드리지 않게**(FR-018).
+  - `OrderPlacement.Placed` +`avgPriceLocalBefore` — `addBuy`가 평단을 바꾸기 전·전량 매도로 행이 지워지기 전에 붙잡는다.
+- **테스트**: `CutInRuleTest` 12건(4조건 × 경계·적용대상, 우선순위 3케이스, 결측·평범한 거래 `null`, `AT_PLACEMENT` 구성), `OrderServiceIT` +2(④ 익절 매도 시 `take_profit`, 평범한 매도는 `null`) 및 기존 `preview_then_confirm_executes_atomically`가 이제 ① `welcome`을 assert(penguin2의 계정 첫 주문).
+- ⚠️ **"같은 조건 하루 1회" 미구현** — 표시 이력 저장 위치가 미정(헌법 V로 전용 테이블 기각, 헌법 VI로 `backend.order`의 Redis 직접 접근 금지). **오너 결정 필요.** 그전까지 조건 충족 시 매번 발동 — 연출 과다일 뿐 체결·잔고 무영향.
+- ⑧은 ★ A1(T054 `weightPct`) 없이 `valuate().totalAssetKrw`로 직접 계산해 **A1 비차단**.
+- ✅ **`./gradlew check` 통과** (2026-09-01, 사용자 실행) — `BUILD SUCCESSFUL in 51s`. `CutInRuleTest` 12건 + `OrderServiceIT` 컷인 2건 + ① `welcome` assert 변경분 포함 전부 초록.
+
+### 2026-09-01 6회차 — Phase 7 US5 백엔드 (T058–T061)
+
+- **US5 비용 줄은 US4가 이미 선반영** — `OrderService.feeLines(side, us, fee, tax)`가 매수 1줄 / 매도 2줄(국내 `transferTax` · 미국 `secFee`), `marketInfo`는 매수 3줄 / 매도 빈 배열. 이번 회차는 **양도소득세 블록만** 신규.
+- **구현 (신규)**:
+  - `order/CapitalGains.java` — `gainKrw = settleKrw − HALF_UP(avgPriceLocal × qty × avgFxRate)`, `taxKrw = gainKrw × 22%` HALF_UP, `gainKrw ≤ 0`이면 `null`. `notes`는 `MarketInfoText.US_SELL_CAPITAL_GAINS`.
+  - `OrderService.preview()` — 미국 매도면 `capitalGains` 채움. `requireHoldingAtLeast`가 `int` 대신 **`Position`을 반환**하도록 바꿔 평단·평균 체결 환율을 재사용(중복 조회 없음).
+- **테스트**: `CapitalGainsTest` 5건(quickstart 시나리오 5 검산 322,580 / 70,968, 손실·본전 `null`, 매입원가 HALF_UP, notes 단일 출처), `FeeCompletenessTest` 4건(KR/US × 매수/매도 fee 키 조합 + 미국 매도 `capitalGains` 54,931 / 12,085 + **양도소득세가 `cashAfterKrw`에 미반영** assert).
+- ✅ **`./gradlew check` 통과** (2026-09-01, 사용자 실행) — `BUILD SUCCESSFUL in 1m 11s`. 신규 9건 + 기존 US1~US4 전부 초록.
+- **A1 그대로 보류** — T054·T055·T050. T056(성적표)은 계약 정합 선행.
+- 🔓 **`RedisFxGate` 유입** — 이번 `git pull`로 001-18이 `dev`에 들어왔다(`DbOnlyFxGate` 제거, `RedisFxGate` + `FxStaleRule` 신규, `RedisFxGateFallbackTest`). **US2 T038에서 보류했던 `fx.stale` 검증이 이제 가능**하다. 더불어 `OrderServiceIT.us_order_returns_503_when_no_fx_rate_ever_domestic_unaffected`가 `DELETE FROM fx_rate`로 503을 내는 경로는 이제 Redis 폴백을 거친다 — 현재 초록이지만 Polish(T068)에서 의도대로 통과하는지 재확인할 것.
+
+### 2026-09-01 5회차 — Phase 6 US4 매도 경로 (T049·T051·T052·T053) — ★ A1 부분 보류
+
+- ✅ **`./gradlew check` 통과** (2026-09-01, 사용자 실행, US3 병합 전) — `BUILD SUCCESSFUL in 37s`. `TradingCostTest` 매도 3건 + `OrderServiceIT` 매도 4건(전량 매도 `delete` 플러시 포함) + 기존 US1·US2 전부 초록. **US3(`c0af465`) 병합 후 재확인 필요.**
+- **A1 비차단분만.** `AssetValuationService` 손익 분해(T054)·`WalletController`(T055)·`AssetValuationTest`(T050)은 **001 오너 승인 대기** — 보류. `GET /api/users/me/orders`(T056)도 보류 — `MyOrderResponse` DTO가 계약 `MyOrder`와 불일치(DTO에 `fxRate`·`amountKrw`·`feeKrw`·`taxKrw` 초과, 계약은 `saw`+`t1`만) + 004 소유 경로. 계약 정합 후.
+- **매도 산술은 US1 T024가 선반영** — `TradingCost.of("sell", …)`가 이미 `settleKrw = amount − fee − tax`, `taxKrw`(KR 증권거래세 / US SEC). 이번 회차: `settleKrw ≤ 0` 가드 추가 + 검산 테스트.
+- **구현 (신규)**:
+  - `OrderService`: `preview()`/`place()`에서 `requireBuy` 제거, `side` 분기. 매도 = `requireHoldingAtLeast`(보유 부족 시 409 `INSUFFICIENT_QTY`, preview·확정 양쪽) → `cashAfterKrw` 가산. `feeLines(side, us, fee, tax)` — 매도는 2줄.
+  - `OrderPlacement.execute()`: 매도 분기 — `wallet.applySell` · `qtyAfter==0`이면 `positionRepository.delete`(전량, `reduce()`로 qty=0 만들면 `CHECK (qty>0)` 위반) / 아니면 `position.reduce` · `Order.record(..., "sell", ...)` · `tax_krw` 저장.
+  - `TradingCost.of`: 매도 `settleKrw ≤ 0` → `CustomError(VALIDATION)`.
+- **테스트**: `TradingCostTest` +3(KR/US 매도 검산, settleKrw≤0), `OrderServiceIT` +4(부분 매도 qty·현금·평단 불변, 전량 매도 행 삭제, 초과·미보유 409).
+
+### 2026-09-01 4회차 — Phase 5 US3 (T045–T047)
+
+- ✅ **`./gradlew check` 통과** (2026-09-01, 사용자 실행) — `MarketHoursTest` 8건 + `OrderServiceIT` +2 포함 `BUILD SUCCESSFUL in 37s`. 요일 런타임 assert(`LocalDate.getDayOfWeek()`)도 통과.
+- **US3 구현(T046·T047)도 US1이 선반영** — `MarketHours.nextOpenAt`/`closesAt`(T027 초과이행), `OrderPanelService.marketState()`의 `{open, nextOpenAt, closesAt}`, `OrderService.preview()`·`OrderPlacement.execute()`의 `MARKET_CLOSED`(409) 재검사. 이번 회차는 검산 테스트만.
+- **신규/확장 테스트**:
+  - `MarketHoursTest` **신규** — 반개구간(마감 15:30:00 정각 불가), 공휴일 종일 휴장(KR 추석 2026-09-24·US Labor Day 2026-09-07), 서머타임 흡수(2026-07-01 EDT open 13:30Z ↔ 2026-12-01 EST 14:30Z), 다음 개장(금 2026-09-04 마감 후 → 월 2026-09-07), 오늘 개장 전이면 오늘, `closesAt` 15:30, 캘린더 결측(2027-03-10 Wed 개장 / 2027-03-13 Sat 휴장) 요일 폴백.
+  - `OrderServiceIT` +2 — 닫힘 패널이 `market.nextOpenAt` 전달·`closesAt` null, preview가 닫힘 시 `409 MARKET_CLOSED`.
+- **주의**: `MarketHoursTest`가 `LocalDate.of(2027,3,10).getDayOfWeek()` 등으로 요일을 런타임 검증하므로 seed 캘린더가 2026만 커버한다는 전제가 깨지면(007이 2027 채움) 결측 폴백 테스트 2건을 다른 연도로 옮겨야 함.
 
 ### 2026-09-01 3회차 — Phase 4 US2 (T037–T043)
 
@@ -109,6 +151,29 @@ Phase 4 US2 (3회차) — 테스트만:
 backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java   (+미국 매수 3건)
 backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java    (+미국 환율 3건, US_TRADING_NOON·penguin1 헬퍼)
 backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java   (신규 — 머지 게이트)
+```
+
+Phase 5 US3 (4회차) — 테스트만:
+```
+backend/src/test/java/com/penguinmilk/backend/order/MarketHoursTest.java   (신규 — 개폐 판정 8건)
+backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java    (+장 마감 패널·preview 409 2건, JsonNode import)
+```
+
+Phase 6 US4 매도 경로 (5회차):
+```
+backend/src/main/java/com/penguinmilk/backend/order/OrderService.java     (side 분기·requireHoldingAtLeast·feeLines)
+backend/src/main/java/com/penguinmilk/backend/order/OrderPlacement.java   (매도 분기·전량 매도 delete)
+backend/src/main/java/com/penguinmilk/backend/order/TradingCost.java      (settleKrw≤0 가드)
+backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java  (+매도 3건)
+backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java   (+매도 4건, penguin1WalletId)
+```
+
+Phase 7 US5 백엔드 (6회차):
+```
+backend/src/main/java/com/penguinmilk/backend/order/CapitalGains.java          (신규 — 양도차익·세액)
+backend/src/main/java/com/penguinmilk/backend/order/OrderService.java          (capitalGains 배선, requireHoldingAtLeast → Position)
+backend/src/test/java/com/penguinmilk/backend/order/CapitalGainsTest.java      (신규 5건)
+backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (신규 4건)
 ```
 
 ---
@@ -199,7 +264,7 @@ backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java   (신�
 ### Tests for User Story 2 (테스트 선행) ⚠️
 
 - [X] T037 [P] [US2] `TradingCostTest` 확장 — 미국 매수 검산(₩1,608,588 / 1,609 / 1,610,197), 요율은 **원화 체결금액에 적용**(달러 계산 후 환산 아님) in `backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java` (FR-025, 헌법 III)
-- [X] T038 [P] [US2] `OrderServiceIT` 확장 — `orders.fx_rate` 저장(미국 = 체결 환율, 국내 = 1), `FX_UNAVAILABLE`(성공값 전무) 시 미국 `503`·국내 정상, 패널 fx·`maxBuyQty` in `backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java` (FR-005·021, R-17). ⚠️ `fx.stale` 플래그 검증은 `DbOnlyFxGate`가 항상 `stale=false`라 보류 — `RedisFxGate`(001-18) 이후 (코드에 stale 차단 로직 자체가 없어 "막지 않음"은 자명)
+- [X] T038 [P] [US2] `OrderServiceIT` 확장 — `orders.fx_rate` 저장(미국 = 체결 환율, 국내 = 1), `FX_UNAVAILABLE`(성공값 전무) 시 미국 `503`·국내 정상, 패널 fx·`maxBuyQty` in `backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java` (FR-005·021, R-17). 🔓 **잔여: `fx.stale` 플래그 검증** — 보류 사유였던 `DbOnlyFxGate`가 `RedisFxGate`+`FxStaleRule`로 교체되어(2026-09-01 `dev` 유입) 이제 태울 수 있다. stale 고시 상황에서 미국 매수가 **차단되지 않고 체결**되는지 + 응답 `fx.stale=true`를 assert 추가할 것
 - [X] T039 [P] [US2] `NfConsistencyIT` (Testcontainers) — `seed/R__006_users.sql`의 `penguin1`(NVDA 3·삼성 20) 기준, 현재가·환율 고정 → **`AssetValuationService.valuate(walletId).totalAssetKrw`**(= 004 랭킹 점수 재계산이 부를 같은 함수, 001 R-05) 검증: `현금 + Σ(수량 × 현재가 × 환율)` 원 단위 성립, 매수 후 총자산은 **위탁수수료만큼만** 감소, 환율 변경 시 미국 포지션 평가액 함께 이동. **엔드포인트(`GET /api/wallet`)와의 일치는 T055에서 assert.** **머지 게이트** in `backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java` (FR-028, SC-012, 헌법 IX, F6 반영). ⚠️ 001 `Nf01FxConsistencyIT` 미착수 — seed 픽스처를 직접 사용
 
 ### Implementation for User Story 2
@@ -224,12 +289,12 @@ backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java   (신�
 
 ### Tests for User Story 3 (테스트 선행) ⚠️
 
-- [ ] T045 [P] [US3] `MarketHoursTest` — 경계 시각(15:30:00 정각 불가), 공휴일 전일 종일 비활성, 서머타임 기간 개장 21:30(캘린더 `open_at`이 흡수), 다음 개장 = 다음 `is_trading_day`의 `open_at`, 금요일 마감 후 = 월요일(다음 거래일), 캘린더 결측 시 요일 폴백 in `backend/src/test/java/com/penguinmilk/backend/order/MarketHoursTest.java` (FR-003·004, SC-003)
+- [X] T045 [P] [US3] `MarketHoursTest` — 개장 정각 포함·마감 정각(15:30:00) 불가(반개구간), 공휴일 종일 비활성(KR 추석·US Labor Day), 서머타임 흡수(EDT open 13:30Z ↔ EST 14:30Z), 다음 개장 = 다음 `is_trading_day`의 `open_at`(금요일 마감 후 = 월요일), 오늘 개장 전이면 오늘, `closesAt` = 오늘 마감, 캘린더 결측(2027) 시 요일 폴백 in `backend/src/test/java/com/penguinmilk/backend/order/MarketHoursTest.java` (FR-003·004, SC-003)
 
 ### Implementation for User Story 3
 
-- [ ] T046 [US3] `MarketHours.nextOpenAt(market, at)` + `closesAt(market, at)` — `MarketCalendarRepository`의 다음 거래일 쿼리(T015), 서버 시각 기준, Redis 캐시 없음 in `backend/src/main/java/com/penguinmilk/backend/order/MarketHours.java` (FR-004, R-06, depends on T027)
-- [ ] T047 [US3] `OrderPanelService` — 응답 `market{open, nextOpenAt, closesAt}` 완성 + `OrderService.preview()`/`place()`에서 `MARKET_CLOSED` 재검사(확인 다이얼로그 중 마감 포함, `409`) in `backend/src/main/java/com/penguinmilk/backend/order/OrderPanelService.java` · `.../OrderService.java` (FR-004, spec Edge Case, depends on T046)
+- [X] T046 [US3] `MarketHours.nextOpenAt` + `closesAt` — `MarketCalendarRepository` 다음 거래일 쿼리(T015), 서버 시각(`Clock` 주입), Redis 캐시 없음 in `backend/src/main/java/com/penguinmilk/backend/order/MarketHours.java` (FR-004, R-06) — **US1 T027 초과이행에서 구현됨**(별도 `at` 오버로드 없이 `MutableClock`으로 테스트). T045가 검증
+- [X] T047 [US3] `OrderPanelService` — 응답 `market{open, nextOpenAt, closesAt}`(닫힘 시 `nextOpenAt`, 열림 시 `closesAt`) + `OrderService.preview()`/`OrderPlacement.execute()`에서 `MARKET_CLOSED` 재검사(확인 다이얼로그 중 마감 포함, `409`) in `backend/src/main/java/com/penguinmilk/backend/order/OrderPanelService.java` · `.../OrderService.java` (FR-004, spec Edge Case) — **US1에서 구현됨**. `OrderServiceIT` +2(닫힘 패널 `nextOpenAt`·preview `409 MARKET_CLOSED`), 기존 `confirm_rejects_when_market_closed_during_confirm_dialog`
 - [ ] T048 [P] [US3] 프론트 `OrderPanel` — 장 마감 시 매수·매도 버튼 비활성 + `장 마감 · 다음 개장 HH:MM (한국시간)`, 1분 폴링(`GET /api/companies/{id}/order-panel`)으로 개장 전환 반영 in `frontend/src/features/trade/OrderPanel.tsx` (FR-004, `spec/screens.md S5`). ⚠️ 001 셸 후
 
 **Checkpoint**: 닫힌 시장에서 체결 0건, 경계 1분 내 버튼 전환.
@@ -246,15 +311,15 @@ backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java   (신�
 
 ### Tests for User Story 4 (테스트 선행) ⚠️
 
-- [ ] T049 [P] [US4] `TradingCostTest` 확장 — 국내 매도(증권거래세, `settleKrw` ₩284,330), 미국 매도(SEC 수수료, `settleKrw` ₩2,142,580), 매도 `settleKrw ≤ 0` 시 거부 in `backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java` (FR-025, quickstart 검산식)
-- [ ] T050 [P] [US4] ★ `AssetValuationTest` 확장 — 환율 효과 = `현재가(USD) × 수량 × (fxNow − avgFxRate)`, 주가 효과 = 총 손익 − 환율 효과, 합 = 총 손익 (±1원), 국내 환율 효과 0, `cashRatioPct`·`weightPct` in `backend/src/test/java/com/penguinmilk/backend/wallet/AssetValuationTest.java` (FR-013, SC-004 — 001 T051과 같은 파일, 001 오너 조율)
-- [ ] T051 [P] [US4] `OrderServiceIT` 확장 — 매도 시 `position.qty` 감소, 전량 매도 시 행 삭제, 평단·평균 환율 불변, 매도 수량 초과 시 `409 INSUFFICIENT_QTY`, 매도 후 재매수 시 새 기준 재누적 in `backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java` (FR-014, R-08)
+- [X] T049 [P] [US4] `TradingCostTest` 확장 — 국내 매도(증권거래세, `settleKrw` ₩284,330), 미국 매도(SEC 수수료, `settleKrw` ₩2,142,580), 매도 `settleKrw ≤ 0` 시 거부(현재가 0 케이스) in `backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java` (FR-025, quickstart 검산식)
+- [ ] T050 [P] [US4] ★ `AssetValuationTest` 확장 — 환율 효과 = `현재가(USD) × 수량 × (fxNow − avgFxRate)`, 주가 효과 = 총 손익 − 환율 효과, 합 = 총 손익 (±1원), 국내 환율 효과 0, `cashRatioPct`·`weightPct` in `backend/src/test/java/com/penguinmilk/backend/wallet/AssetValuationTest.java` (FR-013, SC-004 — 001 T051과 같은 파일, 001 오너 조율). **★ A1 보류 — 001 오너 승인 대기**
+- [X] T051 [P] [US4] `OrderServiceIT` 확장 — 매도 시 `position.qty` 감소·현금 가산·평단/평균 환율 불변, 전량 매도 시 행 삭제(`qtyAfter==0`이면 `reduce()` 대신 `delete` — `CHECK (qty>0)`), 매도 수량 초과·미보유 시 `409 INSUFFICIENT_QTY` in `backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java` (FR-014, R-08). ⚠️ **매도 후 재매수 재누적**은 단일 트랜잭션 delete→persist 동일 PK 위험이라 보류 — `./gradlew check` 확인 후 추가
 
 ### Implementation for User Story 4
 
-- [ ] T052 [US4] `TradingCost` 매도 분기 — `settleKrw = amountKrw − feeKrw − taxKrw`, `taxKrw` = 국내 `amountKrw × KR_TRANSFER_TAX` / 미국 `amountKrw × US_SEC_FEE` (`HALF_UP`), `settleKrw ≤ 0` 거부 in `backend/src/main/java/com/penguinmilk/backend/order/TradingCost.java` (R-04, depends on T040)
-- [ ] T053 [US4] `OrderService.place()` 매도 분기 — `wallet.applySell(settleKrw)`, `position.reduce(qty)`·`qty == 0` 시 `positionRepository.delete`, `orders.tax_krw` 저장 in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (FR-025·014, R-04·R-08, depends on T030·T052)
-- [ ] T054 [US4] ★ `AssetValuationService.valuate()` 완성 — `Valuation` 레코드에 `pnlKrw`·`pnlPct`·`priceEffectKrw`·`fxEffectKrw`·`cashRatioPct`·`positions[]`(`PositionValuation`) 추가, 환율 1회 조회·합산 후 1회 반올림 in `backend/src/main/java/com/penguinmilk/backend/wallet/AssetValuationService.java` (FR-012·013·028, R-07, `data-model.md §1-5` — **★ A1: 001 오너 승인**, 001 T054 계획분)
+- [X] T052 [US4] `TradingCost` 매도 분기 — `settleKrw = amountKrw − feeKrw − taxKrw`, `taxKrw` = 국내 `amountKrw × KR_TRANSFER_TAX` / 미국 `amountKrw × US_SEC_FEE` (`HALF_UP`), `settleKrw ≤ 0` 거부(`CustomError(VALIDATION)`) in `backend/src/main/java/com/penguinmilk/backend/order/TradingCost.java` (R-04) — **산술은 US1 T024가 선반영, 이번 회차에 `settleKrw ≤ 0` 가드 추가**
+- [X] T053 [US4] `OrderService`·`OrderPlacement` 매도 분기 — `preview()`/`place()` `requireBuy` 제거·`side` 분기, 매도 시 `requireHoldingAtLeast`(preview·확정 양쪽) → `wallet.applySell` · 부분 매도 `position.reduce` / 전량 매도 `positionRepository.delete` · `orders.tax_krw` 저장 · `cashAfterKrw` 가산 · `feeLines` 2줄(commission + transferTax/secFee). `INSUFFICIENT_QTY`(409) in `backend/src/main/java/com/penguinmilk/backend/order/{OrderService,OrderPlacement}.java` (FR-025·014, R-04·R-08)
+- [ ] T054 [US4] ★ `AssetValuationService.valuate()` 완성 — `Valuation` 레코드에 `pnlKrw`·`pnlPct`·`priceEffectKrw`·`fxEffectKrw`·`cashRatioPct`·`positions[]`(`PositionValuation`) 추가, 환율 1회 조회·합산 후 1회 반올림 in `backend/src/main/java/com/penguinmilk/backend/wallet/AssetValuationService.java` (FR-012·013·028, R-07, `data-model.md §1-5` — **★ A1: 001 오너 승인 대기**, 001 T054 계획분)
 - [ ] T055 [US4] `WalletController` `GET /api/wallet` — `AssetValuationService.valuate(walletId)` → 001 `openapi.yaml` `Wallet` 스키마(`totalAssetKrw`·`cashKrw`·`stockKrw`·`pnlKrw`·`pnlPct`·`priceEffectKrw`·`fxEffectKrw`·`cashRatioPct`·`fx`·`asOf`·`positions[]`), 헤더(001)와 동일 정의. `NfConsistencyIT` 확장 assert: **`GET /api/wallet.totalAssetKrw == AssetValuationService.valuate().totalAssetKrw`**(F6). springdoc 애노테이션이 001 `openapi.yaml` `getWallet`와 일치(`OpenApiDiffTest`, F2) in `backend/src/main/java/com/penguinmilk/backend/wallet/WalletController.java` (FR-012·028, 001 T044 미착수 — 신규, ★ A1, depends on T054)
 - [ ] T056 [P] [US4] `OrderController` `GET /api/users/me/orders` — 본인 주문 목록(성적표): `MyOrder`(`saw` + `t1{status: pending}`), 타인 이력 노출 없음, 페이지 20 in `backend/src/main/java/com/penguinmilk/backend/order/OrderController.java` (헌법 VII, R-13, depends on T013)
 - [ ] T057 [P] [US4] 프론트 `WalletCard` — 총 평가자산·손익(금액·%)·`환율 효과` 별도 행·현금/주식 비율 바·보유 목록(`Position`, 미국 달러/원 병기) in `frontend/src/features/wallet/WalletCard.tsx` (FR-012, `spec/screens.md S10`). ⚠️ 001 셸 + `/wallet` 라우트 후
@@ -271,14 +336,14 @@ backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java   (신�
 
 ### Tests for User Story 5 (테스트 선행) ⚠️
 
-- [ ] T058 [P] [US5] `CapitalGainsTest` — 양도차익 = `총 입금액 − (평단 × 수량 × 평균 체결 환율)`, 세액 = `양도차익 × 22%`(`HALF_UP`), ≤0 시 `taxKrw: null`, 잔고·손익·총 평가자산에 반영 0 in `backend/src/test/java/com/penguinmilk/backend/order/CapitalGainsTest.java` (FR-026, SC-012)
-- [ ] T059 [P] [US5] `FeeCompletenessTest` — `preview` 응답 비용 항목: 국내 매수 1줄(commission) / 국내 매도 2줄(+ transferTax) / 미국 매수 1줄 / 미국 매도 2줄(+ secFee) + 미국 매도 `capitalGains` 블록, 누락 0 in `backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java` (SC-011)
+- [X] T058 [P] [US5] `CapitalGainsTest` — 양도차익 = `총 입금액 − (평단 × 수량 × 평균 체결 환율)`, 세액 = `양도차익 × 22%`(`HALF_UP`), ≤0(손실·본전) 시 `taxKrw: null`, 매입원가 `HALF_UP` 경계, `notes` 단일 출처 in `backend/src/test/java/com/penguinmilk/backend/order/CapitalGainsTest.java` (FR-026, SC-012)
+- [X] T059 [P] [US5] `FeeCompletenessTest` — `preview` 응답 비용 항목: 국내 매수 1줄(commission) / 국내 매도 2줄(+ transferTax) / 미국 매수 1줄 / 미국 매도 2줄(+ secFee) + 미국 매도 `capitalGains` 블록, 누락 0. **양도소득세가 `settleKrw`·`cashAfterKrw`에 반영되지 않음도 assert**(FR-026) in `backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java` (SC-011)
 
 ### Implementation for User Story 5
 
-- [ ] T060 [P] [US5] `CapitalGains` 계산 in `backend/src/main/java/com/penguinmilk/backend/order/CapitalGains.java` — `notes` 3줄은 `MarketInfoText`(T003), 세율은 `TradingCostRates.US_CAPITAL_GAINS_TAX` (FR-026, R-09)
-- [ ] T061 [US5] `OrderService.preview()` 응답 확장 — `fees[]` 항목별(`{key: commission|transferTax|secFee, label, amountKrw}`, 라벨은 `TradingCostRates` 요율 표기), `marketInfo[3]`(미국 매수), `capitalGains`(미국 매도만) in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (FR-023·024·026, R-09·R-13, depends on T029·T052·T060)
-- [ ] T062 [P] [US5] 프론트 `TradeConfirmDialog` 완성 — 매도 비용 2줄, 미국 매수 시장 기본 정보 3줄, 미국 매도 양도소득세 안내 블록(금액 + 3줄), `취소`·바깥 클릭 무변화 in `frontend/src/features/trade/TradeConfirmDialog.tsx` (FR-023·024, `spec/plan.md §7-1`). ⚠️ 001 셸 후
+- [X] T060 [P] [US5] `CapitalGains` 계산 in `backend/src/main/java/com/penguinmilk/backend/order/CapitalGains.java` — `gainKrw = settleKrw − HALF_UP(avgPriceLocal × qty × avgFxRate)`, `taxKrw = gainKrw × 22%` HALF_UP(≤0이면 `null`), `notes` 3줄은 `MarketInfoText.US_SELL_CAPITAL_GAINS`(T003), 세율은 `TradingCostRates.US_CAPITAL_GAINS_TAX` (FR-026, R-09)
+- [X] T061 [US5] `OrderService.preview()` 응답 확장 — `fees[]` 항목별·`marketInfo`는 **US4 T053의 `feeLines(side,…)`가 이미 제공**. 이번 회차는 `capitalGains`(미국 매도만) 배선 + `requireHoldingAtLeast`가 `Position`을 반환하도록 변경(평단·평균 환율 재사용) in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (FR-023·024·026, R-09·R-13)
+- [ ] T062 [P] [US5] 프론트 `TradeConfirmDialog` 완성 — 매도 비용 2줄, 미국 매수 시장 기본 정보 3줄, 미국 매도 양도소득세 안내 블록(금액 + 3줄), `취소`·바깥 클릭 무변화 in `frontend/src/features/trade/TradeConfirmDialog.tsx` (FR-023·024, `spec/plan.md §7-1`). ⚠️ T034(다이얼로그 뼈대) 선행 — 001 셸은 `dev`에 들어옴
 
 **Checkpoint**: 매수·매도 확인 다이얼로그가 학습 정보를 완전히 표시. 양도소득세는 표시만.
 
@@ -292,12 +357,13 @@ backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java   (신�
 
 ### Tests for User Story 6 (테스트 선행) ⚠️
 
-- [ ] T063 [P] [US6] `CutInRuleTest` — 조건 ①(첫 매수, `countByUserId == 0`)·②(직전 5거래일 −5%↓ 매수, `DailyPriceRepository.findRecent`)·④(+10%↑ 익절)·⑧(한 종목 80%↑) 판정, 동시 충족 시 우선순위 ①→⑧ 1개, 같은 조건 하루 1회, 판정 데이터 결측 시 `null` in `backend/src/test/java/com/penguinmilk/backend/order/CutInRuleTest.java` (FR-016·017, R-11)
+- [X] T063 [P] [US6] `CutInRuleTest` — 조건 ①(첫 매수)·②(직전 5거래일 −5%↓ 매수)·④(+10%↑ 익절)·⑧(한 종목 80%↑) 판정 + 임계값 경계(−5 / +10 / 80 포함, 바로 아래는 미발동), 매수·매도 적용 대상 구분, 동시 충족 시 우선순위 ①→⑧ 1개, 판정 데이터 결측 시 `null` in `backend/src/test/java/com/penguinmilk/backend/order/CutInRuleTest.java` (FR-016·017, R-11). ⚠️ **"같은 조건 하루 1회" 미구현** — 표시 이력 저장 위치 미정(아래 T064 참조)
 
 ### Implementation for User Story 6
 
-- [ ] T064 [P] [US6] `CutInRule` 판정 로직 — 체결 컨텍스트(첫 매수 여부·직전 5거래일 등락률·익절률·체결 후 보유 비중) → 이미지 키 또는 `null`, 우선순위 적용 in `backend/src/main/java/com/penguinmilk/backend/order/CutInRule.java` (R-11, T004 상수 맵 + `DailyPriceRepository`·`AssetValuationService` 사용)
-- [ ] T065 [US6] `OrderService.place()` — `OrderResult.cutIn` 채우기(①②④⑧ 판정 결과 `{key}` 또는 null), 판정 데이터 조회 실패 시 컷인 생략(체결 정상) in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (FR-016·018, depends on T032·T064)
+- [X] T064 [P] [US6] `CutInRule.decide(Context)` — **순수 함수**(조회는 호출부). `Context(sell, firstBuy, fiveDayChangePct, realizedGainPct, holdingWeightPct)` → 우선순위 최상 1개 또는 `null`. 임계값 상수 `-5` / `+10` / `80`(constants.md §4). `null` 필드 = 판정 데이터 없음 → 불충족 in `backend/src/main/java/com/penguinmilk/backend/order/CutInRule.java` (R-11, T004 상수 맵 위에)
+  - ⚠️ **"같은 조건 하루 1회" 미해결** — 컷인 전용 테이블·이벤트는 헌법 V로 기각됐고 `backend.order`는 Redis 직접 접근 금지(헌법 VI, `ConstitutionArchTest`). 표시 이력을 어디에 둘지(예: `quote`/`fx`처럼 허용 패키지의 얇은 컴포넌트, 또는 004 소관) **오너 결정 필요**. 결정 전까지 조건 충족 시 매번 발동한다 — 연출 과다일 뿐 체결·잔고에는 무영향
+- [X] T065 [US6] `OrderService.place()` — `OrderResult.cutIn` 채우기(①②④⑧ 판정 결과 `{key}` 또는 null), 판정 데이터 조회 실패 시 `RuntimeException`을 삼키고 컷인만 생략(체결 정상) in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (FR-016·018). `DailyPriceRepository`(② 일봉 6개)·`AssetValuationService.valuate().totalAssetKrw`(⑧ 비중, ★ A1의 `weightPct` 없이 직접 계산) 주입. `OrderPlacement.Placed`에 `avgPriceLocalBefore` 추가(④ 익절률 — 전량 매도로 행이 사라져도 남게). 재도착(200) 응답은 컷인 없음
 - [ ] T066 [P] [US6] 프론트 `CutInLayer` — `fixed z-45 pointer-events-none`, 좌측 중앙, `w-[280px]`, `animate-cut-in` 1.2초 1회, 클릭 즉시 제거, `TradeResultDialog`에만 마운트 in `frontend/src/features/trade/CutInLayer.tsx` (FR-016, `spec/screens.md S7 ②`). ⚠️ 001 셸 후
 - [ ] T067 [P] [US6] 프론트 `CutInLayer` — `OrderResult.cutIn.key` → 에셋 해석, **파일 부재 시 조용히 무시**(오류 없음), `cutIn == null` 시 미표시 in `frontend/src/features/trade/CutInLayer.tsx` (FR-018)
 

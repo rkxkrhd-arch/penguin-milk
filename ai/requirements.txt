@@ -9,3 +9,4 @@ pyarrow==25.0.1
 confluent-kafka==2.15.0
 psycopg[binary]==3.3.4
 prometheus-client==0.26.0
+redis==6.4.0                 # jobs/stream_realtime.py (T040) — spark-client 제출 환경에도 필요

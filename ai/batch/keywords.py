@@ -1,0 +1,123 @@
+"""키워드 후보 + 매체 단위 오염 제외 (T027·T019, FR-006·011·013).
+
+후보 = 통계 토큰(언어별 분절 + n-gram) + 원천 개체명(오염 제외 통과분).
+후보는 사전 누적 전에 키워드 정규화 사전을 거친다 — 있으면 한국어 대표 키워드,
+원문 표기는 별칭으로 남긴다. 블랙리스트(전역·수동)는 정규화 전·후 모두 제외.
+
+오염 제외(DP-23)는 상태가 없다 — 매일 그 배치의 기사만으로 재계산한다(전역 등록 없음).
+"""
+
+import re
+from collections import Counter, defaultdict
+
+from common import config
+from common.dictionaries import Dictionaries
+
+# 영어·독일어 불용어 최소 세트 — 튜닝 값이 아니라 언어 상수. 보강은 블랙리스트(FR-013)로.
+_STOPWORDS = {
+    "en": frozenset(
+        "a an and are as at be but by for from has have in is it its of on or that the this "
+        "to was were will with not no he she they we you i said says after over under new "
+        "more most than then their there its his her our your".split()
+    ),
+    "de": frozenset(
+        "der die das den dem des ein eine einer eines und oder aber ist sind war waren im in "
+        "am an auf für von zu mit bei nach über nicht auch als wie sich hat haben wird werden".split()
+    ),
+}
+
+_WORD_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9\-']+|[가-힣]{2,}|\d{2,}[a-zA-Z%]+")
+_CJK_RE = re.compile(r"[一-鿿぀-ヿ]{2,}")
+
+
+def media_excluded_entities(articles: list[dict]) -> dict[str, set[str]]:
+    """매체별 문서 빈도 ≥ CONTAM_DF_THRESHOLD (기사 수 ≥ CONTAM_MIN_ARTICLES인 매체만)
+    인 개체명을 {매체: {개체명(소문자)}}로 반환. 매일 재계산 — 입력 밖의 상태 없음."""
+    per_media_total: Counter = Counter()
+    per_media_entity: dict[str, Counter] = defaultdict(Counter)
+    for art in articles:
+        source = art["source"]
+        per_media_total[source] += 1
+        for entity in set(e.lower() for e in art.get("entities") or []):
+            per_media_entity[source][entity] += 1
+
+    excluded: dict[str, set[str]] = {}
+    for source, total in per_media_total.items():
+        if total < config.CONTAM_MIN_ARTICLES:
+            continue  # 소량 매체 오탐 방지 — 하한 미달은 판정하지 않는다
+        hit = {e for e, n in per_media_entity[source].items()
+               if n / total >= config.CONTAM_DF_THRESHOLD}
+        if hit:
+            excluded[source] = hit
+    return excluded
+
+
+def passed_entities(article: dict, excluded: dict[str, set[str]]) -> list[str]:
+    """오염 제외를 통과한 개체명(소문자). T027 후보·T031 직접 매핑이 공유하는 입력."""
+    banned = excluded.get(article["source"], set())
+    return [e.lower() for e in article.get("entities") or [] if e.lower() not in banned]
+
+
+def _tokenize(text: str, lang: str) -> list[str]:
+    text = text.lower()
+    if lang == "ko":
+        return _kiwi_nouns(text)
+    if lang in ("zh", "ja"):
+        # ponytail: CJK는 전용 분절기 없이 연속 문자 런 단위 — 커버리지 실측(T048) 후
+        # 필요하면 jieba/fugashi 도입
+        return _CJK_RE.findall(text)
+    stop = _STOPWORDS.get(lang, _STOPWORDS["en"])
+    return [t for t in _WORD_RE.findall(text) if t not in stop]
+
+
+_kiwi = None
+
+
+def _kiwi_nouns(text: str) -> list[str]:
+    global _kiwi
+    if _kiwi is None:  # 지연 로딩 — 단위 테스트·비한국어 파티션은 kiwipiepy 불필요
+        from kiwipiepy import Kiwi
+
+        _kiwi = Kiwi()
+    return [
+        tok.form for tok in _kiwi.tokenize(text)
+        if tok.tag.startswith("NN") and len(tok.form) >= 2
+    ]
+
+
+def extract_candidates(
+    article: dict,
+    dicts: Dictionaries,
+    blacklist: set[str],
+    excluded: dict[str, set[str]],
+) -> tuple[set[tuple[str, str]], dict[tuple[str, str], str]]:
+    """기사 하나의 키워드 후보.
+
+    반환: (후보 {(term, lang)}, 별칭 {(원문 표기, lang): 한국어 대표 키워드}).
+    정규화 사전에 있으면 한국어 대표 키워드로 누적(lang='ko')하고 원문 표기는 별칭.
+    블랙리스트는 정규화 전·후 모두 걸러낸다(FR-013).
+    """
+    lang = article["lang"]
+    text = f"{article.get('title', '')} {article.get('summary', '')}"
+    tokens = _tokenize(text, lang)
+    # 통계적 추출 — 유니그램 + 바이그램 (제목·요약은 짧아 상위 선별 불필요)
+    grams = list(tokens)
+    grams += [f"{a} {b}" for a, b in zip(tokens, tokens[1:], strict=False)]
+    # ponytail: KeyBERT류 임베딩 정제(FR-006 "의미 유사도 정제")는 생략 —
+    # c-TF-IDF가 변별을 맡는다. 품질 실측(T048) 후 필요하면 추가.
+    entities = passed_entities(article, excluded)
+
+    candidates: set[tuple[str, str]] = set()
+    aliases: dict[tuple[str, str], str] = {}
+    for term, term_lang in [(g, lang) for g in grams] + [(e, "en") for e in entities]:
+        if term in blacklist:
+            continue
+        canonical = dicts.keyword_normalize.get((term, term_lang))
+        if canonical is not None:
+            if canonical in blacklist:
+                continue
+            aliases[(term, term_lang)] = canonical
+            candidates.add((canonical, "ko"))
+        else:
+            candidates.add((term, term_lang))
+    return candidates, aliases

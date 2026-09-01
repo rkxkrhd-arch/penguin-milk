@@ -2,7 +2,9 @@
 // specs/008-platform/research.md R1, R2 및 contracts/ci-pipeline.md 기준.
 
 pipeline {
-    agent none
+    // 검증한 checkout과 빌드 산출물을 배포까지 같은 workspace에서 사용한다.
+    // stage별 agent는 연속 빌드 경계에서 workspace가 @2로 갈라질 수 있다.
+    agent { label 'built-in' }
 
     options {
         skipDefaultCheckout(true)
@@ -26,7 +28,6 @@ pipeline {
 
     stages {
         stage('detect changes') {
-            agent { label 'built-in' }
             steps {
                 deleteDir()
                 checkout scm
@@ -53,7 +54,6 @@ pipeline {
         }
 
         stage('build') {
-            agent { label 'built-in' }
             steps {
                 script {
                     if (env.BACKEND_CHANGED == 'true') {
@@ -95,7 +95,6 @@ pipeline {
         }
 
         stage('test') {
-            agent { label 'built-in' }
             steps {
                 script {
                     if (env.BACKEND_CHANGED == 'true') {
@@ -140,7 +139,6 @@ pipeline {
         }
 
         stage('lint') {
-            agent { label 'built-in' }
             steps {
                 sh 'sh scripts/check-image-tags.sh'
                 sh 'docker compose --profile core config --quiet'
@@ -151,7 +149,6 @@ pipeline {
         stage('verify') {
             // FR-016: 변경 경로와 무관하게 모든 dev 머지에서 core를 기동 검사한다.
             when { branch 'dev' }
-            agent { label 'built-in' }
             steps {
                 sh '''
                     docker compose -p "$CI_COMPOSE_PROJECT" --profile core up -d --build
@@ -184,7 +181,6 @@ pipeline {
                     expression { env.APP_CHANGED == 'true' }
                 }
             }
-            agent { label 'built-in' }
             steps {
                 sh 'bash deploy/deploy-pm.sh'
             }
@@ -200,7 +196,6 @@ pipeline {
                 message 'pma에 변경된 서비스만 배포할까요?'
                 ok '배포'
             }
-            agent { label 'built-in' }
             steps {
                 error 'T029 미완료: pma 배포 기반과 Jenkins Credentials를 먼저 구성하세요.'
             }

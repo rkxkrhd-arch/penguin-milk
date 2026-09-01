@@ -10,6 +10,23 @@ WEBROOT="$DEPLOY_ROOT/shared/certbot/www"
 CHALLENGE_DIR="$WEBROOT/.well-known/acme-challenge"
 CURRENT_RELEASE="$(readlink -f "$DEPLOY_ROOT/current")"
 
+wait_https() {
+  path="$1"
+  label="$2"
+  attempt=0
+
+  until curl --fail --silent --show-error \
+    --resolve "$DOMAIN:443:127.0.0.1" \
+    "https://$DOMAIN$path" >/dev/null 2>&1; do
+    attempt=$((attempt + 1))
+    if [ "$attempt" -ge 30 ]; then
+      echo "$label 확인 실패: https://$DOMAIN$path" >&2
+      return 1
+    fi
+    sleep 2
+  done
+}
+
 if [ -z "$CURRENT_RELEASE" ] || [ ! -f "$CURRENT_RELEASE/docker-compose.yml" ]; then
   echo "현재 pm 릴리스를 찾을 수 없습니다: $DEPLOY_ROOT/current" >&2
   exit 1
@@ -59,12 +76,8 @@ docker compose --profile core config --quiet
 docker compose run --rm --no-deps nginx nginx -t
 docker compose up -d --no-deps --force-recreate nginx
 
-curl --fail --silent --show-error \
-  --resolve "$DOMAIN:443:127.0.0.1" \
-  "https://$DOMAIN/health" >/dev/null
-curl --fail --silent --show-error \
-  --resolve "$DOMAIN:443:127.0.0.1" \
-  "https://$DOMAIN/jenkins/login" >/dev/null
+wait_https /health "pm HTTPS health"
+wait_https /jenkins/login "pm HTTPS Jenkins"
 
 if grep -q '^PM_NGINX_CONF=' "$SHARED_ENV"; then
   sed -i 's#^PM_NGINX_CONF=.*#PM_NGINX_CONF=./nginx/pm/https.conf#' "$SHARED_ENV"

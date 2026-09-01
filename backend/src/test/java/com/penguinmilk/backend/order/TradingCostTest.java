@@ -1,15 +1,17 @@
 package com.penguinmilk.backend.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.penguinmilk.backend.common.error.CustomError;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 
 /**
- * 돈 경로 선행 테스트(헌법 IX, R-14) — {@link TradingCost}. 국내 매수 검산은 {@code quickstart.md}
- * 시나리오 1·검산식 표의 숫자 그대로. FR-025, data-model.md §3.
+ * 돈 경로 선행 테스트(헌법 IX, R-14) — {@link TradingCost}. 검산은 {@code quickstart.md}
+ * 시나리오·검산식 표의 숫자 그대로. FR-025, data-model.md §3.
  *
- * <p>국내 매수(T019, US1) + 미국 매수(T037, US2). 매도(T049)의 검산은 US4에서 더한다.
+ * <p>국내 매수(T019, US1) · 미국 매수(T037, US2) · 매도 KR·US(T049, US4).
  */
 class TradingCostTest {
 
@@ -72,5 +74,36 @@ class TradingCostTest {
         // $10.00 × 1주 × 1,234.55 = 12,345.5 → HALF_UP → 12,346
         TradingCost.Result r = TradingCost.of("buy", "USD", new BigDecimal("10.00"), 1, new BigDecimal("1234.55"));
         assertThat(r.amountKrw()).isEqualTo(12_346L);
+    }
+
+    // ── 매도 (T049, US4) — FR-025, data-model.md §3, quickstart 검산식 표 ──
+
+    @Test
+    void kr_sell_matches_quickstart() {
+        // 국내 4주 매도 @ 71,200 — settleKrw = amount − 위탁수수료 − 증권거래세
+        TradingCost.Result r = TradingCost.of("sell", "KRW", new BigDecimal("71200"), 4, BigDecimal.ONE);
+
+        assertThat(r.amountKrw()).isEqualTo(284_800L);   // 71,200 × 4
+        assertThat(r.feeKrw()).isEqualTo(43L);           // 284,800 × 0.015% = 42.72 → 43
+        assertThat(r.taxKrw()).isEqualTo(427L);          // 284,800 × 0.15% = 427.2 → 427 (증권거래세)
+        assertThat(r.settleKrw()).isEqualTo(284_330L);   // 총 입금액 = 284,800 − 43 − 427
+    }
+
+    @Test
+    void us_sell_matches_quickstart() {
+        // 미국 4주 매도 $412.30 @ 1,300.5 — SEC 수수료
+        TradingCost.Result r = TradingCost.of("sell", "USD", new BigDecimal("412.30"), 4, new BigDecimal("1300.5"));
+
+        assertThat(r.amountKrw()).isEqualTo(2_144_785L); // 412.30 × 4 × 1,300.5 = 2,144,784.6 → 2,144,785
+        assertThat(r.feeKrw()).isEqualTo(2_145L);        // × 0.1% = 2,144.785 → 2,145
+        assertThat(r.taxKrw()).isEqualTo(60L);           // × 0.00278% = 59.62… → 60 (SEC)
+        assertThat(r.settleKrw()).isEqualTo(2_142_580L); // 2,144,785 − 2,145 − 60
+    }
+
+    @Test
+    void sell_rejected_when_proceeds_would_be_non_positive() {
+        // 현재가 결측(0) 등으로 체결금액이 비용 합 이하 → VALIDATION
+        assertThatThrownBy(() -> TradingCost.of("sell", "KRW", BigDecimal.ZERO, 1, BigDecimal.ONE))
+                .isInstanceOf(CustomError.class);
     }
 }

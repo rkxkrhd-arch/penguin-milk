@@ -24,6 +24,7 @@ import com.penguinmilk.backend.wallet.PositionRepository;
 import com.penguinmilk.backend.wallet.Wallet;
 import com.penguinmilk.backend.wallet.WalletRepository;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -40,7 +41,8 @@ import org.springframework.stereotype.Service;
  * 비로그인({@code 401})·닉네임 미확정({@code 403})은 {@code SecurityConfig}가 막는다(C2) — 여기 오면
  * {@code principal}은 {@code ROLE_USER}다.
  *
- * <p><b>US1 범위 = 매수만.</b> 매도 preview/place는 US4·US5.
+ * <p>매수·매도 모두(US1·US4). {@code side}는 {@code PreviewRequest}/{@code ConfirmRequest}의
+ * {@code @Pattern(buy|sell)}이 이미 검증한다. 미국 매도 양도소득세 블록·비용 줄 라벨 정교화는 US5(T061).
  */
 @Service
 public class OrderService {
@@ -79,7 +81,8 @@ public class OrderService {
     // ── preview (T029) ──────────────────────────────────────────────
 
     public OrderPreviewResponse preview(PreviewRequest req, PenguinPrincipal principal) {
-        requireBuy(req.side());
+        String side = req.side();
+        boolean sell = "sell".equals(side);
         Company company = company(req.companyId());
         boolean us = "USD".equals(company.getCurrency());
 
@@ -96,35 +99,42 @@ public class OrderService {
         }
 
         Wallet wallet = wallet(principal);
-        TradingCost.Result cost = TradingCost.of("buy", company.getCurrency(), quote.price(), req.qty(), fxRate);
-        if (cost.settleKrw() > wallet.getCashKrw()) {
-            throw new CustomError(ErrorCode.INSUFFICIENT_CASH);
+        if (sell) {
+            requireHoldingAtLeast(wallet.getId(), company.getId(), req.qty());
         }
-        long cashAfterKrw = wallet.getCashKrw() - cost.settleKrw();
+
+        TradingCost.Result cost = TradingCost.of(side, company.getCurrency(), quote.price(), req.qty(), fxRate);
+        long cashAfterKrw;
+        if (sell) {
+            cashAfterKrw = wallet.getCashKrw() + cost.settleKrw(); // 총 입금액 가산
+        } else {
+            if (cost.settleKrw() > wallet.getCashKrw()) {
+                throw new CustomError(ErrorCode.INSUFFICIENT_CASH);
+            }
+            cashAfterKrw = wallet.getCashKrw() - cost.settleKrw();
+        }
 
         return new OrderPreviewResponse(
                 idempotency.issue(),
                 CompanyRef.of(company),
-                "buy",
+                side,
                 req.qty(),
                 quote.price(),
                 company.getCurrency(),
                 cost.amountKrw(),
-                buyFeeLines(us, cost.feeKrw()),
+                feeLines(side, us, cost.feeKrw(), cost.taxKrw()),
                 cost.feeKrw(),
                 cost.taxKrw(),
                 cost.settleKrw(),
                 cashAfterKrw,
                 fx,
-                MarketInfoText.buyInfo(company.getMarket()),
-                null);
+                sell ? List.<String>of() : MarketInfoText.buyInfo(company.getMarket()),
+                null); // capitalGains(미국 매도) — US5 T061
     }
 
     // ── place (T030·T032) ──────────────────────────────────────────
 
     public PlacedResult place(ConfirmRequest req, PenguinPrincipal principal) {
-        requireBuy(req.side());
-
         Order completed = idempotency.completedOrder(req.clientOrderId()).orElse(null);
         if (completed != null) {
             return new PlacedResult(replay(completed), false);
@@ -163,7 +173,7 @@ public class OrderService {
                 o.getPriceLocal(),
                 p.company().getCurrency(),
                 p.cost().amountKrw(),
-                buyFeeLines(us, p.cost().feeKrw()),
+                feeLines(o.getSide(), us, p.cost().feeKrw(), p.cost().taxKrw()),
                 p.cost().feeKrw(),
                 p.cost().taxKrw(),
                 p.cost().settleKrw(),
@@ -198,16 +208,21 @@ public class OrderService {
 
         return new OrderResultResponse(
                 o.getId(), o.getExecutedAt(), CompanyRef.of(company), o.getSide(), o.getQty(),
-                o.getPriceLocal(), company.getCurrency(), o.getAmountKrw(), buyFeeLines(us, o.getFeeKrw()),
+                o.getPriceLocal(), company.getCurrency(), o.getAmountKrw(),
+                feeLines(o.getSide(), us, o.getFeeKrw(), o.getTaxKrw()),
                 o.getFeeKrw(), o.getTaxKrw(), settleKrw, wallet.getCashKrw(), fx, qtyBefore, qtyAfter,
                 Saw.of(o), null);
     }
 
     // ── helpers ───────────────────────────────────────────────────
 
-    private static void requireBuy(String side) {
-        if (!"buy".equals(side)) {
-            throw new CustomError(ErrorCode.VALIDATION, "매도 주문은 아직 준비 중입니다");
+    /** 매도 사전 검증 — 보유 수량 부족 시 {@code 409 INSUFFICIENT_QTY}(FR-014). preview·확정 양쪽에서 재검사. */
+    private void requireHoldingAtLeast(long walletId, long companyId, int qty) {
+        int held = positionRepository.findByWalletIdAndCompanyId(walletId, companyId)
+                .map(Position::getQty)
+                .orElse(0);
+        if (held < qty) {
+            throw new CustomError(ErrorCode.INSUFFICIENT_QTY);
         }
     }
 
@@ -221,10 +236,20 @@ public class OrderService {
                 .orElseThrow(() -> new CustomError(ErrorCode.NOT_FOUND, "지갑을 찾을 수 없습니다"));
     }
 
-    /** 매수 비용 줄 — 위탁수수료 1줄(요율 라벨 포함, SC-011). 매도 2줄·미국 매도 양도소득세는 US5(T061). */
-    private static List<FeeLine> buyFeeLines(boolean us, long feeKrw) {
-        BigDecimal rate = us ? TradingCostRates.US_COMMISSION : TradingCostRates.KR_COMMISSION;
-        return List.of(new FeeLine("commission", "위탁수수료 " + pct(rate), feeKrw));
+    /**
+     * 비용 줄(SC-011) — 매수: 위탁수수료 1줄. 매도: 위탁수수료 + 국내 증권거래세 / 미국 SEC 수수료 2줄.
+     * 라벨 정교화·미국 매도 양도소득세 블록은 US5(T061).
+     */
+    private static List<FeeLine> feeLines(String side, boolean us, long feeKrw, long taxKrw) {
+        List<FeeLine> lines = new ArrayList<>();
+        BigDecimal commission = us ? TradingCostRates.US_COMMISSION : TradingCostRates.KR_COMMISSION;
+        lines.add(new FeeLine("commission", "위탁수수료 " + pct(commission), feeKrw));
+        if ("sell".equals(side)) {
+            lines.add(us
+                    ? new FeeLine("secFee", "SEC 수수료 " + pct(TradingCostRates.US_SEC_FEE), taxKrw)
+                    : new FeeLine("transferTax", "증권거래세 " + pct(TradingCostRates.KR_TRANSFER_TAX), taxKrw));
+        }
+        return lines;
     }
 
     private static String pct(BigDecimal rate) {

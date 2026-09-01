@@ -192,7 +192,10 @@ pipeline {
 
         // main→pma는 specs/008-platform T029대로 수동 승인 뒤에만 실행한다.
         stage('deploy') {
-            when { branch 'main' }
+            when {
+                beforeInput true
+                branch 'main'
+            }
             input {
                 message 'pma에 변경된 서비스만 배포할까요?'
                 ok '배포'

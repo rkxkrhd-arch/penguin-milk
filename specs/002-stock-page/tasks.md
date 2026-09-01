@@ -23,7 +23,7 @@
 
 | | 무엇 | 상태 (2026-08-31) |
 | --- | --- | --- |
-| 1 | **`S15P21E103-9`가 `dev`에 머지** | 🔴 **MR만 올라옴** (`feat-S15P21E103-9-001-skeleton`). **백엔드 32개만 완료** — 프론트 `T002`(Next.js 15 교체)·`T033`(`schema.d.ts`)·`T034`(`client.ts`)·`T035`(라우트 껍데기)가 미완이라 `-9` 완료 조건(`/stocks`에 목 종목 48개)을 아직 못 채웠다. **002는 이게 닫혀야 시작한다** |
+| 1 | **`S15P21E103-9`가 `dev`에 머지** | 🟡 **백엔드만 머지됨** (`6a08e36`, 2026-08-31). 프론트 `T002`(Next.js 15 교체)·`T033`(`schema.d.ts`)·`T034`(`client.ts`)·`T035`(라우트 껍데기)가 **아직 미완** — `dev`의 `frontend/`는 여전히 Vite + React 18이라 `-9` 완료 조건(`/stocks`에 목 종목 48개)을 못 채웠다. **백엔드 태스크는 지금 진행 가능하고, 화면 태스크만 막혀 있다** (2026-09-01 확인) |
 | 2 | ~~`S15P21E103-101` 머지~~ | ✅ **머지됨** (`e421719`). `topic_company` 있음 → `T032` 해제 |
 | 3 | ~~계약 정정 2건~~ | ✅ **반영됨** (`-9` `d912955`) — `Metric.industryCount` 추가, `priceKrw` nullable(006 `SearchResult`까지). **`T028`·`T054` 해제** |
 
@@ -39,7 +39,7 @@
 
 - [X] T001 `backend/src/main/java/com/penguinmilk/backend/company/` 패키지와 하위 `calc/` 디렉터리 생성 (plan.md Structure Decision)
 - [ ] T002 [P] `frontend/src/app/stocks/` · `frontend/src/components/stock/` 디렉터리 생성
-- [ ] T003 [P] `frontend/package.json`에 `gen:api` 스크립트가 001 `openapi.yaml`을 가리키는지 확인하고 `frontend/src/lib/api/schema.d.ts` 재생성
+- [ ] T003 [P] `frontend/package.json`의 `gen:api` 스크립트를 실행해 `frontend/src/api/schema.d.ts` 재생성. ⚠️ **경로는 001이 정한 `src/api/`다** — 001 `T033`이 `openapi-typescript … -o src/api/schema.d.ts`로 스크립트를 박아둔다. 002가 `src/lib/api/`를 쓰면 001 `client.ts`와 서로 못 찾는다
 - [ ] T004 [P] `frontend/package.json`에 prism 목 서버 스크립트 추가 — `mock:api` (research.md R-04, `-9` 전 정적 컴포넌트 개발용)
 
 ---
@@ -54,9 +54,9 @@
 - [X] T006 [P] `backend/src/test/java/com/penguinmilk/backend/company/calc/VolumeRatioTest.java` — **먼저 실패시킨다.** 자기 제외 20거래일 평균, 20일 미만 null, `spike = ratio >= 2` 경계값
 - [X] T007 `backend/src/main/java/com/penguinmilk/backend/company/calc/VolumeRatio.java` — T006을 통과시킨다 (data-model.md §2-2). **US1 급증 강조 · US2 겹침 판정 · US3 카드 배수가 전부 이 함수를 쓴다**
 - [X] T008 [P] `backend/src/test/java/com/penguinmilk/backend/contract/CompanyContractTest.java` 신설 — 002 소유 경로 5개를 계약과 대조 (contracts/README.md §1). 비교 규칙은 `contract/ContractDocs.java`로 새로 빼고 소유 목록만 스펙별 테스트가 갖는다. **001 `OpenApiDiffTest`는 건드리지 않았다** — 그 파일 `OWNED` 상수가 "001 소유 전체"라 002를 밀어넣으면 소유가 뒤섞인다
-- [ ] T009 [P] `frontend/src/lib/api/stocks.ts` — 001 `client.ts` 위에 002 경로 5개 타입 바인딩. **`/api/fx/usdkrw`·`/api/quotes`를 직접 호출하지 않는다**(헌법 III)
+- [ ] T009 [P] `frontend/src/api/stocks.ts` — 001 `src/api/client.ts` 위에 002 경로 5개 타입 바인딩. **`/api/fx/usdkrw`·`/api/quotes`를 직접 호출하지 않는다**(헌법 III)
 - [ ] T010 [P] `frontend/src/app/stocks/page.tsx` · `frontend/src/app/stocks/[companyId]/page.tsx` 라우트 껍데기와 로딩 스켈레톤 (차트는 격자 먼저 — FR-028)
-- [ ] T011 [P] `frontend/src/components/stock/AreaState.tsx` — 영역별 상태 3종: 스켈레톤 / `일시적으로 불러올 수 없습니다 · 다시 시도`(001 FR-029) / 빈 상태. **한 영역이 실패해도 나머지는 정상**(FR-028)
+- [ ] T011 [P] `frontend/src/components/stock/AreaState.tsx` — 영역별 상태 3종: 스켈레톤 / **오류** / 빈 상태. **한 영역이 실패해도 나머지는 정상**(FR-028). ⚠️ **오류 상태는 002가 만들지 않는다** — 001 `T060`(`-19`)의 `components/shell/RetryCard.tsx`를 감싸기만 한다. 001 태스크에 *"002~006이 공유 조회 실패 시 이 컴포넌트만 쓴다(FR-029)"*로 못 박혀 있다. `일시적으로 불러올 수 없습니다 · 다시 시도` 문구를 002가 다시 쓰면 헌법 I 위반이고 문구 변경 시 두 곳을 고쳐야 한다. **`-19` 전에는 임시 스텁을 두고 도착하면 교체**
 - [X] T012 [P] `backend/src/test/java/com/penguinmilk/backend/company/CompanyArchTest.java` 신설 — ① 헌법 III(fx 원천 직접 접근 금지)을 `company` 패키지에 한정해 **다시 건다.** 001 `ConstitutionArchTest`가 `backend` 전체에 같은 규칙을 걸어두었지만 그 범위가 좁아지면 002가 조용히 보호를 잃는다 ② 002 plan의 구조 결정을 잠근다 — `calc/`는 스프링·JPA·리포지터리에 의존하지 않는다
 
 **Checkpoint**: 파생 값 공용 함수와 화면 껍데기가 섰다 — 스토리 넷을 병렬로 시작할 수 있다
@@ -73,25 +73,25 @@
 
 ### Tests for User Story 1 ⚠️ 먼저 쓰고 실패시킨다
 
-- [ ] T013 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/calc/MovingAverageTest.java` — 자기 포함 20/60, 선행 부족 시 null (data-model.md §2-1)
-- [ ] T014 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/calc/Week52PositionTest.java` — 종가 기준 max/min, 자료 없으면 null
-- [ ] T015 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/ChartControllerTest.java` — Testcontainers 통합. `3M` 요청 시 표시 구간이 **최근 62봉**인지(가장 오래된 구간이 아니라), 거래량 기준선이 표시 전 구간에 있는지, 상장 60일 미만이면 ma60이 전 구간 null인지. ⚠️ **"첫 봉부터 ma60"은 seed로 검증할 수 없다** — seed가 90거래일뿐이라 3M(122 요청)에서 앞 31봉의 ma60이 비는 것이 정상이다. 122봉 이상 있는 종목에서만 성립하므로 007 이후로 미룬다
-- [ ] T016 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/CompanyDetailControllerTest.java` — 미국은 `fx` 있고 국내는 null, `delayedMinutes` 15/0
+- [X] T013 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/calc/MovingAverageTest.java` — 자기 포함 20/60, 선행 부족 시 null (data-model.md §2-1)
+- [X] T014 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/calc/Week52PositionTest.java` — 종가 기준 max/min, 자료 없으면 null
+- [X] T015 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/ChartControllerTest.java` — Testcontainers 통합. `3M` 요청 시 표시 구간이 **최근 62봉**인지(가장 오래된 구간이 아니라), 거래량 기준선이 표시 전 구간에 있는지, 상장 60일 미만이면 ma60이 전 구간 null인지. ⚠️ **"첫 봉부터 ma60"은 seed로 검증할 수 없다** — seed가 90거래일뿐이라 3M(122 요청)에서 앞 31봉의 ma60이 비는 것이 정상이다. 122봉 이상 있는 종목에서만 성립하므로 007 이후로 미룬다
+- [X] T016 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/company/CompanyDetailControllerTest.java` — 미국은 `fx` 있고 국내는 null, `delayedMinutes` 15/0
 
 ### Implementation for User Story 1
 
-- [ ] T017 [P] [US1] `backend/src/main/java/com/penguinmilk/backend/company/calc/MovingAverage.java`
-- [ ] T018 [P] [US1] `backend/src/main/java/com/penguinmilk/backend/company/calc/Week52Position.java`
-- [ ] T019 [US1] `backend/src/main/java/com/penguinmilk/backend/company/ChartService.java` — `DailyPriceRepository.findRecent(id, PriceWindow.fetchSize(range))` → `DailyPrice`를 `PriceWindow.Candle`로 매핑 → `PriceWindow.build`. **순서·정렬은 build가 책임진다**(T005). 여기서 할 일은 조회와 매핑, 그리고 T017 이동평균을 `Bar`에 붙이는 것 (FR-009~011)
-- [ ] T020 [US1] `backend/src/main/java/com/penguinmilk/backend/company/ChartController.java` — `GET /api/companies/{companyId}/chart`
-- [ ] T021 [US1] `backend/src/main/java/com/penguinmilk/backend/company/CompanyDetailService.java` — `priceKrw`는 **001 `FxGate.getUsdKrwRate()` 하나만** 호출 (헌법 III). T018로 `week52`
-- [ ] T022 [US1] `backend/src/main/java/com/penguinmilk/backend/company/CompanyQueryController.java` — `GET /api/companies/{companyId}`
-- [ ] T023 [P] [US1] `frontend/src/components/stock/PriceHeader.tsx` — 원화 최대 크기, 달러 위에 작게, **등락률 `%`만**(FR-008), `DualCurrency`·`DelayBadge`·`Week52` 포함
+- [X] T017 [P] [US1] `backend/src/main/java/com/penguinmilk/backend/company/calc/MovingAverage.java`
+- [X] T018 [P] [US1] `backend/src/main/java/com/penguinmilk/backend/company/calc/Week52Position.java`
+- [X] T019 [US1] `backend/src/main/java/com/penguinmilk/backend/company/ChartService.java` — `DailyPriceRepository.findRecent(id, PriceWindow.fetchSize(range))` → `DailyPrice`를 `PriceWindow.Candle`로 매핑 → `PriceWindow.build`. **순서·정렬은 build가 책임진다**(T005). 여기서 할 일은 조회와 매핑, 그리고 T017 이동평균을 `Bar`에 붙이는 것 (FR-009~011)
+- [X] T020 [US1] `backend/src/main/java/com/penguinmilk/backend/company/ChartController.java` — `GET /api/companies/{companyId}/chart`
+- [X] T021 [US1] `backend/src/main/java/com/penguinmilk/backend/company/CompanyDetailService.java` — `priceKrw`는 **001 `FxGate.getUsdKrwRate()` 하나만** 호출 (헌법 III). T018로 `week52`
+- [X] T022 [US1] `backend/src/main/java/com/penguinmilk/backend/company/CompanyDetailController.java` — `GET /api/companies/{companyId}`. **`CompanyQueryController`가 아니다** — `GET /api/companies`(목록)는 001 `CompanyController`가 갖고 있고 T043이 그쪽을 확장한다
+- [ ] T023 [P] [US1] `frontend/src/components/stock/PriceHeader.tsx` — 원화 최대 크기, 달러 위에 작게, **등락률 `%`만**(FR-008), `DualCurrency`·`Week52` 포함. ⚠️ **지연 배지와 기준환율 줄은 002가 만들지 않는다** — 001 `T061`(`-19`)의 `components/shell/DelayedBadge.tsx`(`15분 지연`)와 001 `T055`(`-18`)의 `components/shell/FxRateLabel.tsx`(`기준환율 x,xxx.xx · 고시 HH:MM`)를 **삽입**한다. 001 태스크에 각각 *"현재가 근처, 002가 삽입"* · *"002·004가 그 화면에 삽입"*으로 적혀 있다. 이름이 `DelayBadge`가 아니라 **`DelayedBadge`**다. 그전에는 임시 스텁 (FR-008)
 - [ ] T024 [P] [US1] `frontend/src/components/stock/RangeTabs.tsx` — `1M/3M/6M/1Y`, 기본 `3M`
 - [ ] T025 [US1] `frontend/src/components/stock/PriceChart.tsx` — **커스텀 SVG**(research.md R-01). 가격 라인(상승 emerald·하락 pink) + MA20 실선 + MA60 dash. `ma`가 null인 구간은 **선을 끊지 않고 그리지 않는다**
 - [ ] T026 [US1] `frontend/src/components/stock/VolumeChart.tsx` — 막대 + 20일 평균선 dash + **`spike === true` 막대 강조**(FR-011)
 - [ ] T027 [US1] `frontend/src/app/stocks/[companyId]/page.tsx` 조립 — 헤더 + 차트 40% + `OrderPanelSlot` 자리. 넓은 화면은 차트 우측 고정 열, 좁으면 하단 CTA 바(FR-025·screens.md §8)
-- [ ] T028 [US1] ✅ **계약 정정 ② 반영됨** (`-9` `d912955`, dev) — `priceKrw`가 `Money | null`. `PriceHeader`에 환율 성공값 없음 처리: 원화 자리 `환율 정보 없음`, 달러·차트는 정상 (spec.md Edge Case, contracts/README.md §2)
+- [ ] T028 [US1] ✅ **계약 정정 ② 반영됨** (`-9` `d912955`, dev) — `priceKrw`가 `Money | null`. `PriceHeader`에 환율 성공값 없음 처리: 원화 자리 `환율 정보 없음`, 달러·차트는 정상 (spec.md Edge Case, contracts/README.md §2). ⚠️ **`환율 정보 없음` 문구를 002가 직접 쓰지 않는다** — 001 `T056`(`-18`)의 `components/shell/FxUnavailable.tsx`가 그 자리를 담당한다. `-18` 전에는 임시 스텁
 
 **Checkpoint**: US1이 독립적으로 동작한다 — [quickstart.md §1](quickstart.md) 통과
 
@@ -107,14 +107,14 @@
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T029 [P] [US2] `backend/src/test/java/com/penguinmilk/backend/company/calc/OverlapCaptionTest.java` — **SC-005 검증의 핵심.** 겹침 0건 → null, 여러 건 → 최근 1건, 같은 날 → `direct` 우선, 그래도 같으면 id 큰 것 (data-model.md §2-8)
-- [ ] T030 [P] [US2] `backend/src/test/java/com/penguinmilk/backend/company/CompanyTopicControllerTest.java` — 관련 = 직접 ∪ 업종 합집합, 최신순, 기간 밖 제외
+- [X] T029 [P] [US2] `backend/src/test/java/com/penguinmilk/backend/company/calc/OverlapCaptionTest.java` — **SC-005 검증의 핵심.** 겹침 0건 → null, 여러 건 → 최근 1건, 같은 날 → `direct` 우선, 그래도 같으면 id 큰 것 (data-model.md §2-8)
+- [X] T030 [P] [US2] `backend/src/test/java/com/penguinmilk/backend/company/CompanyTopicControllerTest.java` — 관련 = 직접 ∪ 업종 합집합, 최신순, 기간 밖 제외
 
 ### Implementation for User Story 2
 
-- [ ] T031 [US2] `backend/src/main/java/com/penguinmilk/backend/company/calc/OverlapCaption.java` — T007의 `spike`를 입력으로 받는다
-- [ ] T032 [US2] `backend/src/main/java/com/penguinmilk/backend/company/CompanyTopicService.java` — `topic_company`(직접) ∪ `topic.industry`(업종) 합집합 (FR-017, data-model.md §2-7). **핀·뉴스·캡션의 단일 원천**
-- [ ] T033 [US2] `backend/src/main/java/com/penguinmilk/backend/company/CompanyTopicController.java` — `GET /api/companies/{companyId}/topics`
+- [X] T031 [US2] `backend/src/main/java/com/penguinmilk/backend/company/calc/OverlapCaption.java` — T007의 `spike`를 입력으로 받는다
+- [X] T032 [US2] `backend/src/main/java/com/penguinmilk/backend/company/CompanyTopicService.java` — `topic_company`(직접) ∪ `topic.industry`(업종) 합집합 (FR-017, data-model.md §2-7). **핀·뉴스·캡션의 단일 원천.** 구간은 차트 표시 봉의 첫날~마지막날이고 시세가 없으면 달력으로 폴백한다. 조회는 `CompanyTopicRepository`(002 소유 신규, 네이티브 SQL — topic에 JPA 엔티티가 없다), 일봉은 `CandleLoader`(`/chart`와 공유). 겹침 2순위는 **`topic.impact`**이고 `topic_company` 멤버십이 아니다
+- [X] T033 [US2] `backend/src/main/java/com/penguinmilk/backend/company/CompanyTopicController.java` — `GET /api/companies/{companyId}/topics`. 기간 파라미터는 `ChartRangeParam`(`/chart`와 공유)
 - [ ] T034 [P] [US2] `frontend/src/components/stock/TopicPin.tsx` — 국가색 핀 + `pulse-ring` 애니메이션, 같은 날 여러 건이면 핀 1개 + 건수, 클릭 → 토픽 식별자 들고 이동 (FR-014)
 - [ ] T035 [P] [US2] `frontend/src/components/stock/RelatedNewsList.tsx` + `TopicRow.tsx` — 국가 배지·날짜·제목·방향·영향, 최신순, 모바일 2줄. 빈 상태 `이 기간에 이 종목과 관련된 뉴스가 없습니다` (FR-015)
 - [ ] T036 [US2] `frontend/src/components/stock/OverlapCaption.tsx` — `★ M/D 제목 · 거래량 N.N× · 주가 ±x.x%` 차트 하단 accent 한 줄 (FR-016)
@@ -142,9 +142,9 @@
 
 - [ ] T041 [P] [US3] `backend/src/main/java/com/penguinmilk/backend/company/calc/IndustryChangeAverage.java`
 - [ ] T042 [US3] `backend/src/main/java/com/penguinmilk/backend/company/ScreenerService.java` — 정렬 4종 + `badge` + `newsCount`(최근 30일) + `volumeRatio`(T007) + `priceKrw`(FxGate)
-- [ ] T043 [US3] `backend/src/main/java/com/penguinmilk/backend/company/CompanyQueryController.java`에 `GET /api/companies` 확장 — **`-9` T036의 최소 구현 위에** 얹는다(티켓 명시)
+- [ ] T043 [US3] `backend/src/main/java/com/penguinmilk/backend/company/CompanyController.java`(001 소유)의 `GET /api/companies` 확장 — **`-9` T036의 최소 구현 위에** 얹는다(티켓 명시)
 - [ ] T044 [P] [US3] `frontend/src/components/stock/IndustryTabs.tsx` · `MarketTabs.tsx` · `SortTabs.tsx` — 정렬 라벨은 **`spec.md` FR-003 문구 그대로**, 시장 기본 `국내`, 정렬 기본 `많이 오른 순`
-- [ ] T045 [P] [US3] `frontend/src/components/stock/CompanyCard.tsx` — 코드·이름·현재가·등락률·배수·`뉴스 N건`만. **뉴스 0건이면 칩 숨김**, 배수 2배 이상 강조, 뱃지는 정렬 2종에서만 + 업종 평균 병기 (FR-004·005)
+- [ ] T045 [P] [US3] `frontend/src/components/stock/CompanyCard.tsx` — 코드·이름·현재가·등락률·배수·`뉴스 N건`만. **뉴스 0건이면 칩 숨김**, 배수 2배 이상 강조, 뱃지는 정렬 2종에서만 + 업종 평균 병기 (FR-004·005). ⚠️ **"만"은 재무 지표를 넣지 말라는 뜻이다** — 미국 종목은 `T023`과 같은 `DualCurrency`로 **원화 주·달러 보조를 병기한다**(FR-006·ST-05). 통화 표시는 카드와 상세가 같은 규칙이어야 한다(FR-026)
 - [ ] T046 [US3] `frontend/src/app/stocks/page.tsx` 조립 — `업종 · N종목 · 업종 평균 ±x.x%` 요약 줄 + 카드 그리드 + 카드 클릭 → 상세 (FR-001·007)
 
 **Checkpoint**: [quickstart.md §3](quickstart.md) 통과 — 특히 **SC-003(카드 재무 지표 0장)**
@@ -186,7 +186,7 @@
 - [ ] T059 [P] **SC-006 측정** — 기간 탭·정렬·업종·시장 전환 1초 이내(95p)
 - [ ] T060 전체 수동 검증 실행 — [quickstart.md](quickstart.md) §1~§4. 환율 삭제·재무 결손 시나리오 포함
 - [ ] T061 [P] 툴팁 5개 문구 검수(002 오너) → `metric_help` 시드 반영을 001에 요청 (`spec/screens.md §10` 대기 항목)
-- [ ] T062 [P] Cushion `runbook/sdd-guide.md` 부록 E에서 `lightweight-charts` 제거 요청 — 002가 유일한 소비처였다 (research.md R-01)
+- [X] T062 [P] Cushion `runbook/sdd-guide.md` 부록 E에서 `lightweight-charts` 제거 요청 — 002가 유일한 소비처였다 (research.md R-01). **2026-09-01 확인 — 이미 제거됨**(007 오너가 8/31 부록 E 갱신 시 함께 처리)
 
 ---
 
@@ -210,10 +210,16 @@
 
 | 태스크 | 막는 것 | 풀리는 조건 |
 | --- | --- | --- |
-| 전체 | `S15P21E103-9` | Next.js 교체·seed·`schema.d.ts` |
-| T032 | `S15P21E103-101` | `topic_company` 테이블 |
-| **T028** | 계약 정정 ② | `priceKrw` nullable |
-| **T054** (일부) | 계약 정정 ① | `Metric.industryCount` |
+| 화면 전체 | `S15P21E103-9` | 001 `T002`(Next.js 교체) · `T033`(`schema.d.ts`) · `T034`(`client.ts`) · `T035`(라우트 껍데기). **넷 다 필요하다** |
+| **T028** 완성 | `S15P21E103-18` (001 US2) | `FxUnavailable.tsx` — 그전엔 임시 스텁 |
+| **T011·T023** 완성 | `S15P21E103-19` (001 US3) | `RetryCard.tsx` · `DelayedBadge.tsx` — 그전엔 임시 스텁 |
+| **FR-027** 검증 | `S15P21E103-20` (001 US4) | 001 `T068`이 `F/app/stocks/page.tsx` **비로그인 접근을 확인**한다. 002는 `security: []`(plan.md 헌법 VII)라 만들 것이 없고 별도 태스크를 두지 않는다 |
+| ~~T032~~ | ~~`S15P21E103-101`~~ | ✅ 머지됨 — `topic_company` 있음 |
+| ~~T028·T054~~ | ~~계약 정정 ①②~~ | ✅ 반영됨 (`-9` `d912955`) |
+
+> ⚠️ **`-9`만으로는 002 화면이 완성되지 않는다.** 공용 컴포넌트 3종이 001 US2(`-18`)·US3(`-19`)에 있고
+> 두 페이즈는 아직 **0/9 · 0/6**이다. `-9`가 오면 **개발은 시작**되지만, 오류 카드·지연 배지·환율 없음
+> 자리는 스텁으로 두고 나중에 교체해야 한다. 최성우에게 `-18`·`-19` 일정도 같이 물을 것.
 
 ### Within Each User Story
 

@@ -77,13 +77,19 @@ spike[i]       = volumeRatio[i] >= 2
 ### 2-3. 52주 위치 `week52`
 
 ```
-high = max(close, 최근 약 250 거래일)
-low  = min(close, 같은 구간)
+구간 = 오늘 - 364일 이후의 거래일               // 달력 52주. 거래일 개수로 세지 않는다
+high = max(close, 구간)
+low  = min(close, 구간)
 fromHighPct = (현재가 - high) / high * 100      // 음수 → `52주 최고 대비 -8.2%`
-자료가 없으면(신규 상장) week52 = null → 표시하지 않음
+
+구간 거래일 < 20 이면 week52 = null → 표시하지 않음
 ```
 
 종가 기준이다. 장중 고가·저가는 `daily_price`에 없다.
+
+**엔티티를 끌어오지 않고 집계 한 줄을 받는다** — `CompanyPriceStatsRepository.findWeek52Stats`가 `max·min·count`를 반환한다. 상세 요청마다 250행을 영속성 컨텍스트에 올릴 이유가 없다. 001 `DailyPriceRepository`에 메서드를 더하지 않고 002 소유 인터페이스를 따로 둔다.
+
+**최소 20거래일은 002 오너 판단이다.** `spec.md` Edge Case가 *"52주 데이터가 없음(신규 상장)"*이면 표시하지 말라고 하면서 "없음"의 기준을 정하지 않았다. 상장 1일차면 `high == low == 그 종가`라 `52주 최고 대비 0.0%`가 나오는데, 숫자는 맞지만 뜻이 없다. 한 달치(약 20거래일)를 최소로 잡았다. 바꾸려면 `Week52Position.MIN_TRADING_DAYS` 하나다.
 
 ### 2-4. 업종 평균 등락률 `industryAvgChangePct`
 
@@ -129,7 +135,18 @@ ocf_sign:                                    → value > 0 ? good : bad
 ```
 관련(companyId) = topic_company에서 직접 영향인 토픽
                 ∪ 그 종목의 industry에 매핑된 토픽 (직접·간접 모두)
+
+구간 = 차트 표시 봉의 첫날 ~ 마지막날            // 상·하한 둘 다 필요
+       시세가 아예 없으면 오늘 - Range.calendarDays() ~ 오늘 (폴백)
+업종 라벨 없는 토픽(industry IS NULL) 제외        // 007 FR-014 "저장되되 미노출"
+상한 200행                                       // 계약에 페이징이 없어 서버가 자른다
 ```
+
+**구간에 상한이 필요하다.** 하한만 두면 차트 마지막 봉보다 최신인 토픽이 목록에 들어와 **핀을 찍을 봉이 없다** — 시세 백필이 토픽보다 늦거나 휴장이 이어질 때 실제로 난다.
+
+**시세가 없을 때 목록을 비우지 않는다.** 신규 상장이나 시세 백필 실패로 봉이 0개면 구간을 정할 수 없는데, 그때 `items`를 비우면 화면이 *"이 기간에 관련된 뉴스가 없습니다"*라고 **거짓말**한다. 원인은 시세인데 뉴스 탓으로 보인다. 달력 구간으로 폴백한다.
+
+**상한 200행은 002 판단이다.** 계약에 `/topics` 페이징이 없는데 `1Y` × 업종 매핑이면 실데이터에서 수백 건이 되고, 그 id를 전부 `in (:topicIds)`에 넣으면 바인드 파라미터 한계에 닿는다. 계약에 페이징을 넣을지는 001에 문의 중([contracts/README.md](contracts/README.md)).
 
 `spec.md` FR-017. 계약 `/{id}/topics` description과 같다. **핀·관련 뉴스·캡션이 전부 이 한 집합**에서 나오므로 세 곳이 어긋날 수 없다.
 
@@ -152,6 +169,8 @@ caption = { topicId, date, title, volumeRatio: volumeRatio[d], changePct: 그날
 `spec.md` FR-016 · Edge Case. **SC-005가 "겹치면 100% 표시, 안 겹치면 0건"을 요구**하므로 이 함수의 단위 테스트를 먼저 쓴다.
 
 `changePct`는 그날 종가의 전 거래일 대비다 — 현재가 기준이 아니다.
+
+⚠️ **2순위는 `topic.impact` 컬럼이다.** `topic_company` 멤버십(이 종목을 직접 가리키는가)과 **다른 것**이다 — 화면에 배지로 나오는 값은 `impact`이고(FR-015 acceptance ②) 스펙이 지정한 것도 이쪽이다. 구현 중 한 번 혼동해 `topic_company`로 판정했고, seed에 실제 반례가 있었다(`mock-kr-semi-2`는 `impact='indirect'`인데 `topic_company`로 000660에 연결됨).
 
 ---
 

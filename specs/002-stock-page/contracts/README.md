@@ -85,8 +85,90 @@
 
 ---
 
-## 3. 002 `spec.md`에 이 브랜치에서 반영할 것
+## 2-2. 001에 새로 요청하는 것 2건 (2026-08-31, US1 구현 중 발견)
 
-정정 ②에 대응하는 화면 규칙이 `spec.md`에 없다. **이 브랜치에서 Edge Case 한 줄을 더한다**(002 오너 = 이 브랜치 작성자이므로 별도 승인 불필요).
+둘 다 **코드로는 해결할 수 없다** — 계약이 표현하지 못하는 상태다.
+
+### 요청 ③ `CompanyDetail.fx` description 보강 — 판별식을 명시해 달라
+
+`fx`가 `FxRate | null`이고 description이 *"미국 종목만. 국내는 null"*이다. 그런데 **미국인데 환율 성공값이 없는 경우도 `fx: null`**이라(001 FR-019) 국내 종목과 바이트 단위로 같은 응답이 된다.
+
+화면은 SC-007이 요구하는 대로 **미국 100%에 기준환율 줄**을 그려야 하는데, `fx === null`로 분기하면 그 줄이 사라진다. 지금 유일한 판별식은 이것이다:
+
+```
+currency === 'USD' && priceKrw === null    →  환율 정보 없음
+currency === 'USD' && fx !== null          →  기준환율 표시 (stale이면 ⚠)
+currency === 'KRW'                         →  원화만
+```
+
+**스키마를 바꿀 필요는 없다.** `fx` description에 *"미국 종목이라도 환율 성공값이 없으면 null이다 — 국내와의 구분은 `currency`·`priceKrw`로 한다"* 한 줄만 넣어 주시면 프론트가 헤맬 일이 없다.
+
+### 요청 ④ `QUOTE_UNAVAILABLE`(503)을 계약에 선언할지 — 판단 요청
+
+`GET /api/companies/{companyId}`의 선언 응답이 `200`·`404`뿐인데, Redis에 현재가가 없으면 001 `QuoteService`가 `QUOTE_UNAVAILABLE`을 던져 **503**이 나간다. 007 수집기가 멈추거나 TTL이 지나면 실제로 난다.
+
+`spec.md` Edge Case는 부분 데이터 화면을 원하지만(*"달러 현재가·차트·뉴스·지표는 정상"*), 계약이 `CompanyDetail.quote`를 **required**로 잡아서 현재가 없이는 응답을 만들 수 없다. 002가 임의로 정할 수 없다.
+
+| | 무엇 | 결과 |
+| --- | --- | --- |
+| **A** | `503`을 이 경로에 선언 | 화면이 영역 오류(001 FR-029)로 처리. 계약만 고침 |
+| B | `quote`를 nullable로 | 부분 데이터 화면이 성립. 004·006도 영향 |
+| C | 지금대로 | 계약과 구현이 어긋난 채로 남음 |
+
+**A를 권합니다** — 002 FR-028이 이미 *"어떤 조회가 실패하면 그 영역만 다시 시도"*로 정해놨고, 상세 헤더는 현재가가 본체라 부분 표시의 의미가 크지 않습니다.
+
+---
+
+## 2-3. 001에 새로 요청하는 것 2건 (2026-08-31, US2 구현 중 발견)
+
+### 요청 ⑤ `TopicRow.title`·`Caption.title`을 nullable로
+
+`schema.sql`이 `topic.title`을 **NULL 허용**으로 두고 주석에 이렇게 적었다:
+
+```sql
+title TEXT CHECK (char_length(title) <= 40),   -- NULL = 폴백(대표 키워드 나열은 화면에서 파생)
+```
+
+**화면이 파생한다**고 스키마가 정했으므로 서버는 `null`을 그대로 내려야 한다. 그런데 계약은 둘 다 non-null이다:
+
+```yaml
+TopicRow:  required: [id, date, country, industry, title, direction, impact, keywords]
+           title: { type: string, maxLength: 40 }
+Caption:   required: [topicId, date, title, volumeRatio, changePct]
+           title: { type: string }
+```
+
+**계약대로면 서버가 제목을 만들어야 하는데, 스키마는 화면이 만든다고 합니다.** 둘 중 하나가 바뀌어야 합니다.
+
+`Metric.value`가 이미 `type: [number, 'null']`을 쓰고 있으니 같은 방식이면 됩니다:
+
+```yaml
+title:
+  type: [string, 'null']
+  maxLength: 40
+  description: NULL이면 화면이 대표 키워드 나열로 대체한다(schema.sql topic.title 주석)
+```
+
+> ⚠️ 지금 002 구현은 `null`을 그대로 내립니다 — 스키마 주석을 따랐습니다. 계약이 그대로면 엄격한 클라이언트가 역직렬화에 실패합니다.
+
+### 요청 ⑥ `/topics`에 페이징을 넣을지 — 판단 요청
+
+계약에 `limit`·`page`가 없습니다. 그런데 관련 = **직접 ∪ 업종 매핑**이라(FR-017) `1Y` × 반도체면 5개국 1년치 반도체 토픽이 다 걸립니다. 실데이터에서 수백 건이 되고, 그 id를 전부 `in (:topicIds)`(키워드 조회)에 넣으면 **PostgreSQL 바인드 파라미터 한계**에 닿습니다.
+
+002는 임시로 **서버에서 최신 200행으로 잘랐습니다**(`CompanyTopicRepository.MAX_ROWS`). 화면이 스크롤 목록이라 당장은 문제없지만 계약에 없는 동작입니다.
+
+| | 무엇 | 결과 |
+| --- | --- | --- |
+| A | `/topics`에 `Page` 파라미터 추가 | 006 `/api/search`가 이미 쓰는 방식과 통일됨 |
+| B | 계약 description에 "서버가 최신 N건으로 자른다"만 명시 | 코드 변경 없음. 화면이 옛 토픽을 못 봄 |
+| C | 지금대로 | 계약과 구현이 어긋난 채로 남음 |
+
+**002는 어느 쪽이든 따릅니다** — 화면(FR-015)이 기간 탭 안의 목록이라 페이징이 꼭 필요하지는 않습니다.
+
+---
+
+## 3. 002 `spec.md` Edge Case — ✅ 반영 완료
+
+정정 ②에 대응하는 화면 규칙을 `spec.md` Edge Cases에 추가했다 — `S15P21E103-107`로 `dev`에 머지됐다.
 
 > 미국 종목인데 환율 성공값이 한 번도 없음: 원화 자리에 `환율 정보 없음`. 달러 현재가·차트·거래량·관련 뉴스·참고 지표는 정상 표시하고 조회를 막지 않는다(매매 차단은 001 FR-019·003 소관). 국내 종목은 영향 없음.

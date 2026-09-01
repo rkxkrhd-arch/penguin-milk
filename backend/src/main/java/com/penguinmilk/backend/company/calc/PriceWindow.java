@@ -41,30 +41,30 @@ public final class PriceWindow {
     public record Candle(LocalDate date, BigDecimal close, long volume) {
     }
 
-    /**
-     * 화면에 그릴 한 봉. 001 계약 {@code Bar}와 대응한다.
-     * {@code ma20}·{@code ma60}은 T017·T019에서 붙는다.
-     */
+    /** 화면에 그릴 한 봉. 001 계약 {@code Bar} 스키마와 1:1이다. */
     public record Bar(LocalDate date, BigDecimal close, long volume,
+                      Double ma20, Double ma60,
                       Double volumeAvg20, Double volumeRatio, boolean spike) {
     }
 
     /** 기간 탭 — 001 계약 {@code ChartRange} enum({@code 1M/3M/6M/1Y})과 1:1. */
     public enum Range {
-        M1("1M", 21),
-        M3("3M", 62),
-        M6("6M", 124),
-        Y1("1Y", 250);
+        M1("1M", 21, 30),
+        M3("3M", 62, 91),
+        M6("6M", 124, 182),
+        Y1("1Y", 250, 365);
 
         /** 002 spec.md Assumptions — 미니 백필 3개월과 일치시킨다. 계약의 default와 같다. */
         public static final Range DEFAULT = M3;
 
         private final String code;
         private final int displayDays;
+        private final int calendarDays;
 
-        Range(String code, int displayDays) {
+        Range(String code, int displayDays, int calendarDays) {
             this.code = code;
             this.displayDays = displayDays;
+            this.calendarDays = calendarDays;
         }
 
         /** 계약의 query 값 그대로 — {@code 1M}·{@code 3M}·{@code 6M}·{@code 1Y}. */
@@ -75,6 +75,14 @@ public final class PriceWindow {
         /** 화면에 그릴 거래일 수(달력 기간의 거래일 근사). */
         public int displayDays() {
             return displayDays;
+        }
+
+        /**
+         * 같은 기간의 달력 일수. 시세가 없어 거래일로 구간을 정할 수 없을 때 쓴다 —
+         * 시세 결손이 관련 뉴스 목록까지 지우지 않게 하는 폴백(002 T032).
+         */
+        public int calendarDays() {
+            return calendarDays;
         }
 
         /**
@@ -124,10 +132,14 @@ public final class PriceWindow {
         asc.sort(Comparator.comparing(Candle::date));
 
         long[] volumes = new long[asc.size()];
+        BigDecimal[] closes = new BigDecimal[asc.size()];
         for (int i = 0; i < asc.size(); i++) {
             volumes[i] = asc.get(i).volume();
+            closes[i] = asc.get(i).close();
         }
         List<VolumeRatio.Stat> stats = VolumeRatio.compute(volumes);
+        List<Double> ma20 = MovingAverage.compute(closes, MovingAverage.SHORT);
+        List<Double> ma60 = MovingAverage.compute(closes, MovingAverage.LONG);
 
         // 계산이 끝난 뒤에 자른다. 반대로 하면 표시 첫 20봉의 기준선이 사라진다.
         int keep = Math.min(range.displayDays(), asc.size());
@@ -137,7 +149,8 @@ public final class PriceWindow {
         for (int i = from; i < asc.size(); i++) {
             Candle c = asc.get(i);
             VolumeRatio.Stat s = stats.get(i);
-            bars.add(new Bar(c.date(), c.close(), c.volume(), s.avg20(), s.ratio(), s.spike()));
+            bars.add(new Bar(c.date(), c.close(), c.volume(),
+                    ma20.get(i), ma60.get(i), s.avg20(), s.ratio(), s.spike()));
         }
         return List.copyOf(bars);
     }

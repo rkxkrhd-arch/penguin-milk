@@ -6,8 +6,9 @@ set -eu
 base="${1:-}"
 
 if [ -z "$base" ] && [ -n "${CHANGE_TARGET:-}" ]; then
-  git fetch --no-tags origin "$CHANGE_TARGET" >&2
-  base="$(git merge-base HEAD "origin/$CHANGE_TARGET")"
+  if git show-ref --verify --quiet "refs/remotes/origin/$CHANGE_TARGET"; then
+    base="$(git merge-base HEAD "origin/$CHANGE_TARGET")"
+  fi
 fi
 
 if [ -z "$base" ] && [ -n "${GIT_PREVIOUS_SUCCESSFUL_COMMIT:-}" ]; then
@@ -18,22 +19,21 @@ fi
 
 if [ -z "$base" ] && [ -n "${BRANCH_NAME:-}" ] \
     && [ "$BRANCH_NAME" != dev ] && [ "$BRANCH_NAME" != main ]; then
-  git fetch --no-tags origin dev >&2
-  base="$(git merge-base HEAD origin/dev)"
+  if git show-ref --verify --quiet refs/remotes/origin/dev; then
+    base="$(git merge-base HEAD origin/dev)"
+  fi
 fi
 
-# Jenkins에 Job을 처음 연결한 빌드는 일부만 우연히 통과하지 않도록 전체를 검사한다.
-if [ -z "$base" ] && [ "${BUILD_NUMBER:-}" != 1 ] \
-    && git rev-parse --verify HEAD^ >/dev/null 2>&1; then
-  base="HEAD^"
-fi
+# Jenkins SCM 자격 증명은 checkout 단계에만 제공될 수 있으므로 여기서는 추가 fetch를
+# 하지 않는다. 이전 성공 커밋이나 대상 브랜치 참조가 없으면 전체를 검사한다. 실패한
+# 첫 빌드 뒤에도 일부 파일만 우연히 통과하지 않게 BUILD_NUMBER/HEAD^는 기준으로 쓰지 않는다.
 
 if [ -n "$base" ]; then
   changed_files="$(git diff --name-only "$base" HEAD)"
   echo "변경 기준: $base..HEAD" >&2
 else
   changed_files="$(git ls-files)"
-  echo "이전 커밋 없음: 첫 빌드이므로 전체 영역을 검사" >&2
+  echo "이전 성공 커밋 없음: 전체 영역을 검사" >&2
 fi
 
 echo "$changed_files" >&2

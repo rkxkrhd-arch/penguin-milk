@@ -23,11 +23,15 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * 보안 골격 검증(T018 보강) — 401/403이 공통 Error 형식으로, CSRF 경계가 상태 변경 요청에 걸리는지.
+ * 여기서 보는 건 문지기뿐이다: 문을 통과했다는 증거로 "보안이 아닌 이유의 응답"을 확인한다.
  * 전체 로그인 흐름(returnTo 등)은 US4 SecurityConfigIT(T064)에서.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 class SecuritySkeletonIT extends PostgresRedisContainers {
+
+    /** seed에 없는 사용자 번호 — 보안을 통과한 뒤 "지갑 없음"으로 끝나게 해 데이터를 건드리지 않는다. */
+    private static final long UNKNOWN_USER_ID = 999_999L;
 
     @Autowired
     private MockMvc mvc;
@@ -56,11 +60,11 @@ class SecuritySkeletonIT extends PostgresRedisContainers {
                 .andExpect(jsonPath("$.code").value("NICKNAME_REQUIRED"));
     }
 
+    /** 보안을 통과해 도메인 응답(지갑 없음)까지 온 것이 ROLE_USER 통과 증거 — 401·403이 아니다. */
     @Test
     void confirmedPrincipal_passesSecurity() throws Exception {
-        // /api/wallet 구현은 US1(T044) — 보안을 통과해 404 NOT_FOUND까지 온 것이 ROLE_USER 통과 증거
         mvc.perform(get("/api/wallet")
-                        .with(oidcLogin().oidcUser(principal(1L, "penguin1"))))
+                        .with(oidcLogin().oidcUser(principal(UNKNOWN_USER_ID, "penguin1"))))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
@@ -75,16 +79,19 @@ class SecuritySkeletonIT extends PostgresRedisContainers {
                 .andExpect(jsonPath("$.code").value("VALIDATION"));
     }
 
+    /**
+     * CSRF 토큰을 실으면 경계를 통과한다 — 이미 쓰이는 닉네임이라 409로 끝나므로 계정이 새로 생기지 않는다.
+     * CSRF 거부(400 VALIDATION)와 확실히 구분된다.
+     */
     @Test
     void stateChangingRequestWithCsrf_passesCsrfBoundary() throws Exception {
-        // CSRF 통과 + ROLE_USER 인가 통과 후 미구현 경로라 404 — CSRF 거부(400)와 구분된다. 구현은 US1(T041~T042).
-        // pending 사용자가 이 경로를 호출할 수 있게 여는 것은 US1 T043(SecurityConfig 보강) 몫.
         mvc.perform(post("/api/users/me/nickname")
-                        .with(oidcLogin().oidcUser(principal(1L, "penguin1")))
+                        .with(oidcLogin().oidcUser(principal(null, null)))
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"nickname\":\"pengu\"}"))
-                .andExpect(status().isNotFound());
+                        .content("{\"nickname\":\"penguin1\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("NICKNAME_TAKEN"));
     }
 
     @Test

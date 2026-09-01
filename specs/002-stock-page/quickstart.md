@@ -25,7 +25,7 @@ docker compose --profile core up -d
 ```
 
 ```bash
-cd frontend && npm run gen:api && npm run dev
+cd frontend && pnpm gen:api && pnpm dev
 ```
 
 `gen:api`가 001 `openapi.yaml`에서 `schema.d.ts`를 만든다. **계약이 바뀌면 이걸 다시 돌린다.**

@@ -67,10 +67,14 @@ pipeline {
 
                     if (env.FRONTEND_CHANGED == 'true') {
                         dir('frontend') {
-                            // package-lock.json은 001 프론트엔드 전환 태스크 소관이다.
-                            sh 'npm install --package-lock=false --no-audit --no-fund && npm run build'
+                            // 패키지 매니저는 pnpm(001에서 전환). corepack은 pnpm 배포 서명 검증에서
+                            // 실패하는 사례가 있어 npm으로 버전을 고정 설치한다.
+                            sh 'npm install -g pnpm@11.10.0 --no-audit --no-fund'
+                            sh 'pnpm install --frozen-lockfile'
+                            sh 'pnpm build'
                         }
-                        archiveArtifacts artifacts: 'frontend/dist/**', fingerprint: true
+                        // Next.js 산출물은 .next/ 다(Vite의 dist/가 아니다).
+                        archiveArtifacts artifacts: 'frontend/.next/**', fingerprint: true
                     } else {
                         echo 'frontend 변경 없음 — build 생략'
                     }
@@ -110,15 +114,15 @@ pipeline {
                         dir('frontend') {
                             sh '''
                                 if node -e "const p=require('./package.json'); process.exit(p.scripts?.test ? 0 : 1)"; then
-                                    npm test
+                                    pnpm test
                                 else
-                                    echo "frontend test 스크립트 없음 — 001 frontend 전환 태스크에서 추가 예정"
+                                    echo "frontend test 스크립트 없음 — US3 컴포넌트 테스트(T058)에서 추가 예정"
                                 fi
 
                                 if node -e "const p=require('./package.json'); process.exit(p.scripts?.lint ? 0 : 1)"; then
-                                    npm run lint
+                                    pnpm lint
                                 else
-                                    echo "frontend lint 스크립트 없음 — 001 frontend 전환 태스크에서 추가 예정"
+                                    echo "frontend lint 스크립트 없음 — US3(T058)에서 추가 예정"
                                 fi
                             '''
                         }

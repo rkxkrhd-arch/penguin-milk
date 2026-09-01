@@ -99,12 +99,25 @@ services:
     mem_limit: 1g
 
   frontend:
-    # TODO(프론트 담당, T002·T005): Next.js 전환 시 이 서비스를 `npm run build && npm run start`(3000)로 바꾸고
-    # nginx의 `proxy_pass http://frontend:80`도 3000으로 함께 수정할 것. 지금은 Vite 스캐폴드 그대로.
+    # Next.js 15 standalone — 컨테이너 안에서 `node server.js`가 3000을 서빙한다(T002·T005).
+    # 통합 스택의 입구는 nginx(:80) 하나다 — blue-green 전환과 OAuth 콜백 때문에 단일 오리진이어야 한다.
+    # 아래 공개 포트는 컨테이너를 직접 확인할 때만 쓴다.
     build: ./frontend
     profiles: ["core", "data", "full"]
+    environment:
+      NODE_ENV: production
     ports:
-      - "${FRONTEND_PUBLISHED_PORT:-3000}:80"
+      # 컨테이너 포트는 3000이다 — Vite 시절의 80이 아니다.
+      # 호스트 기본값은 3100. 3000으로 두면 ① 프론트 개발 서버(`pnpm dev`)와 겹쳐 둘을 같이 못 띄우고
+      # ② `/api`가 붙지 않는 반쪽짜리 앱이 개발자가 당연히 가는 포트에 생긴다(2026-09-01 실제로 걸림).
+      # CI는 Jenkinsfile이 FRONTEND_PUBLISHED_PORT=23000으로 덮어쓴다.
+      - "${FRONTEND_PUBLISHED_PORT:-3100}:3000"
+    healthcheck:
+      # localhost는 컨테이너 안에서 ::1(IPv6)로 먼저 풀리는데 Next 서버는 0.0.0.0(IPv4)만 듣는다 → 127.0.0.1로 고정.
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/ || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     mem_limit: 512m
 
   # Blue-Green 활성 색상은 Git 추적 파일이 아니라 Docker 볼륨에 둔다.

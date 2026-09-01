@@ -9,7 +9,7 @@
 | `nginx` | `nginx:1.27.x` | 80, 443 | `./nginx/conf.d` | core·data·full |
 | `backend-blue` | 자체 빌드(Spring Boot 3) | 18080 | — | core·data·full |
 | `backend-green` | 자체 빌드(Spring Boot 3) | 18081 | — | core·data·full |
-| `frontend` | 자체 빌드(Next.js) | 3000 | — | core·data·full |
+| `frontend` | 자체 빌드(Next.js) | — (컨테이너 3000, 호스트 미공개) | — | core·data·full |
 | `postgres` | `postgres:16.x` | 5432 | `pgdata` | core·data·full |
 | `redis` | `redis:7.x` | 6379 | `redisdata` | core·data·full |
 | `kafka` | `apache/kafka:3.9.2`(KRaft, research.md R5) | 9092 | `kafkadata` | data·full |

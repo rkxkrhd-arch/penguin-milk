@@ -9,6 +9,7 @@ import com.penguinmilk.backend.company.Company;
 import com.penguinmilk.backend.company.CompanyRepository;
 import com.penguinmilk.backend.fx.FxGate;
 import com.penguinmilk.backend.fx.FxQuote;
+import com.penguinmilk.backend.order.dto.CapitalGainsView;
 import com.penguinmilk.backend.order.dto.CompanyRef;
 import com.penguinmilk.backend.order.dto.ConfirmRequest;
 import com.penguinmilk.backend.order.dto.FeeLine;
@@ -99,9 +100,7 @@ public class OrderService {
         }
 
         Wallet wallet = wallet(principal);
-        if (sell) {
-            requireHoldingAtLeast(wallet.getId(), company.getId(), req.qty());
-        }
+        Position position = sell ? requireHoldingAtLeast(wallet.getId(), company.getId(), req.qty()) : null;
 
         TradingCost.Result cost = TradingCost.of(side, company.getCurrency(), quote.price(), req.qty(), fxRate);
         long cashAfterKrw;
@@ -113,6 +112,12 @@ public class OrderService {
             }
             cashAfterKrw = wallet.getCashKrw() - cost.settleKrw();
         }
+
+        // 미국 매도만 — 표시 전용, 잔고·평단에 반영하지 않는다(FR-026, T060·T061)
+        CapitalGainsView capitalGains = sell && us
+                ? CapitalGains.of(cost.settleKrw(), req.qty(),
+                        position.getAvgPriceLocal(), position.getAvgFxRate())
+                : null;
 
         return new OrderPreviewResponse(
                 idempotency.issue(),
@@ -129,7 +134,7 @@ public class OrderService {
                 cashAfterKrw,
                 fx,
                 sell ? List.<String>of() : MarketInfoText.buyInfo(company.getMarket()),
-                null); // capitalGains(미국 매도) — US5 T061
+                capitalGains);
     }
 
     // ── place (T030·T032) ──────────────────────────────────────────
@@ -216,14 +221,17 @@ public class OrderService {
 
     // ── helpers ───────────────────────────────────────────────────
 
-    /** 매도 사전 검증 — 보유 수량 부족 시 {@code 409 INSUFFICIENT_QTY}(FR-014). preview·확정 양쪽에서 재검사. */
-    private void requireHoldingAtLeast(long walletId, long companyId, int qty) {
-        int held = positionRepository.findByWalletIdAndCompanyId(walletId, companyId)
-                .map(Position::getQty)
-                .orElse(0);
-        if (held < qty) {
+    /**
+     * 매도 사전 검증 — 보유 수량 부족 시 {@code 409 INSUFFICIENT_QTY}(FR-014). preview·확정 양쪽에서 재검사.
+     * 반환한 포지션의 평단·평균 체결 환율은 미국 매도 양도차익 계산에 쓴다(T061).
+     */
+    private Position requireHoldingAtLeast(long walletId, long companyId, int qty) {
+        Position position = positionRepository.findByWalletIdAndCompanyId(walletId, companyId)
+                .orElseThrow(() -> new CustomError(ErrorCode.INSUFFICIENT_QTY));
+        if (position.getQty() < qty) {
             throw new CustomError(ErrorCode.INSUFFICIENT_QTY);
         }
+        return position;
     }
 
     private Company company(long companyId) {

@@ -1,0 +1,18 @@
+# 007-pipeline Python 소스 루트 설정 — 패키징은 컨테이너별 requirements가 담당,
+# 이 파일은 pytest·ruff 설정만 갖는다.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+# integration 마커 = 실제 PostgreSQL·Kafka·HDFS 필요. 기본 실행은 인프라 없이 돈다.
+addopts = "-m 'not integration' -q"
+markers = [
+    "integration: 실행에 data 프로파일 인프라가 필요한 테스트 (pytest -m integration)",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

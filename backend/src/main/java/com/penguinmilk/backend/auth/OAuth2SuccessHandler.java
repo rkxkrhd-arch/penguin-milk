@@ -16,13 +16,16 @@ import org.springframework.stereotype.Component;
  * 확정을 마치면 화면이 그 자리로 되돌린다. 이미 계정이 있으면 곧장 원래 자리로.
  *
  * <p>{@code returnTo}는 같은 오리진의 상대 경로만 허용한다. 열린 리다이렉트로 로그인 직후의
- * 사용자를 외부 사이트로 넘기지 않는다. 로그인 시작 시점의 returnTo를 세션에 보존하는 일은
- * US4(T065)가 마저 한다 — 여기서는 보존된 값이 있으면 쓰고, 없으면 기본값으로 간다.
+ * 사용자를 외부 사이트로 넘기지 않는다 — 방금 인증을 마친 상태라 가장 속기 쉬운 순간이다.
+ *
+ * <p>값의 출처는 세션 하나다. {@link ReturnToCaptureFilter}가 로그인을 시작할 때 적어 둔다 —
+ * 구글을 다녀오면 이 콜백 URL에는 returnTo가 없기 때문이다. 콜백 쿼리를 읽지 않는 이유이기도 하다:
+ * 읽으면 조작된 콜백 링크가 착지점을 정하게 된다(T065).
  */
 @Component
 public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler {
 
-    /** 로그인 시작 시점에 담아 두는 자리(US4 T065가 채운다). */
+    /** {@link ReturnToCaptureFilter}가 로그인 시작 시 담아 두는 자리. */
     public static final String RETURN_TO_SESSION_KEY = "PENGUIN_RETURN_TO";
 
     static final String DEFAULT_TARGET = "/";
@@ -50,7 +53,7 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
                 return value;
             }
         }
-        return request.getParameter("returnTo");
+        return null;
     }
 
     /**

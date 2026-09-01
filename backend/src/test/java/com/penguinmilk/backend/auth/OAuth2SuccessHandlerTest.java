@@ -123,15 +123,16 @@ class OAuth2SuccessHandlerTest {
         assertThat(request.getSession(false).getAttribute(OAuth2SuccessHandler.RETURN_TO_SESSION_KEY))
                 .isNull();
     }
-
-    /** 세션에 없으면 요청 파라미터를 본다 — US4(T065)가 보존을 완성하기 전까지의 경로. */
+    /**
+     * 콜백 쿼리의 returnTo는 무시한다(T065). 값의 출처는 로그인을 시작할 때 세션에 적어 둔 것 하나다 —
+     * 콜백 URL을 읽으면 조작된 링크가 착지점을 정하게 된다. 구글이 붙여 주는 파라미터도 아니다.
+     */
     @Test
-    void fallsBackToRequestParameterWhenSessionHasNone() throws Exception {
+    void ignoresReturnToOnTheCallbackQuery() throws Exception {
         String target = redirectFor(principal(7L, "penguin1"), requestWithParamReturnTo("/stocks"));
 
-        assertThat(target).isEqualTo("/stocks");
+        assertThat(target).isEqualTo("/");
     }
-
     /** 쿼리스트링이 붙은 경로도 그대로 살린다. */
     @Test
     void keepsQueryStringOnRelativePath() throws Exception {

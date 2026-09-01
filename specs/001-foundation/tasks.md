@@ -186,11 +186,11 @@ description: "Task list for 001-foundation implementation"
 
 ### Tests for User Story 4
 
-- [ ] T064 [P] [US4] `BT/auth/SecurityConfigIT.java` — 익명 `GET /api/companies`·`/api/auth/me`·`/api/fx/usdkrw`·`/api/quotes/1` 200; 익명 `GET /api/wallet`·`POST /api/orders`·`GET /api/ranking` 401 `UNAUTHENTICATED` **Error 형식**(requestId 포함); 구글 인증만(닉네임 미확정) `GET /api/wallet` 403 `NICKNAME_REQUIRED`; `returnTo=/stocks/3` 로그인 후 302 `/stocks/3`, `returnTo=https://evil` 무시 → `/` (FR-006·007, US4-1·2·3)
+- [X] T064 [P] [US4] `BT/auth/SecurityConfigIT.java` — 익명 `GET /api/companies`·`/api/auth/me`·`/api/fx/usdkrw`·`/api/quotes/1` 200; 익명 `GET /api/wallet`·`POST /api/orders`·`GET /api/ranking` 401 `UNAUTHENTICATED` **Error 형식**(requestId 포함); 구글 인증만(닉네임 미확정) `GET /api/wallet` 403 `NICKNAME_REQUIRED`; `returnTo=/stocks/3` 로그인 후 302 `/stocks/3`, `returnTo=https://evil` 무시 → `/` (FR-006·007, US4-1·2·3)
 
 ### Implementation for User Story 4
 
-- [ ] T065 [US4] `B/auth/OAuth2SuccessHandler.java` 완성 — `returnTo` 검증(상대 경로·같은 오리진만) + 세션에 보존(닉네임 화면 경유 후에도 복귀) (FR-007, US4-3)
+- [X] T065 [US4] `B/auth/OAuth2SuccessHandler.java` 완성 — `returnTo` 검증(상대 경로·같은 오리진만) + 세션에 보존(닉네임 화면 경유 후에도 복귀) (FR-007, US4-3)
 - [ ] T066 [P] [US4] `F/components/shell/LoginDialog.tsx` — `auth:required` 이벤트(T034) 또는 보호 라우트 진입 시 열림, 배경 화면 유지(z-40 포털), `구글로 로그인` → `/oauth2/authorization/google?returnTo=<현재 경로>`; 닫기 가능 (FR-007, US4-2)
 - [ ] T067 [P] [US4] `F/components/shell/RequireAuth.tsx` — `/wallet`·`/ranking`·포트폴리오 등 보호 라우트 래퍼: `GET /api/auth/me`가 비로그인이면 **뉴스 페이지를 배경으로** `LoginDialog` (Edge Case "URL 직접 진입"); `nicknameConfirmed=false`면 `/onboarding/nickname` (FR-003)
 - [ ] T068 [US4] `F/app/page.tsx`·`F/app/stocks/page.tsx` 비로그인 접근 확인 + 매수 버튼(003 패널 자리) 클릭 시 `auth:required` 발생하는 훅 `F/lib/useRequireLogin.ts` (002·003·004가 매매·라이벌 버튼에 사용) (US4-2)

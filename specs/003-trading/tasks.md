@@ -43,7 +43,37 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 
 ## 진행 상태 (2026-09-01, /speckit-implement)
 
-**Phase 1·2 · Phase 3 US1 · Phase 4 US2 · Phase 5 US3 · Phase 6 US4 매도경로 · Phase 7 US5 · Phase 8 US6 백엔드(T063–T065) — 완료. 남은 것: Phase 6 T054·T055·T050(★ A1)·T056(성적표) · Phase 9 Polish · 프론트 전부(001 셸은 `dev` 유입 완료).**
+**백엔드 US1~US6 · 프론트 거래 플로우(T006·T033–T036·T044·T048·T062·T066·T067) — 완료. 남은 것: T054·T055·T050(★ A1) · T056(성적표) · T057(WalletCard, T055 대기) · Phase 9 Polish.**
+
+### 2026-09-01 8회차 — 003 프론트 1차: 주문 플로우 (T006·T033–T036·T044·T048·T062·T066·T067)
+
+- **001 셸은 부분만 들어왔다** — `api/client.ts`(`apiFetch`·`ApiError`·`AUTH_REQUIRED_EVENT`·CSRF), `api/schema.d.ts`(계약 생성 타입), 라우트 6개, `layout.tsx`(슬롯 + z-index 스케일), `globals.css`(Tailwind v4 `@theme` 토큰). **`useRequireLogin`·`LoginDialog`·`Header`·`features/`는 아직 없다.**
+- **신규 8파일** (`frontend/src/features/trade/`):
+  - `format.ts` — `won`·`usd`·`price`·`pct`·`hhmmKst`(미국 종목도 한국시간 표기)
+  - `FeeBreakdown.tsx` (T006) · `DialogShell.tsx`(`#dialog-root` 포털·바깥클릭/ESC)
+  - `useOrderFlow.ts` (T036) · `OrderPanel.tsx` (T033·T048)
+  - `TradeConfirmDialog.tsx` (T034·T044·T062) · `TradeResultDialog.tsx` (T035·T044) · `CutInLayer.tsx` (T066·T067)
+- **001 공백을 메운 방식**: `useRequireLogin`이 없어 `client.ts`가 정의한 `AUTH_REQUIRED_EVENT`를 직접 dispatch한다(001 `LoginDialog`가 구독하기로 된 그 이벤트). 001이 훅을 내놓으면 `OrderPanel.submit()` 한 줄만 갈아끼우면 된다.
+- **미마운트** — `OrderPanel`을 `app/stocks/[companyId]/page.tsx`에 붙이지 않았다. 그 페이지는 **002 소유**라 조율 필요. 붙이는 건 `<OrderPanel companyId={Number(companyId)} />` 한 줄.
+- **`saw`는 목** — 002가 상세 화면 상호작용 신호를 넘겨줄 때까지 `OrderPanel`의 `saw` prop 기본값이 전부 `false`(R-12).
+- ✅ **`pnpm build` 통과** (2026-09-01, 사용자 실행 — `npx pnpm@11.10.0`, PATH에 pnpm 없음) — `next build` `✓ Compiled successfully` + `Linting and checking validity of types` 통과. tsconfig `include`가 `**/*.tsx`라 마운트 안 된 파일도 전부 타입 검사된다.
+- ⚠️ **런타임 미검증** — 빌드 라우트 표에서 `/stocks/[companyId]`가 135 B다. 아무도 import하지 않아 번들에 없다는 뜻. **타입만 맞춰진 상태**이고 실제 렌더·클릭·API 왕복은 마운트 후 `pnpm dev`로 확인해야 한다.
+
+#### 📌 002 담당자 인수인계 — `OrderPanel` 마운트
+
+003은 `app/stocks/[companyId]/page.tsx`(**002 소유**)를 건드리지 않았다(2026-09-01 오너 합의). 종목 상세를 채울 때 아래 한 줄을 원하는 자리에 넣으면 주문 패널이 붙는다:
+
+```tsx
+import { OrderPanel } from "@/features/trade/OrderPanel";
+
+<OrderPanel companyId={Number(companyId)} />
+```
+
+- `OrderPanel`은 `"use client"`다. 서버 컴포넌트인 페이지 안에 그대로 넣어도 된다.
+- 패널이 필요한 데이터(`market`·`quote`·`fx`·`cashKrw`·`holdingQty`·`maxBuyQty`)는 **자기가 `GET /api/companies/{id}/order-panel`로 가져온다** — 002가 props로 넘길 것이 없다.
+- 확인·결과 다이얼로그와 컷인 층은 패널이 알아서 띄운다(`#dialog-root` 포털).
+- **`saw` prop**(선택) — 이번 방문에서 사용자가 실제로 본 정보 4항목 `{news, chart, volume, fin}`. 002가 상세 화면 상호작용을 추적하면 넘겨 달라. 안 넘기면 전부 `false`로 저장된다(FR-007, R-12).
+- 로그인 유도는 `AUTH_REQUIRED_EVENT`로 위임한다 — 001 `LoginDialog`가 구독하면 그대로 동작한다.
 
 ### 2026-09-01 7회차 — Phase 8 US6 컷인 백엔드 (T063–T065)
 
@@ -187,7 +217,7 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 - [X] T003 [P] `MarketInfoText` 상수 — 국내/미국 시장 기본 정보 3줄 + 양도소득세 안내 3줄 in `backend/src/main/java/com/penguinmilk/backend/common/config/MarketInfoText.java` (`contracts/constants.md §2·§3`, FR-023·026)
 - [X] T004 [P] `CutInRule` 조건 8개 → 이미지 키 상수 맵 + 우선순위(①→⑧) in `backend/src/main/java/com/penguinmilk/backend/order/CutInRule.java` — 상수 맵 + enum만, 판정 로직은 T064 (FR-017, `contracts/constants.md §4`)
 - [X] T005 [P] ★ `spring-kafka` 의존성 추가 in `backend/build.gradle.kts` — `implementation("org.springframework.kafka:spring-kafka")`. classpath에만, 기동 의존 아님(`NoOpOrderPlacedProducer`가 core 담당 — R-10). 001 소유 파일
-- [ ] T006 [P] 프론트 `features/trade`·`features/wallet` 디렉터리 + `FeeBreakdown` 컴포넌트 뼈대 in `frontend/src/features/trade/FeeBreakdown.tsx` — 예상·확인·결과 세 자리 공용 비용 줄. 요율 라벨은 `TradingCostRates` 값에서 조립(`contracts/README.md §②`). ⚠️ 001 셸 확정 후
+- [X] T006 [P] 프론트 `features/trade` + `FeeBreakdown` in `frontend/src/features/trade/FeeBreakdown.tsx` — 예상·확인·결과 세 자리 공용 비용 줄(주문금액·위탁수수료·매도 세금·총 출금/입금액·주문 후 현금), 숫자는 서버 `Costs` 그대로. ⚠️ **요율 라벨(`위탁수수료 0.015%`)은 보류** — 서버는 `fees[].label`로 주지만 001 계약 `Costs`에 `fees[]`가 없어 생성 타입에 안 잡힌다(T074 계약 정합 후). `features/wallet`은 T057과 함께
 
 ---
 
@@ -246,10 +276,10 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 - [X] T030 [US1] `OrderPlacement.execute()`(`@Transactional`) + `OrderService.place()` + `OrderController` `POST /api/orders` — 지갑 행 `findForUpdateByUserIdAndKind` 잠금 → 확정 시점 재검사(`MarketHours`·`QuoteService`·잔고) → `TradingCost` → `wallet.applyBuy` · `position` upsert(`Position.open/addBuy`) · `orders` INSERT(`Order.record` + `saveAndFlush`) → `201 OrderResult`, 멱등 재도착 `200`, 경합(`DataIntegrityViolationException`)은 `OrderService`가 트랜잭션 밖에서 잡아 재조회 in `backend/src/main/java/com/penguinmilk/backend/order/OrderPlacement.java` · `.../OrderService.java` (FR-002·006·008, R-03). ⚠️ **매수만** — 매도(`applySell`·`reduce`·삭제·`INSUFFICIENT_QTY`)는 US4(T053)
 - [X] T031 [US1] `OrderPlacement.execute()` — `ConfirmRequest.saw{news,chart,volume,fin}` → `Order.record(...)`로 `orders.saw_*` 4컬럼 저장(확정 시점 값), 별도 이벤트 없음 in `backend/src/main/java/com/penguinmilk/backend/order/OrderPlacement.java` (FR-007, R-12)
 - [X] T032 [US1] `OrderService.place()` — `OrderPlacement.execute()` 반환(커밋) 후 `OrderPlacedProducer.publish(OrderPlacedEvent)`(core = no-op) + `OrderResult` 조립(잔여현금·`qtyBefore→qtyAfter`·`saw`·`cutIn=null`) in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (FR-009, R-10)
-- [ ] T033 [P] [US1] 프론트 `OrderPanel` — 매수/매도 토글, 수량 스테퍼 `[−] n [+]`(정수, 하한 1), `MAX`, 예상 금액(원화 크게, 미국 달러 작게), 요약(가용현금·보유수량·최대매수). 주문 버튼은 확인 다이얼로그를 연다. **비로그인이면 001 `useRequireLogin`으로 로그인 유도, 확인 다이얼로그 안 열림**(FR-020, C2) in `frontend/src/features/trade/OrderPanel.tsx` (FR-001, `spec/screens.md S5`). ⚠️ 001 셸 후
-- [ ] T034 [P] [US1] 프론트 `TradeConfirmDialog` (매수) — `FeeBreakdown`(주문금액·위탁수수료·총 출금액·주문 후 현금) + 시장 기본 정보 3줄. `취소`·바깥 클릭은 무변화 in `frontend/src/features/trade/TradeConfirmDialog.tsx` (FR-022·023, SC-010). ⚠️ 001 셸 후
-- [ ] T035 [P] [US1] 프론트 `TradeResultDialog` — 종목·`n주 × 체결가`·`FeeBreakdown`·총 출금액·잔여현금·`보유수량 a→b`·확인한 정보 ✓/✗·`확인` 버튼 in `frontend/src/features/trade/TradeResultDialog.tsx` (FR-011). ⚠️ 001 셸 후
-- [ ] T036 [US1] 프론트 `useOrderFlow` — 패널 `매수` → `previewOrder` → `TradeConfirmDialog` → `placeOrder` → `TradeResultDialog`, 체결 후 `GET /api/wallet` 재조회로 5초 이내 헤더·패널 갱신 in `frontend/src/features/trade/useOrderFlow.ts` (FR-009, SC-001·009, depends on T033·T034·T035). ⚠️ 001 셸 후
+- [X] T033 [P] [US1] 프론트 `OrderPanel` — 매수/매도 토글, 수량 스테퍼 `[−] n [+]`(정수, 하한 1), `MAX`(서버 `maxBuyQty`), 예상 금액(원화 크게, 미국 달러 작게), 요약(가용현금·보유수량·최대매수·현재가) in `frontend/src/features/trade/OrderPanel.tsx` (FR-001, `spec/screens.md S5`). **비로그인(`cashKrw === null`)은 확인 다이얼로그를 열지 않고 `AUTH_REQUIRED_EVENT`만 쏜다**(FR-020, C2) — 001에 `useRequireLogin`이 아직 없어 `client.ts`가 정의한 그 이벤트를 직접 쓴다(001 `LoginDialog`가 구독)
+- [X] T034 [P] [US1] 프론트 `TradeConfirmDialog` — `FeeBreakdown` + 시장 기본 정보 3줄, `취소`·바깥 클릭·ESC 무변화(요청 자체를 안 보낸다) in `frontend/src/features/trade/TradeConfirmDialog.tsx` (FR-022·023, SC-010). 공용 껍데기 `DialogShell.tsx`(`#dialog-root` 포털, z-40)
+- [X] T035 [P] [US1] 프론트 `TradeResultDialog` — 종목·`n주 × 체결가`·`FeeBreakdown`(총 출금액·잔여현금 포함)·`보유수량 a→b`·확인한 정보 ✓/✗·`확인` 버튼 + `CutInLayer` 마운트 in `frontend/src/features/trade/TradeResultDialog.tsx` (FR-011)
+- [X] T036 [US1] 프론트 `useOrderFlow` — `open`(preview) → `TradeConfirmDialog` → `confirm`(place, preview의 `clientOrderId` 그대로 → 연타 안전) → `TradeResultDialog`. `cancel`은 요청 없음 in `frontend/src/features/trade/useOrderFlow.ts` (FR-009, SC-001·009). ⚠️ **체결 후 재조회는 `order-panel`로 대체** — `GET /api/wallet`(T055)이 ★ A1 대기라 헤더 총 평가자산 갱신은 `onExecuted` 훅만 열어 둠
 
 **Checkpoint**: 국내 종목 매수가 확인→체결→결과까지 독립 동작. MVP 데모 가능(백엔드는 목 서버 없이).
 
@@ -275,7 +305,7 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 - [X] T041 [US2] `OrderService` 환율 게이트 통과 — `preview()`·`place()`가 확정 시점 `FxGate.getUsdKrwRate()`, 미국이면 `orders.fx_rate` 저장, `stale`이어도 체결(막지 않음), 국내는 `fx_rate = 1` in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (FR-005·021, R-03, depends on T030·T040) — **US1 T029·T030에서 구현됨** (`OrderPlacement.execute()` 포함)
 - [X] T042 [US2] `preview`·`place`·`order-panel` 응답에 `fx`(`FxRate`) 포함, 세 지점이 **같은 게이트 값**임을 보장(같은 요청 처리 안에서 1회 조회) in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` · `.../OrderPanelService.java` (US2 §4, 헌법 III, depends on T041) — **US1에서 구현됨**, T038이 세 지점 fx 존재를 assert
 - [X] T043 [US2] `FX_UNAVAILABLE` 처리 — `FxGate`가 성공값 전무로 던지면 `preview`/`place`에서 미국 종목 `503 FX_UNAVAILABLE`(retryable), 국내는 정상 경로 in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (spec Edge Case, R-17) — `DbOnlyFxGate`가 `FxUnavailableException`을 던지고 US1 경로가 전파. T038이 검증. (`OrderPanelService`는 catch → `fx: null`)
-- [ ] T044 [P] [US2] 프론트 `TradeConfirmDialog`·`TradeResultDialog` — 미국 종목 `적용 환율 N원` 줄 + `fx.stale` 시 `⚠ 환율 정보가 지연되고 있습니다` in `frontend/src/features/trade/TradeConfirmDialog.tsx` · `TradeResultDialog.tsx` (FR-005). ⚠️ 001 셸 후
+- [X] T044 [P] [US2] 프론트 `TradeConfirmDialog`·`TradeResultDialog` — 미국 종목 `적용 환율 N원` 줄 + `fx.stale` 시 `⚠ 환율 정보가 지연되고 있습니다`(매매는 막지 않는다) in `frontend/src/features/trade/TradeConfirmDialog.tsx` · `TradeResultDialog.tsx` (FR-005)
 
 **Checkpoint**: 국내 + 미국 매수가 단일 환율 게이트로 동작. NF-01 통과.
 
@@ -295,7 +325,7 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 
 - [X] T046 [US3] `MarketHours.nextOpenAt` + `closesAt` — `MarketCalendarRepository` 다음 거래일 쿼리(T015), 서버 시각(`Clock` 주입), Redis 캐시 없음 in `backend/src/main/java/com/penguinmilk/backend/order/MarketHours.java` (FR-004, R-06) — **US1 T027 초과이행에서 구현됨**(별도 `at` 오버로드 없이 `MutableClock`으로 테스트). T045가 검증
 - [X] T047 [US3] `OrderPanelService` — 응답 `market{open, nextOpenAt, closesAt}`(닫힘 시 `nextOpenAt`, 열림 시 `closesAt`) + `OrderService.preview()`/`OrderPlacement.execute()`에서 `MARKET_CLOSED` 재검사(확인 다이얼로그 중 마감 포함, `409`) in `backend/src/main/java/com/penguinmilk/backend/order/OrderPanelService.java` · `.../OrderService.java` (FR-004, spec Edge Case) — **US1에서 구현됨**. `OrderServiceIT` +2(닫힘 패널 `nextOpenAt`·preview `409 MARKET_CLOSED`), 기존 `confirm_rejects_when_market_closed_during_confirm_dialog`
-- [ ] T048 [P] [US3] 프론트 `OrderPanel` — 장 마감 시 매수·매도 버튼 비활성 + `장 마감 · 다음 개장 HH:MM (한국시간)`, 1분 폴링(`GET /api/companies/{id}/order-panel`)으로 개장 전환 반영 in `frontend/src/features/trade/OrderPanel.tsx` (FR-004, `spec/screens.md S5`). ⚠️ 001 셸 후
+- [X] T048 [P] [US3] 프론트 `OrderPanel` — 장 마감 시 주문 버튼 비활성 + `장 마감 · 다음 개장 HH:MM (한국시간)`(`hhmmKst`가 미국 종목도 한국시간으로 표기), 60초 폴링(`GET /api/companies/{id}/order-panel`)으로 개장 전환 반영 in `frontend/src/features/trade/OrderPanel.tsx` (FR-004, `spec/screens.md S5`)
 
 **Checkpoint**: 닫힌 시장에서 체결 0건, 경계 1분 내 버튼 전환.
 
@@ -343,7 +373,7 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 
 - [X] T060 [P] [US5] `CapitalGains` 계산 in `backend/src/main/java/com/penguinmilk/backend/order/CapitalGains.java` — `gainKrw = settleKrw − HALF_UP(avgPriceLocal × qty × avgFxRate)`, `taxKrw = gainKrw × 22%` HALF_UP(≤0이면 `null`), `notes` 3줄은 `MarketInfoText.US_SELL_CAPITAL_GAINS`(T003), 세율은 `TradingCostRates.US_CAPITAL_GAINS_TAX` (FR-026, R-09)
 - [X] T061 [US5] `OrderService.preview()` 응답 확장 — `fees[]` 항목별·`marketInfo`는 **US4 T053의 `feeLines(side,…)`가 이미 제공**. 이번 회차는 `capitalGains`(미국 매도만) 배선 + `requireHoldingAtLeast`가 `Position`을 반환하도록 변경(평단·평균 환율 재사용) in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (FR-023·024·026, R-09·R-13)
-- [ ] T062 [P] [US5] 프론트 `TradeConfirmDialog` 완성 — 매도 비용 2줄, 미국 매수 시장 기본 정보 3줄, 미국 매도 양도소득세 안내 블록(금액 + 3줄), `취소`·바깥 클릭 무변화 in `frontend/src/features/trade/TradeConfirmDialog.tsx` (FR-023·024, `spec/plan.md §7-1`). ⚠️ T034(다이얼로그 뼈대) 선행 — 001 셸은 `dev`에 들어옴
+- [X] T062 [P] [US5] 프론트 `TradeConfirmDialog` 완성 — 매도 비용 2줄(`FeeBreakdown`이 국내 증권거래세 / 미국 SEC로 분기), 매수 시장 기본 정보 3줄, 미국 매도 양도소득세 블록(양도차익 + 세액 또는 `해당 없음 (손실 매도)` + 안내 3줄), `취소`·바깥 클릭 무변화 in `frontend/src/features/trade/TradeConfirmDialog.tsx` (FR-023·024, `spec/plan.md §7-1`)
 
 **Checkpoint**: 매수·매도 확인 다이얼로그가 학습 정보를 완전히 표시. 양도소득세는 표시만.
 
@@ -364,8 +394,8 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 - [X] T064 [P] [US6] `CutInRule.decide(Context)` — **순수 함수**(조회는 호출부). `Context(sell, firstBuy, fiveDayChangePct, realizedGainPct, holdingWeightPct)` → 우선순위 최상 1개 또는 `null`. 임계값 상수 `-5` / `+10` / `80`(constants.md §4). `null` 필드 = 판정 데이터 없음 → 불충족 in `backend/src/main/java/com/penguinmilk/backend/order/CutInRule.java` (R-11, T004 상수 맵 위에)
   - ⚠️ **"같은 조건 하루 1회" 미해결** — 컷인 전용 테이블·이벤트는 헌법 V로 기각됐고 `backend.order`는 Redis 직접 접근 금지(헌법 VI, `ConstitutionArchTest`). 표시 이력을 어디에 둘지(예: `quote`/`fx`처럼 허용 패키지의 얇은 컴포넌트, 또는 004 소관) **오너 결정 필요**. 결정 전까지 조건 충족 시 매번 발동한다 — 연출 과다일 뿐 체결·잔고에는 무영향
 - [X] T065 [US6] `OrderService.place()` — `OrderResult.cutIn` 채우기(①②④⑧ 판정 결과 `{key}` 또는 null), 판정 데이터 조회 실패 시 `RuntimeException`을 삼키고 컷인만 생략(체결 정상) in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (FR-016·018). `DailyPriceRepository`(② 일봉 6개)·`AssetValuationService.valuate().totalAssetKrw`(⑧ 비중, ★ A1의 `weightPct` 없이 직접 계산) 주입. `OrderPlacement.Placed`에 `avgPriceLocalBefore` 추가(④ 익절률 — 전량 매도로 행이 사라져도 남게). 재도착(200) 응답은 컷인 없음
-- [ ] T066 [P] [US6] 프론트 `CutInLayer` — `fixed z-45 pointer-events-none`, 좌측 중앙, `w-[280px]`, `animate-cut-in` 1.2초 1회, 클릭 즉시 제거, `TradeResultDialog`에만 마운트 in `frontend/src/features/trade/CutInLayer.tsx` (FR-016, `spec/screens.md S7 ②`). ⚠️ 001 셸 후
-- [ ] T067 [P] [US6] 프론트 `CutInLayer` — `OrderResult.cutIn.key` → 에셋 해석, **파일 부재 시 조용히 무시**(오류 없음), `cutIn == null` 시 미표시 in `frontend/src/features/trade/CutInLayer.tsx` (FR-018)
+- [X] T066 [P] [US6] 프론트 `CutInLayer` — `fixed z-[45] pointer-events-none`, 좌측 중앙, `w-[280px]`, 1.2초 1회 슬라이드 인·자동 퇴장, 클릭 즉시 제거, `TradeResultDialog`에만 마운트 in `frontend/src/features/trade/CutInLayer.tsx` (FR-016, `spec/screens.md S7 ②`). 키프레임은 컴포넌트 안 `<style>` — 001 소유 `globals.css`를 건드리지 않는다
+- [X] T067 [P] [US6] 프론트 `CutInLayer` — `OrderResult.cutIn.key` → `/cutin/{key}.png`, **파일 부재 시 `onError`로 조용히 미표시**(오류 없음), `cutIn == null` 시 미표시 in `frontend/src/features/trade/CutInLayer.tsx` (FR-018). ⚠️ 이미지 4종은 3주차 제작(D0 #6) — 지금은 `public/cutin/`이 비어 있어 항상 조용히 넘어간다
 
 **Checkpoint**: 모든 스토리 독립 동작. 컷인 없이도 매매 100%.
 

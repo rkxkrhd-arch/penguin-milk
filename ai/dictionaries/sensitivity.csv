@@ -1,0 +1,5 @@
+variable,industry,coef
+rate,semiconductor,-0.6
+rate,finance,0.5
+oil,oil,0.8
+oil,auto,-0.4

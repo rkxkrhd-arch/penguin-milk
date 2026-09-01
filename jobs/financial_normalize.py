@@ -1,0 +1,60 @@
+"""재무 정규화 잡 (T044, FR-021·022) — ai/collector/financial.py 순수 함수의 얇은 래퍼.
+
+spark-submit --master yarn으로 제출되지만 Spark 세션은 만들지 않는다
+(48종목 × 팩트 수백 행 — 분산이 낭비, plan "Spark 없이 테스트 가능하게 순수 함수 분리").
+
+흐름: financial_fact + 태그 사전 → (metric,source) 첫 매칭 → 지표 7종 계산(결손 None)
+→ financial_snapshot upsert. 업종 평균은 DB 뷰 industry_metric_avg가 담당 — 재계산 없음.
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ai"))  # 컨테이너 밖 실행 대비
+
+import psycopg  # noqa: E402
+
+from collector.financial import (  # noqa: E402
+    compute_snapshot,
+    load_financial_tags,
+    resolve_facts,
+    upsert_snapshot,
+)
+from common import config  # noqa: E402
+
+TAGS_CSV = Path(__file__).resolve().parent.parent / "ai" / "dictionaries" / "financial_tags.csv"
+
+SELECT_FACTS = (
+    "SELECT metric, fiscal_period, value, disclosed_on FROM financial_fact WHERE company_id = %s"
+)
+# ponytail: 시세 = 최신 일봉 종가(같은 통화 — 환산 없음, 헌법 III) —
+# Redis 현재가(001 price:{mkt}:{code} 계약) 결합은 후속(의존성 redis 추가 필요)
+SELECT_PRICE = (
+    "SELECT close_local FROM daily_price WHERE company_id = %s ORDER BY trade_date DESC LIMIT 1"
+)
+
+
+def main() -> int:
+    tags = load_financial_tags(TAGS_CSV)  # 형식 위반이면 여기서 거절 (contracts/dictionaries.md)
+    n = 0
+    with psycopg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
+        cur.execute("SELECT id, market FROM company ORDER BY id")
+        for company_id, market in cur.fetchall():
+            cur.execute(SELECT_FACTS, (company_id,))
+            raw = [
+                dict(zip(("metric", "fiscal_period", "value", "disclosed_on"), r, strict=True))
+                for r in cur.fetchall()
+            ]
+            cur.execute(SELECT_PRICE, (company_id,))
+            row = cur.fetchone()
+            price = row[0] if row else None  # 시세 없음 → PER·PBR만 None (FR-021)
+            source = "edgar" if market == "US" else "dart"
+            snap = compute_snapshot(resolve_facts(raw, tags, source), price)
+            upsert_snapshot(cur, company_id, snap)
+            n += 1
+    print(f"financial_normalize: {n} snapshots upserted")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

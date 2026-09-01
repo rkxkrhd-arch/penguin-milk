@@ -149,7 +149,9 @@ description: "Task list for 001-foundation implementation"
 - [ ] T052 [US2] `B/fx/RedisFxGate.java` — T049를 통과시키는 구현(`FxGate` 주 구현으로 교체, `DbOnlyFxGate` 삭제): `StringRedisTemplate` `fx:usdkrw`/`fx:usdkrw:last`, `FxRateRepository`, `MarketCalendarRepository`로 기대 고시 시각 계산, `Metrics.fxCacheHit(result)` (R-03·R-04)
 - [ ] T053 [US2] `B/fx/FxController.java` `GET /api/fx/usdkrw` 계약 ② — `FxRate{rate, asOf, stale}`, 503 `FX_UNAVAILABLE` (FR-028 ②)
 - [ ] T054 [US2] `B/wallet/AssetValuationService.java` 완성 — T051 통과: 손익 분해(`priceEffectKrw`·`fxEffectKrw`), `pnlPct`, `cashRatioPct`, `fx` 스냅샷 1회. `public` API로 노출해 004(랭킹 점수)·007(FR-023 재계산)이 **같은 함수**를 호출 (FR-026, R-05)
-- [~] T055 [P] [US2] `F/components/shell/FxRateLabel.tsx`(`오늘의 기준환율 ₩1,3xx.xx · 고시 HH:MM`) + `F/components/shell/StaleFxBadge.tsx`(`⚠ 환율 정보가 지연되고 있습니다` — `stale`이면 라벨 옆 + 헤더 자산 옆) + `F/lib/fx.ts`(`GET /api/fx/usdkrw` SWR 1분) — 미국 종목 화면·랭킹 화면에 배치(002·004가 그 화면에 삽입) (FR-015·FR-019, US2-2·3)
+- [ ] T055 [P] [US2] `F/components/shell/FxRateLabel.tsx`(`오늘의 기준환율 ₩1,3xx.xx · 고시 HH:MM`) + `F/components/shell/StaleFxBadge.tsx`(`⚠ 환율 정보가 지연되고 있습니다` — `stale`이면 라벨 옆 + 헤더 자산 옆) + `F/lib/fx.ts`(`GET /api/fx/usdkrw` 1분 폴링) — 미국 종목 화면·랭킹 화면에 배치(002·004가 그 화면에 삽입) (FR-015·FR-019, US2-2·3)
+  - 2026-09-01 — 파일 3개(`lib/fx.ts`·`StaleFxBadge.tsx`·`FxRateLabel.tsx`)는 US3 T059가 먼저 만들었다.
+    **남은 것은 002·004 화면에 배치하는 것뿐**이다.
 - [ ] T056 [P] [US2] `F/components/shell/FxUnavailable.tsx` — 503 `FX_UNAVAILABLE`이면 미국 종목 원화 금액 자리에 `환율 정보 없음`, 미국 매매 버튼 비활성 신호(`useFx().unavailable`), 국내는 영향 없음 (clarify Q4, Edge Case)
 - [ ] T057 [US2] `BT/fx/FxGateCacheConsistencyIT.java` — 환율 갱신 후 1시간 안에 `/api/wallet`·`/api/fx/usdkrw`·`/api/ranking`(004 미구현이면 `AssetValuationService` 직접)이 같은 `rate`·`asOf` (FR-018, US2-5)
 
@@ -173,14 +175,17 @@ description: "Task list for 001-foundation implementation"
 - [x] T060 [P] [US3] `F/components/shell/Footer.tsx` — 면책 문구 고정 "※ 본 서비스는 투자 조언이 아닌 데이터 기반 뉴스·재무 학습 및 모의 투자 훈련 목적입니다. 실제 투자와는 무관합니다." (FR-013) + `F/components/shell/RankingDisclaimer.tsx` "모의 투자 성적이며 실제 수익과 무관합니다"(004가 랭킹 화면에 삽입, FR-014) + **`F/components/shell/RetryCard.tsx`** — `ApiError.retryable`인 카드 자리에 `일시적으로 불러올 수 없습니다 · 다시 시도`(문구 고정, `onRetry` 콜백, 화면 나머지는 정상). 002~006이 공유 조회 실패 시 이 컴포넌트만 쓴다(FR-029)
 - [x] T061 [P] [US3] `F/components/shell/DelayedBadge.tsx` — `quote.delayedMinutes > 0`이면 `15분 지연` 배지(현재가 근처, 002가 삽입). 국내는 렌더 안 함 (FR-016)
 - [x] T062 [US3] `F/app/layout.tsx` 완성 — Header·Footer 고정(z-30), `<main>` z-20, 지구본 배경 슬롯(005), 다이얼로그 포털(z-40) — `screens.md §3` z-index 표
-- [x] T063 [US3] `F/lib/perf.ts` + 수동 확인 — 화면 진입 → 헤더 자산·기준환율 표시 p95 1초(`/api/wallet`·`/api/fx/usdkrw` 병렬 호출, SWR 캐시) — quickstart US3-6 (SC-009)
+- [x] T063 [US3] `F/lib/perf.ts` + 수동 확인 — 화면 진입 → 헤더 자산·기준환율 표시 p95 1초(`/api/wallet`·`/api/fx/usdkrw` 호출, 쿼리 캐시) — quickstart US3-6 (SC-009)
 
 **Checkpoint**: quickstart US3 1~6 통과. 002~006이 `layout.tsx` 안에서 개발 가능.
 
 > 2026-09-01 — Phase 5(T058~T063) 완료. `pnpm test` 10 pass · `pnpm lint` 0 error · `pnpm build` 통과.
 > T059가 `stale` 배지를 쓰려면 T055의 파일이 먼저 있어야 해서 `F/lib/fx.ts`·`StaleFxBadge.tsx`·`FxRateLabel.tsx`를
-> 여기서 만들었다(T055 `[~]`). **T055에 남은 것은 002·004 화면 배치뿐**이고, T056 `FxUnavailable.tsx`는 손대지 않았다.
+> 여기서 만들었다. **T055에 남은 것은 002·004 화면 배치뿐**이고, T056 `FxUnavailable.tsx`는 손대지 않았다.
 > `GET /api/fx/usdkrw`는 아직 404다(US2 백엔드 T053 미구현) — 헤더는 배지를 숨기고 정상 동작한다.
+> 2026-09-01 — 서버 상태 라이브러리를 **SWR → TanStack Query**로 이관(오너 결정). 위 "SWR" 표기는
+> 라이브러리 이름이 아니라 stale-while-revalidate 패턴을 뜻했으므로 문구만 바꿨다. 규칙은 `frontend/AGENTS.md §4`.
+> 헤더는 `auth/me` → `wallet` 워터폴이다(비로그인 401 가드 때문). 병렬인 것은 환율뿐.
 > T063 브라우저 p95 실측은 사람이 해야 한다: `?perf=1`을 붙이면 콘솔에 `[perf] shell:ready NNNms`가 찍힌다.
 
 ---

@@ -37,6 +37,10 @@ spring:
 
 server:
   port: 8080
+  # nginx 뒤에 서므로 원래 호스트·스킴을 프록시 헤더에서 읽는다. 이게 없으면 Spring이
+  # 자기 주소를 업스트림 이름(backend)으로 알고 OAuth redirect_uri를 http://backend/...로 만든다
+  # -- 구글이 정책 위반으로 거부한다(FR-002).
+  forward-headers-strategy: framework
   servlet:
     session:
       cookie:

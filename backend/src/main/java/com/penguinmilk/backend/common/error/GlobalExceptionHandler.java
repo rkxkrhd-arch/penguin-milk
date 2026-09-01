@@ -24,6 +24,12 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    /** schema.sql — 닉네임 대소문자 무시 유니크 인덱스. */
+    private static final String NICKNAME_UNIQUE_INDEX = "ux_users_nickname_ci";
+
+    /** schema.sql {@code users.google_sub ... UNIQUE} — PostgreSQL이 자동으로 붙이는 제약명. */
+    private static final String GOOGLE_SUB_UNIQUE_CONSTRAINT = "users_google_sub_key";
+
     @ExceptionHandler(CustomError.class)
     public ResponseEntity<ErrorResponse> handleCustomError(CustomError ex) {
         return ResponseEntity.status(ex.code().httpStatus())
@@ -44,24 +50,39 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * 경계에서의 변환(R-08) — 닉네임 유니크 제약(ux_users_nickname_ci·users_nickname CHECK 경합)만
-     * NICKNAME_TAKEN으로 바꾼다. 그 외 무결성 위반(FK·CHECK·멱등 키 등)은 사용자 잘못이 아니거나
-     * 각 도메인이 미리 CustomError로 변환했어야 하는 것 — INTERNAL로 흘려 로그를 남긴다.
+     * 경계에서의 변환(R-08) — 가입 경로의 유니크 위반만 409로 바꾼다.
+     *
+     * <p>두 제약이 여기로 온다. 닉네임({@code ux_users_nickname_ci})은 다른 사람이 제출 순간 먼저
+     * 확정한 경우이고, google_sub({@code users_google_sub_key})는 같은 계정이 동시에 두 번 확정을
+     * 시도한 경우다 — 서비스의 사전 조회를 두 요청이 나란히 통과할 수 있어(TOCTOU) DB가 최후 방어선이다.
+     * 둘 다 사용자에게는 "이미 있다"는 같은 종류의 실패이므로 409로 나가야 한다. 이걸 놓치면
+     * 동시 가입이 500 INTERNAL이 되어 계약("이미 확정된 계정도 409")과 어긋난다(codex 리뷰).
+     *
+     * <p>그 밖의 무결성 위반(FK·CHECK·멱등 키 등)은 사용자 잘못이 아니거나 각 도메인이 미리
+     * CustomError로 변환했어야 하는 것 — INTERNAL로 흘려 로그를 남긴다.
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrity(DataIntegrityViolationException ex) {
-        if (isNicknameConstraint(ex)) {
-            return ResponseEntity.status(ErrorCode.NICKNAME_TAKEN.httpStatus())
-                    .body(ErrorResponse.of(ErrorCode.NICKNAME_TAKEN, ErrorCode.NICKNAME_TAKEN.defaultMessage(),
-                            false, RequestIdFilter.currentRequestId(), null));
+        if (violates(ex, NICKNAME_UNIQUE_INDEX)) {
+            return conflict(ErrorCode.NICKNAME_TAKEN.defaultMessage());
+        }
+        if (violates(ex, GOOGLE_SUB_UNIQUE_CONSTRAINT)) {
+            return conflict("이미 닉네임을 확정한 계정입니다");
         }
         return handleUnknown(ex);
     }
 
-    private boolean isNicknameConstraint(Throwable ex) {
+    private ResponseEntity<ErrorResponse> conflict(String userMessage) {
+        return ResponseEntity.status(ErrorCode.NICKNAME_TAKEN.httpStatus())
+                .body(ErrorResponse.of(ErrorCode.NICKNAME_TAKEN, userMessage, false,
+                        RequestIdFilter.currentRequestId(), null));
+    }
+
+    /** 드라이버가 제약명을 어느 깊이의 원인에 넣을지 몰라 사슬 전체를 훑는다. */
+    private boolean violates(Throwable ex, String constraintName) {
         for (Throwable t = ex; t != null; t = t.getCause() == t ? null : t.getCause()) {
             String message = t.getMessage();
-            if (message != null && message.contains("ux_users_nickname_ci")) {
+            if (message != null && message.contains(constraintName)) {
                 return true;
             }
         }

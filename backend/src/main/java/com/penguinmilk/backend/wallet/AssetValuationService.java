@@ -1,56 +1,129 @@
 package com.penguinmilk.backend.wallet;
 
+import com.penguinmilk.backend.company.Company;
+import com.penguinmilk.backend.company.CompanyRepository;
 import com.penguinmilk.backend.fx.FxGate;
 import com.penguinmilk.backend.fx.FxQuote;
+import com.penguinmilk.backend.order.dto.CompanyRef;
 import com.penguinmilk.backend.quote.QuoteService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 
 /**
  * 총 평가자산 단일 함수(R-05, NF-01) — 헤더·지갑 화면·랭킹이 전부 이 함수를 부른다.
+ * 총 평가자산 = 현금 + Σ(수량 × 현재가 × 환율). 국내 종목의 환율은 1, 미국 종목은 게이트의 현재 값(FR-026).
  * 환율은 함수 안에서 FxGate 한 번(모든 포지션 같은 값), 합산 후 1회 반올림(Money 규약).
- * 골격(T029·T044): 손익 분해(priceEffect·fxEffect)는 US2(T054)에서 완성한다.
+ *
+ * <p><b>이 단계(T044)는 골격이다.</b> 손익 분해(주가 효과·환율 효과)와 NF-01 확정은 US2(T054)가 맡는다 —
+ * 돈 계산은 테스트가 먼저 와야 하고(헌법 IX), 그 테스트(T051·T050)가 US2 몫이기 때문이다.
+ * 계약이 요구하는 필드는 다 채우되 아직 계산하지 않는 손익 항목은 0으로 둔다.
  */
 @Service
 public class AssetValuationService {
 
+    private static final String USD = "USD";
+
     private final WalletRepository walletRepository;
     private final PositionRepository positionRepository;
+    private final CompanyRepository companyRepository;
     private final QuoteService quoteService;
     private final FxGate fxGate;
 
     public AssetValuationService(WalletRepository walletRepository, PositionRepository positionRepository,
-            QuoteService quoteService, FxGate fxGate) {
+            CompanyRepository companyRepository, QuoteService quoteService, FxGate fxGate) {
         this.walletRepository = walletRepository;
         this.positionRepository = positionRepository;
+        this.companyRepository = companyRepository;
         this.quoteService = quoteService;
         this.fxGate = fxGate;
     }
 
-    public record Valuation(long totalAssetKrw, long cashKrw, long stockKrw, FxQuote fx) {
+    /**
+     * openapi {@code Wallet} — 헤더와 지갑 화면이 같은 응답을 쓴다.
+     * fx는 미국 종목을 보유해 실제로 환율을 쓴 경우에만 채워진다. 국내 종목만 보유하면 null —
+     * 국내 평가는 환율과 무관해야 하고(T050), 환율 장애가 국내 지갑까지 막으면 안 된다(FR-019).
+     */
+    public record Valuation(long totalAssetKrw, long cashKrw, long stockKrw, long pnlKrw, BigDecimal pnlPct,
+            long priceEffectKrw, long fxEffectKrw, BigDecimal cashRatioPct, FxQuote fx, OffsetDateTime asOf,
+            List<PositionView> positions) {
+    }
+
+    /** openapi {@code Position}. 손익 항목은 US2(T054)에서 채운다. */
+    public record PositionView(CompanyRef company, int qty, BigDecimal avgPriceLocal, BigDecimal avgFxRate,
+            BigDecimal priceLocal, long valueKrw, long pnlKrw, BigDecimal pnlPct, long priceEffectKrw,
+            long fxEffectKrw, BigDecimal weightPct) {
     }
 
     public Valuation valuate(long walletId) {
         Wallet wallet = walletRepository.findById(walletId)
                 .orElseThrow(() -> new IllegalArgumentException("wallet not found: " + walletId));
-        var quotes = positionRepository.findByWalletId(walletId).stream()
-                .map(position -> Map.entry(position, quoteService.getQuote(position.getCompanyId())))
-                .toList();
+        List<Position> positions = positionRepository.findByWalletId(walletId);
 
-        FxQuote fx = quotes.stream().anyMatch(entry -> "USD".equals(entry.getValue().currency()))
-                ? fxGate.getUsdKrwRate()
-                : null;
+        Map<Long, Company> companies = new HashMap<>();
+        companyRepository.findAllById(positions.stream().map(Position::getCompanyId).toList())
+                .forEach(company -> companies.put(company.getId(), company));
 
-        BigDecimal stockSum = BigDecimal.ZERO;
-        for (var entry : quotes) {
-            QuoteService.Quote quote = entry.getValue();
-            BigDecimal rate = "USD".equals(quote.currency()) ? fx.rate() : BigDecimal.ONE;
-            stockSum = stockSum.add(
-                    quote.price().multiply(BigDecimal.valueOf(entry.getKey().getQty())).multiply(rate));
+        // 환율은 미국 종목을 실제로 들고 있을 때만 조회한다 — 국내만 보유한 지갑은 환율과 무관해야 한다(T050).
+        boolean holdsUsd = positions.stream().anyMatch(position -> {
+            Company company = companies.get(position.getCompanyId());
+            return company != null && USD.equals(company.getCurrency());
+        });
+        FxQuote fx = holdsUsd ? fxGate.getUsdKrwRate() : null;
+
+        BigDecimal marketSum = BigDecimal.ZERO;
+        List<PositionRow> rows = new ArrayList<>();
+
+        for (Position position : positions) {
+            Company company = companies.get(position.getCompanyId());
+            QuoteService.Quote quote = quoteService.getQuote(company);
+            BigDecimal qty = BigDecimal.valueOf(position.getQty());
+            BigDecimal rate = USD.equals(quote.currency()) ? fx.rate() : BigDecimal.ONE;
+
+            BigDecimal market = quote.price().multiply(qty).multiply(rate);
+            marketSum = marketSum.add(market);
+            rows.add(new PositionRow(company, position, quote, market));
         }
-        long stockKrw = stockSum.setScale(0, RoundingMode.HALF_UP).longValueExact();
-        return new Valuation(wallet.getCashKrw() + stockKrw, wallet.getCashKrw(), stockKrw, fx);
+
+        long stockKrw = krw(marketSum);
+        long cashKrw = wallet.getCashKrw();
+        long totalAssetKrw = cashKrw + stockKrw;
+
+        return new Valuation(totalAssetKrw, cashKrw, stockKrw, 0L, ZERO_PCT, 0L, 0L,
+                pct(cashKrw, totalAssetKrw), fx, OffsetDateTime.now(),
+                rows.stream().map(row -> row.toView(totalAssetKrw)).toList());
+    }
+
+    private static final BigDecimal ZERO_PCT = BigDecimal.ZERO.setScale(2);
+
+    /** 합산이 끝난 뒤 한 번만 원 단위로 내린다(Money 규약). */
+    private static long krw(BigDecimal amount) {
+        return amount.setScale(0, RoundingMode.HALF_UP).longValueExact();
+    }
+
+    /** 분모가 0이면 0% — 포지션도 자산도 없는 새 계정이 여기로 온다. */
+    private static BigDecimal pct(long part, long whole) {
+        if (whole == 0) {
+            return ZERO_PCT;
+        }
+        return BigDecimal.valueOf(part).multiply(BigDecimal.valueOf(100))
+                .divide(BigDecimal.valueOf(whole), 2, RoundingMode.HALF_UP);
+    }
+
+    /** 포지션 한 줄의 중간 계산 — 비중은 총자산이 확정된 뒤에야 구할 수 있어 두 단계로 나눈다. */
+    private record PositionRow(Company company, Position position, QuoteService.Quote quote,
+            BigDecimal market) {
+
+        PositionView toView(long totalAssetKrw) {
+            long valueKrw = krw(market);
+            return new PositionView(CompanyRef.of(company), position.getQty(), position.getAvgPriceLocal(),
+                    position.getAvgFxRate(), quote.price(), valueKrw, 0L, ZERO_PCT, 0L, 0L,
+                    pct(valueKrw, totalAssetKrw));
+        }
     }
 }

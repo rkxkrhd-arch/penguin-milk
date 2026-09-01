@@ -112,20 +112,20 @@ description: "Task list for 001-foundation implementation"
 
 ### Tests for User Story 1 (돈 경로 — 먼저 작성, 실패 확인)
 
-- [ ] T038 [P] [US1] `BT/user/SeedGrantIT.java` — 닉네임 확정 시 `users` 1행 + `wallet(kind='live', cash_krw=10_000_000, run_id NULL)` 1행이 **같은 트랜잭션**(지갑 INSERT 실패 시 users도 롤백); 같은 `google_sub` 재확정 시도 → 409 `NICKNAME_TAKEN`; 대소문자만 다른 닉네임 → 409; 확정 후 `GET /api/auth/me` = `{true, true, {id, nickname}}`
-- [ ] T039 [P] [US1] `BT/user/NicknameServiceTest.java` — 형식 검사(`a`·13자·공백·`!` 거절, `한글abc12` 통과), `available` 판정 대소문자 무시, `reason` 값(`FORMAT`·`TAKEN`)
+- [X] T038 [P] [US1] `BT/user/SeedGrantIT.java` — 닉네임 확정 시 `users` 1행 + `wallet(kind='live', cash_krw=10_000_000, run_id NULL)` 1행이 **같은 트랜잭션**(지갑 INSERT 실패 시 users도 롤백); 같은 `google_sub` 재확정 시도 → 409 `NICKNAME_TAKEN`; 대소문자만 다른 닉네임 → 409; 확정 후 `GET /api/auth/me` = `{true, true, {id, nickname}}`
+- [X] T039 [P] [US1] `BT/user/NicknameServiceTest.java` — 형식 검사(`a`·13자·공백·`!` 거절, `한글abc12` 통과), `available` 판정 대소문자 무시, `reason` 값(`FORMAT`·`TAKEN`)
 
 ### Implementation for User Story 1
 
-- [ ] T040 [US1] `B/user/NicknameService.java` — `check(nickname) → {available, reason}`(정규식 `Constants.NICKNAME_PATTERN` → `existsByNicknameIgnoreCase`) (R-08)
-- [ ] T041 [US1] `B/user/RegistrationService.java` — `@Transactional confirmNickname(googleSub, nickname)`: `users` INSERT → `wallet` INSERT(`Constants.SEED_KRW`) → principal 갱신(`userId` 채움). 유니크 위반은 잡지 않고 던짐(전역 핸들러가 `NICKNAME_TAKEN`) (R-06·R-08, FR-003·004·024·025)
-- [ ] T042 [US1] `B/user/UserController.java` — `GET /api/users/nickname-available?nickname=`(`security: []`, 200 `{available, reason?}`) · `POST /api/users/me/nickname`(구글 인증 세션 필요, 201 `AuthStatus`, 400 `VALIDATION`) — `openapi.yaml` `/api/users/**`
-- [ ] T043 [US1] `B/common/config/SecurityConfig.java` 보강 — 닉네임 미확정 principal(`userId == null`)이 `permitAll`·`/api/users/me/nickname`·`/api/auth/**` 밖의 경로에 접근하면 `AccessDeniedHandler` → 403 `NICKNAME_REQUIRED` (FR-003 "확정 전 진입 불가")
-- [ ] T044 [US1] `B/wallet/WalletController.java` `GET /api/wallet` — `AssetValuationService.valuate(walletId)` 결과(`totalAssetKrw, cashKrw, stockKrw, pnlKrw, pnlPct, priceEffectKrw, fxEffectKrw, cashRatioPct, fx, asOf, positions[]`). 이 Phase에서는 `B/wallet/AssetValuationService.java`를 **현금 + Σ(수량 × 현재가 × FxGate 환율)** 골격으로 만들고(환율 1회 조회, 합산 후 1회 반올림), 손익 분해·NF-01 확정은 US2 (FR-011·026)
+- [X] T040 [US1] `B/user/NicknameService.java` — `check(nickname) → {available, reason}`(정규식 `Constants.NICKNAME_PATTERN` → `existsByNicknameIgnoreCase`) (R-08)
+- [X] T041 [US1] `B/user/RegistrationService.java` — `@Transactional confirmNickname(googleSub, nickname)`: `users` INSERT → `wallet` INSERT(`Constants.SEED_KRW`) → principal 갱신(`userId` 채움). 유니크 위반은 잡지 않고 던짐(전역 핸들러가 `NICKNAME_TAKEN`) (R-06·R-08, FR-003·004·024·025)
+- [X] T042 [US1] `B/user/UserController.java` — `GET /api/users/nickname-available?nickname=`(`security: []`, 200 `{available, reason?}`) · `POST /api/users/me/nickname`(구글 인증 세션 필요, 201 `AuthStatus`, 400 `VALIDATION`) — `openapi.yaml` `/api/users/**`
+- [X] T043 [US1] `B/common/config/SecurityConfig.java` 보강 — 닉네임 미확정 principal(`userId == null`)이 `permitAll`·`/api/users/me/nickname`·`/api/auth/**` 밖의 경로에 접근하면 `AccessDeniedHandler` → 403 `NICKNAME_REQUIRED` (FR-003 "확정 전 진입 불가")
+- [X] T044 [US1] `B/wallet/WalletController.java` `GET /api/wallet` — `AssetValuationService.valuate(walletId)` 결과(`totalAssetKrw, cashKrw, stockKrw, pnlKrw, pnlPct, priceEffectKrw, fxEffectKrw, cashRatioPct, fx, asOf, positions[]`). 이 Phase에서는 `B/wallet/AssetValuationService.java`를 **현금 + Σ(수량 × 현재가 × FxGate 환율)** 골격으로 만들고(환율 1회 조회, 합산 후 1회 반올림), 손익 분해·NF-01 확정은 US2 (FR-011·026)
 - [ ] T045 [P] [US1] `F/app/onboarding/nickname/page.tsx` — 입력 300ms 디바운스 → `GET /api/users/nickname-available`, 형식/`사용 중` 안내, 응답 전·불가 시 제출 비활성, 제출 → `POST /api/users/me/nickname` → 성공 시 `returnTo` 또는 `/`; 409면 재입력 안내 (FR-004, US1-2)
 - [ ] T046 [P] [US1] `F/components/shell/Header.tsx` 1차 — `GET /api/auth/me` + `GET /api/wallet`로 총 평가자산·현금(원화) 표시, 비로그인은 `로그인` 버튼(US3에서 탭·랭킹·색 완성) · `F/lib/money.ts`(`₩10,000,000` 포맷)
-- [ ] T047 [US1] `B/auth/OAuth2SuccessHandler.java` — 로그인 성공 시 `users` 조회: 없으면 `/onboarding/nickname?returnTo=`, 있으면 `returnTo`(기본 `/`). `returnTo`는 같은 오리진 상대 경로만 허용 (FR-003; US4가 `returnTo` 보존 완성)
-- [ ] T048 [US1] `BT/user/PiiLeakTest.java` — `/api/auth/me`·`/api/wallet`·`/api/users/**` 응답 JSON에 `email`·`name`·`picture`·`given_name` 키 0건, 로그 라인에 닉네임·이메일 0건 (SC-005, US1-5)
+- [X] T047 [US1] `B/auth/OAuth2SuccessHandler.java` — 로그인 성공 시 `users` 조회: 없으면 `/onboarding/nickname?returnTo=`, 있으면 `returnTo`(기본 `/`). `returnTo`는 같은 오리진 상대 경로만 허용 (FR-003; US4가 `returnTo` 보존 완성)
+- [X] T048 [US1] `BT/user/PiiLeakTest.java` — `/api/auth/me`·`/api/wallet`·`/api/users/**` 응답 JSON에 `email`·`name`·`picture`·`given_name` 키 0건, 로그 라인에 닉네임·이메일 0건 (SC-005, US1-5)
 
 **Checkpoint**: quickstart US1 1~6 통과. `SeedGrantIT`·`NicknameServiceTest`·`PiiLeakTest` 녹색.
 

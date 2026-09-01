@@ -127,7 +127,12 @@ paths:
         - name: nickname
           in: query
           required: true
-          schema: { $ref: '#/components/schemas/Nickname' }
+          description: >
+            형식 검사를 여기서 하지 않는 것이 의도다 — 입력 중 매 글자가 400이 되면
+            "실시간 안내"라는 이 API의 목적이 사라진다(FR-004 "입력 중 실시간으로 형식과 중복을 검사").
+            형식 위반은 200 + `available: false` · `reason: FORMAT`으로 돌려준다.
+            400은 파라미터 자체가 빠졌을 때다.
+          schema: { type: string }
       responses:
         '200':
           description: 성공
@@ -138,7 +143,10 @@ paths:
                 required: [available]
                 properties:
                   available: { type: boolean }
-                  reason: { type: string, description: "false일 때 안내 문구 — `사용 중` 또는 형식 오류" }
+                  reason:
+                    type: string
+                    enum: [FORMAT, TAKEN]
+                    description: "false일 때만. FORMAT=형식 위반 · TAKEN=이미 사용 중(대소문자 무시)"
         '400': { $ref: '#/components/responses/ValidationError' }
 
   /api/users/me/nickname:

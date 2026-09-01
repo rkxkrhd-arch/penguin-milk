@@ -12,6 +12,12 @@ spring:
       ddl-auto: validate            # 스키마 진실은 Flyway V1(= schema.sql) — 코드가 스키마를 만들지 않는다(R-09)
     open-in-view: false
 
+  # ★ 003 additive — Jackson 기본값(ACCEPT_FLOAT_AS_INT=on)은 정수 필드에 온 소수를 조용히 잘라낸다.
+  # 주문 수량 1.5가 1로 체결되면 안 된다: 거부해야 400 VALIDATION이 나간다(003 spec Edge Case, T068).
+  jackson:
+    deserialization:
+      accept-float-as-int: false
+
   flyway:
     locations: classpath:db/migration
 

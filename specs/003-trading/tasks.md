@@ -43,7 +43,16 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 
 ## 진행 상태 (2026-09-01, /speckit-implement)
 
-**백엔드 US1~US6 · 프론트 거래 플로우(T006·T033–T036·T044·T048·T062·T066·T067) — 완료. 남은 것: T054·T055·T050(★ A1) · T056(성적표) · T057(WalletCard, T055 대기) · Phase 9 Polish.**
+**백엔드 US1~US6 · 프론트 거래 플로우 · Polish 1차(T068·T069·T070) — 완료. 남은 것: T054·T055·T050(★ A1) · T056(성적표) · T057(WalletCard, T055 대기) · T038(`fx.stale`) · T071·T072·T073·T074·T075.**
+
+### 2026-09-01 9회차 — Phase 9 Polish 1차 (T068·T069·T070)
+
+- 🐛 **실제 버그 1건 발견·수정** — Jackson 기본값 `ACCEPT_FLOAT_AS_INT`가 켜져 있어 `qty: 1.5`가 거부되지 않고 **`1`로 잘려 체결**되고 있었다. spec Edge Case("소수점 수량 거부 `400 VALIDATION`")와 `PreviewRequest` javadoc이 이미 거부를 전제하고 있었으나 실제로는 통과. ★ 001 소유 `application.yml`에 `spring.jackson.deserialization.accept-float-as-int: false` 1건 추가로 해결 — **001 오너 리뷰 대상**.
+- **신규 테스트**:
+  - `OrderEdgeCaseIT` 5건 — 현재가 결측 `503`(+`retryable`), 소수점 수량 `400`(+현금 불변), `qty` 0·음수 `400`, 현재가 0 매도 `400`, 원 단위 미만 수수료 `₩0`·차감 0.
+  - `TradingCostRatesGuardTest` 2건 — `src/main` 전체(`.java`·`.yml`·`.sql`…)에서 §14 요율 리터럴이 `TradingCostRates` 밖에 없는지 + 가드 목록이 상수 파일과 동기인지. 현재 리터럴은 상수 파일에만 존재.
+- **T070은 확인만** — ArchUnit·OpenApiDiff 모두 초록. 다만 주문 엔드포인트가 `OWNED`에 없어 200 스키마 딥 대조는 여전히 미적용, `CompanyRef`/`CompanyRef_1` 분리도 그대로 → **T074 계약 정합과 묶어 처리**.
+- ✅ **`./gradlew check` 통과** (2026-09-01, 사용자 실행) — `BUILD SUCCESSFUL in 54s`. 소수점 수량 `400` 테스트가 통과한다는 건 `accept-float-as-int: false`가 실제로 먹었다는 뜻이고, 기존 테스트(US1~US6)도 전부 무영향.
 
 ### 2026-09-01 8회차 — 003 프론트 1차: 주문 플로우 (T006·T033–T036·T044·T048·T062·T066·T067)
 
@@ -405,9 +414,11 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 
 **Purpose**: 스토리 전반 검증·정리
 
-- [ ] T068 [P] Edge Case 테스트 — 확인 다이얼로그 중 장 마감(`409`)/현금 소진(`409`)/현재가 실패(`503`), 매도 총 입금액 ≤0 거부, 소수점 수량 거부(`400 VALIDATION`, 스테퍼 하한 1), 비용 원 단위 미만 시 `₩0`·차감 0 in `backend/src/test/java/com/penguinmilk/backend/order/OrderEdgeCaseIT.java` (spec Edge Cases)
-- [ ] T069 [P] 요율 단일 출처 정적 검사 — `TradingCostRates` 밖의 코드·설정에 §14 요율 리터럴(`0.00015`·`0.001`·`0.0015`·`0.22` 등)이 없는지 in `backend/src/test/java/com/penguinmilk/backend/order/TradingCostRatesGuardTest.java` (FR-027, 헌법 추가 제약 — 001 `ConstitutionArchTest`·T076 패턴 확장)
-- [ ] T070 [P] `ConstitutionArchTest` + `OpenApiDiffTest` 통과 확인 — `backend.order`가 `fx.FxRate`·`RedisTemplate`·`EntityManager` 직접 접근 없음, `OrderController`·`OrderPanelController`·`WalletController`가 리포지토리 미주입 (헌법 III·VI); `/v3/api-docs`(003 컨트롤러 포함) ↔ `specs/001-foundation/contracts/openapi.yaml` diff 0 (F2). 위반 시 수정
+- [X] T068 [P] Edge Case 테스트 — 현재가 실패(`503 QUOTE_UNAVAILABLE`, `retryable: true`), **소수점 수량 거부**(`400 VALIDATION`, 잘려서 체결되지 않음까지 assert), `qty ≤ 0` 거부, 매도 총 입금액 ≤0 거부(`400`), 비용 원 단위 미만 시 `₩0`·차감 0 in `backend/src/test/java/com/penguinmilk/backend/order/OrderEdgeCaseIT.java` (spec Edge Cases). 확인 다이얼로그 중 장 마감·현금 소진(`409`)은 `OrderServiceIT`가 확정 경로로 이미 덮어 중복하지 않음
+  - ★ **001 소유 `application.yml` additive 1건** — `spring.jackson.deserialization.accept-float-as-int: false`. Jackson 기본값이 켜져 있어 `qty: 1.5`가 **조용히 `1`로 잘려 체결**되고 있었다(spec Edge Case "소수점 수량 거부" 위반). 이 회차에서 발견·수정
+- [X] T069 [P] 요율 단일 출처 정적 검사 — `src/main/java`·`src/main/resources`(`.java`·`.yml`·`.sql` 등)를 훑어 `TradingCostRates` 밖에 §14 요율 리터럴이 없는지. 앞뒤 숫자·점 lookaround로 `10.001`·`0.0015` 같은 부분 매칭 제외. 가드가 헛돌지 않게 "지키는 리터럴이 실제로 상수 파일에 있는지"도 함께 검사 in `backend/src/test/java/com/penguinmilk/backend/order/TradingCostRatesGuardTest.java` (FR-027, 헌법 추가 제약)
+- [X] T070 [P] `ConstitutionArchTest` + `OpenApiDiffTest` 통과 확인 — 매 `./gradlew check`에서 초록. `backend.order`는 `fx.FxRate`·`RedisTemplate`·`EntityManager` 직접 접근이 없고, 컨트롤러 3종은 리포지토리를 주입받지 않는다(헌법 III·VI). 구현된 주문 경로 3개는 계약에 존재(`implementedPathsMustExistInContract`)
+  - ⚠️ **잔여**: 주문 엔드포인트는 `OpenApiDiffTest.OWNED`에 없어 **200 응답 스키마 딥 대조가 안 걸린다**. springdoc이 `order.dto.CompanyRef`와 001 `CompanyService.CompanyRef`를 `CompanyRef`/`CompanyRef_1`로 쪼개는 문제도 그대로다. 둘 다 **T074 계약 정합**과 함께 처리(계약에 `fees[]`·`409`가 들어가야 `OWNED` 승격이 의미가 있다)
 - [ ] T071 [P] 주문 폭주 시 조회 지연 없음 — 체결 응답 동기 반환, `order.placed` 발행이 응답을 막지 않음(커밋 후 비동기 or no-op) 검증 in `backend/src/test/java/com/penguinmilk/backend/order/OrderThroughputIT.java` (FR-009, SC-009)
 - [ ] T072 `NfConsistencyIT`를 CI 필수 잡으로 등록 — 실패 시 머지 차단 in `.gitlab-ci.yml` 또는 Jenkins 파이프라인 정의 (헌법 IX, `runbook/ci-cd-status.md`, 008 FR-016)
 - [ ] T073 [P] [quickstart.md](./quickstart.md) 전체 수동 시나리오 검증 (US1~US6 + 검산식 표 + `./gradlew check` 녹색) in `specs/003-trading/quickstart.md`

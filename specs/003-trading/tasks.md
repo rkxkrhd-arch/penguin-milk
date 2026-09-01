@@ -41,9 +41,21 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 
 ---
 
-## 진행 상태 (2026-08-31, /speckit-implement)
+## 진행 상태 (2026-09-01, /speckit-implement)
 
-**Phase 1 (T001–T005) · Phase 2 (T007–T018) · Phase 3 백엔드 (T019–T032) — 파일 생성 완료. T006·T033–T036(프론트) 보류. Phase 4+ 미착수.**
+**Phase 1·2 · Phase 3 백엔드(T019–T032) · Phase 4 US2 백엔드(T037–T043) — 파일 생성 완료. T006·T033–T036·T044(프론트) 보류. Phase 5+ 미착수.**
+
+### 2026-09-01 3회차 — Phase 4 US2 (T037–T043)
+
+- ✅ **`cd backend && ./gradlew check` 통과** (2026-09-01, 사용자 실행) — compileJava·compileTestJava·test(Testcontainers `OrderServiceIT`·`NfConsistencyIT`·`TradingCostTest` 포함)·verifySchemaSync 전부 초록. `BUILD SUCCESSFUL in 43s`.
+- **US2 구현(T040~T043)은 US1이 이미 선반영** — `TradingCost.of()` `USD` 분기, `OrderService`/`OrderPlacement`/`OrderPanelService`의 환율 게이트(미국 = `FxGate.getUsdKrwRate()` 1회·`orders.fx_rate` 저장·국내 `1`), `FxUnavailableException` → 503 전파. 이번 회차는 **검산 테스트만** 추가해 동작을 고정.
+- **신규/확장 테스트**:
+  - `TradingCostTest` +3 — 미국 매수 검산($412.30 × 3 @ 1,300.5 → 1,608,588 / 1,609 / 1,610,197), 요율은 원화 체결금액에 적용, 환산 후 `HALF_UP` 경계.
+  - `OrderServiceIT` +3 — 미국 매수 시 `orders.fx_rate` = 체결 환율(seed 1,384.2)·`amountKrw` 검산·패널 `fx`·`maxBuyQty`, 국내 `fx_rate` = 1, `DELETE FROM fx_rate` 후 미국 `503 FX_UNAVAILABLE`·국내 정상. `US_TRADING_NOON`(2026-08-31 12:00 ET) 클록 상수 추가, `penguin1`(mock-sub-1) 헬퍼.
+  - `NfConsistencyIT` **신규** (머지 게이트) — `penguin1`(NVDA 3·삼성 20) seed 픽스처로 `AssetValuationService.valuate().totalAssetKrw` 항등식: 현금 + Σ(수량 × 현재가 × 환율), 매수 후 총자산은 위탁수수료만큼만 감소, 환율 1,384.2 → 1,400 시 미국 포지션만 `200 × 3 × Δ` 이동.
+- **검증됨** — `NfConsistencyIT` 3건(seed 항등식 6,754,520 / 매수 후 −feeKrw / 환율 1,384.2→1,400 시 미국 포지션 +9,480), `OrderServiceIT` US 환율 3건(체결 `fx_rate`·`amountKrw` 553,680·패널 fx·`DELETE FROM fx_rate` → 503), `TradingCostTest` US 매수 3건. 테스트 코드의 `EntityManager`·`StringRedisTemplate` 직접 사용은 `ConstitutionArchTest`가 `DoNotIncludeTests`라 무영향.
+- **보류**: `fx.stale` 플래그 검증 — `DbOnlyFxGate`가 항상 `stale=false`. `RedisFxGate`(001-18) 이후 T038에 추가. 코드에 stale 차단 로직이 없어 "stale이어도 체결"은 자명.
+- **A1 미해결 그대로** — `AssetValuationService` 손익 분해(`priceEffect`·`fxEffect`)는 US4(T054). `valuate().totalAssetKrw`만 쓰는 T039는 A1 비차단.
 
 ### 2026-08-31 2회차 — Phase 3 US1 백엔드 (T019–T032)
 
@@ -90,6 +102,13 @@ backend/src/main/java/com/penguinmilk/backend/order/{OrderPanelService,OrderPane
 backend/src/main/java/com/penguinmilk/backend/order/dto/{PreviewRequest,ConfirmRequest}.java
 backend/src/test/java/com/penguinmilk/backend/support/{MutableClock,FixedTradingClockConfig}.java
 backend/src/test/java/com/penguinmilk/backend/order/{TradingCostTest,MaxQuantityTest,IdempotencyTest,OrderServiceIT,OrderContractTest}.java
+```
+
+Phase 4 US2 (3회차) — 테스트만:
+```
+backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java   (+미국 매수 3건)
+backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java    (+미국 환율 3건, US_TRADING_NOON·penguin1 헬퍼)
+backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java   (신규 — 머지 게이트)
 ```
 
 ---
@@ -179,16 +198,18 @@ backend/src/test/java/com/penguinmilk/backend/order/{TradingCostTest,MaxQuantity
 
 ### Tests for User Story 2 (테스트 선행) ⚠️
 
-- [ ] T037 [P] [US2] `TradingCostTest` 확장 — 미국 매수 검산(₩1,608,588 / 1,609 / 1,610,197), 요율은 **원화 체결금액에 적용**(달러 계산 후 환산 아님) in `backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java` (FR-025, 헌법 III)
-- [ ] T038 [P] [US2] `OrderServiceIT` 확장 — `orders.fx_rate` 저장(미국 = 체결 환율, 국내 = 1), `stale` 환율에서도 체결 성공, `FX_UNAVAILABLE`(성공값 전무) 시 미국 `503`·국내 정상 in `backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java` (FR-005·021, R-17)
-- [ ] T039 [P] [US2] `NfConsistencyIT` (Testcontainers) — `seed/R__006_users.sql`의 `penguin1`(US 포지션) 기준, 환율 고정 → **`AssetValuationService.valuate(walletId).totalAssetKrw`**(= 004 랭킹 점수 재계산이 부를 같은 함수, 001 R-05) 검증: 체결(수수료·세금 차감) 전후 `현금 + Σ(수량 × 현재가 × 환율)` 원 단위 성립, 환율 변경 시 함께 이동. **엔드포인트(`GET /api/wallet`)와의 일치는 T055에서 assert.** **머지 게이트** in `backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java` (FR-028, SC-012, 헌법 IX — 001 `Nf01FxConsistencyIT`와 같은 픽스처, F6 반영)
+- [X] T037 [P] [US2] `TradingCostTest` 확장 — 미국 매수 검산(₩1,608,588 / 1,609 / 1,610,197), 요율은 **원화 체결금액에 적용**(달러 계산 후 환산 아님) in `backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java` (FR-025, 헌법 III)
+- [X] T038 [P] [US2] `OrderServiceIT` 확장 — `orders.fx_rate` 저장(미국 = 체결 환율, 국내 = 1), `FX_UNAVAILABLE`(성공값 전무) 시 미국 `503`·국내 정상, 패널 fx·`maxBuyQty` in `backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java` (FR-005·021, R-17). ⚠️ `fx.stale` 플래그 검증은 `DbOnlyFxGate`가 항상 `stale=false`라 보류 — `RedisFxGate`(001-18) 이후 (코드에 stale 차단 로직 자체가 없어 "막지 않음"은 자명)
+- [X] T039 [P] [US2] `NfConsistencyIT` (Testcontainers) — `seed/R__006_users.sql`의 `penguin1`(NVDA 3·삼성 20) 기준, 현재가·환율 고정 → **`AssetValuationService.valuate(walletId).totalAssetKrw`**(= 004 랭킹 점수 재계산이 부를 같은 함수, 001 R-05) 검증: `현금 + Σ(수량 × 현재가 × 환율)` 원 단위 성립, 매수 후 총자산은 **위탁수수료만큼만** 감소, 환율 변경 시 미국 포지션 평가액 함께 이동. **엔드포인트(`GET /api/wallet`)와의 일치는 T055에서 assert.** **머지 게이트** in `backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java` (FR-028, SC-012, 헌법 IX, F6 반영). ⚠️ 001 `Nf01FxConsistencyIT` 미착수 — seed 픽스처를 직접 사용
 
 ### Implementation for User Story 2
 
-- [ ] T040 [US2] `TradingCost` 미국 분기 — `amountKrw = setScale(0, HALF_UP)(price_usd × qty × fx_rate)`, 이후 요율 적용은 국내와 동일 in `backend/src/main/java/com/penguinmilk/backend/order/TradingCost.java` (R-04, depends on T024)
-- [ ] T041 [US2] `OrderService` 환율 게이트 통과 — `preview()`·`place()`가 확정 시점 `FxGate.getUsdKrwRate()`, 미국이면 `orders.fx_rate` 저장, `stale`이어도 체결(막지 않음), 국내는 `fx_rate = 1` in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (FR-005·021, R-03, depends on T030·T040)
-- [ ] T042 [US2] `preview`·`place`·`order-panel` 응답에 `fx`(`FxRate`) 포함, 세 지점이 **같은 게이트 값**임을 보장(같은 요청 처리 안에서 1회 조회) in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` · `.../OrderPanelService.java` (US2 §4, 헌법 III, depends on T041)
-- [ ] T043 [US2] `FX_UNAVAILABLE` 처리 — `FxGate`가 성공값 전무로 던지면 `preview`/`place`에서 미국 종목 `503 FX_UNAVAILABLE`(retryable), 국내는 정상 경로 in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (spec Edge Case, R-17)
+> **T040~T043은 US1(T024·T029·T030)이 순수 산술로 선반영** — `TradingCost.of()`가 `USD` 분기(원화 체결금액 × 요율), `OrderService.preview()`·`OrderPlacement.execute()`·`OrderPanelService.panel()`이 미국이면 `FxGate.getUsdKrwRate()` 1회 조회·`orders.fx_rate` 저장(국내 `1`)·`FxUnavailableException` → 503 전파. US2는 위 검산 테스트(T037~T039)로 이 동작을 고정.
+
+- [X] T040 [US2] `TradingCost` 미국 분기 — `amountKrw = setScale(0, HALF_UP)(price_usd × qty × fx_rate)`, 이후 요율 적용은 국내와 동일 in `backend/src/main/java/com/penguinmilk/backend/order/TradingCost.java` (R-04, depends on T024) — **US1 T024에서 구현됨**
+- [X] T041 [US2] `OrderService` 환율 게이트 통과 — `preview()`·`place()`가 확정 시점 `FxGate.getUsdKrwRate()`, 미국이면 `orders.fx_rate` 저장, `stale`이어도 체결(막지 않음), 국내는 `fx_rate = 1` in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (FR-005·021, R-03, depends on T030·T040) — **US1 T029·T030에서 구현됨** (`OrderPlacement.execute()` 포함)
+- [X] T042 [US2] `preview`·`place`·`order-panel` 응답에 `fx`(`FxRate`) 포함, 세 지점이 **같은 게이트 값**임을 보장(같은 요청 처리 안에서 1회 조회) in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` · `.../OrderPanelService.java` (US2 §4, 헌법 III, depends on T041) — **US1에서 구현됨**, T038이 세 지점 fx 존재를 assert
+- [X] T043 [US2] `FX_UNAVAILABLE` 처리 — `FxGate`가 성공값 전무로 던지면 `preview`/`place`에서 미국 종목 `503 FX_UNAVAILABLE`(retryable), 국내는 정상 경로 in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (spec Edge Case, R-17) — `DbOnlyFxGate`가 `FxUnavailableException`을 던지고 US1 경로가 전파. T038이 검증. (`OrderPanelService`는 catch → `fx: null`)
 - [ ] T044 [P] [US2] 프론트 `TradeConfirmDialog`·`TradeResultDialog` — 미국 종목 `적용 환율 N원` 줄 + `fx.stale` 시 `⚠ 환율 정보가 지연되고 있습니다` in `frontend/src/features/trade/TradeConfirmDialog.tsx` · `TradeResultDialog.tsx` (FR-005). ⚠️ 001 셸 후
 
 **Checkpoint**: 국내 + 미국 매수가 단일 환율 게이트로 동작. NF-01 통과.

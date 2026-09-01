@@ -162,7 +162,8 @@ class SeedGrantIT extends PostgresRedisContainers {
 
         mvc.perform(get("/api/users/nickname-available").param("nickname", "아무도안쓴닉"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.available").value(true));
+                .andExpect(jsonPath("$.available").value(true))
+                .andExpect(jsonPath("$.reason").doesNotExist());   // 계약의 enum에 null은 없다
 
         mvc.perform(get("/api/users/nickname-available").param("nickname", "a"))
                 .andExpect(status().isOk())

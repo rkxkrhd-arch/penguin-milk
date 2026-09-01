@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.penguinmilk.backend.auth.PenguinPrincipal;
 import com.penguinmilk.backend.company.Company;
@@ -315,6 +316,33 @@ class OrderServiceIT extends PostgresRedisContainers {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewBody(3)))
                 .andExpect(status().isOk());
+    }
+
+    // ── 장 마감 (T047, US3) — FR-004, spec Edge Case ────────────────
+
+    @Test
+    void order_panel_when_market_closed_carries_next_open_at() throws Exception {
+        clock.set("2026-08-31T20:00:00+09:00"); // KR 15:30 마감 이후
+
+        JsonNode market = objectMapper.readTree(mvc.perform(
+                        get("/api/companies/{id}/order-panel", samsungId).with(penguin2()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString())
+                .get("market");
+
+        assertThat(market.get("open").asBoolean()).isFalse();
+        assertThat(market.get("nextOpenAt").isNull()).isFalse(); // 닫혀 있으면 다음 개장 안내
+        assertThat(market.get("closesAt").isNull()).isTrue();    // 닫혀 있으면 마감 시각 없음
+    }
+
+    @Test
+    void preview_rejects_with_market_closed_when_market_shut() throws Exception {
+        clock.set("2026-08-31T20:00:00+09:00");
+        mvc.perform(post("/api/orders/preview").with(penguin2()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(previewBody(3)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MARKET_CLOSED"));
     }
 
     // ── helpers ───────────────────────────────────────────────────

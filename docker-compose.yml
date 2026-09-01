@@ -108,7 +108,8 @@ services:
     ports:
       - "3000:3000"
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost:3000/ || exit 1"]
+      # localhost는 컨테이너 안에서 ::1(IPv6)로 먼저 풀리는데 Next 서버는 0.0.0.0(IPv4)만 듣는다 → 127.0.0.1로 고정.
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/ || exit 1"]
       interval: 5s
       timeout: 3s
       retries: 10

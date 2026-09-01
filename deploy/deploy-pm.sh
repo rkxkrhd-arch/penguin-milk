@@ -90,7 +90,11 @@ fi
 if [ "$bootstrapped" = false ] && [ "${FRONTEND_CHANGED:-false}" = true ]; then
   docker compose build frontend
   docker compose up -d --no-deps frontend
-  wait_http http://localhost/ "pm frontend"
+  # Nginx 계약도 함께 바뀌면 새 upstream을 먼저 반영한 뒤 경로를 검사한다.
+  # 그렇지 않으면 구 Nginx가 새 frontend의 이전 포트로 요청해 배포가 중단될 수 있다.
+  if [ "${PLATFORM_CHANGED:-false}" != true ]; then
+    wait_http http://localhost/ "pm frontend"
+  fi
 fi
 
 if [ "$bootstrapped" = false ] && [ "${PLATFORM_CHANGED:-false}" = true ]; then
@@ -98,6 +102,7 @@ if [ "$bootstrapped" = false ] && [ "${PLATFORM_CHANGED:-false}" = true ]; then
   docker compose run --rm --no-deps nginx nginx -t
   docker compose up -d --no-deps --force-recreate nginx
   wait_http http://localhost/health "pm Nginx health"
+  wait_http http://localhost/ "pm frontend route"
 fi
 
 if [ "${DATA_CHANGED:-false}" = true ]; then

@@ -139,18 +139,18 @@ description: "Task list for 001-foundation implementation"
 
 ### Tests for User Story 2 (돈 경로 — 먼저 작성, 실패 확인)
 
-- [ ] T049 [P] [US2] `BT/fx/FxGateTest.java` — Redis hit → 그대로(`fx_cache_hit_total{hit}` +1); miss → `fx_rate` 최신 → `fx:usdkrw` EX 3600 + `fx:usdkrw:last` SET; DB 비어 있고 `last` 있음 → `stale=true`; 전부 없음 → `FxUnavailableException`(503 `FX_UNAVAILABLE`, retryable); **주말**(`market_calendar` 비거래일)에 금요일 11:00 `as_of` → `stale=false`; 거래일 11:00 이후 `as_of`가 어제 → `stale=true`; `at` 인자는 무시 (FR-017~020, R-03·R-04)
-- [ ] T050 [P] [US2] `BT/fx/Nf01FxConsistencyIT.java` — seed `penguin1`(US 포지션) 기준 환율 고정 → `AssetValuationService.valuate` 결과 `totalAssetKrw` == `ranking:live` 점수(seed/004 재계산 함수 동일 호출) **원 단위 동일**; 환율을 바꿔도 두 값이 함께 움직임; 국내 종목만 보유한 `penguin2`는 환율 무관. **이 테스트 실패 = 머지 차단**(008 FR-016) (FR-023, SC-002)
-- [ ] T051 [P] [US2] `BT/wallet/AssetValuationTest.java` — 현금 + Σ(수량 × 현재가 × 환율), 국내 환율 1, **합산 후 1회 반올림**(포지션별 반올림 아님), 손익 = 주가 효과 + 환율 효과 항등식(003 FR-013 정의 재사용), `cashRatioPct`, 현재가 조회 실패 시 `QUOTE_UNAVAILABLE` 전파 (FR-026)
+- [X] T049 [P] [US2] `BT/fx/FxGateTest.java` — Redis hit → 그대로(`fx_cache_hit_total{hit}` +1); miss → `fx_rate` 최신 → `fx:usdkrw` EX 3600 + `fx:usdkrw:last` SET; DB 비어 있고 `last` 있음 → `stale=true`; 전부 없음 → `FxUnavailableException`(503 `FX_UNAVAILABLE`, retryable); **주말**(`market_calendar` 비거래일)에 금요일 11:00 `as_of` → `stale=false`; 거래일 11:00 이후 `as_of`가 어제 → `stale=true`; `at` 인자는 무시 (FR-017~020, R-03·R-04)
+- [X] T050 [P] [US2] `BT/fx/Nf01FxConsistencyIT.java` — seed `penguin1`(US 포지션) 기준 환율 고정 → `AssetValuationService.valuate` 결과 `totalAssetKrw` == `ranking:live` 점수(seed/004 재계산 함수 동일 호출) **원 단위 동일**; 환율을 바꿔도 두 값이 함께 움직임; 국내 종목만 보유한 `penguin2`는 환율 무관. **이 테스트 실패 = 머지 차단**(008 FR-016) (FR-023, SC-002)
+- [X] T051 [P] [US2] `BT/wallet/AssetValuationTest.java` — 현금 + Σ(수량 × 현재가 × 환율), 국내 환율 1, **합산 후 1회 반올림**(포지션별 반올림 아님), 손익 = 주가 효과 + 환율 효과 항등식(003 FR-013 정의 재사용), `cashRatioPct`, 현재가 조회 실패 시 `QUOTE_UNAVAILABLE` 전파 (FR-026)
 
 ### Implementation for User Story 2
 
-- [ ] T052 [US2] `B/fx/RedisFxGate.java` — T049를 통과시키는 구현(`FxGate` 주 구현으로 교체, `DbOnlyFxGate` 삭제): `StringRedisTemplate` `fx:usdkrw`/`fx:usdkrw:last`, `FxRateRepository`, `MarketCalendarRepository`로 기대 고시 시각 계산, `Metrics.fxCacheHit(result)` (R-03·R-04)
-- [ ] T053 [US2] `B/fx/FxController.java` `GET /api/fx/usdkrw` 계약 ② — `FxRate{rate, asOf, stale}`, 503 `FX_UNAVAILABLE` (FR-028 ②)
-- [ ] T054 [US2] `B/wallet/AssetValuationService.java` 완성 — T051 통과: 손익 분해(`priceEffectKrw`·`fxEffectKrw`), `pnlPct`, `cashRatioPct`, `fx` 스냅샷 1회. `public` API로 노출해 004(랭킹 점수)·007(FR-023 재계산)이 **같은 함수**를 호출 (FR-026, R-05)
+- [X] T052 [US2] `B/fx/RedisFxGate.java` — T049를 통과시키는 구현(`FxGate` 주 구현으로 교체, `DbOnlyFxGate` 삭제): `StringRedisTemplate` `fx:usdkrw`/`fx:usdkrw:last`, `FxRateRepository`, `MarketCalendarRepository`로 기대 고시 시각 계산, `Metrics.fxCacheHit(result)` (R-03·R-04)
+- [X] T053 [US2] `B/fx/FxController.java` `GET /api/fx/usdkrw` 계약 ② — `FxRate{rate, asOf, stale}`, 503 `FX_UNAVAILABLE` (FR-028 ②)
+- [X] T054 [US2] `B/wallet/AssetValuationService.java` 완성 — T051 통과: 손익 분해(`priceEffectKrw`·`fxEffectKrw`), `pnlPct`, `cashRatioPct`, `fx` 스냅샷 1회. `public` API로 노출해 004(랭킹 점수)·007(FR-023 재계산)이 **같은 함수**를 호출 (FR-026, R-05)
 - [ ] T055 [P] [US2] `F/components/shell/FxRateLabel.tsx`(`오늘의 기준환율 ₩1,3xx.xx · 고시 HH:MM`) + `F/components/shell/StaleFxBadge.tsx`(`⚠ 환율 정보가 지연되고 있습니다` — `stale`이면 라벨 옆 + 헤더 자산 옆) + `F/lib/fx.ts`(`GET /api/fx/usdkrw` SWR 1분) — 미국 종목 화면·랭킹 화면에 배치(002·004가 그 화면에 삽입) (FR-015·FR-019, US2-2·3)
 - [ ] T056 [P] [US2] `F/components/shell/FxUnavailable.tsx` — 503 `FX_UNAVAILABLE`이면 미국 종목 원화 금액 자리에 `환율 정보 없음`, 미국 매매 버튼 비활성 신호(`useFx().unavailable`), 국내는 영향 없음 (clarify Q4, Edge Case)
-- [ ] T057 [US2] `BT/fx/FxGateCacheConsistencyIT.java` — 환율 갱신 후 1시간 안에 `/api/wallet`·`/api/fx/usdkrw`·`/api/ranking`(004 미구현이면 `AssetValuationService` 직접)이 같은 `rate`·`asOf` (FR-018, US2-5)
+- [X] T057 [US2] `BT/fx/FxGateCacheConsistencyIT.java` — 환율 갱신 후 1시간 안에 `/api/wallet`·`/api/fx/usdkrw`·`/api/ranking`(004 미구현이면 `AssetValuationService` 직접)이 같은 `rate`·`asOf` (FR-018, US2-5)
 
 **Checkpoint**: quickstart US2 1~6 통과. NF-01 녹색 = 머지 가능.
 

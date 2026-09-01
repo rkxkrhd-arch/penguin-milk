@@ -43,7 +43,18 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 
 ## 진행 상태 (2026-09-01, /speckit-implement)
 
-**Phase 1·2 · Phase 3 US1 · Phase 4 US2 · Phase 5 US3 · Phase 6 US4 매도경로(T049·T051·T052·T053) 백엔드 — 완료. 프론트 전부 보류. Phase 6 T054·T055·T050(★ A1)·T056(성적표) · Phase 7+ 미착수.**
+**Phase 1·2 · Phase 3 US1 · Phase 4 US2 · Phase 5 US3 · Phase 6 US4 매도경로 · Phase 7 US5 백엔드(T058–T061) — 완료. 남은 것: Phase 6 T054·T055·T050(★ A1)·T056(성적표) · Phase 8 US6 컷인 · Phase 9 Polish · 프론트 전부(001 셸은 `dev` 유입 완료).**
+
+### 2026-09-01 6회차 — Phase 7 US5 백엔드 (T058–T061)
+
+- **US5 비용 줄은 US4가 이미 선반영** — `OrderService.feeLines(side, us, fee, tax)`가 매수 1줄 / 매도 2줄(국내 `transferTax` · 미국 `secFee`), `marketInfo`는 매수 3줄 / 매도 빈 배열. 이번 회차는 **양도소득세 블록만** 신규.
+- **구현 (신규)**:
+  - `order/CapitalGains.java` — `gainKrw = settleKrw − HALF_UP(avgPriceLocal × qty × avgFxRate)`, `taxKrw = gainKrw × 22%` HALF_UP, `gainKrw ≤ 0`이면 `null`. `notes`는 `MarketInfoText.US_SELL_CAPITAL_GAINS`.
+  - `OrderService.preview()` — 미국 매도면 `capitalGains` 채움. `requireHoldingAtLeast`가 `int` 대신 **`Position`을 반환**하도록 바꿔 평단·평균 체결 환율을 재사용(중복 조회 없음).
+- **테스트**: `CapitalGainsTest` 5건(quickstart 시나리오 5 검산 322,580 / 70,968, 손실·본전 `null`, 매입원가 HALF_UP, notes 단일 출처), `FeeCompletenessTest` 4건(KR/US × 매수/매도 fee 키 조합 + 미국 매도 `capitalGains` 54,931 / 12,085 + **양도소득세가 `cashAfterKrw`에 미반영** assert).
+- ✅ **`./gradlew check` 통과** (2026-09-01, 사용자 실행) — `BUILD SUCCESSFUL in 1m 11s`. 신규 9건 + 기존 US1~US4 전부 초록.
+- **A1 그대로 보류** — T054·T055·T050. T056(성적표)은 계약 정합 선행.
+- 🔓 **`RedisFxGate` 유입** — 이번 `git pull`로 001-18이 `dev`에 들어왔다(`DbOnlyFxGate` 제거, `RedisFxGate` + `FxStaleRule` 신규, `RedisFxGateFallbackTest`). **US2 T038에서 보류했던 `fx.stale` 검증이 이제 가능**하다. 더불어 `OrderServiceIT.us_order_returns_503_when_no_fx_rate_ever_domestic_unaffected`가 `DELETE FROM fx_rate`로 503을 내는 경로는 이제 Redis 폴백을 거친다 — 현재 초록이지만 Polish(T068)에서 의도대로 통과하는지 재확인할 것.
 
 ### 2026-09-01 5회차 — Phase 6 US4 매도 경로 (T049·T051·T052·T053) — ★ A1 부분 보류
 
@@ -146,6 +157,14 @@ backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java  (+매�
 backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java   (+매도 4건, penguin1WalletId)
 ```
 
+Phase 7 US5 백엔드 (6회차):
+```
+backend/src/main/java/com/penguinmilk/backend/order/CapitalGains.java          (신규 — 양도차익·세액)
+backend/src/main/java/com/penguinmilk/backend/order/OrderService.java          (capitalGains 배선, requireHoldingAtLeast → Position)
+backend/src/test/java/com/penguinmilk/backend/order/CapitalGainsTest.java      (신규 5건)
+backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (신규 4건)
+```
+
 ---
 
 ## Phase 1: Setup (Shared Infrastructure)
@@ -234,7 +253,7 @@ backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java   (+매�
 ### Tests for User Story 2 (테스트 선행) ⚠️
 
 - [X] T037 [P] [US2] `TradingCostTest` 확장 — 미국 매수 검산(₩1,608,588 / 1,609 / 1,610,197), 요율은 **원화 체결금액에 적용**(달러 계산 후 환산 아님) in `backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java` (FR-025, 헌법 III)
-- [X] T038 [P] [US2] `OrderServiceIT` 확장 — `orders.fx_rate` 저장(미국 = 체결 환율, 국내 = 1), `FX_UNAVAILABLE`(성공값 전무) 시 미국 `503`·국내 정상, 패널 fx·`maxBuyQty` in `backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java` (FR-005·021, R-17). ⚠️ `fx.stale` 플래그 검증은 `DbOnlyFxGate`가 항상 `stale=false`라 보류 — `RedisFxGate`(001-18) 이후 (코드에 stale 차단 로직 자체가 없어 "막지 않음"은 자명)
+- [X] T038 [P] [US2] `OrderServiceIT` 확장 — `orders.fx_rate` 저장(미국 = 체결 환율, 국내 = 1), `FX_UNAVAILABLE`(성공값 전무) 시 미국 `503`·국내 정상, 패널 fx·`maxBuyQty` in `backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java` (FR-005·021, R-17). 🔓 **잔여: `fx.stale` 플래그 검증** — 보류 사유였던 `DbOnlyFxGate`가 `RedisFxGate`+`FxStaleRule`로 교체되어(2026-09-01 `dev` 유입) 이제 태울 수 있다. stale 고시 상황에서 미국 매수가 **차단되지 않고 체결**되는지 + 응답 `fx.stale=true`를 assert 추가할 것
 - [X] T039 [P] [US2] `NfConsistencyIT` (Testcontainers) — `seed/R__006_users.sql`의 `penguin1`(NVDA 3·삼성 20) 기준, 현재가·환율 고정 → **`AssetValuationService.valuate(walletId).totalAssetKrw`**(= 004 랭킹 점수 재계산이 부를 같은 함수, 001 R-05) 검증: `현금 + Σ(수량 × 현재가 × 환율)` 원 단위 성립, 매수 후 총자산은 **위탁수수료만큼만** 감소, 환율 변경 시 미국 포지션 평가액 함께 이동. **엔드포인트(`GET /api/wallet`)와의 일치는 T055에서 assert.** **머지 게이트** in `backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java` (FR-028, SC-012, 헌법 IX, F6 반영). ⚠️ 001 `Nf01FxConsistencyIT` 미착수 — seed 픽스처를 직접 사용
 
 ### Implementation for User Story 2
@@ -306,14 +325,14 @@ backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java   (+매�
 
 ### Tests for User Story 5 (테스트 선행) ⚠️
 
-- [ ] T058 [P] [US5] `CapitalGainsTest` — 양도차익 = `총 입금액 − (평단 × 수량 × 평균 체결 환율)`, 세액 = `양도차익 × 22%`(`HALF_UP`), ≤0 시 `taxKrw: null`, 잔고·손익·총 평가자산에 반영 0 in `backend/src/test/java/com/penguinmilk/backend/order/CapitalGainsTest.java` (FR-026, SC-012)
-- [ ] T059 [P] [US5] `FeeCompletenessTest` — `preview` 응답 비용 항목: 국내 매수 1줄(commission) / 국내 매도 2줄(+ transferTax) / 미국 매수 1줄 / 미국 매도 2줄(+ secFee) + 미국 매도 `capitalGains` 블록, 누락 0 in `backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java` (SC-011)
+- [X] T058 [P] [US5] `CapitalGainsTest` — 양도차익 = `총 입금액 − (평단 × 수량 × 평균 체결 환율)`, 세액 = `양도차익 × 22%`(`HALF_UP`), ≤0(손실·본전) 시 `taxKrw: null`, 매입원가 `HALF_UP` 경계, `notes` 단일 출처 in `backend/src/test/java/com/penguinmilk/backend/order/CapitalGainsTest.java` (FR-026, SC-012)
+- [X] T059 [P] [US5] `FeeCompletenessTest` — `preview` 응답 비용 항목: 국내 매수 1줄(commission) / 국내 매도 2줄(+ transferTax) / 미국 매수 1줄 / 미국 매도 2줄(+ secFee) + 미국 매도 `capitalGains` 블록, 누락 0. **양도소득세가 `settleKrw`·`cashAfterKrw`에 반영되지 않음도 assert**(FR-026) in `backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java` (SC-011)
 
 ### Implementation for User Story 5
 
-- [ ] T060 [P] [US5] `CapitalGains` 계산 in `backend/src/main/java/com/penguinmilk/backend/order/CapitalGains.java` — `notes` 3줄은 `MarketInfoText`(T003), 세율은 `TradingCostRates.US_CAPITAL_GAINS_TAX` (FR-026, R-09)
-- [ ] T061 [US5] `OrderService.preview()` 응답 확장 — `fees[]` 항목별(`{key: commission|transferTax|secFee, label, amountKrw}`, 라벨은 `TradingCostRates` 요율 표기), `marketInfo[3]`(미국 매수), `capitalGains`(미국 매도만) in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (FR-023·024·026, R-09·R-13, depends on T029·T052·T060)
-- [ ] T062 [P] [US5] 프론트 `TradeConfirmDialog` 완성 — 매도 비용 2줄, 미국 매수 시장 기본 정보 3줄, 미국 매도 양도소득세 안내 블록(금액 + 3줄), `취소`·바깥 클릭 무변화 in `frontend/src/features/trade/TradeConfirmDialog.tsx` (FR-023·024, `spec/plan.md §7-1`). ⚠️ 001 셸 후
+- [X] T060 [P] [US5] `CapitalGains` 계산 in `backend/src/main/java/com/penguinmilk/backend/order/CapitalGains.java` — `gainKrw = settleKrw − HALF_UP(avgPriceLocal × qty × avgFxRate)`, `taxKrw = gainKrw × 22%` HALF_UP(≤0이면 `null`), `notes` 3줄은 `MarketInfoText.US_SELL_CAPITAL_GAINS`(T003), 세율은 `TradingCostRates.US_CAPITAL_GAINS_TAX` (FR-026, R-09)
+- [X] T061 [US5] `OrderService.preview()` 응답 확장 — `fees[]` 항목별·`marketInfo`는 **US4 T053의 `feeLines(side,…)`가 이미 제공**. 이번 회차는 `capitalGains`(미국 매도만) 배선 + `requireHoldingAtLeast`가 `Position`을 반환하도록 변경(평단·평균 환율 재사용) in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (FR-023·024·026, R-09·R-13)
+- [ ] T062 [P] [US5] 프론트 `TradeConfirmDialog` 완성 — 매도 비용 2줄, 미국 매수 시장 기본 정보 3줄, 미국 매도 양도소득세 안내 블록(금액 + 3줄), `취소`·바깥 클릭 무변화 in `frontend/src/features/trade/TradeConfirmDialog.tsx` (FR-023·024, `spec/plan.md §7-1`). ⚠️ T034(다이얼로그 뼈대) 선행 — 001 셸은 `dev`에 들어옴
 
 **Checkpoint**: 매수·매도 확인 다이얼로그가 학습 정보를 완전히 표시. 양도소득세는 표시만.
 

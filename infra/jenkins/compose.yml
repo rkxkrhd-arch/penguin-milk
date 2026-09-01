@@ -1,0 +1,48 @@
+services:
+  jenkins:
+    build:
+      context: .
+    restart: unless-stopped
+    ports:
+      # built-in 노드만 쓰므로 agent 포트 50000은 열지 않는다.
+      # 기본은 localhost이며, 외부 Webhook이 필요한 환경에서만 bind address를 명시적으로 연다.
+      - "${JENKINS_BIND_ADDRESS:-127.0.0.1}:${JENKINS_HTTP_PORT:-8080}:8080"
+    environment:
+      DOCKER_HOST: unix:///var/run/docker.sock
+      DOCKER_GID: ${DOCKER_GID:?set DOCKER_GID from the host docker socket}
+      PM_DEPLOY_ROOT: ${PM_DEPLOY_ROOT:-/home/ubuntu/penguinmilk-deploy}
+      PM_COMPOSE_PROJECT: ${PM_COMPOSE_PROJECT:-s15p21e103}
+      TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
+      JENKINS_OPTS: "--prefix=${JENKINS_CONTEXT_PATH:-/jenkins}"
+      JAVA_OPTS: >-
+        -Djenkins.install.runSetupWizard=true
+        -Dfile.encoding=UTF-8
+        -Xms256m
+        -Xmx1g
+    group_add:
+      - "${DOCKER_GID}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Docker daemon도 같은 절대경로를 보도록 host/container 경로를 일치시킨다.
+      - ${PM_DEPLOY_ROOT:-/home/ubuntu/penguinmilk-deploy}:${PM_DEPLOY_ROOT:-/home/ubuntu/penguinmilk-deploy}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080${JENKINS_CONTEXT_PATH:-/jenkins}/login"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 60s
+    mem_limit: 4g
+    cpus: 2.0
+
+networks:
+  default:
+    name: penguinmilk_jenkins
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24
+
+volumes:
+  jenkins_home:

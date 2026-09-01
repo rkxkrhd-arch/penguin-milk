@@ -1,50 +1,208 @@
-// 펭귄밀크 CI/CD — Jenkins Declarative Pipeline (S15P21E103-16, GitLab CI 폐기 후 전환)
-//
-// 스테이지 골격만 선언한 상태(T004). 각 스테이지의 실제 스크립트는:
-//   build/test/lint  -> T005~T007
-//   verify           -> T014 (core:boot-check 이식, contracts/health-check.md)
-//   deploy           -> T027 (SERVER_B_HOST 등 Credentials 등록 전까지는 실패가 의도된 동작)
-//
-// 참고: research.md R1(파이프라인 구조) · runbook/ci-cd-status.md(폐기된 .gitlab-ci.yml 이력)
+// 펭귄밀크 CI/CD — Jenkins Declarative Pipeline
+// specs/008-platform/research.md R1, R2 및 contracts/ci-pipeline.md 기준.
 
 pipeline {
-    agent any
+    agent none
+
+    options {
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds(abortPrevious: true)
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        timestamps()
+    }
+
+    environment {
+        // pm의 상시 스테이징 Compose와 CI 기동검사가 충돌하지 않도록 분리한다.
+        CI_COMPOSE_PROJECT = "penguinmilk-ci-${BUILD_NUMBER}"
+        COMPOSE_SUBNET = '172.28.0.0/16'
+        POSTGRES_PUBLISHED_PORT = '25432'
+        REDIS_PUBLISHED_PORT = '26379'
+        BACKEND_BLUE_PUBLISHED_PORT = '28080'
+        BACKEND_GREEN_PUBLISHED_PORT = '28081'
+        FRONTEND_PUBLISHED_PORT = '23000'
+        HTTP_PUBLISHED_PORT = '28000'
+        HTTPS_PUBLISHED_PORT = '28443'
+    }
 
     stages {
-        stage('build') {
+        stage('detect changes') {
+            agent { label 'built-in' }
             steps {
-                echo 'TODO(T005): backend:build(gradle bootJar), frontend:build(npm run build)'
+                deleteDir()
+                checkout scm
+                sh 'sh scripts/ci/detect-changes.sh > .ci-changes.env'
+                script {
+                    def readChangeFlag = { name ->
+                        sh(
+                            script: "sed -n 's/^${name}=//p' .ci-changes.env",
+                            returnStdout: true
+                        ).trim()
+                    }
+
+                    env.BACKEND_CHANGED = readChangeFlag('BACKEND_CHANGED')
+                    env.FRONTEND_CHANGED = readChangeFlag('FRONTEND_CHANGED')
+                    env.AI_CHANGED = readChangeFlag('AI_CHANGED')
+                    env.DATA_CHANGED = readChangeFlag('DATA_CHANGED')
+                    env.PLATFORM_CHANGED = readChangeFlag('PLATFORM_CHANGED')
+                    env.APP_CHANGED = readChangeFlag('APP_CHANGED')
+
+                    echo "backend=${env.BACKEND_CHANGED}, frontend=${env.FRONTEND_CHANGED}, " +
+                         "ai=${env.AI_CHANGED}, data=${env.DATA_CHANGED}, platform=${env.PLATFORM_CHANGED}"
+                }
+            }
+        }
+
+        stage('build') {
+            agent { label 'built-in' }
+            steps {
+                script {
+                    if (env.BACKEND_CHANGED == 'true') {
+                        dir('backend') {
+                            sh 'sh gradlew bootJar --no-daemon'
+                        }
+                        archiveArtifacts artifacts: 'backend/build/libs/*.jar', fingerprint: true
+                    } else {
+                        echo 'backend 변경 없음 — build 생략'
+                    }
+
+                    if (env.FRONTEND_CHANGED == 'true') {
+                        dir('frontend') {
+                            // package-lock.json은 001 프론트엔드 전환 태스크 소관이다.
+                            sh 'npm install --package-lock=false --no-audit --no-fund && npm run build'
+                        }
+                        archiveArtifacts artifacts: 'frontend/dist/**', fingerprint: true
+                    } else {
+                        echo 'frontend 변경 없음 — build 생략'
+                    }
+
+                    if (env.AI_CHANGED == 'true') {
+                        sh '''
+                            if docker compose --profile data config --services | grep -qx ai-batch; then
+                                docker compose --profile data build \
+                                    ai-batch report-generate collector-stream collector-batch
+                                if docker compose --profile data config --services | grep -qx scheduler; then
+                                    docker compose --profile data build scheduler
+                                fi
+                            else
+                                echo "AI 소스/서비스가 아직 이 브랜치에 없음 — 병합 후 자동 빌드됨"
+                            fi
+                        '''
+                    } else {
+                        echo 'AI 변경 없음 — build 생략'
+                    }
+                }
             }
         }
 
         stage('test') {
+            agent { label 'built-in' }
             steps {
-                echo 'TODO(T007): gradle test — 001부터 NF-01 실질화 전까지 결과 기록만'
+                script {
+                    if (env.BACKEND_CHANGED == 'true') {
+                        dir('backend') {
+                            // check가 Testcontainers 테스트와 verifySchemaSync를 모두 포함한다.
+                            sh 'sh gradlew check --no-daemon'
+                        }
+                    } else {
+                        echo 'backend 변경 없음 — test 생략'
+                    }
+
+                    if (env.FRONTEND_CHANGED == 'true') {
+                        dir('frontend') {
+                            sh '''
+                                if node -e "const p=require('./package.json'); process.exit(p.scripts?.test ? 0 : 1)"; then
+                                    npm test
+                                else
+                                    echo "frontend test 스크립트 없음 — 001 frontend 전환 태스크에서 추가 예정"
+                                fi
+
+                                if node -e "const p=require('./package.json'); process.exit(p.scripts?.lint ? 0 : 1)"; then
+                                    npm run lint
+                                else
+                                    echo "frontend lint 스크립트 없음 — 001 frontend 전환 태스크에서 추가 예정"
+                                fi
+                            '''
+                        }
+                    } else {
+                        echo 'frontend 변경 없음 — test/lint 생략'
+                    }
+
+                    if (env.AI_CHANGED == 'true') {
+                        echo 'AI Python 테스트는 아직 없음 — 현재 게이트는 컨테이너 이미지 빌드 성공'
+                    }
+                }
+            }
+            post {
+                always {
+                    junit testResults: 'backend/build/test-results/test/*.xml', allowEmptyResults: true
+                }
             }
         }
 
         stage('lint') {
+            agent { label 'built-in' }
             steps {
-                echo 'TODO(T006): image-tag lint 이식 — latest/미고정 패치 버전 검사(FR-003)'
+                sh 'sh scripts/check-image-tags.sh'
+                sh 'docker compose --profile core config --quiet'
+                sh 'docker compose --profile data config --quiet'
             }
         }
 
         stage('verify') {
+            // FR-016: 변경 경로와 무관하게 모든 dev 머지에서 core를 기동 검사한다.
             when { branch 'dev' }
+            agent { label 'built-in' }
             steps {
-                echo 'TODO(T014): core:boot-check 이식 — docker compose --profile core up + /health 폴링'
+                sh '''
+                    docker compose -p "$CI_COMPOSE_PROJECT" --profile core up -d --build
+
+                    for i in $(seq 1 30); do
+                        if curl -fsS "http://host.docker.internal:${HTTP_PUBLISHED_PORT}/health" >/dev/null; then
+                            echo "core 기동검사 통과"
+                            exit 0
+                        fi
+                        if [ "$i" -eq 30 ]; then
+                            echo "core 기동검사 실패 — 90초 동안 /health 미응답" >&2
+                            docker compose -p "$CI_COMPOSE_PROJECT" ps
+                            exit 1
+                        fi
+                        sleep 3
+                    done
+                '''
+            }
+            post {
+                always {
+                    sh 'docker compose -p "$CI_COMPOSE_PROJECT" --profile core down --volumes --remove-orphans'
+                }
             }
         }
 
+        stage('deploy pm') {
+            when {
+                allOf {
+                    branch 'dev'
+                    expression { env.APP_CHANGED == 'true' }
+                }
+            }
+            agent { label 'built-in' }
+            steps {
+                sh 'bash deploy/deploy-pm.sh'
+            }
+        }
+
+        // main→pma는 specs/008-platform T029대로 수동 승인 뒤에만 실행한다.
         stage('deploy') {
             when {
+                beforeInput true
                 branch 'main'
             }
+            input {
+                message 'pma에 변경된 서비스만 배포할까요?'
+                ok '배포'
+            }
+            agent { label 'built-in' }
             steps {
-                script {
-                    input message: '서버 B에 Blue-Green 배포할까요?', ok: '배포'
-                }
-                echo 'TODO(T027): SSH로 서버 B 접속 -> deploy/switch-blue-green.sh 실행 (Credentials 미등록 시 의도된 실패)'
+                error 'T029 미완료: pma 배포 기반과 Jenkins Credentials를 먼저 구성하세요.'
             }
         }
     }

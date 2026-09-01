@@ -1,0 +1,53 @@
+/**
+ * 쿼리 키 — **URL이 아니라 "무효화 단위"로 짠다.**
+ *
+ * `/api/quotes/{id}`는 URL상 종목과 별개 경로지만 키는 `company(id)` 아래 둔다.
+ * 매매 후 `qk.company(42)` 하나를 무효화하면 시세·주문패널·지표가 전부 따라오게 하기 위해서다.
+ * 키가 URL을 그대로 베끼면 이 계층이 사라지고 다시 손으로 나열해야 한다.
+ */
+export const qk = {
+  auth: ["auth", "me"] as const,
+  fx: ["fx", "usdkrw"] as const,
+  wallet: ["wallet"] as const,
+
+  nicknameAvailable: (candidate: string) => ["nickname", candidate] as const,
+
+  companies: (filters?: Record<string, unknown>) =>
+    (filters ? ["companies", filters] : ["companies"]) as readonly unknown[],
+
+  /** 종목 하위 6개(상세·차트·토픽·지표·주문패널·시세)의 부모 */
+  company: (id: number) => ["company", id] as const,
+  companyChart: (id: number, period: string) => ["company", id, "chart", period] as const,
+  companyTopics: (id: number) => ["company", id, "topics"] as const,
+  companyMetrics: (id: number) => ["company", id, "metrics"] as const,
+  companyOrderPanel: (id: number) => ["company", id, "orderPanel"] as const,
+  companyQuote: (id: number) => ["company", id, "quote"] as const,
+
+  orders: ["orders", "me"] as const,
+  ranking: (scope: "all" | "rivals" = "all") => ["ranking", scope] as const,
+  portfolio: (userId: number) => ["portfolio", userId] as const,
+
+  newsGlobe: ["news", "globe"] as const,
+  newsTopics: ["news", "topics"] as const,
+  topic: (id: number) => ["topic", id] as const,
+  search: (q: string) => ["search", q] as const,
+} as const;
+
+/**
+ * 체결 후 낡는 것들 (003 매매 · FR-026 · NF-01).
+ *
+ * **여기 목록이 곧 규칙이다.** 매매 코드에서 키를 손으로 나열하지 말고 이걸 부른다 —
+ * 한 줄 빼먹으면 헤더에 옛날 잔고가 남고, 그건 "내 돈이 틀리게 보이는" 버그다.
+ * 새 화면이 체결에 영향받는 값을 읽기 시작하면 그 키를 **여기에** 추가한다.
+ */
+export function invalidateAfterTrade(
+  queryClient: { invalidateQueries: (f: { queryKey: readonly unknown[] }) => unknown },
+  companyId: number,
+  userId?: number,
+) {
+  queryClient.invalidateQueries({ queryKey: qk.wallet });
+  queryClient.invalidateQueries({ queryKey: qk.company(companyId) }); // 주문패널·시세까지
+  queryClient.invalidateQueries({ queryKey: qk.orders });
+  queryClient.invalidateQueries({ queryKey: ["ranking"] }); // 전체·라이벌 둘 다
+  if (userId !== undefined) queryClient.invalidateQueries({ queryKey: qk.portfolio(userId) });
+}

@@ -1,5 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
-import { SWRConfig } from "swr";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // next/navigation은 라우터 컨텍스트를 요구한다. 헤더가 쓰는 것은 경로 하나뿐이라 그것만 준다.
@@ -7,11 +7,12 @@ const pathname = vi.hoisted(() => ({ current: "/" }));
 vi.mock("next/navigation", () => ({ usePathname: () => pathname.current }));
 
 // SWR fetcher를 통째로 갈아끼운다 — fetch를 흉내 내는 것보다 경로별 응답이 분명하다.
-const routes = vi.hoisted(() => ({ map: new Map<string, unknown>() }));
+const routes = vi.hoisted(() => ({ map: new Map<string, unknown>(), called: [] as string[] }));
 vi.mock("@/api/client", () => ({
   ApiError: class ApiError extends Error {},
   api: {
     get: async (path: string) => {
+      routes.called.push(path);
       if (!routes.map.has(path)) throw new Error(`404 ${path}`);
       return routes.map.get(path);
     },
@@ -38,17 +39,32 @@ function walletWith(pnlKrw: number) {
   };
 }
 
-/** SWR 캐시는 모듈 전역이다. provider를 새로 주지 않으면 앞 테스트의 응답이 다음 테스트로 샌다. */
+/** 쿼리 캐시를 테스트마다 새로 만든다. 공유하면 앞 테스트의 응답이 다음으로 샌다. */
 function renderHeader() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
   return render(
-    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+    <QueryClientProvider client={queryClient}>
       <Header />
-    </SWRConfig>,
+    </QueryClientProvider>,
   );
+}
+
+/**
+ * 지갑까지 도착한 자산 링크.
+ * `auth/me` → (authenticated 확인) → `wallet` 워터폴이라 두 단계를 기다려야 한다.
+ * findByTestId만 쓰면 자산 자리가 `―`인 로딩 상태를 잡아 버린다.
+ */
+async function findLoadedAsset() {
+  const asset = await screen.findByTestId("header-asset");
+  await waitFor(() => expect(asset.textContent).toMatch(/₩/));
+  return asset;
 }
 
 beforeEach(() => {
   routes.map.clear();
+  routes.called.length = 0;
   pathname.current = "/";
   routes.map.set("/api/fx/usdkrw", FX);
 });
@@ -77,7 +93,7 @@ describe("Header — 로그인 상태 (FR-010·011·012)", () => {
 
   it("총 평가자산을 원화로 보여주고 클릭하면 지갑으로 간다", async () => {
     renderHeader();
-    const asset = await screen.findByTestId("header-asset");
+    const asset = await findLoadedAsset();
     expect(asset).toHaveTextContent("₩10,240,000");
     expect(asset).toHaveAttribute("href", "/wallet");
     // 달러 표기는 헤더에 없다 — 기준 통화는 KRW 하나다(FR-011).
@@ -86,7 +102,7 @@ describe("Header — 로그인 상태 (FR-010·011·012)", () => {
 
   it("손익이 이익이면 emerald", async () => {
     renderHeader();
-    const asset = await screen.findByTestId("header-asset");
+    const asset = await findLoadedAsset();
     expect(asset.className).toContain("text-neon-emerald");
     expect(asset.className).not.toContain("text-neon-pink");
   });
@@ -94,7 +110,7 @@ describe("Header — 로그인 상태 (FR-010·011·012)", () => {
   it("손익이 손실이면 pink", async () => {
     routes.map.set("/api/wallet", walletWith(-8_400));
     renderHeader();
-    const asset = await screen.findByTestId("header-asset");
+    const asset = await findLoadedAsset();
     expect(asset.className).toContain("text-neon-pink");
   });
 
@@ -106,8 +122,27 @@ describe("Header — 로그인 상태 (FR-010·011·012)", () => {
 
   it("환율이 정상이면 경고가 없다", async () => {
     renderHeader();
-    await screen.findByTestId("header-asset");
+    await findLoadedAsset();
     expect(screen.queryByLabelText(/환율 정보가 지연/)).toBeNull();
+  });
+
+  it("지갑을 못 불러오면 초록(이익)으로 물들이지 않는다", async () => {
+    routes.map.delete("/api/wallet");
+    renderHeader();
+    const asset = await screen.findByTestId("header-asset");
+    // 호출이 실제로 일어나고 실패했는지까지 확인한다 — 렌더만 보면 로딩 중과 구분이 안 된다.
+    await waitFor(() => expect(routes.called).toContain("/api/wallet"));
+    expect(asset).toHaveTextContent("―");
+    expect(asset.className).toContain("text-ink-dim");
+    expect(asset.className).not.toContain("text-neon-emerald");
+  });
+
+  it("스크린리더가 금액을 그대로 읽는다 — aria-label로 덮지 않는다", async () => {
+    renderHeader();
+    const asset = await findLoadedAsset();
+    // 링크 이름에 금액이 들어 있어야 한다. aria-label을 걸면 여기서 금액이 사라진다.
+    expect(asset).toHaveAccessibleName(expect.stringContaining("10,240,000"));
+    expect(asset).toHaveAccessibleName(expect.stringContaining("총 평가자산"));
   });
 
   it("랭킹 버튼이 있다", async () => {
@@ -135,8 +170,21 @@ describe("Header — 비로그인 (FR-012)", () => {
   it("비로그인이면 /api/wallet을 부르지 않는다 — 부르면 401이 로그인 다이얼로그를 띄운다", async () => {
     renderHeader();
     await screen.findByRole("link", { name: "로그인" });
-    // 지갑 응답을 등록하지 않았으므로, 불렀다면 fetcher가 throw하고 자산이 렌더될 일이 없다.
-    expect(screen.queryByTestId("header-asset")).toBeNull();
+    // 렌더 결과가 아니라 실제 호출 목록을 본다. 비로그인이면 자산은 어차피 안 뜨므로
+    // 화면만 확인하면 가드를 지워도 초록불이 켜진다 — 그건 회귀를 못 잡는 테스트다.
+    expect(routes.called).toContain("/api/auth/me");
+    expect(routes.called).not.toContain("/api/wallet");
+  });
+
+  it("returnTo에 쿼리스트링도 담긴다", async () => {
+    pathname.current = "/stocks";
+    // 한글 쿼리는 location.search가 이미 퍼센트 인코딩해 돌려주므로 여기서는 ASCII로 본다.
+    window.history.replaceState({}, "", "/stocks?sector=semis&page=2");
+    renderHeader();
+    const login = await screen.findByRole("link", { name: "로그인" });
+    const returnTo = new URL(login.getAttribute("href")!, "http://x").searchParams.get("returnTo");
+    expect(returnTo).toBe("/stocks?sector=semis&page=2");
+    window.history.replaceState({}, "", "/");
   });
 });
 
@@ -149,7 +197,7 @@ describe("Header — 모드 토글 (FR-010)", () => {
     });
     routes.map.set("/api/wallet", walletWith(0));
     renderHeader();
-    await screen.findByTestId("header-asset");
+    await findLoadedAsset();
 
     expect(screen.queryByRole("switch")).toBeNull();
     for (const label of [/과거/, /실시간/, /모드/]) {

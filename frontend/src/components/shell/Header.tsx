@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { ChevronDown, Trophy } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { useFx } from "@/lib/fx";
 import { useAuth, useWallet } from "@/lib/session";
 import { formatKrw } from "@/lib/format";
@@ -15,8 +16,17 @@ const TABS = [
   { href: "/stocks", label: "주식" },
 ] as const;
 
+const NO_SUBSCRIBE = () => () => {};
+
 function isActive(pathname: string, href: string): boolean {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
+}
+
+/** 자산 색: 이익 emerald · 손실 pink · **모르는 상태는 중립**. */
+function assetTone(pnlKrw: number | undefined): string {
+  // 조회 전이거나 실패했을 때 초록을 쓰면 "이익 중"으로 읽힌다. 모르는 것은 모르는 색으로 둔다.
+  if (pnlKrw === undefined) return "text-ink-dim";
+  return pnlKrw < 0 ? "text-neon-pink" : "text-neon-emerald";
 }
 
 export function Header() {
@@ -25,10 +35,10 @@ export function Header() {
 
   // 지갑은 로그인이 확인된 뒤에만 부른다 — 비로그인으로 부르면 401이 `auth:required`를 쏘아
   // 아무것도 누르지 않은 사용자에게 로그인 다이얼로그가 뜬다(FR-007 위반).
+  //
+  // 그 대가로 auth/me → wallet 워터폴이 된다. T063이 말하는 '병렬'은 환율에만 해당한다.
+  // 예산(1초) 안인지는 `?perf=1` 실측으로 확인할 것. 한 번에 받으려면 계약을 바꿔야 한다.
   const { wallet, isLoading: walletLoading } = useWallet(authenticated);
-
-  // 환율은 지갑과 같이 출발한다(T063 병렬 호출). 헤더가 값을 그리진 않지만
-  // 여기서 캐시를 데워야 FxRateLabel이 붙는 화면에서 다시 기다리지 않는다.
   const { stale, isLoading: fxLoading } = useFx();
 
   const settled = !authLoading && !walletLoading && !fxLoading;
@@ -36,14 +46,30 @@ export function Header() {
     if (settled) markShellReady();
   }, [settled]);
 
+  // href는 SSR에서 경로만 담고, 하이드레이션 후 쿼리까지 채운다.
+  // useSearchParams를 쓰면 Suspense 경계가 필요해지고 헤더가 통째로 CSR로 내려간다 —
+  // returnTo의 쿼리 하나 때문에 서버 렌더된 내비게이션을 버릴 이유가 없다.
+  //
+  // effect에서 setState 하는 방식은 렌더를 한 번 더 돌린다. 서버와 클라이언트가 다른 값을
+  // 보는 상황은 useSyncExternalStore가 담당하는 자리다. 구독은 없다 — 경로가 바뀌면
+  // usePathname이 어차피 리렌더를 일으키고, 그때 스냅샷을 다시 읽는다.
+  const search = useSyncExternalStore(
+    NO_SUBSCRIBE,
+    () => window.location.search,
+    () => "",
+  );
+
   return (
     <nav
       aria-label="전역"
-      className="glass mx-auto flex w-fit max-w-[calc(100vw-2rem)] items-center gap-4 rounded-full px-6 py-3"
+      // 부모 <header>가 pointer-events-none이다. 실제로 누를 수 있는 것은 이 알약뿐 —
+      // 알약 양옆의 투명한 띠가 본문 위를 덮어 클릭을 먹는 것을 막는다.
+      className="glass pointer-events-auto mx-auto flex w-fit max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-full px-4 py-2.5 sm:gap-4 sm:px-6 sm:py-3"
     >
-      <Link href="/" className="flex shrink-0 items-center gap-2">
+      <Link href="/" className="flex shrink-0 items-center gap-2" aria-label="펭귄밀크 홈">
         <span aria-hidden>🐧</span>
-        <span className="font-display text-sm font-bold tracking-wider">펭귄밀크</span>
+        {/* §8 모바일 헤더 축약 — 390px에서 브랜드 글자까지 넣으면 알약이 화면을 넘는다. */}
+        <span className="hidden font-display text-sm font-bold tracking-wider sm:inline">펭귄밀크</span>
       </Link>
 
       <div className="flex items-center gap-1">
@@ -55,7 +81,7 @@ export function Header() {
               href={tab.href}
               aria-current={active ? "page" : undefined}
               className={
-                "rounded-full px-5 py-2 font-mono text-xs transition-colors " +
+                "rounded-full px-3 py-2 text-xs transition-colors sm:px-5 " +
                 // 흰 글자다. §3 표의 '검정'은 다크 테마 시절 값이고, 라이트의 neon-blue(#1462cf)
                 // 위에 검정을 얹으면 2.33:1로 AA(4.5:1)에 미달한다. 흰색은 9.03:1.
                 (active ? "bg-neon-blue text-white" : "text-ink-dim hover:text-ink")
@@ -67,36 +93,37 @@ export function Header() {
         })}
       </div>
 
-      <div className="flex shrink-0 items-center gap-3">
+      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
         {authLoading ? (
-          <span className="h-4 w-28 animate-pulse rounded bg-line-faint/30" aria-hidden />
+          <span className="h-4 w-24 animate-pulse rounded bg-line-faint/30 sm:w-28" aria-hidden />
         ) : authenticated ? (
           <>
             <Link
               href="/wallet"
               data-testid="header-asset"
-              aria-label="총 평가자산 — 지갑 열기"
               className={
-                "font-mono text-sm tabular-nums " +
-                // 손익 부호가 색을 정한다. 0은 이익 쪽으로 본다(손실이 아니므로).
-                ((wallet?.pnlKrw ?? 0) < 0 ? "text-neon-pink" : "text-neon-emerald")
+                "num inline-flex items-center gap-0.5 text-xs sm:text-sm " + assetTone(wallet?.pnlKrw)
               }
             >
-              {wallet ? formatKrw(wallet.totalAssetKrw) : "―"} ▾
+              {/* aria-label을 걸면 링크 이름이 통째로 덮여 금액이 스크린리더에서 사라진다.
+                  총자산은 1급 정보다(헌법 II) — 눈으로 보는 것과 같은 것을 읽어야 한다. */}
+              <span className="sr-only">총 평가자산 </span>
+              {wallet ? formatKrw(wallet.totalAssetKrw) : "―"}
+              <ChevronDown aria-hidden className="size-3.5" />
             </Link>
             {stale && <StaleFxBadge compact />}
           </>
         ) : (
           <a
-            href={`/oauth2/authorization/google?returnTo=${encodeURIComponent(pathname)}`}
-            className="rounded-full bg-neon-blue px-4 py-1.5 font-mono text-xs text-white"
+            href={`/oauth2/authorization/google?returnTo=${encodeURIComponent(pathname + search)}`}
+            className="rounded-full bg-neon-blue px-3 py-1.5 text-xs text-white sm:px-4"
           >
             로그인
           </a>
         )}
 
-        <Link href="/ranking" aria-label="랭킹" className="text-base leading-none">
-          🏆
+        <Link href="/ranking" aria-label="랭킹" className="text-ink-dim hover:text-ink">
+          <Trophy aria-hidden className="size-[18px]" />
         </Link>
       </div>
     </nav>

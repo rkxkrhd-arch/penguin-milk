@@ -15,7 +15,7 @@ export function FxRateLabel() {
   if (unavailable || !fx) return <span className="text-xs text-ink-faint">환율 정보 없음</span>;
 
   return (
-    <span className="inline-flex items-center gap-2 font-mono text-xs text-ink-faint">
+    <span className="num inline-flex items-center gap-2 text-xs text-ink-faint">
       <span>
         오늘의 기준환율 {formatRate(fx.rate)} · 고시 {formatHhmm(fx.asOf)}
       </span>

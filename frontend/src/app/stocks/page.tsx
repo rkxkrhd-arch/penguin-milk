@@ -41,7 +41,7 @@ export default function StocksPage() {
 
       {rows && (
         <>
-          <p className="mt-2 font-mono text-xs text-ink-faint">{rows.length}종목</p>
+          <p className="num mt-2 text-xs text-ink-faint">{rows.length}종목</p>
           <table className="mt-4 w-full text-left">
             <thead>
               <tr className="text-xs text-ink-faint">
@@ -51,7 +51,7 @@ export default function StocksPage() {
                 <th className="py-2 text-right font-normal">등락률</th>
               </tr>
             </thead>
-            <tbody className="font-mono text-sm">
+            <tbody className="num text-sm">
               {rows.map((row) => (
                 <tr key={row.company.id} className="border-t border-glass-border">
                   <td className="py-2 font-sans">

@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
+// 자체 호스팅 + dynamic subset — 필요한 unicode-range 청크만 내려받는다.
+import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
 import { Header } from "@/components/shell/Header";
 import { Footer } from "@/components/shell/Footer";
+import { Providers } from "./providers";
 
 export const metadata: Metadata = {
   title: "펭귄밀크",
@@ -21,10 +24,14 @@ export default function RootLayout({
   return (
     <html lang="ko">
       <body className="flex min-h-screen flex-col bg-void text-ink">
+        <Providers>
         {/* 배경 지구본 슬롯 — 005의 GlobeBackdrop이 들어온다. 클릭 대상이 아니다(§3). */}
         <div id="globe-backdrop" aria-hidden className="pointer-events-none fixed inset-0 z-0" />
 
-        <header className="sticky top-4 z-30 px-4">
+        {/* pointer-events-none이 핵심이다 — sticky 헤더의 상자는 화면 가로 전체를 덮는데,
+            알약 양옆은 투명하면서도 z-30이라 그 아래 본문의 링크·텍스트 선택을 전부 막는다.
+            실제로 누를 수 있는 것은 알약(nav)뿐이고, 거기서 pointer-events를 되살린다. */}
+        <header className="pointer-events-none sticky top-4 z-30 px-3 sm:px-4">
           <Header />
         </header>
 
@@ -36,6 +43,7 @@ export default function RootLayout({
 
         {/* 다이얼로그 포털 — LoginDialog(T066)가 여기에 붙는다. */}
         <div id="dialog-root" className="relative z-40" />
+        </Providers>
       </body>
     </html>
   );

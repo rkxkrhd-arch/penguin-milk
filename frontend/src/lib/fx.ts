@@ -1,26 +1,25 @@
 "use client";
 
-import useSWR from "swr";
+import { useQuery } from "@tanstack/react-query";
 import { api, ApiError } from "@/api/client";
 import type { paths } from "@/api/schema";
+import { qk } from "./queryKeys";
 
 export type FxRate = paths["/api/fx/usdkrw"]["get"]["responses"]["200"]["content"]["application/json"];
 
-/** 헌법 III — 원화 환산은 전부 이 값 하나를 본다. 화면이 제 나름의 환율을 만들지 않는다. */
-export const FX_KEY = "/api/fx/usdkrw";
-
 /**
- * 기준환율 (T055 · FR-017~020).
+ * 기준환율 (T055 · FR-017~020). **헌법 III의 프론트 단일 통과 지점** —
+ * 원화 환산이 필요한 화면은 제 나름의 환율을 만들지 말고 이걸 부른다.
  *
- * 갱신 주기가 1분인 이유: 서버가 최대 1시간 재사용하므로(FR-018) 더 자주 물어도 같은 값이다.
- * 1분은 "고시가 막 바뀐 순간"을 늦지 않게 따라가기 위한 값이지 신선도를 올리는 값이 아니다.
+ * 1분 주기인 이유: 서버가 최대 1시간 재사용하므로(FR-018) 더 자주 물어도 같은 값이다.
+ * "고시가 막 바뀐 순간"을 늦지 않게 따라가려는 값이지 신선도를 올리는 값이 아니다.
  */
 export function useFx() {
-  const { data, error, isLoading, mutate } = useSWR<FxRate>(FX_KEY, api.get, {
-    refreshInterval: 60_000,
-    revalidateOnFocus: true,
-    // 503은 "원천이 죽었다"는 뜻이라 즉시 재시도해도 같은 답이 온다. 몇 번만 두드리고 만다.
-    errorRetryCount: 3,
+  const { data, error, isLoading, refetch } = useQuery({
+    queryKey: qk.fx,
+    queryFn: () => api.get<FxRate>("/api/fx/usdkrw"),
+    staleTime: 60_000,
+    refetchInterval: 60_000,
   });
 
   const apiError = error instanceof ApiError ? error : undefined;
@@ -33,6 +32,6 @@ export function useFx() {
     stale: data?.stale === true,
     isLoading,
     error: apiError,
-    refresh: mutate,
+    refresh: refetch,
   };
 }

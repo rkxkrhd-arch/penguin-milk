@@ -7,7 +7,7 @@
 export function DelayedBadge({ delayedMinutes }: { delayedMinutes: number }) {
   if (!delayedMinutes || delayedMinutes <= 0) return null;
   return (
-    <span className="inline-flex items-center rounded-full border border-glass-border bg-void-2 px-2 py-0.5 font-mono text-[11px] leading-none text-ink-faint">
+    <span className="inline-flex items-center rounded-full border border-glass-border bg-void-2 px-2 py-0.5 num text-[11px] leading-none text-ink-faint">
       {delayedMinutes}분 지연
     </span>
   );

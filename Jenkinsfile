@@ -13,19 +13,6 @@ pipeline {
         timestamps()
     }
 
-    environment {
-        // pm의 상시 스테이징 Compose와 CI 기동검사가 충돌하지 않도록 분리한다.
-        CI_COMPOSE_PROJECT = "penguinmilk-ci-${BUILD_NUMBER}"
-        COMPOSE_SUBNET = '172.28.0.0/16'
-        POSTGRES_PUBLISHED_PORT = '25432'
-        REDIS_PUBLISHED_PORT = '26379'
-        BACKEND_BLUE_PUBLISHED_PORT = '28080'
-        BACKEND_GREEN_PUBLISHED_PORT = '28081'
-        FRONTEND_PUBLISHED_PORT = '23000'
-        HTTP_PUBLISHED_PORT = '28000'
-        HTTPS_PUBLISHED_PORT = '28443'
-    }
-
     stages {
         stage('detect changes') {
             steps {
@@ -152,6 +139,19 @@ pipeline {
         stage('verify') {
             // FR-016: 변경 경로와 무관하게 모든 dev 머지에서 core를 기동 검사한다.
             when { branch 'dev' }
+            environment {
+                // CI 임시 Compose에만 적용한다. pm 배포까지 누출되면 상시 네트워크와
+                // 공개 포트를 재구성하려 하므로 pipeline 전역에 두지 않는다.
+                CI_COMPOSE_PROJECT = "penguinmilk-ci-${BUILD_NUMBER}"
+                COMPOSE_SUBNET = '172.28.0.0/16'
+                POSTGRES_PUBLISHED_PORT = '25432'
+                REDIS_PUBLISHED_PORT = '26379'
+                BACKEND_BLUE_PUBLISHED_PORT = '28080'
+                BACKEND_GREEN_PUBLISHED_PORT = '28081'
+                FRONTEND_PUBLISHED_PORT = '23000'
+                HTTP_PUBLISHED_PORT = '28000'
+                HTTPS_PUBLISHED_PORT = '28443'
+            }
             steps {
                 sh '''
                     docker compose -p "$CI_COMPOSE_PROJECT" --profile core up -d --build

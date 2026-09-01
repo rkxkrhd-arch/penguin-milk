@@ -4,9 +4,9 @@
   "version": "0.0.1",
   "packageManager": "pnpm@11.10.0",
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -p 3000",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -p 3000",
     "gen:api": "openapi-typescript ../specs/001-foundation/contracts/openapi.yaml -o src/api/schema.d.ts"
   },
   "dependencies": {

@@ -17,6 +17,36 @@ docker compose --profile core up
 - `http://localhost/` — 프론트
 - `http://localhost/health` — 백엔드 헬스체크 (활성 blue/green 중 하나)
 
+## 포트 규칙
+
+| 포트 | 주인 | 언제 쓰나 |
+| --- | --- | --- |
+| **3000** | **프론트 개발 서버 (`pnpm dev`)** | 프론트 화면을 만들 때. `next.config.ts`의 rewrites가 `/api`·`/oauth2`를 `BACKEND_ORIGIN`(기본 `http://localhost:18080`)으로 넘겨 주므로 이 포트 하나로 자급된다 |
+| **80** | nginx (통합 스택) | `docker compose --profile core up`으로 전체를 확인할 때. blue-green 전환과 OAuth 콜백 때문에 통합 스택의 입구는 하나여야 한다 |
+| 18080 / 18081 | backend-blue / backend-green | 백엔드 직접 호출·디버깅 |
+
+**frontend 컨테이너는 호스트에 포트를 열지 않는다.** 열면 `/api`가 붙지 않는 반쪽짜리 앱이 3000에 하나 더 생겨서
+개발 서버와 충돌하고, 개발자가 그 함정에 빠진다. nginx가 `frontend:3000`으로 붙는 것으로 충분하다.
+
+그래서 **`pnpm dev`와 `docker compose up`을 동시에 띄울 수 있다.**
+
+### 프론트 개발 시작
+
+```bash
+cd frontend
+pnpm install          # 패키지 매니저는 pnpm (package-lock.json 쓰지 말 것)
+pnpm gen:api          # 계약(openapi.yaml) → src/api/schema.d.ts 재생성
+pnpm dev              # http://localhost:3000
+```
+
+`pnpm dev`는 포트를 3000으로 고정한다. 3000이 막혀 있으면 조용히 다른 포트로 옮겨가지 않고
+`EADDRINUSE`로 즉시 실패한다 — 3001은 `full` 프로파일의 grafana 자리라 흘러들면 안 된다.
+
+> **처음 한 번: 서비스 워커 정리.** `localhost:3000`은 이 머신의 모든 Node 프로젝트가 공유하는 오리진이다.
+> 다른 프로젝트가 등록해 둔 서비스 워커(예: MSW)가 남아 있으면 우리 `/api` 요청을 가로채 엉뚱한 실패를 만든다.
+> DevTools → Application → Service Workers → 해당 항목 **Unregister** (또는 `chrome://serviceworker-internals`).
+> 증상: dev 콘솔에 `GET /mockServiceWorker.js 404`가 반복되고 화면에 `일시적으로 불러올 수 없습니다`가 뜬다.
+
 ## 프로파일
 
 | 프로파일 | 포함 | 용도 |

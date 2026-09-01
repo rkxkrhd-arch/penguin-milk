@@ -25,7 +25,7 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
-import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
@@ -72,13 +72,13 @@ public class SecurityConfig {
     public SecurityFilterChain filterChain(HttpSecurity http, GoogleOAuth2UserService oidcUserService,
             OAuth2SuccessHandler oauth2SuccessHandler)
             throws Exception {
-        // R-13 — BREACH 방어로 응답에 나가는 토큰은 XOR로 가리되(handle), 들어오는 헤더는
-        // 기본 해석기가 그대로 비교하게 한다. SPA는 쿠키에서 읽은 raw 토큰을 헤더로 되돌려주므로,
-        // 두 메서드를 모두 Xor 구현으로 두면 서버가 raw 토큰을 다시 XOR 복호해 절대 일치하지 않는다
-        // — 그러면 상태 변경 요청이 전부 400이 된다(Spring Security "Single-Page Applications" 권장 조합).
-        var csrfTokenMasker = new XorCsrfTokenRequestAttributeHandler();
-        csrfTokenMasker.setCsrfRequestAttributeName(null);
-        CsrfTokenRequestHandler csrfTokenHandler = csrfTokenMasker::handle;
+        // R-13 — 쿠키로 나간 토큰을 헤더로 되돌려받아 있는 그대로 비교한다.
+        // Spring Security 6의 기본값(Xor 핸들러)은 들어온 값을 XOR 복호하는데,
+        // CookieCsrfTokenRepository가 쿠키에 싣는 건 가려지지 않은 원본이다. SPA가 그 쿠키를 읽어
+        // 헤더로 돌려주면 서버가 다시 복호해 절대 일치하지 않는다 — 상태 변경 요청이 전부 400이 된다
+        // (frontend/src/api/client.ts). 마스킹을 포기하는 대신, 이 토큰은 응답 본문에 실리지 않고
+        // Set-Cookie로만 나가므로 압축된 본문에서 비밀을 캐내는 BREACH의 사정권 밖이다.
+        CsrfTokenRequestHandler csrfTokenHandler = new CsrfTokenRequestAttributeHandler();
 
         http
                 .csrf(csrf -> csrf

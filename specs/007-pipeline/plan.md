@@ -69,6 +69,7 @@ specs/007-pipeline/
 │   ├── llm-batch.md         # report-generate 입출력 — custom_id·구조화 출력·검증·폴백·프롬프트 버전
 │   └── dictionaries.md      # 사전 6종 + 재무 태그 + 매체 필터 파일 형식·검증 규칙
 ├── quickstart.md        # US1~US5 검증 시나리오
+├── review-guide.md      # US1~US3 리뷰 가이드 — 판단 근거·미검증 항목·타 오너 인계 (S15P21E103-114)
 ├── checklists/requirements.md
 └── tasks.md             # Phase 2 (/speckit-tasks)
 ```

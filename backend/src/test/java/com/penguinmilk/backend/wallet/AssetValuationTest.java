@@ -25,13 +25,13 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
- * T044 (FR-026, R-05) — 총 평가자산 단일 함수의 돈 계산.
+ * T044 · T051 (FR-026, R-05) — 총 평가자산 단일 함수의 돈 계산.
  * 헤더·지갑 화면·랭킹이 전부 이 함수를 부르므로 여기가 틀리면 세 곳이 같이 틀린다.
  * 돈 경로라 구현보다 테스트가 먼저다(헌법 IX).
  *
- * <p>이 단계에서 못박는 것: 총 평가자산 = 현금 + Σ(수량 × 현재가 × 환율) · 국내 환율은 1 ·
- * <b>합산 후 1회 반올림</b>(포지션별 반올림 아님) · 환율은 valuation당 1회 · 국내만 보유하면 조회조차 안 함.
- * 손익 분해(주가 효과·환율 효과)는 US2(T054)가 채우므로 여기서는 0이다.
+ * <p>못박는 것: 총 평가자산 = 현금 + Σ(수량 × 현재가 × 환율) · 국내 환율은 1 ·
+ * <b>합산 후 1회 반올림</b>(포지션별 반올림 아님) · 환율은 valuation당 1회 · 국내만 보유하면 조회조차 안 함 ·
+ * 총 손익 = 주가 효과 + 환율 효과(003 FR-013 항등식).
  */
 class AssetValuationTest {
 
@@ -95,6 +95,7 @@ class AssetValuationTest {
         assertThat(result.totalAssetKrw()).isEqualTo(10_000_000L);
         assertThat(result.cashKrw()).isEqualTo(10_000_000L);
         assertThat(result.stockKrw()).isZero();
+        assertThat(result.pnlKrw()).isZero();
         assertThat(result.fx()).isNull();
         assertThat(result.positions()).isEmpty();
         assertThat(result.cashRatioPct()).isEqualByComparingTo("100.00");
@@ -172,6 +173,72 @@ class AssetValuationTest {
         assertThat(result.positions()).hasSize(2);
     }
 
+    /** 총 손익 = 주가 효과 + 환율 효과, 그리고 = 평가금액 − 취득원가(003 FR-013). */
+    @Test
+    void pnlDecompositionSatisfiesTheIdentity() {
+        wallet(24_000L);
+        Company nvda = company(2L, "NVDA", "USD");
+        quote(nvda, "120");
+        positions(position(2L, 2, "100", "1300"));
+        fx("1400");
+
+        AssetValuationService.Valuation result = service.valuate(WALLET_ID);
+
+        long market = 120L * 2 * 1400;         // 336,000
+        long cost = 100L * 2 * 1300;           // 260,000
+        assertThat(result.stockKrw()).isEqualTo(market);
+        assertThat(result.priceEffectKrw()).isEqualTo((120L - 100) * 2 * 1300);   // 52,000
+        assertThat(result.fxEffectKrw()).isEqualTo(120L * 2 * (1400 - 1300));     // 24,000
+        assertThat(result.pnlKrw()).isEqualTo(result.priceEffectKrw() + result.fxEffectKrw());
+        assertThat(result.pnlKrw()).isEqualTo(market - cost);
+    }
+
+    /**
+     * 두 반올림 방식이 실제로 갈라지는 자리 — 이 반례가 없으면 규약 위반을 못 잡는다.
+     *
+     * <p>주가 효과 0.5원, 환율 효과 0.5원, 정확한 총 손익 1.0원인 지갑이다.
+     * 각자 반올림해서 더하면 1 + 1 = <b>2</b>가 되어 "합산 후 1회 반올림"을 어기고
+     * {@code 평가금액 − 취득원가}(= 1)와도 어긋난다.
+     * 잔차 방식은 총 손익을 먼저 1로 내리고 환율 효과가 차액을 흡수해 0이 된다.
+     */
+    @Test
+    void roundsTotalPnlOnce_lettingFxEffectAbsorbTheRemainder() {
+        wallet(0L);
+        Company nvda = company(2L, "NVDA", "USD");
+        quote(nvda, "100");
+        positions(position(2L, 1, "99.9995", "1000"));
+        fx("1000.005");
+
+        AssetValuationService.Valuation result = service.valuate(WALLET_ID);
+
+        // 평가금액 100,000.5 · 취득원가 99,999.5 → 정확한 손익 1.0원
+        assertThat(result.pnlKrw()).as("합산 후 1회 반올림").isEqualTo(1L);
+        assertThat(result.priceEffectKrw()).isEqualTo(1L);
+        assertThat(result.fxEffectKrw()).as("차액을 흡수한다").isEqualTo(0L);
+        assertThat(result.pnlKrw()).as("화면 덧셈이 맞아야 한다")
+                .isEqualTo(result.priceEffectKrw() + result.fxEffectKrw());
+    }
+
+    /** 항등식은 어떤 지갑에서도 깨지지 않는다 — 포지션 여러 개, 국내·미국 섞임. */
+    @Test
+    void pnlAlwaysEqualsSumOfItsTwoEffects() {
+        wallet(1_234_567L);
+        Company nvda = company(2L, "NVDA", "USD");
+        Company samsung = company(1L, "005930", "KRW");
+        quote(nvda, "180.55");
+        quote(samsung, "71234.5");
+        positions(position(2L, 3, "150.25", "1301.5"), position(1L, 7, "68000.5", "1"));
+        fx("1384.25");
+
+        AssetValuationService.Valuation result = service.valuate(WALLET_ID);
+
+        assertThat(result.pnlKrw()).isEqualTo(result.priceEffectKrw() + result.fxEffectKrw());
+        result.positions().forEach(position ->
+                assertThat(position.pnlKrw())
+                        .as("%s 포지션도 같은 규칙", position.company().code())
+                        .isEqualTo(position.priceEffectKrw() + position.fxEffectKrw()));
+    }
+
     /** 매매 비용은 현금에서만 빠지므로 현금 비중은 총자산 대비다. */
     @Test
     void cashRatioIsAgainstTotalAsset() {
@@ -214,21 +281,5 @@ class AssetValuationTest {
         assertThatThrownBy(() -> service.valuate(WALLET_ID))
                 .isInstanceOfSatisfying(CustomError.class,
                         error -> assertThat(error.code()).isEqualTo(ErrorCode.QUOTE_UNAVAILABLE));
-    }
-
-    /** 손익 분해는 아직 US2 몫 — 골격 단계에서는 0으로 나간다(형태만 계약에 맞춘다). */
-    @Test
-    void pnlIsNotComputedYetInThisPhase() {
-        wallet(0L);
-        Company nvda = company(2L, "NVDA", "USD");
-        quote(nvda, "200");
-        positions(position(2L, 3, "180", "1300"));
-        fx("1400");
-
-        AssetValuationService.Valuation result = service.valuate(WALLET_ID);
-
-        assertThat(result.pnlKrw()).isZero();
-        assertThat(result.priceEffectKrw()).isZero();
-        assertThat(result.fxEffectKrw()).isZero();
     }
 }

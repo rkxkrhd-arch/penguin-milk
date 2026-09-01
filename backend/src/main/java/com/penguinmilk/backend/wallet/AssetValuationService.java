@@ -20,14 +20,27 @@ import org.springframework.stereotype.Service;
  * 총 평가자산 = 현금 + Σ(수량 × 현재가 × 환율). 국내 종목의 환율은 1, 미국 종목은 게이트의 현재 값(FR-026).
  * 환율은 함수 안에서 FxGate 한 번(모든 포지션 같은 값), 합산 후 1회 반올림(Money 규약).
  *
- * <p><b>이 단계(T044)는 골격이다.</b> 손익 분해(주가 효과·환율 효과)와 NF-01 확정은 US2(T054)가 맡는다 —
- * 돈 계산은 테스트가 먼저 와야 하고(헌법 IX), 그 테스트(T051·T050)가 US2 몫이기 때문이다.
- * 계약이 요구하는 필드는 다 채우되 아직 계산하지 않는 손익 항목은 0으로 둔다.
+ * <p><b>손익 분해와 반올림</b>(003 FR-013) — 정확한 값은
+ * {@code 주가 효과 = Σ 수량 × (현재가 − 평단) × 평균 체결 환율},
+ * {@code 환율 효과 = Σ 수량 × 현재가 × (현재 환율 − 평균 체결 환율)}이고
+ * 둘의 합은 {@code 평가금액 − 취득원가}와 정확히 같다.
+ *
+ * <p>문제는 원 단위로 내릴 때다. 세 값을 각자 반올림하면 화면에서 두 효과의 합이 총 손익과
+ * 1원 어긋날 수 있고, 총 손익만 정확히 내리면 이번엔 화면 덧셈이 안 맞는다. 셋 중 하나는 져야 한다.
+ * 그래서 <b>총 손익을 먼저 정확히 내리고 환율 효과가 차액을 흡수</b>한다:
+ * <pre>
+ *   총 손익    = 반올림(주가 효과 + 환율 효과)   ← 합산 후 1회(Money 규약)
+ *   주가 효과  = 반올림(주가 효과)
+ *   환율 효과  = 총 손익 − 주가 효과              ← 잔차
+ * </pre>
+ * 이러면 항등식과 Money 규약이 동시에 성립하고, 환율 효과만 자기 참값에서 최대 1원 밀린다.
+ * 회계에서 합계를 맞출 때 쓰는 방식이다.
  */
 @Service
 public class AssetValuationService {
 
     private static final String USD = "USD";
+    private static final BigDecimal ZERO_PCT = BigDecimal.ZERO.setScale(2);
 
     private final WalletRepository walletRepository;
     private final PositionRepository positionRepository;
@@ -54,7 +67,7 @@ public class AssetValuationService {
             List<PositionView> positions) {
     }
 
-    /** openapi {@code Position}. 손익 항목은 US2(T054)에서 채운다. */
+    /** openapi {@code Position}. 손익 분해는 지갑 전체와 같은 잔차 규칙을 쓴다. */
     public record PositionView(CompanyRef company, int qty, BigDecimal avgPriceLocal, BigDecimal avgFxRate,
             BigDecimal priceLocal, long valueKrw, long pnlKrw, BigDecimal pnlPct, long priceEffectKrw,
             long fxEffectKrw, BigDecimal weightPct) {
@@ -77,6 +90,9 @@ public class AssetValuationService {
         FxQuote fx = holdsUsd ? fxGate.getUsdKrwRate() : null;
 
         BigDecimal marketSum = BigDecimal.ZERO;
+        BigDecimal costSum = BigDecimal.ZERO;
+        BigDecimal priceEffectSum = BigDecimal.ZERO;
+        BigDecimal fxEffectSum = BigDecimal.ZERO;
         List<PositionRow> rows = new ArrayList<>();
 
         for (Position position : positions) {
@@ -84,22 +100,43 @@ public class AssetValuationService {
             QuoteService.Quote quote = quoteService.getQuote(company);
             BigDecimal qty = BigDecimal.valueOf(position.getQty());
             BigDecimal rate = USD.equals(quote.currency()) ? fx.rate() : BigDecimal.ONE;
+            BigDecimal avgFx = position.getAvgFxRate();
 
             BigDecimal market = quote.price().multiply(qty).multiply(rate);
+            BigDecimal cost = position.getAvgPriceLocal().multiply(qty).multiply(avgFx);
+            BigDecimal priceEffect = quote.price().subtract(position.getAvgPriceLocal())
+                    .multiply(qty).multiply(avgFx);
+            BigDecimal fxEffect = quote.price().multiply(qty).multiply(rate.subtract(avgFx));
+
             marketSum = marketSum.add(market);
-            rows.add(new PositionRow(company, position, quote, market));
+            costSum = costSum.add(cost);
+            priceEffectSum = priceEffectSum.add(priceEffect);
+            fxEffectSum = fxEffectSum.add(fxEffect);
+            rows.add(new PositionRow(company, position, quote, market, cost, priceEffect, fxEffect));
         }
 
         long stockKrw = krw(marketSum);
+        Pnl pnl = Pnl.of(priceEffectSum, fxEffectSum);
         long cashKrw = wallet.getCashKrw();
         long totalAssetKrw = cashKrw + stockKrw;
 
-        return new Valuation(totalAssetKrw, cashKrw, stockKrw, 0L, ZERO_PCT, 0L, 0L,
-                pct(cashKrw, totalAssetKrw), fx, OffsetDateTime.now(),
+        return new Valuation(totalAssetKrw, cashKrw, stockKrw, pnl.total(), pct(pnl.total(), krw(costSum)),
+                pnl.priceEffect(), pnl.fxEffect(), pct(cashKrw, totalAssetKrw), fx, OffsetDateTime.now(),
                 rows.stream().map(row -> row.toView(totalAssetKrw)).toList());
     }
 
-    private static final BigDecimal ZERO_PCT = BigDecimal.ZERO.setScale(2);
+    /**
+     * 손익 세 값의 원 단위 표현. 총 손익을 먼저 정확히 내리고 환율 효과가 차액을 흡수한다 —
+     * 이유는 클래스 주석 참고. 지갑 전체와 포지션 한 줄이 같은 규칙을 쓴다.
+     */
+    private record Pnl(long total, long priceEffect, long fxEffect) {
+
+        static Pnl of(BigDecimal priceEffectSum, BigDecimal fxEffectSum) {
+            long total = krw(priceEffectSum.add(fxEffectSum));
+            long priceEffect = krw(priceEffectSum);
+            return new Pnl(total, priceEffect, total - priceEffect);
+        }
+    }
 
     /** 합산이 끝난 뒤 한 번만 원 단위로 내린다(Money 규약). */
     private static long krw(BigDecimal amount) {
@@ -117,12 +154,14 @@ public class AssetValuationService {
 
     /** 포지션 한 줄의 중간 계산 — 비중은 총자산이 확정된 뒤에야 구할 수 있어 두 단계로 나눈다. */
     private record PositionRow(Company company, Position position, QuoteService.Quote quote,
-            BigDecimal market) {
+            BigDecimal market, BigDecimal cost, BigDecimal priceEffect, BigDecimal fxEffect) {
 
         PositionView toView(long totalAssetKrw) {
             long valueKrw = krw(market);
+            Pnl pnl = Pnl.of(priceEffect, fxEffect);
             return new PositionView(CompanyRef.of(company), position.getQty(), position.getAvgPriceLocal(),
-                    position.getAvgFxRate(), quote.price(), valueKrw, 0L, ZERO_PCT, 0L, 0L,
+                    position.getAvgFxRate(), quote.price(), valueKrw, pnl.total(),
+                    pct(pnl.total(), krw(cost)), pnl.priceEffect(), pnl.fxEffect(),
                     pct(valueKrw, totalAssetKrw));
         }
     }

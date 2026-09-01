@@ -89,6 +89,7 @@ class OrderServiceIT extends PostgresRedisContainers {
     @BeforeEach
     void setUp() {
         clock.set(FixedTradingClockConfig.KR_TRADING_11AM);
+        clearFxCache();   // 001 US2가 환율에 1시간 캐시를 붙였다 — 테스트 간 값이 새지 않게 비운다(FR-018)
         Instant asOf = OffsetDateTime.parse(FixedTradingClockConfig.KR_TRADING_11AM).toInstant();
 
         Company samsung = companyRepository.findByIndustryAndMarketOrderByCode("semiconductor", "KR").stream()
@@ -108,6 +109,11 @@ class OrderServiceIT extends PostgresRedisContainers {
     }
 
     // ── quickstart 시나리오 1: 국내 3주 매수 ────────────────────────
+
+    /** 환율 게이트는 fx:usdkrw(1h)·fx:usdkrw:last를 본다. fx_rate만 바꾸면 캐시가 옛 값을 계속 낸다. */
+    private void clearFxCache() {
+        redis.delete(java.util.List.of("fx:usdkrw", "fx:usdkrw:last"));
+    }
 
     @Test
     void preview_then_confirm_executes_atomically() throws Exception {
@@ -303,6 +309,7 @@ class OrderServiceIT extends PostgresRedisContainers {
     @Test
     void us_order_returns_503_when_no_fx_rate_ever_domestic_unaffected() throws Exception {
         em.createNativeQuery("DELETE FROM fx_rate").executeUpdate();
+        clearFxCache();   // 캐시에 남은 값이 있으면 게이트가 그걸 내서 503이 안 난다
 
         // 미국 — 성공한 환율값이 전무 → 503 FX_UNAVAILABLE (retryable, R-17)
         clock.set(US_TRADING_NOON);
@@ -314,6 +321,7 @@ class OrderServiceIT extends PostgresRedisContainers {
 
         // 국내 — 환율을 보지 않으므로 정상
         clock.set(FixedTradingClockConfig.KR_TRADING_11AM);
+        clearFxCache();   // 001 US2가 환율에 1시간 캐시를 붙였다 — 테스트 간 값이 새지 않게 비운다(FR-018)
         mvc.perform(post("/api/orders/preview").with(penguin2()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewBody(3)))

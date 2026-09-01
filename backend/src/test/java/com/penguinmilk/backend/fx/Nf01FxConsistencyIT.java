@@ -3,6 +3,7 @@ package com.penguinmilk.backend.fx;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.penguinmilk.backend.common.config.SeedRunner;
+import com.penguinmilk.backend.ranking.RankingBoard;
 import com.penguinmilk.backend.support.PostgresRedisContainers;
 import com.penguinmilk.backend.user.User;
 import com.penguinmilk.backend.user.UserRepository;
@@ -39,6 +40,9 @@ class Nf01FxConsistencyIT extends PostgresRedisContainers {
 
     @Autowired
     private SeedRunner seedRunner;
+
+    @Autowired
+    private RankingBoard rankingBoard;
 
     @Autowired
     private AssetValuationService assetValuationService;
@@ -88,9 +92,8 @@ class Nf01FxConsistencyIT extends PostgresRedisContainers {
 
     private long rankingScoreOf(String googleSub) {
         User user = userRepository.findByGoogleSub(googleSub).orElseThrow();
-        Double score = redis.opsForZSet().score(SeedRunner.RANKING_KEY, String.valueOf(user.getId()));
-        assertThat(score).as("ranking:live에 %s 점수가 없다", googleSub).isNotNull();
-        return score.longValue();
+        return rankingBoard.score(user.getId())
+                .orElseThrow(() -> new AssertionError("ranking:live에 " + googleSub + " 점수가 없다"));
     }
 
     private long valuationOf(String googleSub) {

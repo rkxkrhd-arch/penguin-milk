@@ -219,13 +219,15 @@ description: "Task list for 001-foundation implementation"
 
 ### Tests for User Story 5 (돈 경로 — 지갑·주문 삭제, 먼저 작성)
 
-- [ ] T069 [P] [US5] `BT/user/WithdrawCascadeIT.java` — seed `penguin3` 탈퇴 → `users`·`wallet`·`position`·`orders`·`ranking_snapshot` 0행(CASCADE), `ranking:live`에서 ZREM, `rival(rival_user_id=3)` 0행 → `penguin2` 라이벌 수 1 감소, `penguin3`의 Redis 세션 전부 삭제(다른 기기 포함), 이후 `GET /api/auth/me` 비로그인; 같은 `mock-sub-3`로 재가입 시 새 `users.id` + 시드 재지급 (FR-009, SC-006, clarify Q2)
-- [ ] T070 [P] [US5] `BT/auth/LogoutIT.java` — 세션 A·B 생성 후 A `POST /api/auth/logout` 204 → A 401, **B 200 유지** (FR-008, Edge Case)
+- [x] T069 [P] [US5] `BT/user/WithdrawCascadeIT.java` — seed `penguin3` 탈퇴 → `users`·`wallet`·`position`·`orders`·`ranking_snapshot` 0행(CASCADE), `ranking:live`에서 ZREM, `rival(rival_user_id=3)` 0행 → `penguin2` 라이벌 수 1 감소, `penguin3`의 Redis 세션 전부 삭제(다른 기기 포함), 이후 `GET /api/auth/me` 비로그인; 같은 `mock-sub-3`로 재가입 시 새 `users.id` + 시드 재지급 (FR-009, SC-006, clarify Q2)
+- [x] T070 [P] [US5] `BT/auth/LogoutIT.java` — 세션 A·B 생성 후 A `POST /api/auth/logout` 204 → A 401, **B 200 유지** (FR-008, Edge Case)
 
 ### Implementation for User Story 5
 
-- [ ] T071 [US5] `B/user/WithdrawalService.java` — `@Transactional withdraw(userId)`: `RivalRepository.deleteByRivalUserId` → `UserRepository.deleteById`(CASCADE가 지갑·포지션·주문·스냅샷·내가 등록한 라이벌 삭제) → 커밋 후 `ranking:live` ZREM + `FindByIndexNameSessionRepository.findByPrincipalName`으로 세션 전부 삭제 (R-02, FR-009)
-- [ ] T072 [US5] `B/auth/AuthController.java` — `POST /api/auth/logout`(현재 세션 무효화, 204) · `B/user/UserController.java`에 `DELETE /api/users/me`(204) 추가 (FR-008·009)
+- [x] T071 [US5] `B/user/WithdrawalService.java` — `@Transactional withdraw(userId)`: `RivalRepository.deleteByRivalUserId` → `UserRepository.deleteById`(CASCADE가 지갑·포지션·주문·스냅샷·내가 등록한 라이벌 삭제) → flush로 DB 삭제를 확정한 뒤 **커밋 전에** `FindByIndexNameSessionRepository.findByPrincipalName`으로 세션 전부 삭제 + `ranking:live` ZREM (R-02, FR-009).
+  커밋 후로 미루지 말 것 — 그때 Redis가 죽으면 계정은 사라졌는데 다른 기기는 로그인 상태로 남는다(SC-006 위반, 되돌릴 방법이 없다).
+  커밋 전이면 실패가 롤백으로 이어져 "세션이 끊긴 멀쩡한 계정"만 남는다(다시 로그인하면 된다). `WithdrawCascadeIT`가 이 순서를 지킨다
+- [x] T072 [US5] `B/auth/AuthController.java` — `POST /api/auth/logout`(현재 세션 무효화, 204) · `B/user/UserController.java`에 `DELETE /api/users/me`(204) 추가 (FR-008·009)
 - [ ] T073 [P] [US5] `F/components/shell/AccountMenu.tsx`(헤더 `⋮` — 로그아웃 · 탈퇴) + `F/components/shell/WithdrawDialog.tsx`("되돌릴 수 없습니다" 확인 단계 → `DELETE /api/users/me` → `/`로) (US5-1·3)
 - [ ] T074 [US5] `F/lib/auth.ts` — 로그아웃 후 `auth/me` 재조회로 헤더가 `로그인` 버튼으로 바뀌는 흐름, 탭 간 상태 동기(`storage` 이벤트)
 

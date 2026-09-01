@@ -24,11 +24,13 @@ class ConstitutionArchTest {
 
     @ArchTest
     static final ArchRule lowLevelDataAccessOnlyInAllowedPlaces = ArchRuleDefinition.noClasses()
-            .that().resideOutsideOfPackages("com.penguinmilk.backend.fx", "com.penguinmilk.backend.quote")
+            .that().resideOutsideOfPackages("com.penguinmilk.backend.fx", "com.penguinmilk.backend.quote",
+                    "com.penguinmilk.backend.ranking")
             .and().doNotHaveSimpleName("SeedRunner")
             .should().dependOnClassesThat().haveNameMatching(
                     ".*(jakarta\\.persistence\\.EntityManager|JdbcTemplate|RedisTemplate|StringRedisTemplate).*")
-            .because("헌법 VI — DB·Redis 저수준 접근은 리포지토리 계층과 fx·quote·SeedRunner에만 둔다");
+            .because("헌법 VI — DB·Redis 저수준 접근은 리포지토리 계층과 fx·quote·ranking·SeedRunner에만 둔다. "
+                    + "Redis 키마다 소유자가 하나다: fx:*는 fx, price:*는 quote, ranking:live는 ranking");
 
     @ArchTest
     static final ArchRule controllersDoNotInjectRepositories = ArchRuleDefinition.noClasses()

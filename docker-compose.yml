@@ -26,7 +26,8 @@ services:
   redis:
     image: redis:7.4.11
     profiles: ["core", "data", "full"]
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    # notify-keyspace-events: Spring Session indexed 저장소가 만료된 세션을 정리할 때 쓴다(001 FR-009).
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction", "--notify-keyspace-events", "Egx"]
     ports:
       - "${REDIS_PUBLISHED_PORT:-6379}:6379"
     volumes:

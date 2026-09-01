@@ -30,6 +30,10 @@ spring:
   session:
     redis:
       namespace: session
+      # 사용자 한 명의 세션을 전부 찾아 지우려면(탈퇴, FR-009) 주체 이름 인덱스가 필요하다.
+      # 기본 저장소는 그 인덱스를 만들지 않아 "다른 기기 세션까지 삭제"를 할 방법이 아예 없다.
+      # indexed는 만료 정리에 Redis 키스페이스 알림을 쓴다 — docker-compose의 redis 명령에 켜 두었다.
+      repository-type: indexed
     timeout: 7d
 
   security:

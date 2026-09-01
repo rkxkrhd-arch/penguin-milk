@@ -143,7 +143,8 @@ class OrderServiceIT extends PostgresRedisContainers {
                 .andExpect(jsonPath("$.saw.news").value(true))
                 .andExpect(jsonPath("$.saw.fin").value(false))
                 .andExpect(jsonPath("$.fx", nullValue()))
-                .andExpect(jsonPath("$.cutIn", nullValue()));
+                // penguin2의 계정 첫 주문 → 컷인 ①(우선순위 1위라 ②⑧이 겹쳐도 이게 이긴다, US6 T065)
+                .andExpect(jsonPath("$.cutIn.key").value(CutInRule.FIRST_BUY.imageKey()));
 
         // wallet·position·orders가 원자적으로 갱신됐다
         assertThat(walletRepository.findById(penguin2WalletId).orElseThrow().getCashKrw())
@@ -399,6 +400,47 @@ class OrderServiceIT extends PostgresRedisContainers {
                         .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":1}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INSUFFICIENT_QTY"));
+    }
+
+    // ── 컷인 (T065, US6) — FR-016·017 ──────────────────────────────
+
+    @Test
+    void take_profit_cut_in_fires_on_a_ten_percent_gain_sell() throws Exception {
+        // penguin1 삼성 평단 71,000 → 현재가 78,100(+10.0%) 로 올려 ④ 조건을 만든다
+        long epoch = OffsetDateTime.parse(FixedTradingClockConfig.KR_TRADING_11AM).toInstant().getEpochSecond();
+        redis.opsForValue().set("price:KR:005930", "78100.0000|70000.0000|" + epoch);
+
+        String coid = objectMapper.readTree(mvc.perform(post("/api/orders/preview")
+                        .with(penguin1()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":5}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString())
+                .get("clientOrderId").asText();
+
+        mvc.perform(post("/api/orders").with(penguin1()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":5,\"clientOrderId\":\""
+                                + coid + "\",\"saw\":{\"news\":false,\"chart\":false,\"volume\":false,\"fin\":false}}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.cutIn.key").value(CutInRule.TAKE_PROFIT.imageKey()));
+    }
+
+    @Test
+    void ordinary_sell_has_no_cut_in() throws Exception {
+        // 현재가 71,200 vs 평단 71,000 = +0.28% → ④ 미달, 매도라 ①② 해당 없음, 비중도 80% 미만
+        String coid = objectMapper.readTree(mvc.perform(post("/api/orders/preview")
+                        .with(penguin1()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":5}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString())
+                .get("clientOrderId").asText();
+
+        mvc.perform(post("/api/orders").with(penguin1()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":5,\"clientOrderId\":\""
+                                + coid + "\",\"saw\":{\"news\":false,\"chart\":false,\"volume\":false,\"fin\":false}}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.cutIn", nullValue()));
     }
 
     // ── 장 마감 (T047, US3) — FR-004, spec Edge Case ────────────────

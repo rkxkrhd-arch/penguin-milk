@@ -43,7 +43,18 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 
 ## 진행 상태 (2026-09-01, /speckit-implement)
 
-**Phase 1·2 · Phase 3 US1 · Phase 4 US2 · Phase 5 US3 · Phase 6 US4 매도경로 · Phase 7 US5 백엔드(T058–T061) — 완료. 남은 것: Phase 6 T054·T055·T050(★ A1)·T056(성적표) · Phase 8 US6 컷인 · Phase 9 Polish · 프론트 전부(001 셸은 `dev` 유입 완료).**
+**Phase 1·2 · Phase 3 US1 · Phase 4 US2 · Phase 5 US3 · Phase 6 US4 매도경로 · Phase 7 US5 · Phase 8 US6 백엔드(T063–T065) — 완료. 남은 것: Phase 6 T054·T055·T050(★ A1)·T056(성적표) · Phase 9 Polish · 프론트 전부(001 셸은 `dev` 유입 완료).**
+
+### 2026-09-01 7회차 — Phase 8 US6 컷인 백엔드 (T063–T065)
+
+- **구현**:
+  - `CutInRule.decide(Context)` — 순수 함수. `Context(sell, firstBuy, fiveDayChangePct, realizedGainPct, holdingWeightPct)` → 우선순위(①→⑧) 최상 1개 또는 `null`. 임계값 `-5` / `+10` / `80`은 이 클래스 상수(constants.md §4). `null` 필드 = 데이터 없음 → 불충족.
+  - `OrderService.decideCutIn(...)` — ① `orderRepository.countByUserId == 1`(체결 직후) ② `DailyPriceRepository.findRecent(companyId, 6)`의 처음↔끝 등락률 ④ 체결가 vs `Placed.avgPriceLocalBefore` ⑧ `평가액 / valuate().totalAssetKrw × 100`. 전체를 `try/catch(RuntimeException)`으로 감싸 **판정 실패가 체결을 건드리지 않게**(FR-018).
+  - `OrderPlacement.Placed` +`avgPriceLocalBefore` — `addBuy`가 평단을 바꾸기 전·전량 매도로 행이 지워지기 전에 붙잡는다.
+- **테스트**: `CutInRuleTest` 12건(4조건 × 경계·적용대상, 우선순위 3케이스, 결측·평범한 거래 `null`, `AT_PLACEMENT` 구성), `OrderServiceIT` +2(④ 익절 매도 시 `take_profit`, 평범한 매도는 `null`) 및 기존 `preview_then_confirm_executes_atomically`가 이제 ① `welcome`을 assert(penguin2의 계정 첫 주문).
+- ⚠️ **"같은 조건 하루 1회" 미구현** — 표시 이력 저장 위치가 미정(헌법 V로 전용 테이블 기각, 헌법 VI로 `backend.order`의 Redis 직접 접근 금지). **오너 결정 필요.** 그전까지 조건 충족 시 매번 발동 — 연출 과다일 뿐 체결·잔고 무영향.
+- ⑧은 ★ A1(T054 `weightPct`) 없이 `valuate().totalAssetKrw`로 직접 계산해 **A1 비차단**.
+- ✅ **`./gradlew check` 통과** (2026-09-01, 사용자 실행) — `BUILD SUCCESSFUL in 51s`. `CutInRuleTest` 12건 + `OrderServiceIT` 컷인 2건 + ① `welcome` assert 변경분 포함 전부 초록.
 
 ### 2026-09-01 6회차 — Phase 7 US5 백엔드 (T058–T061)
 
@@ -346,12 +357,13 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 
 ### Tests for User Story 6 (테스트 선행) ⚠️
 
-- [ ] T063 [P] [US6] `CutInRuleTest` — 조건 ①(첫 매수, `countByUserId == 0`)·②(직전 5거래일 −5%↓ 매수, `DailyPriceRepository.findRecent`)·④(+10%↑ 익절)·⑧(한 종목 80%↑) 판정, 동시 충족 시 우선순위 ①→⑧ 1개, 같은 조건 하루 1회, 판정 데이터 결측 시 `null` in `backend/src/test/java/com/penguinmilk/backend/order/CutInRuleTest.java` (FR-016·017, R-11)
+- [X] T063 [P] [US6] `CutInRuleTest` — 조건 ①(첫 매수)·②(직전 5거래일 −5%↓ 매수)·④(+10%↑ 익절)·⑧(한 종목 80%↑) 판정 + 임계값 경계(−5 / +10 / 80 포함, 바로 아래는 미발동), 매수·매도 적용 대상 구분, 동시 충족 시 우선순위 ①→⑧ 1개, 판정 데이터 결측 시 `null` in `backend/src/test/java/com/penguinmilk/backend/order/CutInRuleTest.java` (FR-016·017, R-11). ⚠️ **"같은 조건 하루 1회" 미구현** — 표시 이력 저장 위치 미정(아래 T064 참조)
 
 ### Implementation for User Story 6
 
-- [ ] T064 [P] [US6] `CutInRule` 판정 로직 — 체결 컨텍스트(첫 매수 여부·직전 5거래일 등락률·익절률·체결 후 보유 비중) → 이미지 키 또는 `null`, 우선순위 적용 in `backend/src/main/java/com/penguinmilk/backend/order/CutInRule.java` (R-11, T004 상수 맵 + `DailyPriceRepository`·`AssetValuationService` 사용)
-- [ ] T065 [US6] `OrderService.place()` — `OrderResult.cutIn` 채우기(①②④⑧ 판정 결과 `{key}` 또는 null), 판정 데이터 조회 실패 시 컷인 생략(체결 정상) in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (FR-016·018, depends on T032·T064)
+- [X] T064 [P] [US6] `CutInRule.decide(Context)` — **순수 함수**(조회는 호출부). `Context(sell, firstBuy, fiveDayChangePct, realizedGainPct, holdingWeightPct)` → 우선순위 최상 1개 또는 `null`. 임계값 상수 `-5` / `+10` / `80`(constants.md §4). `null` 필드 = 판정 데이터 없음 → 불충족 in `backend/src/main/java/com/penguinmilk/backend/order/CutInRule.java` (R-11, T004 상수 맵 위에)
+  - ⚠️ **"같은 조건 하루 1회" 미해결** — 컷인 전용 테이블·이벤트는 헌법 V로 기각됐고 `backend.order`는 Redis 직접 접근 금지(헌법 VI, `ConstitutionArchTest`). 표시 이력을 어디에 둘지(예: `quote`/`fx`처럼 허용 패키지의 얇은 컴포넌트, 또는 004 소관) **오너 결정 필요**. 결정 전까지 조건 충족 시 매번 발동한다 — 연출 과다일 뿐 체결·잔고에는 무영향
+- [X] T065 [US6] `OrderService.place()` — `OrderResult.cutIn` 채우기(①②④⑧ 판정 결과 `{key}` 또는 null), 판정 데이터 조회 실패 시 `RuntimeException`을 삼키고 컷인만 생략(체결 정상) in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (FR-016·018). `DailyPriceRepository`(② 일봉 6개)·`AssetValuationService.valuate().totalAssetKrw`(⑧ 비중, ★ A1의 `weightPct` 없이 직접 계산) 주입. `OrderPlacement.Placed`에 `avgPriceLocalBefore` 추가(④ 익절률 — 전량 매도로 행이 사라져도 남게). 재도착(200) 응답은 컷인 없음
 - [ ] T066 [P] [US6] 프론트 `CutInLayer` — `fixed z-45 pointer-events-none`, 좌측 중앙, `w-[280px]`, `animate-cut-in` 1.2초 1회, 클릭 즉시 제거, `TradeResultDialog`에만 마운트 in `frontend/src/features/trade/CutInLayer.tsx` (FR-016, `spec/screens.md S7 ②`). ⚠️ 001 셸 후
 - [ ] T067 [P] [US6] 프론트 `CutInLayer` — `OrderResult.cutIn.key` → 에셋 해석, **파일 부재 시 조용히 무시**(오류 없음), `cutIn == null` 시 미표시 in `frontend/src/features/trade/CutInLayer.tsx` (FR-018)
 

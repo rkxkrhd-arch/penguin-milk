@@ -8,6 +8,8 @@ cd "$SCRIPT_DIR/.."
 RUNTIME_CONF="/etc/nginx/runtime/backend-upstream.conf"
 BACKUP_CONF="/etc/nginx/runtime/backend-upstream.conf.rollback"
 HEALTH_PATH="/health"
+HTTP_BASE_URL="${PM_HTTP_BASE_URL:-http://localhost}"
+HTTP_BASE_URL="${HTTP_BASE_URL%/}"
 MAX_RETRIES=20
 RETRY_INTERVAL=3
 
@@ -108,7 +110,7 @@ if ! docker compose exec -T nginx nginx -s reload; then
 fi
 
 echo "[5/5] 전환 후 외부 health 확인"
-if ! curl -fsS "http://localhost${HEALTH_PATH}" >/dev/null; then
+if ! curl -fsS "${HTTP_BASE_URL}${HEALTH_PATH}" >/dev/null; then
   echo "전환 후 health 실패" >&2
   restore_upstream
   exit 1

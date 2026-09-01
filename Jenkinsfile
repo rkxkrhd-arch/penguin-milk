@@ -184,6 +184,11 @@ pipeline {
                     expression { env.APP_CHANGED == 'true' }
                 }
             }
+            environment {
+                // Jenkins는 컨테이너 안에서 실행되므로 localhost는 pm 호스트가 아니다.
+                // Jenkins Compose의 host-gateway 별칭을 통해 pm 공개 Nginx를 검증한다.
+                PM_HTTP_BASE_URL = 'http://host.docker.internal'
+            }
             steps {
                 sh 'bash deploy/deploy-pm.sh'
             }

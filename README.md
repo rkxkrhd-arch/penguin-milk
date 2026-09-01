@@ -32,6 +32,10 @@ docker compose --profile core up
 
 ### 프론트 개발 시작
 
+> 📘 **화면을 만들기 전에 [`frontend/AGENTS.md`](frontend/AGENTS.md)를 읽는다.**
+> 색 토큰·상태 처리(toast 금지)·쿼리 키·접근성·테스트 규칙이 거기 있고,
+> 규칙마다 **어겼을 때 무슨 일이 나는지**가 붙어 있다.
+
 ```bash
 cd frontend
 pnpm install          # 패키지 매니저는 pnpm (package-lock.json 쓰지 말 것)

@@ -214,7 +214,8 @@ export interface paths {
         get: {
             parameters: {
                 query: {
-                    nickname: components["schemas"]["Nickname"];
+                    /** @description 형식 검사를 여기서 하지 않는 것이 의도다 — 입력 중 매 글자가 400이 되면 "실시간 안내"라는 이 API의 목적이 사라진다(FR-004 "입력 중 실시간으로 형식과 중복을 검사"). 형식 위반은 200 + `available: false` · `reason: FORMAT`으로 돌려준다. 400은 파라미터 자체가 빠졌을 때다. */
+                    nickname: string;
                 };
                 header?: never;
                 path?: never;
@@ -230,12 +231,15 @@ export interface paths {
                     content: {
                         "application/json": {
                             available: boolean;
-                            /** @description false일 때 안내 문구 — `사용 중` 또는 형식 오류 */
-                            reason?: string;
+                            /**
+                             * @description false일 때만. FORMAT=형식 위반 · TAKEN=이미 사용 중(대소문자 무시)
+                             * @enum {string}
+                             */
+                            reason?: "FORMAT" | "TAKEN";
                         };
                     };
                 };
-                422: components["responses"]["ValidationError"];
+                400: components["responses"]["ValidationError"];
             };
         };
         put?: never;
@@ -283,6 +287,7 @@ export interface paths {
                         "application/json": components["schemas"]["AuthStatus"];
                     };
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 /** @description `NICKNAME_TAKEN`(제출 순간 타인이 먼저 확정) 또는 이미 확정된 계정 */
                 409: {
@@ -293,7 +298,6 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                422: components["responses"]["ValidationError"];
             };
         };
         delete?: never;
@@ -1483,7 +1487,8 @@ export interface components {
             priceEffectKrw: components["schemas"]["Money"];
             fxEffectKrw: components["schemas"]["Money"];
             cashRatioPct: number;
-            fx: components["schemas"]["FxRate"];
+            /** @description 미국 종목을 보유해 실제로 환율을 쓴 경우만 채워진다. 국내 종목만 보유하면 null — 국내 평가는 환율과 무관하다(001 FR-019 "국내는 정상", tasks T050) */
+            fx: components["schemas"]["FxRate"] | null;
             /**
              * Format: date-time
              * @description 이 숫자를 계산한 시각. 랭킹 갱신 시각과 대조용

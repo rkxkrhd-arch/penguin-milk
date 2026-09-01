@@ -95,7 +95,7 @@ export async function apiFetch<T>(path: string, init: ApiRequestInit = {}): Prom
       },
       body: hasBody ? JSON.stringify(init.body) : undefined,
     });
-  } catch (cause) {
+  } catch {
     // 네트워크 자체가 끊긴 경우 — 서버 Error 스키마가 없으므로 재시도 가능으로 본다.
     throw new ApiError(0, {
       code: "NETWORK",
@@ -117,7 +117,10 @@ export async function apiFetch<T>(path: string, init: ApiRequestInit = {}): Prom
   }
 
   if (error.code === "NICKNAME_REQUIRED" && typeof window !== "undefined") {
+    // useRouter를 못 쓰는 모듈이고, 여기서는 하드 내비게이션이 오히려 맞다 —
+    // 닉네임이 없다는 것은 세션 전제가 바뀐 상황이라 클라이언트 상태를 통째로 새로 만든다.
     const returnTo = `${window.location.pathname}${window.location.search}`;
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign(`/onboarding/nickname?returnTo=${encodeURIComponent(returnTo)}`);
   }
 

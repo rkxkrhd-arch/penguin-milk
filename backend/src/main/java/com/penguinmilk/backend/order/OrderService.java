@@ -7,6 +7,8 @@ import com.penguinmilk.backend.common.error.CustomError;
 import com.penguinmilk.backend.common.error.ErrorCode;
 import com.penguinmilk.backend.company.Company;
 import com.penguinmilk.backend.company.CompanyRepository;
+import com.penguinmilk.backend.company.DailyPrice;
+import com.penguinmilk.backend.company.DailyPriceRepository;
 import com.penguinmilk.backend.fx.FxGate;
 import com.penguinmilk.backend.fx.FxQuote;
 import com.penguinmilk.backend.order.dto.CapitalGainsView;
@@ -18,6 +20,7 @@ import com.penguinmilk.backend.order.dto.OrderResultResponse;
 import com.penguinmilk.backend.order.dto.PreviewRequest;
 import com.penguinmilk.backend.order.dto.Saw;
 import com.penguinmilk.backend.quote.QuoteService;
+import com.penguinmilk.backend.wallet.AssetValuationService;
 import com.penguinmilk.backend.wallet.Order;
 import com.penguinmilk.backend.wallet.OrderRepository;
 import com.penguinmilk.backend.wallet.Position;
@@ -25,9 +28,13 @@ import com.penguinmilk.backend.wallet.PositionRepository;
 import com.penguinmilk.backend.wallet.Wallet;
 import com.penguinmilk.backend.wallet.WalletRepository;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 /**
@@ -48,6 +55,9 @@ import org.springframework.stereotype.Service;
 @Service
 public class OrderService {
 
+    private static final Logger log = LoggerFactory.getLogger(OrderService.class);
+    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+
     private final CompanyRepository companyRepository;
     private final QuoteService quoteService;
     private final FxGate fxGate;
@@ -55,13 +65,16 @@ public class OrderService {
     private final WalletRepository walletRepository;
     private final PositionRepository positionRepository;
     private final OrderRepository orderRepository;
+    private final DailyPriceRepository dailyPriceRepository;
+    private final AssetValuationService assetValuationService;
     private final Idempotency idempotency;
     private final OrderPlacement orderPlacement;
     private final OrderPlacedProducer orderPlacedProducer;
 
     public OrderService(CompanyRepository companyRepository, QuoteService quoteService, FxGate fxGate,
             MarketHours marketHours, WalletRepository walletRepository, PositionRepository positionRepository,
-            OrderRepository orderRepository, Idempotency idempotency, OrderPlacement orderPlacement,
+            OrderRepository orderRepository, DailyPriceRepository dailyPriceRepository,
+            AssetValuationService assetValuationService, Idempotency idempotency, OrderPlacement orderPlacement,
             OrderPlacedProducer orderPlacedProducer) {
         this.companyRepository = companyRepository;
         this.quoteService = quoteService;
@@ -70,6 +83,8 @@ public class OrderService {
         this.walletRepository = walletRepository;
         this.positionRepository = positionRepository;
         this.orderRepository = orderRepository;
+        this.dailyPriceRepository = dailyPriceRepository;
+        this.assetValuationService = assetValuationService;
         this.idempotency = idempotency;
         this.orderPlacement = orderPlacement;
         this.orderPlacedProducer = orderPlacedProducer;
@@ -161,12 +176,77 @@ public class OrderService {
                 o.getPriceLocal(), o.getFxRate(), o.getAmountKrw(), o.getFeeKrw(), o.getTaxKrw(),
                 o.getExecutedAt()));
 
-        return new PlacedResult(built(placed), true);
+        return new PlacedResult(built(placed, decideCutIn(placed, principal.userId())), true);
+    }
+
+    // ── 컷인 판정 (T065, US6) ──────────────────────────────────────
+
+    /**
+     * 체결 직후 컷인 판정(①②④⑧, FR-016·017). 판정 데이터 조회가 실패해도 <b>체결은 이미 끝났다</b> —
+     * 예외를 삼키고 컷인만 생략한다(FR-018, spec Edge Case).
+     *
+     * <p>"같은 조건 하루 1회"(R-11)는 표시 이력 저장 위치가 미정이라 아직 걸지 않는다.
+     */
+    private CutInRule decideCutIn(OrderPlacement.Placed p, long userId) {
+        Order o = p.order();
+        try {
+            boolean sell = "sell".equals(o.getSide());
+            // ① 이번 체결이 계정의 첫 주문이면 첫 매수다(매도가 첫 주문일 수 없다). 체결 직후라 1.
+            boolean firstBuy = !sell && orderRepository.countByUserId(userId) == 1L;
+
+            BigDecimal realizedGainPct = null;
+            BigDecimal avgBefore = p.avgPriceLocalBefore();
+            if (sell && avgBefore != null && avgBefore.signum() > 0) {
+                realizedGainPct = o.getPriceLocal().subtract(avgBefore)
+                        .divide(avgBefore, 6, RoundingMode.HALF_UP)
+                        .multiply(HUNDRED);
+            }
+
+            return CutInRule.decide(new CutInRule.Context(
+                    sell, firstBuy, fiveDayChangePct(o.getCompanyId()), realizedGainPct, holdingWeightPct(p)));
+        } catch (RuntimeException e) {
+            log.warn("컷인 판정 생략 — orderId={} ({})", o.getId(), e.toString());
+            return null;
+        }
+    }
+
+    /** ② 직전 5거래일 등락률(%) — 일봉 6개(최신 포함)의 처음↔끝. 6개 미만이면 판정 불가. */
+    private BigDecimal fiveDayChangePct(long companyId) {
+        List<DailyPrice> recent = dailyPriceRepository.findRecent(companyId, PageRequest.of(0, 6));
+        if (recent.size() < 6) {
+            return null;
+        }
+        BigDecimal base = recent.get(5).getCloseLocal();
+        if (base == null || base.signum() <= 0) {
+            return null;
+        }
+        return recent.get(0).getCloseLocal().subtract(base)
+                .divide(base, 6, RoundingMode.HALF_UP)
+                .multiply(HUNDRED);
+    }
+
+    /**
+     * ⑧ 체결 후 그 종목 비중(%) = 평가액 / 총 평가자산. 총 평가자산은 랭킹·헤더와 같은 함수를 쓴다(NF-01).
+     * 손익 분해({@code weightPct})는 ★ A1(T054) 대기라 여기서 직접 계산한다.
+     */
+    private BigDecimal holdingWeightPct(OrderPlacement.Placed p) {
+        if (p.qtyAfter() <= 0) {
+            return null; // 전량 매도 — 비중 없음
+        }
+        long totalAssetKrw = assetValuationService.valuate(p.order().getWalletId()).totalAssetKrw();
+        if (totalAssetKrw <= 0) {
+            return null;
+        }
+        return p.order().getPriceLocal()
+                .multiply(BigDecimal.valueOf(p.qtyAfter()))
+                .multiply(p.order().getFxRate())
+                .divide(BigDecimal.valueOf(totalAssetKrw), 6, RoundingMode.HALF_UP)
+                .multiply(HUNDRED);
     }
 
     // ── 응답 조립 ──────────────────────────────────────────────────
 
-    private OrderResultResponse built(OrderPlacement.Placed p) {
+    private OrderResultResponse built(OrderPlacement.Placed p, CutInRule cutIn) {
         Order o = p.order();
         boolean us = "USD".equals(p.company().getCurrency());
         return new OrderResultResponse(
@@ -187,7 +267,7 @@ public class OrderService {
                 p.qtyBefore(),
                 p.qtyAfter(),
                 Saw.of(o),
-                null); // cutIn — US6 (T064·T065)
+                cutIn == null ? null : new OrderResultResponse.CutIn(cutIn.imageKey()));
     }
 
     /**

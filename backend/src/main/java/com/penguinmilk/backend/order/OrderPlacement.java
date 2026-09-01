@@ -54,9 +54,14 @@ public class OrderPlacement {
         this.marketHours = marketHours;
     }
 
-    /** 체결 1건의 결과 — 응답 조립에 필요한 값 모두. {@code fx}는 국내면 {@code null}. */
+    /**
+     * 체결 1건의 결과 — 응답 조립에 필요한 값 모두. {@code fx}는 국내면 {@code null}.
+     *
+     * @param avgPriceLocalBefore 체결 <b>직전</b> 포지션 평단(신규 매수면 {@code null}).
+     *                            컷인 ④ 익절률 판정에 쓴다(T065) — 전량 매도로 행이 사라져도 값이 남게.
+     */
     public record Placed(Order order, Company company, int qtyBefore, int qtyAfter, long cashAfterKrw,
-            FxQuote fx, TradingCost.Result cost) {
+            FxQuote fx, TradingCost.Result cost, BigDecimal avgPriceLocalBefore) {
     }
 
     @Transactional
@@ -86,6 +91,8 @@ public class OrderPlacement {
         Position position = positionRepository.findByWalletIdAndCompanyId(wallet.getId(), company.getId())
                 .orElse(null);
         int qtyBefore = position == null ? 0 : position.getQty();
+        // addBuy가 평단을 바꾸기 전에, 전량 매도로 행이 사라지기 전에 붙잡아 둔다(컷인 ④).
+        BigDecimal avgPriceLocalBefore = position == null ? null : position.getAvgPriceLocal();
         int qtyAfter;
 
         if (sell) {
@@ -120,6 +127,7 @@ public class OrderPlacement {
                 quote.price(), fxRate, cost.amountKrw(), cost.feeKrw(), cost.taxKrw(),
                 saw.news(), saw.chart(), saw.volume(), saw.fin(), req.clientOrderId()));
 
-        return new Placed(order, company, qtyBefore, qtyAfter, wallet.getCashKrw(), fx, cost);
+        return new Placed(order, company, qtyBefore, qtyAfter, wallet.getCashKrw(), fx, cost,
+                avgPriceLocalBefore);
     }
 }

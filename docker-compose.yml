@@ -99,12 +99,19 @@ services:
     mem_limit: 1g
 
   frontend:
-    # TODO(프론트 담당, T002·T005): Next.js 전환 시 이 서비스를 `npm run build && npm run start`(3000)로 바꾸고
-    # nginx의 `proxy_pass http://frontend:80`도 3000으로 함께 수정할 것. 지금은 Vite 스캐폴드 그대로.
+    # Next.js 15 standalone — 컨테이너 안에서 `node server.js`가 3000을 서빙한다(T002·T005).
+    # 로컬 개발은 `npm run dev`, 로컬 프로덕션 확인은 `npm run build && npm run start`.
     build: ./frontend
     profiles: ["core", "data", "full"]
+    environment:
+      NODE_ENV: production
     ports:
-      - "3000:80"
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:3000/ || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     mem_limit: 512m
 
   nginx:

@@ -1,0 +1,60 @@
+/* 폰트 스택은 screens.md §2-7. 한글은 반드시 Noto Sans KR — 빼면 UI의 90%가 시스템 폰트로 폴백된다. */
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+KR:wght@400;500;700;900&display=swap');
+@import "tailwindcss";
+
+/*
+ * 디자인 토큰 — spec/screens.md §2 (2026-08-28 블루·라이트 전환).
+ * 값의 진실은 그 문서다. 여기서 임의로 바꾸지 말고 문서를 먼저 고칠 것.
+ * 대비는 §2-9 검증표 기준으로 전부 WCAG AA(4.5:1) 이상 — 3급 정보(ink-faint)가 4.93:1.
+ */
+@theme {
+  /* §2-1 기반 팔레트 */
+  --color-void: #f2f6fd;
+  --color-void-2: #eef4fd;
+  --color-globe: #bcd6f7;
+  --color-ink: #0d2b57;
+  --color-ink-dim: #3d5a86;
+  --color-ink-faint: #55709c;
+  --color-line-faint: #94a9c9;
+  --color-glass: rgb(255 255 255 / 0.8);
+  --color-glass-border: rgb(31 74 143 / 0.16);
+
+  /* §2-2 의미색 — 호재/악재/중립에만 */
+  --color-neon-blue: #1462cf;
+  --color-neon-pink: #cc2a5d;
+  --color-neon-emerald: #0a7f57;
+
+  /* §2-3 국가 식별색 — 의미색과 별도 축, 섞지 않는다 */
+  --color-country-kr: #475569;
+  --color-country-us: #c2410c;
+  --color-country-cn: #a21caf;
+  --color-country-jp: #9a6300;
+  --color-country-de: #6d28d9;
+
+  /* §2-7 타이포 */
+  --font-display: "Sora", "Noto Sans KR", sans-serif;
+  --font-body: "Inter", "Noto Sans KR", sans-serif;
+  --font-mono: "JetBrains Mono", "Noto Sans KR", monospace;
+}
+
+html,
+body {
+  background: var(--color-void);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+}
+
+/*
+ * §2-8 표면·깊이 — 라이트에서는 발광이 아니라 깊이로 층을 만든다.
+ * 단일 강한 그림자 대신 4단 램프.
+ */
+@utility glass {
+  background: var(--color-glass);
+  backdrop-filter: blur(22px) saturate(120%);
+  border: 1px solid var(--color-glass-border);
+  box-shadow:
+    0 2px 5px rgb(23 49 107 / 0.05),
+    0 6px 12px rgb(23 49 107 / 0.05),
+    0 14px 26px rgb(23 49 107 / 0.05),
+    0 28px 48px rgb(23 49 107 / 0.04);
+}

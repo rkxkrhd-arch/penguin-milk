@@ -1,5 +1,6 @@
 package com.penguinmilk.backend.user;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.penguinmilk.backend.common.config.Constants;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
@@ -25,7 +26,12 @@ public class NicknameService {
         this.userRepository = userRepository;
     }
 
-    /** openapi {@code /api/users/nickname-available} 200 응답. */
+    /**
+     * openapi {@code /api/users/nickname-available} 200 응답.
+     * 쓸 수 있는 닉네임이면 {@code reason}을 아예 빼고 보낸다 — 계약이 그 값을 enum(FORMAT·TAKEN)으로
+     * 못박아 두어 null은 계약 밖이고, "false일 때만" 있는 필드라는 설명과도 맞다.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Availability(boolean available, String reason) {
 
         static Availability ok() {

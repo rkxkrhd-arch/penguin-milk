@@ -2,6 +2,7 @@ package com.penguinmilk.backend.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
@@ -18,6 +19,7 @@ import com.penguinmilk.backend.wallet.WalletRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,7 +46,7 @@ class SeedGrantIT extends PostgresRedisContainers {
     @Autowired
     private MockMvc mvc;
 
-    @Autowired
+    @SpyBean
     private UserRepository userRepository;
 
     @SpyBean
@@ -166,4 +168,43 @@ class SeedGrantIT extends PostgresRedisContainers {
                 .andExpect(jsonPath("$.available").value(false))
                 .andExpect(jsonPath("$.reason").value(NicknameService.REASON_FORMAT));
     }
+
+    /**
+     * 같은 계정이 동시에 두 번 확정을 시도한 경우 — 409여야 한다.
+     *
+     * <p>서비스는 먼저 {@code findByGoogleSub}로 걸러 내지만, 두 요청이 그 조회를 나란히 통과할 수
+     * 있다(TOCTOU). 그때 DB의 {@code users_google_sub_key}가 하나를 막는데, 전역 핸들러가 그 제약을
+     * 모르면 500 INTERNAL이 나가 계약("이미 확정된 계정도 409")과 어긋난다.
+     * 실제 스레드 경합은 창이 좁아 불안정하므로, 사전 조회가 비어 있는 순간을 스텁으로 재현한다.
+     */
+    @Test
+    void confirmThatSlipsPastThePreCheck_stillConflicts() throws Exception {
+        doReturn(Optional.empty()).when(userRepository).findByGoogleSub("mock-sub-1");
+        long usersBefore = userRepository.count();
+
+        mvc.perform(post("/api/users/me/nickname")
+                        .with(oidcLogin().oidcUser(pending("mock-sub-1")))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"펭귄동시\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("NICKNAME_TAKEN"));
+
+        assertThat(userRepository.count()).as("계정이 새로 생기면 안 된다").isEqualTo(usersBefore);
+    }
+
+    /**
+     * 확정 직후 세션 principal이 ROLE_USER로 바뀌는지는 {@code SessionPrincipalRefresherTest}가 본다.
+     *
+     * <p>여기서 통합 검증을 하지 않는 이유: MockMvc에서는 관찰이 불가능하다.
+     * {@code oidcLogin()}은 앱의 SecurityContextRepository를 요청 속성 저장 구현으로 바꿔치고
+     * 요청이 끝나면 세션을 원래 컨텍스트로 되돌린다. 그 바꿔치기는 애플리케이션 컨텍스트의 필터
+     * 인스턴스에 남아, 세션에 컨텍스트를 직접 심는 방식(oidcLogin 미사용)도 401이 된다.
+     * 실제 서블릿 컨테이너로 올리면 이번엔 구글 로그인을 통과할 방법이 없다 — 로그인 자체가
+     * 외부 공급자에 위임돼 있기 때문이다(헌법 VII).
+     *
+     * <p>저장 동작 자체는 확인했다: 확정 요청 안에서 세션을 다시 읽으면
+     * {@code SPRING_SECURITY_CONTEXT}에 ROLE_USER 컨텍스트가 들어 있다.
+     * 브라우저 흐름 전체는 quickstart §1 US1 수동 시나리오(실제 구글 자격 증명 필요)가 덮는다.
+     */
 }

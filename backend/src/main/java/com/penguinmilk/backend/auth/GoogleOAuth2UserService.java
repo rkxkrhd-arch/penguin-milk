@@ -16,8 +16,9 @@ import org.springframework.stereotype.Service;
 @Service
 public class GoogleOAuth2UserService extends OidcUserService {
 
-    public static final String ROLE_USER = PenguinPrincipal.ROLE_USER;
-    public static final String ROLE_PENDING = PenguinPrincipal.ROLE_PENDING;
+    // 권한 문자열의 진실은 PenguinPrincipal.ROLE_* 하나다 — 여기서 다시 노출하면 한쪽만 바뀌었을 때
+    // 인증 경계가 조용히 깨진다(codex 리뷰). SecurityConfig도 PenguinPrincipal을 직접 본다.
+
 
     private final UserRepository userRepository;
 

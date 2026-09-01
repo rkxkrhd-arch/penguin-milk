@@ -1,6 +1,7 @@
 package com.penguinmilk.backend.common.config;
 
 import com.penguinmilk.backend.auth.GoogleOAuth2UserService;
+import com.penguinmilk.backend.auth.PenguinPrincipal;
 import com.penguinmilk.backend.auth.OAuth2SuccessHandler;
 import com.penguinmilk.backend.common.error.CustomError;
 import com.penguinmilk.backend.common.error.ErrorCode;
@@ -62,8 +63,8 @@ public class SecurityConfig {
 
     /** 닉네임 미확정도 통과하는 경로 — 확정 자체와 인증 상태·로그아웃(US5). */
     private static final String[] PENDING_ALLOWED = {
-            GoogleOAuth2UserService.ROLE_PENDING,
-            GoogleOAuth2UserService.ROLE_USER,
+            PenguinPrincipal.ROLE_PENDING,
+            PenguinPrincipal.ROLE_USER,
     };
 
     @Bean
@@ -85,7 +86,7 @@ public class SecurityConfig {
                         // 닉네임 확정은 미확정 세션이 부르는 유일한 상태 변경 경로다(T042·FR-003)
                         .requestMatchers(HttpMethod.POST, "/api/users/me/nickname").hasAnyAuthority(PENDING_ALLOWED)
                         .requestMatchers("/api/auth/**").hasAnyAuthority(PENDING_ALLOWED)
-                        .anyRequest().hasAuthority(GoogleOAuth2UserService.ROLE_USER))
+                        .anyRequest().hasAuthority(PenguinPrincipal.ROLE_USER))
                 .oauth2Login(oauth2 -> oauth2
                         .userInfoEndpoint(userInfo -> userInfo.oidcUserService(oidcUserService))
                         .successHandler(oauth2SuccessHandler))

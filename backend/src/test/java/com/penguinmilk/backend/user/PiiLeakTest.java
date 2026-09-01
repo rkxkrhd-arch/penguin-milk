@@ -1,8 +1,10 @@
 package com.penguinmilk.backend.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 
@@ -21,6 +23,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
@@ -49,6 +53,9 @@ class PiiLeakTest extends PostgresRedisContainers {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
     private ListAppender<ILoggingEvent> logs;
     private Logger rootLogger;
 
@@ -62,6 +69,12 @@ class PiiLeakTest extends PostgresRedisContainers {
     }
 
     @AfterEach
+    void removeAccountCreatedHere() {
+        userRepository.findByGoogleSub("mock-sub-pii")
+                .ifPresent(user -> userRepository.deleteById(user.getId()));   // wallet은 CASCADE
+    }
+
+    @AfterEach
     void releaseLogs() {
         rootLogger.detachAppender(logs);
         logs.stop();
@@ -69,8 +82,12 @@ class PiiLeakTest extends PostgresRedisContainers {
 
     /** 공급자가 PII를 잔뜩 내려준 상황을 재현한 principal. */
     private PenguinPrincipal principalWithProviderPii(Long userId, String nickname) {
+        return principalWithProviderPii(userId, nickname, "mock-sub-2");
+    }
+
+    private PenguinPrincipal principalWithProviderPii(Long userId, String nickname, String googleSub) {
         OidcIdToken token = new OidcIdToken("provider-token", Instant.now(), Instant.now().plusSeconds(3600),
-                Map.of("sub", "mock-sub-2",
+                Map.of("sub", googleSub,
                         "email", LEAK_EMAIL,
                         "name", LEAK_NAME,
                         "picture", LEAK_PICTURE));
@@ -123,6 +140,36 @@ class PiiLeakTest extends PostgresRedisContainers {
 
         assertNoPii(body);
     }
+    /**
+     * 가입 요청 자체도 검사한다 — 공급자 PII를 잔뜩 든 principal로 실제 닉네임을 확정하고,
+     * 응답 · 로그 · 저장된 행 어디에도 그 값이 남지 않는지 본다. 신규 구현의 핵심 경로다.
+     */
+    @Test
+    void nicknameConfirmationLeaksNoPiiToResponseLogOrRow() throws Exception {
+        String body = mvc.perform(post("/api/users/me/nickname")
+                        .with(oidcLogin().oidcUser(principalWithProviderPii(null, null, "mock-sub-pii")))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"펭귄피아이\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+
+        assertNoPii(body);
+        assertThat(body).contains("\"nicknameConfirmed\":true");
+
+        Map<String, Object> row = jdbc.queryForMap(
+                "select * from users where google_sub = ?", "mock-sub-pii");
+        assertThat(row.values().stream().map(String::valueOf))
+                .as("users 행에 공급자 PII가 저장되면 안 된다")
+                .noneMatch(value -> value.contains(LEAK_EMAIL) || value.contains(LEAK_NAME)
+                        || value.contains(LEAK_PICTURE));
+        assertThat(row.keySet()).containsExactlyInAnyOrder("id", "google_sub", "nickname", "created_at");
+
+        List<String> lines = logs.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+        assertThat(lines).noneMatch(line -> line.contains(LEAK_EMAIL) || line.contains(LEAK_NAME)
+                || line.contains(LEAK_PICTURE) || line.contains("펭귄피아이"));
+    }
+
 
     /** 요청 로그는 requestId·userId까지만 남긴다 — 닉네임·이메일은 한 줄도 없어야 한다. */
     @Test

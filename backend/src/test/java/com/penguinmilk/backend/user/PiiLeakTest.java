@@ -1,7 +1,7 @@
 package com.penguinmilk.backend.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -12,6 +12,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.penguinmilk.backend.auth.PenguinPrincipal;
+import com.penguinmilk.backend.support.CsrfCookie;
 import com.penguinmilk.backend.support.PostgresRedisContainers;
 import java.time.Instant;
 import java.util.List;
@@ -148,7 +149,7 @@ class PiiLeakTest extends PostgresRedisContainers {
     void nicknameConfirmationLeaksNoPiiToResponseLogOrRow() throws Exception {
         String body = mvc.perform(post("/api/users/me/nickname")
                         .with(oidcLogin().oidcUser(principalWithProviderPii(null, null, "mock-sub-pii")))
-                        .with(csrf())
+                        .with(CsrfCookie.of(CsrfCookie.obtain(mvc)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"nickname\":\"펭귄피아이\"}"))
                 .andExpect(status().isCreated())

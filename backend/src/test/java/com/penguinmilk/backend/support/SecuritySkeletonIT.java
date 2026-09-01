@@ -1,6 +1,6 @@
 package com.penguinmilk.backend.support;
 
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.penguinmilk.backend.auth.PenguinPrincipal;
+import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -80,14 +81,22 @@ class SecuritySkeletonIT extends PostgresRedisContainers {
     }
 
     /**
-     * CSRF 토큰을 실으면 경계를 통과한다 — 이미 쓰이는 닉네임이라 409로 끝나므로 계정이 새로 생기지 않는다.
-     * CSRF 거부(400 VALIDATION)와 확실히 구분된다.
+     * 프론트와 같은 방식으로 CSRF를 통과한다 — GET으로 받은 XSRF-TOKEN 쿠키 값을
+     * X-XSRF-TOKEN 헤더로 되돌려준다(R-13). spring-security-test의 csrf() 헬퍼는 실제 브라우저와
+     * 토큰을 싣는 방식이 달라 여기서는 쓰지 않는다 — 그 차이가 운영에서만 터지는 버그를 가린 적이 있다.
+     * 이미 쓰이는 닉네임이라 409로 끝나므로 계정이 새로 생기지 않는다.
      */
     @Test
     void stateChangingRequestWithCsrf_passesCsrfBoundary() throws Exception {
+        var pending = oidcLogin().oidcUser(principal(null, null));
+        Cookie xsrf = mvc.perform(get("/api/auth/me").with(pending))
+                .andReturn().getResponse().getCookie("XSRF-TOKEN");
+        assertThat(xsrf).as("CSRF 쿠키가 내려와야 프론트가 상태 변경 요청을 보낼 수 있다").isNotNull();
+
         mvc.perform(post("/api/users/me/nickname")
-                        .with(oidcLogin().oidcUser(principal(null, null)))
-                        .with(csrf())
+                        .with(pending)
+                        .cookie(xsrf)
+                        .header("X-XSRF-TOKEN", xsrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"nickname\":\"penguin1\"}"))
                 .andExpect(status().isConflict())

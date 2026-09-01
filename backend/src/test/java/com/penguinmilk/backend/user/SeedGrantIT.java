@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.penguinmilk.backend.auth.PenguinPrincipal;
 import com.penguinmilk.backend.common.config.Constants;
+import com.penguinmilk.backend.support.CsrfCookie;
 import com.penguinmilk.backend.support.PostgresRedisContainers;
 import com.penguinmilk.backend.wallet.Wallet;
 import com.penguinmilk.backend.wallet.WalletRepository;
@@ -73,7 +74,7 @@ class SeedGrantIT extends PostgresRedisContainers {
     void confirmNickname_createsUserAndSeededLiveWallet() throws Exception {
         mvc.perform(post("/api/users/me/nickname")
                         .with(oidcLogin().oidcUser(pending("mock-sub-seed-grant")))
-                        .with(csrf())
+                        .with(CsrfCookie.of(CsrfCookie.obtain(mvc)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"nickname\":\"펭귄new1\"}"))
                 .andExpect(status().isCreated())
@@ -97,7 +98,7 @@ class SeedGrantIT extends PostgresRedisContainers {
 
         mvc.perform(post("/api/users/me/nickname")
                         .with(oidcLogin().oidcUser(pending("mock-sub-1")))
-                        .with(csrf())
+                        .with(CsrfCookie.of(CsrfCookie.obtain(mvc)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"nickname\":\"펭귄재확정\"}"))
                 .andExpect(status().isConflict())
@@ -112,7 +113,7 @@ class SeedGrantIT extends PostgresRedisContainers {
     void nicknameDifferingOnlyByCase_conflicts() throws Exception {
         mvc.perform(post("/api/users/me/nickname")
                         .with(oidcLogin().oidcUser(pending("mock-sub-case")))
-                        .with(csrf())
+                        .with(CsrfCookie.of(CsrfCookie.obtain(mvc)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"nickname\":\"PENGUIN2\"}"))
                 .andExpect(status().isConflict())
@@ -125,7 +126,7 @@ class SeedGrantIT extends PostgresRedisContainers {
     void malformedNickname_isValidationError() throws Exception {
         mvc.perform(post("/api/users/me/nickname")
                         .with(oidcLogin().oidcUser(pending("mock-sub-format")))
-                        .with(csrf())
+                        .with(CsrfCookie.of(CsrfCookie.obtain(mvc)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"nickname\":\"a\"}"))
                 .andExpect(status().isBadRequest())
@@ -142,7 +143,7 @@ class SeedGrantIT extends PostgresRedisContainers {
 
         mvc.perform(post("/api/users/me/nickname")
                         .with(oidcLogin().oidcUser(pending("mock-sub-rollback")))
-                        .with(csrf())
+                        .with(CsrfCookie.of(CsrfCookie.obtain(mvc)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"nickname\":\"롤백테스트\"}"))
                 .andExpect(status().is5xxServerError());
@@ -184,7 +185,7 @@ class SeedGrantIT extends PostgresRedisContainers {
 
         mvc.perform(post("/api/users/me/nickname")
                         .with(oidcLogin().oidcUser(pending("mock-sub-1")))
-                        .with(csrf())
+                        .with(CsrfCookie.of(CsrfCookie.obtain(mvc)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"nickname\":\"펭귄동시\"}"))
                 .andExpect(status().isConflict())

@@ -24,6 +24,7 @@ import org.springframework.security.web.authentication.www.BasicAuthenticationFi
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
 import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.HandlerExceptionResolver;
@@ -71,7 +72,13 @@ public class SecurityConfig {
     public SecurityFilterChain filterChain(HttpSecurity http, GoogleOAuth2UserService oidcUserService,
             OAuth2SuccessHandler oauth2SuccessHandler)
             throws Exception {
-        var csrfTokenHandler = new XorCsrfTokenRequestAttributeHandler();
+        // R-13 — BREACH 방어로 응답에 나가는 토큰은 XOR로 가리되(handle), 들어오는 헤더는
+        // 기본 해석기가 그대로 비교하게 한다. SPA는 쿠키에서 읽은 raw 토큰을 헤더로 되돌려주므로,
+        // 두 메서드를 모두 Xor 구현으로 두면 서버가 raw 토큰을 다시 XOR 복호해 절대 일치하지 않는다
+        // — 그러면 상태 변경 요청이 전부 400이 된다(Spring Security "Single-Page Applications" 권장 조합).
+        var csrfTokenMasker = new XorCsrfTokenRequestAttributeHandler();
+        csrfTokenMasker.setCsrfRequestAttributeName(null);
+        CsrfTokenRequestHandler csrfTokenHandler = csrfTokenMasker::handle;
 
         http
                 .csrf(csrf -> csrf

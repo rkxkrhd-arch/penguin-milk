@@ -136,8 +136,9 @@ def main() -> int:
     if not args.date:
         ap.error("--date는 --selfcheck가 아니면 필수")
 
-    from common import config
     from pyspark.sql import SparkSession
+
+    from common import config
 
     spark = SparkSession.builder.appName("etl_news").getOrCreate()
     run(spark, args.date, config.KAFKA_BOOTSTRAP, config.WAREHOUSE_ROOT)

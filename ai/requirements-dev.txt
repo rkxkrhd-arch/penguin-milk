@@ -1,3 +1,7 @@
 # 로컬 개발·테스트용 (컨테이너 이미지에 넣지 않는다)
 pytest==9.1.1
 ruff==0.16.5
+# 관통 테스트(test_run_partition)가 batch.cluster를 실제로 돈다 —
+# 런타임 의존성 중 numpy·scikit-learn만 개발 환경에도 필요(임베딩 모델은 가짜 인코더로 대체)
+numpy==2.3.4
+scikit-learn==1.9.0

@@ -67,9 +67,8 @@ pipeline {
 
                     if (env.FRONTEND_CHANGED == 'true') {
                         dir('frontend') {
-                            // 패키지 매니저는 pnpm(001에서 전환). corepack은 pnpm 배포 서명 검증에서
-                            // 실패하는 사례가 있어 npm으로 버전을 고정 설치한다.
-                            sh 'npm install -g pnpm@11.10.0 --no-audit --no-fund'
+                            // Node와 pnpm 버전은 infra/jenkins/Dockerfile에 고정한다.
+                            // 파이프라인 실행 중 전역 설치하면 jenkins 사용자 권한으로 실패한다.
                             sh 'pnpm install --frozen-lockfile'
                             sh 'pnpm build'
                         }

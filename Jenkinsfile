@@ -13,7 +13,7 @@ pipeline {
     stages {
         stage('build') {
             steps {
-                echo 'TODO(T005): backend:build(gradle bootJar), frontend:build(npm run build)'
+                echo 'TODO(T005): backend:build(gradle bootJar), frontend:build(corepack enable && pnpm install --frozen-lockfile && pnpm build)'
             }
         }
 

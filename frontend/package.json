@@ -2,6 +2,7 @@
   "name": "penguinmilk-frontend",
   "private": true,
   "version": "0.0.1",
+  "packageManager": "pnpm@11.10.0",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

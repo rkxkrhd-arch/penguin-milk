@@ -100,7 +100,7 @@ services:
 
   frontend:
     # Next.js 15 standalone — 컨테이너 안에서 `node server.js`가 3000을 서빙한다(T002·T005).
-    # 로컬 개발은 `npm run dev`, 로컬 프로덕션 확인은 `npm run build && npm run start`.
+    # 로컬 개발은 `pnpm dev`, 로컬 프로덕션 확인은 `pnpm build && pnpm start`.
     build: ./frontend
     profiles: ["core", "data", "full"]
     environment:

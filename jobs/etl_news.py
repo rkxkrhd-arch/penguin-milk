@@ -1,0 +1,148 @@
+"""Spark ETL — `ingest.news` 누적 → `raw/news` Parquet (T026, FR-003·004·005).
+
+`spark-submit --master yarn jobs/etl_news.py --date 2026-08-28` (008 R7, spark-client 컨테이너).
+로컬에는 PySpark가 없어 이 잡 자체는 이 환경에서 실행·검증할 수 없다 — 순수 로직
+(거래일 귀속 판정)은 아래 `attribute_trading_day`로 분리해 두어 이 함수만이라도 별도
+파이썬 프로세스에서 임포트·확인할 수 있게 했다(§완료 보고에서 미검증으로 표시).
+
+파이프라인:
+  1. Kafka `ingest.news` 원시 레코드(GDELT·RSS 혼합, 그날치 누적분) 읽기
+  2. 소스별 필터는 수집기 단계(FR-003, T024·T025)에서 이미 적용됨 — 여기서는 재검증 없음
+  3. `common.urlnorm.normalize`로 URL 정규화 → 동일 URL 병합(FR-005, 그룹 내 대표 1건)
+  4. 거래일 귀속(FR-004) — market_calendar 기준으로 발행 시각을 해당 거래일에 배정
+  5. `raw/news/country={CC}/date={YYYY-MM-DD}` Parquet + `_SUCCESS`(contracts/parquet-layout.md)
+"""
+
+import argparse
+from datetime import UTC, date, datetime, timedelta
+
+# 열람 전용국(cn·jp·de)은 자체 거래일 캘린더가 없다(001 schema market_calendar은 KR·US만) —
+# 미국 캘린더를 대리로 쓴다. 스펙이 명시하지 않은 지점이라 007 오너 확인 대상으로 남긴다.
+COUNTRY_MARKET = {"kr": "KR", "us": "US", "cn": "US", "jp": "US", "de": "US"}
+
+
+def attribute_trading_day(
+    published_at: datetime, country: str, trading_days: set[date]
+) -> date:
+    """장 마감 후·주말·공휴일 발행 기사를 다음 거래일에 귀속한다(FR-004).
+
+    `trading_days`: 그 country의 market이 거래일인 날짜 집합(market_calendar에서 조회,
+    호출자가 넉넉한 범위로 미리 읽어 넘긴다 — 이 함수는 순수 함수로 유지).
+    당일이 거래일이면 그대로, 아니면 다음 거래일을 찾을 때까지 하루씩 전진한다.
+    """
+    d = published_at.date()
+    # 최대 14일 탐색 — 연휴가 그보다 길게 이어지는 시장은 없다고 가정(휴장 이례치는
+    # market_calendar 데이터 결손으로 보고 다음 배치 재처리에 맡긴다)
+    for _ in range(14):
+        if d in trading_days:
+            return d
+        d += timedelta(days=1)
+    return d  # 캘린더 결손 — 원 귀속일 다음날 그대로 반환(다음 배치가 정정)
+
+
+def dedup_key(url: str) -> str:
+    """정규화 URL — GDELT·RSS 중복 병합의 유일한 키(FR-005)."""
+    from common.urlnorm import normalize
+
+    return normalize(url)
+
+
+def _demo() -> None:
+    """자체 점검 — 거래일 귀속·URL 병합 키(PySpark 없이 도는 순수 로직만)."""
+    trading = {date(2026, 8, 28), date(2026, 8, 31)}  # 금·월만 거래일(주말 낀 3일 연휴 흉내)
+    friday = datetime(2026, 8, 28, 10, 0, tzinfo=UTC)
+    assert attribute_trading_day(friday, "kr", trading) == date(2026, 8, 28)  # 거래일 당일
+    saturday_night = datetime(2026, 8, 29, 23, 0, tzinfo=UTC)
+    assert attribute_trading_day(saturday_night, "kr", trading) == date(2026, 8, 31)  # 다음 거래일
+
+    assert dedup_key("https://a.example/x?utm=1") == dedup_key("https://a.example/x?utm=2")
+
+
+def run(spark, date_str: str, kafka_bootstrap: str, warehouse_root: str) -> None:
+    from pyspark.sql import functions as F
+    from pyspark.sql.types import StringType
+
+    normalize_udf = F.udf(dedup_key, StringType())
+
+    raw = (
+        spark.read.format("kafka")
+        .option("kafka.bootstrap.servers", kafka_bootstrap)
+        .option("subscribe", "ingest.news")
+        .option("startingOffsets", "earliest")
+        .load()
+    )
+    parsed = spark.read.json(raw.selectExpr("CAST(value AS STRING) as json").rdd.map(
+        lambda r: r.json
+    ))
+    parsed = parsed.withColumn("article_key", normalize_udf(F.col("url")))
+
+    # FR-005 — 같은 article_key는 한 번만. GDELT·RSS 둘 다 온 경우 개체명이 더 풍부한
+    # GDELT 쪽을 대표로 남긴다(entities 배열 길이 내림차순, 동률이면 먼저 온 것).
+    from pyspark.sql import Window
+
+    window = Window.partitionBy("article_key").orderBy(F.size("entities").desc())
+    deduped = (
+        parsed.withColumn("rn", F.row_number().over(window))
+        .filter(F.col("rn") == 1)
+        .drop("rn")
+    )
+
+    for country, market in COUNTRY_MARKET.items():
+        calendar_rows = (
+            spark.read.jdbc(url=None, table="market_calendar")  # 008이 JDBC 접속 정보 주입
+            .filter((F.col("market") == market) & (F.col("is_trading_day")))
+            .select("cal_date")
+            .collect()
+        )
+        trading_days = {row.cal_date for row in calendar_rows}
+        attribute = F.udf(
+            lambda ts, _country=country, _days=trading_days: attribute_trading_day(
+                ts, _country, _days
+            ),
+            StringType(),
+        )
+
+        country_df = (
+            deduped.filter(F.col("lang").isNotNull())  # 국가 판정은 collector가 태깅(향후 확정)
+            .withColumn("attributed_date", attribute(F.col("published_at")))
+            .filter(F.col("attributed_date") == date_str)
+        )
+        if country_df.rdd.isEmpty():
+            continue
+
+        out_path = f"{warehouse_root}/raw/news/country={country}/date={date_str}"
+        country_df.select(
+            "article_key", "title", "summary", "source", "source_country",
+            "published_at", "attributed_date", "lang", "tone", "entities", "ingest_source",
+        ).write.mode("overwrite").parquet(f"{out_path}.tmp")
+        # rename + _SUCCESS — Spark 기본 커미터가 표준 산출물에 대해 이미 이렇게 동작하지만
+        # 여기서는 country별 분할 쓰기라 명시적으로 맞춘다(contracts/parquet-layout.md)
+        import subprocess
+
+        subprocess.run(["hdfs", "dfs", "-mv", f"{out_path}.tmp", out_path], check=True)
+        subprocess.run(["hdfs", "dfs", "-touchz", f"{out_path}/_SUCCESS"], check=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--date", required=False)
+    ap.add_argument("--selfcheck", action="store_true", help="PySpark 없이 순수 로직만 점검")
+    args = ap.parse_args()
+
+    if args.selfcheck:
+        _demo()
+        print("selfcheck OK")
+        return 0
+    if not args.date:
+        ap.error("--date는 --selfcheck가 아니면 필수")
+
+    from common import config
+    from pyspark.sql import SparkSession
+
+    spark = SparkSession.builder.appName("etl_news").getOrCreate()
+    run(spark, args.date, config.KAFKA_BOOTSTRAP, config.WAREHOUSE_ROOT)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

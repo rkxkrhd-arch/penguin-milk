@@ -1,0 +1,262 @@
+"""ai-batch 오케스트레이션 (T033, FR-026·027).
+
+파티션(국가×날짜) 하나를 ①키워드 → ②임베딩 → ③군집·대표 키워드 → ④업종 매핑까지
+관통시키고 topics Parquet과 PostgreSQL에 남긴다. LLM은 여기 없다(⑤는 report-generate).
+
+멱등: 파티션에 `_SUCCESS`가 있으면 통째로 건너뛴다(common.partition_io). PG_DSN이
+비어 있으면 DB 쓰기는 건너뛰고 로그만 남긴다(common.metrics의 PUSHGATEWAY_URL과 같은
+패턴 — 로컬에 `data` 프로파일 없이도 Parquet 산출물까지는 검증 가능하게 한다).
+
+실행: python -m batch.run --date 2026-08-28 --country us --warehouse /warehouse
+"""
+
+import argparse
+import hashlib
+import time
+from collections import Counter
+from datetime import date
+from pathlib import Path
+
+import pyarrow.parquet as pq
+
+from batch import cluster as clustering
+from batch import embed as embedding
+from batch import keywords as kw
+from batch import mapping, persist
+from batch.rep_keywords import top_keywords
+from common import config, metrics, pg
+from common.dictionaries import load_dictionaries
+from common.partition_io import is_complete, partition_path
+
+LOG = metrics.setup_logging("ai-batch")
+
+
+def _read_raw_news(root: str, country: str, occurred_on: str) -> list[dict]:
+    """`raw/news` Parquet 파티션 전체(Spark ETL 산출, contracts/parquet-layout.md)."""
+    path = Path(partition_path(root.replace("\\", "/"), "raw/news", country, occurred_on))
+    if not (path / "_SUCCESS").exists():
+        return []
+    return pq.read_table(path).to_pylist()
+
+
+def _load_blacklist() -> set[str]:
+    """`keyword_blacklist`(사람이 쓴다, FR-013). DB 미연결 시 빈 집합 — 배치는 계속 돈다."""
+    if not config.PG_DSN:
+        return set()
+    with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
+        cur.execute("SELECT term FROM keyword_blacklist")
+        return {row[0] for row in cur.fetchall()}
+
+
+def _load_macro_rows(pg_dsn: str, macro_csv: str | None) -> list[dict]:
+    """`macro_daily`(PostgreSQL, collector-batch가 upsert)에서 읽는다.
+
+    로컬 검증용 대체 경로 — PG_DSN이 없으면 `--macro-csv`(generate_mock.py 산출 형식:
+    variable,obs_date,value,change_pct)를 읽는다. `data` 프로파일 없이도 σ 계산(T031)을
+    확인할 수 있게 하기 위함이며, 실제 배포에서는 항상 PG를 쓴다.
+    """
+    if pg_dsn:
+        with pg.connect(pg_dsn) as conn, conn.cursor() as cur:
+            cur.execute("SELECT variable, obs_date, change_pct FROM macro_daily")
+            return [
+                {"variable": v, "obs_date": d, "change_pct": float(c)}
+                for v, d, c in cur.fetchall()
+            ]
+    if macro_csv and Path(macro_csv).exists():
+        import csv
+
+        with open(macro_csv, encoding="utf-8") as f:
+            return [
+                {
+                    "variable": row["variable"],
+                    "obs_date": date.fromisoformat(row["obs_date"]),
+                    "change_pct": float(row["change_pct"]),
+                }
+                for row in csv.DictReader(f)
+            ]
+    return []
+
+
+def params_hash() -> str:
+    """이 실행의 임계·모델 스냅샷 해시(contracts/parquet-layout.md — 실행 조건 비교용)."""
+    snapshot = (
+        f"{config.DIRECT_MIN_RATIO}|{config.INDIRECT_MIN_CONF}|{config.CONF_K}|"
+        f"{config.SIGMA_WINDOW}|{config.MIN_CLUSTER_SIZE}|{config.MERGE_SIM_THRESHOLD}|"
+        f"{config.TOP_KEYWORDS}|{config.CONTAM_DF_THRESHOLD}|{config.CONTAM_MIN_ARTICLES}|"
+        f"{config.RANDOM_SEED}|{config.EMBED_MODEL_ID}"
+    )
+    return hashlib.sha256(snapshot.encode()).hexdigest()[:16]
+
+
+def run_partition(
+    articles: list[dict],
+    macro_rows: list[dict],
+    moves: dict[str, float],
+    dicts,
+    blacklist: set[str],
+    occurred_on: date,
+    encoder=None,
+) -> tuple[list[dict], dict[tuple[str, str], int], dict[tuple[str, str], str]]:
+    """파티션 하나의 (토픽 목록, 키워드별 문서 수, 별칭). 저장·IO 없는 순수 계산 —
+    테스트와 백필이 이걸 공유한다."""
+    excluded = kw.media_excluded_entities(articles)
+
+    # ① 키워드 후보 — 기사별 (정규화·블랙리스트·오염 제외 통과분)
+    per_article: list[set[tuple[str, str]]] = []
+    aliases: dict[tuple[str, str], str] = {}
+    for art in articles:
+        cands, alias = kw.extract_candidates(art, dicts, blacklist, excluded)
+        per_article.append(cands)
+        aliases.update(alias)
+
+    # 키워드 일별 문서 수 — 기사 단위(clarify). 대표 키워드 채택 여부와 무관 (FR-012)
+    doc_counts: Counter = Counter()
+    term_lang: dict[str, str] = {}
+    for cands in per_article:
+        doc_counts.update(cands)
+        for term, lang in cands:
+            term_lang.setdefault(term, lang)
+
+    if not articles:
+        return [], dict(doc_counts), aliases
+
+    # ② 임베딩 → 군집 (노이즈는 버린다)
+    keys = [a["article_key"] for a in articles]
+    vectors = embedding.embed_texts([embedding.article_text(a) for a in articles], encoder)
+    groups = clustering.cluster_partition(keys, vectors)
+    if not groups:
+        return [], dict(doc_counts), aliases
+
+    by_key = {a["article_key"]: a for a in articles}
+    cand_by_key = dict(zip(keys, per_article, strict=True))
+
+    # ③ 대표 키워드 — c-TF-IDF는 **파티션 안의 군집들** 기준
+    cluster_tokens = [
+        [t for k in member_keys for t, _ in cand_by_key[k]] for _, member_keys in groups
+    ]
+    reps = top_keywords(cluster_tokens)
+
+    # ④ 업종 매핑 — 직접·간접 (직접이 우선, 오매핑이 원리적으로 불가능한 경로)
+    sigma = {v: mapping.sigma_asof(macro_rows, v, occurred_on) for v in moves}
+    hash_now = params_hash()
+    topics = []
+    for (cluster_id, member_keys), rep in zip(groups, reps, strict=True):
+        members = [by_key[k] for k in member_keys]
+        direct, companies = mapping.map_direct(members, dicts, excluded)
+        indirect = mapping.map_indirect(
+            [embedding.article_text(m) for m in members],
+            dicts.macro_keywords, dicts.sensitivity, moves, sigma,
+        )
+        industry_labels = [
+            {
+                "industry": industry, "confidence": round(ratio, 3),
+                "direction": indirect.get(industry, ("mixed", 0.0))[0], "impact": "direct",
+            }
+            for industry, ratio in direct.items()
+        ]
+        labeled = {label["industry"] for label in industry_labels}
+        industry_labels += [
+            {"industry": industry, "direction": direction, "impact": "indirect",
+             "confidence": round(conf, 3)}
+            for industry, (direction, conf) in indirect.items()
+            if industry not in labeled
+        ]
+
+        topics.append({
+            "cluster_id": cluster_id,
+            "article_keys": member_keys,
+            "rep_keywords": [[t, round(w, 6)] for t, w in rep],
+            "rep_keyword_langs": {t: term_lang.get(t, "ko") for t, _ in rep},
+            "industry_labels": industry_labels,
+            "companies": sorted(companies),
+            "noise_count": len(articles) - sum(len(m) for _, m in groups),
+            "params_hash": hash_now,
+        })
+    return topics, dict(doc_counts), aliases
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--date", required=True)
+    ap.add_argument("--country", required=True)
+    ap.add_argument("--warehouse", default=config.WAREHOUSE_ROOT)
+    ap.add_argument("--dictionaries", default="dictionaries")
+    ap.add_argument("--macro-csv", default=None, help="로컬 검증용 — PG_DSN 없을 때 대체")
+    args = ap.parse_args()
+
+    started = time.time()
+    if is_complete(args.warehouse, "topics", args.country, args.date):
+        LOG.info(f"skip — _SUCCESS 있음: topics/{args.country}/{args.date}")
+        return 0
+
+    articles = _read_raw_news(args.warehouse, args.country, args.date)
+    if not articles:
+        LOG.info(f"입력 없음: raw/news/{args.country}/{args.date}")
+        return 0
+
+    macro_rows = _load_macro_rows(config.PG_DSN, args.macro_csv)
+    occurred_on = date.fromisoformat(args.date)
+    moves = {
+        r["variable"]: float(r["change_pct"])
+        for r in macro_rows
+        if str(r["obs_date"]) == args.date
+    }
+
+    dicts = load_dictionaries(args.dictionaries)
+    blacklist = _load_blacklist()
+    topics, doc_counts, aliases = run_partition(
+        articles, macro_rows, moves, dicts, blacklist, occurred_on
+    )
+
+    persist.write_topics_parquet(args.warehouse, args.country, args.date, topics)
+
+    if config.PG_DSN:
+        news_by_key = {a["article_key"]: a for a in articles}
+        with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
+            for t in topics:
+                topic_articles = [
+                    {
+                        "article_key": k, "title": news_by_key[k]["title"],
+                        "source": news_by_key[k]["source"],
+                        "source_country": news_by_key[k].get("source_country"),
+                        "published_at": news_by_key[k]["published_at"],
+                        "tone": news_by_key[k].get("tone"),
+                    }
+                    for k in t["article_keys"]
+                ]
+                persist.persist_topic(
+                    cur,
+                    cluster_id=t["cluster_id"], country_code=args.country,
+                    occurred_on=occurred_on, industry_labels=t["industry_labels"],
+                    articles=topic_articles,
+                    rep_keywords=[
+                        (term, w, t["rep_keyword_langs"].get(term, "ko"))
+                        for term, w in t["rep_keywords"]
+                    ],
+                    companies=set(map(tuple, t["companies"])),
+                )
+            persist.persist_aliases(cur, aliases)
+            persist.persist_keyword_daily(cur, occurred_on, dict(doc_counts))
+            conn.commit()
+    else:
+        LOG.info("PG_DSN 없음 — DB 쓰기 스킵(Parquet만 산출, 로컬 검증 모드)")
+
+    noise_total = sum(t["noise_count"] for t in topics)
+    labeled = sum(1 for t in topics if t["industry_labels"])
+    metrics.emit(
+        "ai-batch",
+        {
+            metrics.BATCH_DURATION_SECONDS: time.time() - started,
+            metrics.CLUSTER_NOISE_RATIO: (
+                noise_total / len(articles) if articles else 0.0
+            ),
+            metrics.INDUSTRY_COVERAGE_RATIO: labeled / len(topics) if topics else 0.0,
+        },
+        {"country": args.country, "date": args.date},
+    )
+    LOG.info(f"토픽 {len(topics)}건 (라벨 {labeled}건) → topics/{args.country}/{args.date}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

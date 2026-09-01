@@ -22,7 +22,8 @@ _STOPWORDS = {
     ),
     "de": frozenset(
         "der die das den dem des ein eine einer eines und oder aber ist sind war waren im in "
-        "am an auf für von zu mit bei nach über nicht auch als wie sich hat haben wird werden".split()
+        "am an auf für von zu mit bei nach über nicht auch als wie sich hat haben "
+        "wird werden".split()
     ),
 }
 

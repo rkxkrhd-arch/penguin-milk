@@ -9,7 +9,9 @@
 FROM node:22.20.0-alpine AS build
 WORKDIR /app
 RUN npm install -g pnpm@11.10.0 --no-audit --no-fund
-COPY package.json pnpm-lock.yaml ./
+# pnpm-workspace.yaml에 allowBuilds가 들어 있다. 빼먹으면 pnpm 11이
+# "승인 안 된 빌드 스크립트가 있다"며 install 자체를 exit 1로 끝낸다.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
 # 계약(openapi.yaml)은 빌드 컨텍스트 밖이라 schema.d.ts는 커밋된 생성물을 그대로 쓴다.

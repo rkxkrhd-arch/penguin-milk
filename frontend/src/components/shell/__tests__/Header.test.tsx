@@ -188,6 +188,38 @@ describe("Header — 비로그인 (FR-012)", () => {
   });
 });
 
+/**
+ * 구글 인증은 마쳤지만 닉네임이 없는 상태(ROLE_PENDING). 배포에서 무한 리다이렉트를 낸 자리다.
+ *
+ * <p>이 사람은 `authenticated: true`인데 <b>지갑이 아직 없다</b> — 지갑은 닉네임 확정 순간에
+ * 생긴다(FR-024). 그래서 `/api/wallet`은 반드시 403 NICKNAME_REQUIRED가 나고,
+ * client.ts가 그 코드를 보면 닉네임 화면으로 하드 내비게이션한다.
+ * 닉네임 화면에도 이 헤더가 있으므로, 부르는 순간 화면이 다시 뜨고 또 부르고를 무한 반복하며
+ * returnTo가 한 겹씩 쌓인다(URL 길이가 매번 두 배).
+ */
+describe("Header — 닉네임 미확정 (FR-003)", () => {
+  beforeEach(() => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: false,
+      user: null,
+    });
+    // 부르면 나올 응답을 일부러 넣어 둔다 — 안 부르는 것이 통과 조건이므로
+    // 404로 실패해서 통과하는 가짜 초록불을 막는다.
+    routes.map.set("/api/wallet", walletWith(0));
+  });
+
+  it("닉네임 미확정이면 /api/wallet을 부르지 않는다 — 부르면 403이 무한 리다이렉트를 만든다", async () => {
+    pathname.current = "/onboarding/nickname";
+    renderHeader();
+
+    await waitFor(() => expect(routes.called).toContain("/api/auth/me"));
+    // auth/me가 끝난 뒤 지갑을 부를 틈을 준다. 곧바로 단언하면 아직 안 부른 것과 구분되지 않는다.
+    await waitFor(() => expect(routes.called).toContain("/api/fx/usdkrw"));
+    expect(routes.called).not.toContain("/api/wallet");
+  });
+});
+
 describe("Header — 모드 토글 (FR-010)", () => {
   it("실시간/과거 같은 모드 전환 요소가 없다", async () => {
     routes.map.set("/api/auth/me", {

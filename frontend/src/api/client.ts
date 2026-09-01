@@ -7,6 +7,27 @@ export type ErrorCode = ErrorBody["code"];
 /** 전역 이벤트 이름 — US4의 LoginDialog(T066)가 구독한다. */
 export const AUTH_REQUIRED_EVENT = "auth:required";
 
+/** 백엔드 OAuth2SuccessHandler.NICKNAME_PATH와 같은 값이어야 한다. */
+const NICKNAME_PATH = "/onboarding/nickname";
+
+/**
+ * 403 NICKNAME_REQUIRED를 받았을 때 어디로 보낼지. `null`이면 보내지 않는다.
+ *
+ * <p>닉네임 화면에서는 보내지 않는다 — 이미 목적지다. 거기서 또 보내면 지금 URL이 returnTo로
+ * 한 겹 더 감싸이고, 같은 화면이 다시 같은 403을 받아 무한히 돈다. 퍼센트 인코딩이 겹쳐
+ * URL 길이가 매번 두 배가 된다(배포에서 50겹까지 쌓였다).
+ *
+ * <p>애초에 닉네임 미확정 세션으로 보호 API를 부르지 않는 것이 먼저다(Header.tsx의 `useWallet`).
+ * 이건 그걸 놓친 호출이 하나라도 생겼을 때 <b>루프만은</b> 막는 마지막 방어선이다.
+ *
+ * <p>판단을 이동에서 떼어 낸 이유: jsdom이 `location.assign`을 가로채지 못해
+ * (`Cannot redefine property`) 순수 함수로 두지 않으면 이 규칙을 테스트할 수 없다.
+ */
+export function nicknameRedirectTarget(pathname: string, search: string): string | null {
+  if (pathname === NICKNAME_PATH) return null;
+  return `${NICKNAME_PATH}?returnTo=${encodeURIComponent(`${pathname}${search}`)}`;
+}
+
 /**
  * 서버가 준 Error 스키마를 그대로 실어 나른다.
  * `retryable`이면 호출자가 RetryCard(T060)로 그 카드만 다시 시도한다 — FR-029.
@@ -117,11 +138,12 @@ export async function apiFetch<T>(path: string, init: ApiRequestInit = {}): Prom
   }
 
   if (error.code === "NICKNAME_REQUIRED" && typeof window !== "undefined") {
-    // useRouter를 못 쓰는 모듈이고, 여기서는 하드 내비게이션이 오히려 맞다 —
-    // 닉네임이 없다는 것은 세션 전제가 바뀐 상황이라 클라이언트 상태를 통째로 새로 만든다.
-    const returnTo = `${window.location.pathname}${window.location.search}`;
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.assign(`/onboarding/nickname?returnTo=${encodeURIComponent(returnTo)}`);
+    const target = nicknameRedirectTarget(window.location.pathname, window.location.search);
+    if (target !== null) {
+      // useRouter를 못 쓰는 모듈이고, 여기서는 하드 내비게이션이 오히려 맞다 —
+      // 닉네임이 없다는 것은 세션 전제가 바뀐 상황이라 클라이언트 상태를 통째로 새로 만든다.
+      window.location.assign(target);
+    }
   }
 
   throw error;

@@ -13,6 +13,7 @@
 
 import argparse
 import csv
+import itertools
 import json
 import random
 from datetime import date, timedelta
@@ -22,6 +23,8 @@ COUNTRIES = ["kr", "us", "cn", "jp", "de"]
 LANG = {"kr": "ko", "us": "en", "cn": "zh", "jp": "ja", "de": "de"}
 POLLUTED_MEDIA = "pollnews.example"
 POLLUTED_ENTITY = "badminton world federation"
+_SEQ = itertools.count()  # URL 유일성 — generate() 호출마다 초기화(결정성 유지)
+
 EVENTS = [
     ("수출규제", ["nvidia", "commerce department"]),
     ("실적발표", ["samsung electronics"]),
@@ -34,8 +37,12 @@ EVENTS = [
 
 def _news_row(rng, country, day, source, event, entities):
     n = rng.randrange(10**6)
+    # URL은 **파티션 안에서 유일해야 한다** — 랜덤 6자리만 쓰면 파티션당 최대 900건에서
+    # 생일 문제로 30% 넘게 충돌하고, 정규화 후 같은 article_key가 되어 파이프라인이
+    # 중복으로 거절한다(common.cluster_id). 단조 증가 일련번호로 유일성을 보장한다.
+    seq = next(_SEQ)
     return {
-        "url": f"https://{source}/{country}/{day}/{event.replace(' ', '-')}-{n}",
+        "url": f"https://{source}/{country}/{day}/{event.replace(' ', '-')}-{n}-{seq}",
         "title": f"[{country}] {event} 소식 {n % 97}",
         "summary": f"{event} 관련 상보 — 사건 축 {n % 7}",
         "source": source,
@@ -128,6 +135,8 @@ def _write_prices_financials(rng, out, start, end):
 
 
 def generate(out_dir: str | Path, days: int = 90, end: str = "2026-08-28", seed: int = 42):
+    global _SEQ
+    _SEQ = itertools.count()  # 호출마다 초기화 — 같은 인자면 같은 산출물(결정성 테스트)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     end_d = date.fromisoformat(end)

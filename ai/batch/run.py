@@ -175,40 +175,49 @@ def run_partition(
     return topics, dict(doc_counts), aliases
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--date", required=True)
-    ap.add_argument("--country", required=True)
-    ap.add_argument("--warehouse", default=config.WAREHOUSE_ROOT)
-    ap.add_argument("--dictionaries", default="dictionaries")
-    ap.add_argument("--macro-csv", default=None, help="로컬 검증용 — PG_DSN 없을 때 대체")
-    args = ap.parse_args()
+def process_partition(
+    country: str,
+    date_str: str,
+    warehouse: str,
+    dictionaries_dir: str = "dictionaries",
+    macro_csv: str | None = None,
+    encoder=None,
+) -> dict:
+    """파티션 하나를 끝까지 처리하고 통계를 반환한다.
 
+    백필(T046)이 이 함수를 파티션 루프로 감싸 재사용한다 — 백필에 군집·매핑 로직을
+    복제하지 않기 위해 `main()`에서 분리했다. 반환값의 `skipped`가 True면 `_SUCCESS`가
+    있어 아무것도 하지 않았다는 뜻이다(멱등, FR-027).
+
+    `encoder`는 `run_partition`이 이미 갖고 있는 이음매를 그대로 통과시킨 것이다 —
+    기본값 None이면 실제 임베딩 모델을 쓰고, 주입하면 모델(torch) 없이도 파이프라인
+    전체를 돌릴 수 있다. 로컬 관통 검증(T047)이 이 경로를 쓴다.
+    """
     started = time.time()
-    if is_complete(args.warehouse, "topics", args.country, args.date):
-        LOG.info(f"skip — _SUCCESS 있음: topics/{args.country}/{args.date}")
-        return 0
+    if is_complete(warehouse, "topics", country, date_str):
+        LOG.info(f"skip — _SUCCESS 있음: topics/{country}/{date_str}")
+        return {"skipped": True, "topics": 0, "labeled": 0, "articles": 0, "seconds": 0.0}
 
-    articles = _read_raw_news(args.warehouse, args.country, args.date)
+    articles = _read_raw_news(warehouse, country, date_str)
     if not articles:
-        LOG.info(f"입력 없음: raw/news/{args.country}/{args.date}")
-        return 0
+        LOG.info(f"입력 없음: raw/news/{country}/{date_str}")
+        return {"skipped": False, "topics": 0, "labeled": 0, "articles": 0, "seconds": 0.0}
 
-    macro_rows = _load_macro_rows(config.PG_DSN, args.macro_csv)
-    occurred_on = date.fromisoformat(args.date)
+    macro_rows = _load_macro_rows(config.PG_DSN, macro_csv)
+    occurred_on = date.fromisoformat(date_str)
     moves = {
         r["variable"]: float(r["change_pct"])
         for r in macro_rows
-        if str(r["obs_date"]) == args.date
+        if str(r["obs_date"]) == date_str
     }
 
-    dicts = load_dictionaries(args.dictionaries)
+    dicts = load_dictionaries(dictionaries_dir)
     blacklist = _load_blacklist()
     topics, doc_counts, aliases = run_partition(
-        articles, macro_rows, moves, dicts, blacklist, occurred_on
+        articles, macro_rows, moves, dicts, blacklist, occurred_on, encoder
     )
 
-    persist.write_topics_parquet(args.warehouse, args.country, args.date, topics)
+    persist.write_topics_parquet(warehouse, country, date_str, topics)
 
     if config.PG_DSN:
         news_by_key = {a["article_key"]: a for a in articles}
@@ -226,7 +235,7 @@ def main() -> int:
                 ]
                 persist.persist_topic(
                     cur,
-                    cluster_id=t["cluster_id"], country_code=args.country,
+                    cluster_id=t["cluster_id"], country_code=country,
                     occurred_on=occurred_on, industry_labels=t["industry_labels"],
                     articles=topic_articles,
                     rep_keywords=[
@@ -243,18 +252,40 @@ def main() -> int:
 
     noise_total = sum(t["noise_count"] for t in topics)
     labeled = sum(1 for t in topics if t["industry_labels"])
+    elapsed = time.time() - started
     metrics.emit(
         "ai-batch",
         {
-            metrics.BATCH_DURATION_SECONDS: time.time() - started,
+            metrics.BATCH_DURATION_SECONDS: elapsed,
             metrics.CLUSTER_NOISE_RATIO: (
                 noise_total / len(articles) if articles else 0.0
             ),
             metrics.INDUSTRY_COVERAGE_RATIO: labeled / len(topics) if topics else 0.0,
         },
-        {"country": args.country, "date": args.date},
+        {"country": country, "date": date_str},
     )
-    LOG.info(f"토픽 {len(topics)}건 (라벨 {labeled}건) → topics/{args.country}/{args.date}")
+    LOG.info(f"토픽 {len(topics)}건 (라벨 {labeled}건) → topics/{country}/{date_str}")
+    return {
+        "skipped": False,
+        "topics": len(topics),
+        "labeled": labeled,
+        "articles": len(articles),
+        "seconds": elapsed,
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--date", required=True)
+    ap.add_argument("--country", required=True)
+    ap.add_argument("--warehouse", default=config.WAREHOUSE_ROOT)
+    ap.add_argument("--dictionaries", default="dictionaries")
+    ap.add_argument("--macro-csv", default=None, help="로컬 검증용 — PG_DSN 없을 때 대체")
+    args = ap.parse_args()
+
+    process_partition(
+        args.country, args.date, args.warehouse, args.dictionaries, args.macro_csv
+    )
     return 0
 
 

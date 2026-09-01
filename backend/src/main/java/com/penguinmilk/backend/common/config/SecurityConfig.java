@@ -22,6 +22,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestRedirectFilter;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfException;
@@ -106,6 +107,17 @@ public class SecurityConfig {
                         .authenticationEntryPoint(unauthenticatedEntryPoint())
                         .accessDeniedHandler(accessDeniedHandler()));
         return http.build();
+    }
+
+    /**
+     * 세션을 끝내는 방법은 하나다 — 로그아웃(FR-008)도 탈퇴(FR-009)도 이 핸들러를 거친다.
+     * 세션 무효화와 SecurityContext 정리를 손으로 짜지 않고 라이브러리에 맡긴다(헌법 VII).
+     * 기본 로그아웃 <i>필터</i>만 끈 것은 계약에 없는 경로(/logout)를 열지 않기 위해서고,
+     * 그 필터가 쓰던 핸들러는 그대로 쓴다.
+     */
+    @Bean
+    public SecurityContextLogoutHandler securityContextLogoutHandler() {
+        return new SecurityContextLogoutHandler();
     }
 
     private AuthenticationEntryPoint unauthenticatedEntryPoint() {

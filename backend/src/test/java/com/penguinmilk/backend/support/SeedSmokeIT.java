@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.penguinmilk.backend.company.CompanyRepository;
+import com.penguinmilk.backend.ranking.RankingBoard;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -30,6 +31,9 @@ class SeedSmokeIT extends PostgresRedisContainers {
     private CompanyRepository companyRepository;
 
     @Autowired
+    private RankingBoard rankingBoard;
+
+    @Autowired
     private StringRedisTemplate redis;
 
     @Test
@@ -41,7 +45,7 @@ class SeedSmokeIT extends PostgresRedisContainers {
     void seedRunnerFillsRedis() {
         assertThat(redis.opsForValue().get("price:KR:005930")).isNotNull();
         assertThat(redis.opsForValue().get("fx:usdkrw")).isNotNull();
-        assertThat(redis.opsForZSet().zCard("ranking:live")).isEqualTo(3);
+        assertThat(rankingBoard.size()).isEqualTo(3);
     }
 
     @Test

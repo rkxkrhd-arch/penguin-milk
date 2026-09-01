@@ -43,7 +43,16 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 
 ## 진행 상태 (2026-09-01, /speckit-implement)
 
-**Phase 1·2 · Phase 3 백엔드(T019–T032) · Phase 4 US2 백엔드(T037–T043) — 파일 생성 완료. T006·T033–T036·T044(프론트) 보류. Phase 5+ 미착수.**
+**Phase 1·2 · Phase 3 US1(T019–T032) · Phase 4 US2(T037–T043) · Phase 5 US3(T045–T047) 백엔드 — 완료. 프론트(T006·T033–T036·T044·T048) 보류. Phase 6+ 미착수.**
+
+### 2026-09-01 4회차 — Phase 5 US3 (T045–T047)
+
+- ✅ **`./gradlew check` 통과** (2026-09-01, 사용자 실행) — `MarketHoursTest` 8건 + `OrderServiceIT` +2 포함 `BUILD SUCCESSFUL in 37s`. 요일 런타임 assert(`LocalDate.getDayOfWeek()`)도 통과.
+- **US3 구현(T046·T047)도 US1이 선반영** — `MarketHours.nextOpenAt`/`closesAt`(T027 초과이행), `OrderPanelService.marketState()`의 `{open, nextOpenAt, closesAt}`, `OrderService.preview()`·`OrderPlacement.execute()`의 `MARKET_CLOSED`(409) 재검사. 이번 회차는 검산 테스트만.
+- **신규/확장 테스트**:
+  - `MarketHoursTest` **신규** — 반개구간(마감 15:30:00 정각 불가), 공휴일 종일 휴장(KR 추석 2026-09-24·US Labor Day 2026-09-07), 서머타임 흡수(2026-07-01 EDT open 13:30Z ↔ 2026-12-01 EST 14:30Z), 다음 개장(금 2026-09-04 마감 후 → 월 2026-09-07), 오늘 개장 전이면 오늘, `closesAt` 15:30, 캘린더 결측(2027-03-10 Wed 개장 / 2027-03-13 Sat 휴장) 요일 폴백.
+  - `OrderServiceIT` +2 — 닫힘 패널이 `market.nextOpenAt` 전달·`closesAt` null, preview가 닫힘 시 `409 MARKET_CLOSED`.
+- **주의**: `MarketHoursTest`가 `LocalDate.of(2027,3,10).getDayOfWeek()` 등으로 요일을 런타임 검증하므로 seed 캘린더가 2026만 커버한다는 전제가 깨지면(007이 2027 채움) 결측 폴백 테스트 2건을 다른 연도로 옮겨야 함.
 
 ### 2026-09-01 3회차 — Phase 4 US2 (T037–T043)
 
@@ -109,6 +118,12 @@ Phase 4 US2 (3회차) — 테스트만:
 backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java   (+미국 매수 3건)
 backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java    (+미국 환율 3건, US_TRADING_NOON·penguin1 헬퍼)
 backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java   (신규 — 머지 게이트)
+```
+
+Phase 5 US3 (4회차) — 테스트만:
+```
+backend/src/test/java/com/penguinmilk/backend/order/MarketHoursTest.java   (신규 — 개폐 판정 8건)
+backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java    (+장 마감 패널·preview 409 2건, JsonNode import)
 ```
 
 ---
@@ -224,12 +239,12 @@ backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java   (신�
 
 ### Tests for User Story 3 (테스트 선행) ⚠️
 
-- [ ] T045 [P] [US3] `MarketHoursTest` — 경계 시각(15:30:00 정각 불가), 공휴일 전일 종일 비활성, 서머타임 기간 개장 21:30(캘린더 `open_at`이 흡수), 다음 개장 = 다음 `is_trading_day`의 `open_at`, 금요일 마감 후 = 월요일(다음 거래일), 캘린더 결측 시 요일 폴백 in `backend/src/test/java/com/penguinmilk/backend/order/MarketHoursTest.java` (FR-003·004, SC-003)
+- [X] T045 [P] [US3] `MarketHoursTest` — 개장 정각 포함·마감 정각(15:30:00) 불가(반개구간), 공휴일 종일 비활성(KR 추석·US Labor Day), 서머타임 흡수(EDT open 13:30Z ↔ EST 14:30Z), 다음 개장 = 다음 `is_trading_day`의 `open_at`(금요일 마감 후 = 월요일), 오늘 개장 전이면 오늘, `closesAt` = 오늘 마감, 캘린더 결측(2027) 시 요일 폴백 in `backend/src/test/java/com/penguinmilk/backend/order/MarketHoursTest.java` (FR-003·004, SC-003)
 
 ### Implementation for User Story 3
 
-- [ ] T046 [US3] `MarketHours.nextOpenAt(market, at)` + `closesAt(market, at)` — `MarketCalendarRepository`의 다음 거래일 쿼리(T015), 서버 시각 기준, Redis 캐시 없음 in `backend/src/main/java/com/penguinmilk/backend/order/MarketHours.java` (FR-004, R-06, depends on T027)
-- [ ] T047 [US3] `OrderPanelService` — 응답 `market{open, nextOpenAt, closesAt}` 완성 + `OrderService.preview()`/`place()`에서 `MARKET_CLOSED` 재검사(확인 다이얼로그 중 마감 포함, `409`) in `backend/src/main/java/com/penguinmilk/backend/order/OrderPanelService.java` · `.../OrderService.java` (FR-004, spec Edge Case, depends on T046)
+- [X] T046 [US3] `MarketHours.nextOpenAt` + `closesAt` — `MarketCalendarRepository` 다음 거래일 쿼리(T015), 서버 시각(`Clock` 주입), Redis 캐시 없음 in `backend/src/main/java/com/penguinmilk/backend/order/MarketHours.java` (FR-004, R-06) — **US1 T027 초과이행에서 구현됨**(별도 `at` 오버로드 없이 `MutableClock`으로 테스트). T045가 검증
+- [X] T047 [US3] `OrderPanelService` — 응답 `market{open, nextOpenAt, closesAt}`(닫힘 시 `nextOpenAt`, 열림 시 `closesAt`) + `OrderService.preview()`/`OrderPlacement.execute()`에서 `MARKET_CLOSED` 재검사(확인 다이얼로그 중 마감 포함, `409`) in `backend/src/main/java/com/penguinmilk/backend/order/OrderPanelService.java` · `.../OrderService.java` (FR-004, spec Edge Case) — **US1에서 구현됨**. `OrderServiceIT` +2(닫힘 패널 `nextOpenAt`·preview `409 MARKET_CLOSED`), 기존 `confirm_rejects_when_market_closed_during_confirm_dialog`
 - [ ] T048 [P] [US3] 프론트 `OrderPanel` — 장 마감 시 매수·매도 버튼 비활성 + `장 마감 · 다음 개장 HH:MM (한국시간)`, 1분 폴링(`GET /api/companies/{id}/order-panel`)으로 개장 전환 반영 in `frontend/src/features/trade/OrderPanel.tsx` (FR-004, `spec/screens.md S5`). ⚠️ 001 셸 후
 
 **Checkpoint**: 닫힌 시장에서 체결 0건, 경계 1분 내 버튼 전환.

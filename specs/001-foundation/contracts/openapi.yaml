@@ -139,7 +139,7 @@ paths:
                 properties:
                   available: { type: boolean }
                   reason: { type: string, description: "false일 때 안내 문구 — `사용 중` 또는 형식 오류" }
-        '422': { $ref: '#/components/responses/ValidationError' }
+        '400': { $ref: '#/components/responses/ValidationError' }
 
   /api/users/me/nickname:
     post:
@@ -168,7 +168,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-        '422': { $ref: '#/components/responses/ValidationError' }
+        '400': { $ref: '#/components/responses/ValidationError' }
 
   /api/users/me:
     delete:
@@ -991,7 +991,11 @@ components:
         priceEffectKrw: { $ref: '#/components/schemas/Money' }
         fxEffectKrw: { $ref: '#/components/schemas/Money' }
         cashRatioPct: { type: number }
-        fx: { $ref: '#/components/schemas/FxRate' }
+        fx:
+          description: 미국 종목을 보유해 실제로 환율을 쓴 경우만 채워진다. 국내 종목만 보유하면 null — 국내 평가는 환율과 무관하다(001 FR-019 "국내는 정상", tasks T050)
+          oneOf:
+            - $ref: '#/components/schemas/FxRate'
+            - type: 'null'
         asOf: { type: string, format: date-time, description: 이 숫자를 계산한 시각. 랭킹 갱신 시각과 대조용 }
         positions:
           type: array

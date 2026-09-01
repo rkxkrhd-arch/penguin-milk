@@ -1,6 +1,8 @@
 package com.penguinmilk.backend.order;
 
 import com.penguinmilk.backend.common.config.TradingCostRates;
+import com.penguinmilk.backend.common.error.CustomError;
+import com.penguinmilk.backend.common.error.ErrorCode;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 
@@ -54,6 +56,10 @@ public final class TradingCost {
         }
 
         long settleKrw = sell ? amountKrw - feeKrw - taxKrw : amountKrw + feeKrw;
+        if (sell && settleKrw <= 0) {
+            // 체결금액이 비용 합보다 작다 — 저가주 소량 매도 또는 현재가 결측(0). 체결하지 않는다.
+            throw new CustomError(ErrorCode.VALIDATION, "매도 금액이 비용보다 작아 체결할 수 없습니다");
+        }
         return new Result(amountKrw, feeKrw, taxKrw, settleKrw);
     }
 

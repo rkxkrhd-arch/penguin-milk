@@ -84,6 +84,7 @@ class OrderServiceIT extends PostgresRedisContainers {
     private long penguin2Id;
     private long penguin2WalletId;
     private long penguin1Id;
+    private long penguin1WalletId;
 
     @BeforeEach
     void setUp() {
@@ -103,6 +104,7 @@ class OrderServiceIT extends PostgresRedisContainers {
         penguin2Id = userRepository.findByGoogleSub("mock-sub-2").orElseThrow().getId();
         penguin2WalletId = walletRepository.findByUserIdAndKind(penguin2Id, Wallet.KIND_LIVE).orElseThrow().getId();
         penguin1Id = userRepository.findByGoogleSub("mock-sub-1").orElseThrow().getId();
+        penguin1WalletId = walletRepository.findByUserIdAndKind(penguin1Id, Wallet.KIND_LIVE).orElseThrow().getId();
     }
 
     // ── quickstart 시나리오 1: 국내 3주 매수 ────────────────────────
@@ -316,6 +318,79 @@ class OrderServiceIT extends PostgresRedisContainers {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewBody(3)))
                 .andExpect(status().isOk());
+    }
+
+    // ── 매도 (T051, US4) — FR-014, R-08 ────────────────────────────
+
+    @Test
+    void sell_reduces_position_credits_cash_and_leaves_avg_unchanged() throws Exception {
+        // penguin1 삼성 20주 보유(평단 71,000 / 평균환율 1). 5주 @ 71,200 매도
+        String coid = objectMapper.readTree(mvc.perform(post("/api/orders/preview")
+                        .with(penguin1()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":5}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.amountKrw").value(356_000))
+                .andExpect(jsonPath("$.feeKrw").value(53))       // 356,000 × 0.015% = 53.4 → 53
+                .andExpect(jsonPath("$.taxKrw").value(534))      // 356,000 × 0.15% = 534
+                .andExpect(jsonPath("$.settleKrw").value(355_413))
+                .andReturn().getResponse().getContentAsString())
+                .get("clientOrderId").asText();
+
+        long cashBefore = walletRepository.findById(penguin1WalletId).orElseThrow().getCashKrw();
+
+        mvc.perform(post("/api/orders").with(penguin1()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":5,\"clientOrderId\":\""
+                                + coid + "\",\"saw\":{\"news\":false,\"chart\":false,\"volume\":false,\"fin\":false}}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.qtyBefore").value(20))
+                .andExpect(jsonPath("$.qtyAfter").value(15))
+                .andExpect(jsonPath("$.taxKrw").value(534));
+
+        var pos = positionRepository.findByWalletIdAndCompanyId(penguin1WalletId, samsungId).orElseThrow();
+        assertThat(pos.getQty()).isEqualTo(15);
+        assertThat(pos.getAvgPriceLocal()).isEqualByComparingTo("71000"); // 평단 불변
+        assertThat(pos.getAvgFxRate()).isEqualByComparingTo("1");
+        assertThat(walletRepository.findById(penguin1WalletId).orElseThrow().getCashKrw())
+                .isEqualTo(cashBefore + 355_413L);
+    }
+
+    @Test
+    void full_sell_deletes_the_position_row() throws Exception {
+        String coid = objectMapper.readTree(mvc.perform(post("/api/orders/preview")
+                        .with(penguin1()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":20}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString())
+                .get("clientOrderId").asText();
+
+        mvc.perform(post("/api/orders").with(penguin1()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":20,\"clientOrderId\":\""
+                                + coid + "\",\"saw\":{\"news\":false,\"chart\":false,\"volume\":false,\"fin\":false}}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.qtyAfter").value(0));
+
+        assertThat(positionRepository.findByWalletIdAndCompanyId(penguin1WalletId, samsungId)).isEmpty();
+    }
+
+    @Test
+    void sell_more_than_held_returns_409_insufficient_qty() throws Exception {
+        mvc.perform(post("/api/orders/preview").with(penguin1()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":21}")) // 20주 보유
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INSUFFICIENT_QTY"));
+    }
+
+    @Test
+    void sell_a_stock_not_held_returns_409_insufficient_qty() throws Exception {
+        // penguin2는 아무 포지션도 없다
+        mvc.perform(post("/api/orders/preview").with(penguin2()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + samsungId + ",\"side\":\"sell\",\"qty\":1}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INSUFFICIENT_QTY"));
     }
 
     // ── 장 마감 (T047, US3) — FR-004, spec Edge Case ────────────────

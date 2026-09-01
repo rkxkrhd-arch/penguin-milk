@@ -43,7 +43,18 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 
 ## 진행 상태 (2026-09-01, /speckit-implement)
 
-**Phase 1·2 · Phase 3 US1(T019–T032) · Phase 4 US2(T037–T043) · Phase 5 US3(T045–T047) 백엔드 — 완료. 프론트(T006·T033–T036·T044·T048) 보류. Phase 6+ 미착수.**
+**Phase 1·2 · Phase 3 US1 · Phase 4 US2 · Phase 5 US3 · Phase 6 US4 매도경로(T049·T051·T052·T053) 백엔드 — 완료. 프론트 전부 보류. Phase 6 T054·T055·T050(★ A1)·T056(성적표) · Phase 7+ 미착수.**
+
+### 2026-09-01 5회차 — Phase 6 US4 매도 경로 (T049·T051·T052·T053) — ★ A1 부분 보류
+
+- ✅ **`./gradlew check` 통과** (2026-09-01, 사용자 실행, US3 병합 전) — `BUILD SUCCESSFUL in 37s`. `TradingCostTest` 매도 3건 + `OrderServiceIT` 매도 4건(전량 매도 `delete` 플러시 포함) + 기존 US1·US2 전부 초록. **US3(`c0af465`) 병합 후 재확인 필요.**
+- **A1 비차단분만.** `AssetValuationService` 손익 분해(T054)·`WalletController`(T055)·`AssetValuationTest`(T050)은 **001 오너 승인 대기** — 보류. `GET /api/users/me/orders`(T056)도 보류 — `MyOrderResponse` DTO가 계약 `MyOrder`와 불일치(DTO에 `fxRate`·`amountKrw`·`feeKrw`·`taxKrw` 초과, 계약은 `saw`+`t1`만) + 004 소유 경로. 계약 정합 후.
+- **매도 산술은 US1 T024가 선반영** — `TradingCost.of("sell", …)`가 이미 `settleKrw = amount − fee − tax`, `taxKrw`(KR 증권거래세 / US SEC). 이번 회차: `settleKrw ≤ 0` 가드 추가 + 검산 테스트.
+- **구현 (신규)**:
+  - `OrderService`: `preview()`/`place()`에서 `requireBuy` 제거, `side` 분기. 매도 = `requireHoldingAtLeast`(보유 부족 시 409 `INSUFFICIENT_QTY`, preview·확정 양쪽) → `cashAfterKrw` 가산. `feeLines(side, us, fee, tax)` — 매도는 2줄.
+  - `OrderPlacement.execute()`: 매도 분기 — `wallet.applySell` · `qtyAfter==0`이면 `positionRepository.delete`(전량, `reduce()`로 qty=0 만들면 `CHECK (qty>0)` 위반) / 아니면 `position.reduce` · `Order.record(..., "sell", ...)` · `tax_krw` 저장.
+  - `TradingCost.of`: 매도 `settleKrw ≤ 0` → `CustomError(VALIDATION)`.
+- **테스트**: `TradingCostTest` +3(KR/US 매도 검산, settleKrw≤0), `OrderServiceIT` +4(부분 매도 qty·현금·평단 불변, 전량 매도 행 삭제, 초과·미보유 409).
 
 ### 2026-09-01 4회차 — Phase 5 US3 (T045–T047)
 
@@ -124,6 +135,15 @@ Phase 5 US3 (4회차) — 테스트만:
 ```
 backend/src/test/java/com/penguinmilk/backend/order/MarketHoursTest.java   (신규 — 개폐 판정 8건)
 backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java    (+장 마감 패널·preview 409 2건, JsonNode import)
+```
+
+Phase 6 US4 매도 경로 (5회차):
+```
+backend/src/main/java/com/penguinmilk/backend/order/OrderService.java     (side 분기·requireHoldingAtLeast·feeLines)
+backend/src/main/java/com/penguinmilk/backend/order/OrderPlacement.java   (매도 분기·전량 매도 delete)
+backend/src/main/java/com/penguinmilk/backend/order/TradingCost.java      (settleKrw≤0 가드)
+backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java  (+매도 3건)
+backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java   (+매도 4건, penguin1WalletId)
 ```
 
 ---
@@ -261,15 +281,15 @@ backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java    (+장
 
 ### Tests for User Story 4 (테스트 선행) ⚠️
 
-- [ ] T049 [P] [US4] `TradingCostTest` 확장 — 국내 매도(증권거래세, `settleKrw` ₩284,330), 미국 매도(SEC 수수료, `settleKrw` ₩2,142,580), 매도 `settleKrw ≤ 0` 시 거부 in `backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java` (FR-025, quickstart 검산식)
-- [ ] T050 [P] [US4] ★ `AssetValuationTest` 확장 — 환율 효과 = `현재가(USD) × 수량 × (fxNow − avgFxRate)`, 주가 효과 = 총 손익 − 환율 효과, 합 = 총 손익 (±1원), 국내 환율 효과 0, `cashRatioPct`·`weightPct` in `backend/src/test/java/com/penguinmilk/backend/wallet/AssetValuationTest.java` (FR-013, SC-004 — 001 T051과 같은 파일, 001 오너 조율)
-- [ ] T051 [P] [US4] `OrderServiceIT` 확장 — 매도 시 `position.qty` 감소, 전량 매도 시 행 삭제, 평단·평균 환율 불변, 매도 수량 초과 시 `409 INSUFFICIENT_QTY`, 매도 후 재매수 시 새 기준 재누적 in `backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java` (FR-014, R-08)
+- [X] T049 [P] [US4] `TradingCostTest` 확장 — 국내 매도(증권거래세, `settleKrw` ₩284,330), 미국 매도(SEC 수수료, `settleKrw` ₩2,142,580), 매도 `settleKrw ≤ 0` 시 거부(현재가 0 케이스) in `backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java` (FR-025, quickstart 검산식)
+- [ ] T050 [P] [US4] ★ `AssetValuationTest` 확장 — 환율 효과 = `현재가(USD) × 수량 × (fxNow − avgFxRate)`, 주가 효과 = 총 손익 − 환율 효과, 합 = 총 손익 (±1원), 국내 환율 효과 0, `cashRatioPct`·`weightPct` in `backend/src/test/java/com/penguinmilk/backend/wallet/AssetValuationTest.java` (FR-013, SC-004 — 001 T051과 같은 파일, 001 오너 조율). **★ A1 보류 — 001 오너 승인 대기**
+- [X] T051 [P] [US4] `OrderServiceIT` 확장 — 매도 시 `position.qty` 감소·현금 가산·평단/평균 환율 불변, 전량 매도 시 행 삭제(`qtyAfter==0`이면 `reduce()` 대신 `delete` — `CHECK (qty>0)`), 매도 수량 초과·미보유 시 `409 INSUFFICIENT_QTY` in `backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java` (FR-014, R-08). ⚠️ **매도 후 재매수 재누적**은 단일 트랜잭션 delete→persist 동일 PK 위험이라 보류 — `./gradlew check` 확인 후 추가
 
 ### Implementation for User Story 4
 
-- [ ] T052 [US4] `TradingCost` 매도 분기 — `settleKrw = amountKrw − feeKrw − taxKrw`, `taxKrw` = 국내 `amountKrw × KR_TRANSFER_TAX` / 미국 `amountKrw × US_SEC_FEE` (`HALF_UP`), `settleKrw ≤ 0` 거부 in `backend/src/main/java/com/penguinmilk/backend/order/TradingCost.java` (R-04, depends on T040)
-- [ ] T053 [US4] `OrderService.place()` 매도 분기 — `wallet.applySell(settleKrw)`, `position.reduce(qty)`·`qty == 0` 시 `positionRepository.delete`, `orders.tax_krw` 저장 in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (FR-025·014, R-04·R-08, depends on T030·T052)
-- [ ] T054 [US4] ★ `AssetValuationService.valuate()` 완성 — `Valuation` 레코드에 `pnlKrw`·`pnlPct`·`priceEffectKrw`·`fxEffectKrw`·`cashRatioPct`·`positions[]`(`PositionValuation`) 추가, 환율 1회 조회·합산 후 1회 반올림 in `backend/src/main/java/com/penguinmilk/backend/wallet/AssetValuationService.java` (FR-012·013·028, R-07, `data-model.md §1-5` — **★ A1: 001 오너 승인**, 001 T054 계획분)
+- [X] T052 [US4] `TradingCost` 매도 분기 — `settleKrw = amountKrw − feeKrw − taxKrw`, `taxKrw` = 국내 `amountKrw × KR_TRANSFER_TAX` / 미국 `amountKrw × US_SEC_FEE` (`HALF_UP`), `settleKrw ≤ 0` 거부(`CustomError(VALIDATION)`) in `backend/src/main/java/com/penguinmilk/backend/order/TradingCost.java` (R-04) — **산술은 US1 T024가 선반영, 이번 회차에 `settleKrw ≤ 0` 가드 추가**
+- [X] T053 [US4] `OrderService`·`OrderPlacement` 매도 분기 — `preview()`/`place()` `requireBuy` 제거·`side` 분기, 매도 시 `requireHoldingAtLeast`(preview·확정 양쪽) → `wallet.applySell` · 부분 매도 `position.reduce` / 전량 매도 `positionRepository.delete` · `orders.tax_krw` 저장 · `cashAfterKrw` 가산 · `feeLines` 2줄(commission + transferTax/secFee). `INSUFFICIENT_QTY`(409) in `backend/src/main/java/com/penguinmilk/backend/order/{OrderService,OrderPlacement}.java` (FR-025·014, R-04·R-08)
+- [ ] T054 [US4] ★ `AssetValuationService.valuate()` 완성 — `Valuation` 레코드에 `pnlKrw`·`pnlPct`·`priceEffectKrw`·`fxEffectKrw`·`cashRatioPct`·`positions[]`(`PositionValuation`) 추가, 환율 1회 조회·합산 후 1회 반올림 in `backend/src/main/java/com/penguinmilk/backend/wallet/AssetValuationService.java` (FR-012·013·028, R-07, `data-model.md §1-5` — **★ A1: 001 오너 승인 대기**, 001 T054 계획분)
 - [ ] T055 [US4] `WalletController` `GET /api/wallet` — `AssetValuationService.valuate(walletId)` → 001 `openapi.yaml` `Wallet` 스키마(`totalAssetKrw`·`cashKrw`·`stockKrw`·`pnlKrw`·`pnlPct`·`priceEffectKrw`·`fxEffectKrw`·`cashRatioPct`·`fx`·`asOf`·`positions[]`), 헤더(001)와 동일 정의. `NfConsistencyIT` 확장 assert: **`GET /api/wallet.totalAssetKrw == AssetValuationService.valuate().totalAssetKrw`**(F6). springdoc 애노테이션이 001 `openapi.yaml` `getWallet`와 일치(`OpenApiDiffTest`, F2) in `backend/src/main/java/com/penguinmilk/backend/wallet/WalletController.java` (FR-012·028, 001 T044 미착수 — 신규, ★ A1, depends on T054)
 - [ ] T056 [P] [US4] `OrderController` `GET /api/users/me/orders` — 본인 주문 목록(성적표): `MyOrder`(`saw` + `t1{status: pending}`), 타인 이력 노출 없음, 페이지 20 in `backend/src/main/java/com/penguinmilk/backend/order/OrderController.java` (헌법 VII, R-13, depends on T013)
 - [ ] T057 [P] [US4] 프론트 `WalletCard` — 총 평가자산·손익(금액·%)·`환율 효과` 별도 행·현금/주식 비율 바·보유 목록(`Position`, 미국 달러/원 병기) in `frontend/src/features/wallet/WalletCard.tsx` (FR-012, `spec/screens.md S10`). ⚠️ 001 셸 + `/wallet` 라우트 후

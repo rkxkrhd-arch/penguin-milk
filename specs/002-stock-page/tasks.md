@@ -21,9 +21,9 @@
 
 ## ⚠️ 착수 전 확인 — 이 셋이 없으면 시작하지 않는다
 
-| | 무엇 | 상태 (2026-08-31) |
+| | 무엇 | 상태 (2026-09-01 재확인) |
 | --- | --- | --- |
-| 1 | **`S15P21E103-9`가 `dev`에 머지** | 🟡 **백엔드만 머지됨** (`6a08e36`, 2026-08-31). 프론트 `T002`(Next.js 15 교체)·`T033`(`schema.d.ts`)·`T034`(`client.ts`)·`T035`(라우트 껍데기)가 **아직 미완** — `dev`의 `frontend/`는 여전히 Vite + React 18이라 `-9` 완료 조건(`/stocks`에 목 종목 48개)을 못 채웠다. **백엔드 태스크는 지금 진행 가능하고, 화면 태스크만 막혀 있다** (2026-09-01 확인) |
+| 1 | ~~`S15P21E103-9`가 `dev`에 머지~~ | ✅ **전부 머지됨** — 프론트 골격이 Next.js 15 + React 19로 교체됐고(`5cbb1ae`), `src/api/schema.d.ts`·`src/api/client.ts`·라우트 둘이 다 있다. Jira `-9`는 **완료**. **화면 태스크 차단이 풀렸다** |
 | 2 | ~~`S15P21E103-101` 머지~~ | ✅ **머지됨** (`e421719`). `topic_company` 있음 → `T032` 해제 |
 | 3 | ~~계약 정정 2건~~ | ✅ **반영됨** (`-9` `d912955`) — `Metric.industryCount` 추가, `priceKrw` nullable(006 `SearchResult`까지). **`T028`·`T054` 해제** |
 
@@ -38,9 +38,9 @@
 **Purpose**: 002가 쓸 자리를 만든다. `-9`가 만든 구조 위에 얹는다.
 
 - [X] T001 `backend/src/main/java/com/penguinmilk/backend/company/` 패키지와 하위 `calc/` 디렉터리 생성 (plan.md Structure Decision)
-- [ ] T002 [P] `frontend/src/app/stocks/` · `frontend/src/components/stock/` 디렉터리 생성
-- [ ] T003 [P] `frontend/package.json`의 `gen:api` 스크립트를 실행해 `frontend/src/api/schema.d.ts` 재생성. ⚠️ **경로는 001이 정한 `src/api/`다** — 001 `T033`이 `openapi-typescript … -o src/api/schema.d.ts`로 스크립트를 박아둔다. 002가 `src/lib/api/`를 쓰면 001 `client.ts`와 서로 못 찾는다
-- [ ] T004 [P] `frontend/package.json`에 prism 목 서버 스크립트 추가 — `mock:api` (research.md R-04, `-9` 전 정적 컴포넌트 개발용)
+- [X] T002 [P] `frontend/src/app/stocks/` · `frontend/src/components/stock/` 디렉터리 생성 — `app/stocks/`는 `-9`가, `components/stock/`은 `AreaState.tsx`(T011)가 들어가며 생겼다. **git은 빈 디렉터리를 커밋하지 않으므로 이 태스크는 파일이 들어갈 때 충족된다**
+- [X] T003 [P] `frontend/package.json`의 `gen:api` 스크립트를 실행해 `frontend/src/api/schema.d.ts` 재생성. ⚠️ **경로는 001이 정한 `src/api/`다** — 001 `T033`이 `openapi-typescript … -o src/api/schema.d.ts`로 스크립트를 박아둔다. 002가 `src/lib/api/`를 쓰면 001 `client.ts`와 서로 못 찾는다. **2026-09-01 확인 — 재생성해 대조한 결과 계약과 내용이 이미 일치한다.** 커밋된 파일은 CRLF고 `gen:api` 산출물은 LF라 다시 돌리면 전체 줄이 diff로 뜬다 — 계약이 바뀔 때만 돌린다
+- [X] T004 [P] ~~`frontend/package.json`에 prism 목 서버 스크립트 추가 — `mock:api`~~ **넣지 않기로 결정 (2026-09-01)**. R-04이 이 스크립트의 존재 이유를 *"`-9` 머지 전 정적 컴포넌트 개발용"*으로 못박았고, **`-9`가 머지되면서 그 전제가 사라졌다** — 002 소유 API 5개 중 `/companies`·`/{id}`·`/chart`·`/topics`가 실제로 돈다. 쓰지 않을 `@stoplight/prism-cli` 의존성을 남기지 않는다(헌법 V). 007 전에 목이 다시 필요해지면 `quickstart.md §0`에 있는 `npx @stoplight/prism-cli` 한 줄로 충분하다
 
 ---
 
@@ -54,9 +54,9 @@
 - [X] T006 [P] `backend/src/test/java/com/penguinmilk/backend/company/calc/VolumeRatioTest.java` — **먼저 실패시킨다.** 자기 제외 20거래일 평균, 20일 미만 null, `spike = ratio >= 2` 경계값
 - [X] T007 `backend/src/main/java/com/penguinmilk/backend/company/calc/VolumeRatio.java` — T006을 통과시킨다 (data-model.md §2-2). **US1 급증 강조 · US2 겹침 판정 · US3 카드 배수가 전부 이 함수를 쓴다**
 - [X] T008 [P] `backend/src/test/java/com/penguinmilk/backend/contract/CompanyContractTest.java` 신설 — 002 소유 경로 5개를 계약과 대조 (contracts/README.md §1). 비교 규칙은 `contract/ContractDocs.java`로 새로 빼고 소유 목록만 스펙별 테스트가 갖는다. **001 `OpenApiDiffTest`는 건드리지 않았다** — 그 파일 `OWNED` 상수가 "001 소유 전체"라 002를 밀어넣으면 소유가 뒤섞인다
-- [ ] T009 [P] `frontend/src/api/stocks.ts` — 001 `src/api/client.ts` 위에 002 경로 5개 타입 바인딩. **`/api/fx/usdkrw`·`/api/quotes`를 직접 호출하지 않는다**(헌법 III)
-- [ ] T010 [P] `frontend/src/app/stocks/page.tsx` · `frontend/src/app/stocks/[companyId]/page.tsx` 라우트 껍데기와 로딩 스켈레톤 (차트는 격자 먼저 — FR-028)
-- [ ] T011 [P] `frontend/src/components/stock/AreaState.tsx` — 영역별 상태 3종: 스켈레톤 / **오류** / 빈 상태. **한 영역이 실패해도 나머지는 정상**(FR-028). ⚠️ **오류 상태는 002가 만들지 않는다** — 001 `T060`(`-19`)의 `components/shell/RetryCard.tsx`를 감싸기만 한다. 001 태스크에 *"002~006이 공유 조회 실패 시 이 컴포넌트만 쓴다(FR-029)"*로 못 박혀 있다. `일시적으로 불러올 수 없습니다 · 다시 시도` 문구를 002가 다시 쓰면 헌법 I 위반이고 문구 변경 시 두 곳을 고쳐야 한다. **`-19` 전에는 임시 스텁을 두고 도착하면 교체**
+- [X] T009 [P] `frontend/src/api/stocks.ts` — 001 `src/api/client.ts` 위에 002 경로 5개 타입 바인딩. **`/api/fx/usdkrw`·`/api/quotes`를 직접 호출하지 않는다**(헌법 III). 훅은 `frontend/src/lib/stocks.ts`로 따로 뺐다 — AGENTS.md §4가 *"화면 컴포넌트에서 `api.get`을 직접 부르지 않는다"*, §10이 *"`api/`는 HTTP 래퍼, `lib/`는 훅"*으로 정해 놨다. **영역마다 훅이 따로인 것이 FR-028의 조건**이다(한 영역만 실패). `qk.companyTopics`에 기간 인자를 더했다(001 소유 `lib/queryKeys.ts`) — 없으면 `3M` 캐시가 `1Y` 탭에 그대로 나와 핀·뉴스가 차트와 어긋난다(FR-015)
+- [X] T010 [P] `frontend/src/app/stocks/page.tsx` · `frontend/src/app/stocks/[companyId]/page.tsx` 라우트 껍데기와 로딩 스켈레톤 (차트는 격자 먼저 — FR-028). 상세는 배치·스켈레톤을 `components/stock/StockDetailShell.tsx`(서버 컴포넌트)가 갖고, 라우트는 `companyId` 검증만 한다(정수 아니면 404 — 계약 `CompanyId`가 정수다). **격자에는 `animate-pulse`를 걸지 않았다** — 축은 로딩이 끝나도 남는 것이라 깜빡이면 안 끝난 것처럼 보인다. 스크리너 본문 표는 `-9` 잔존물로 남기고(그 완료 조건이 *"48종목"*이다) 데이터 계층만 `useEffect`+`useState` → `useScreener()`로 옮겼다 — T044·T045·T046이 표째 교체한다
+- [X] T011 [P] `frontend/src/components/stock/AreaState.tsx` — 영역별 상태 3종: 스켈레톤 / **오류** / 빈 상태. **한 영역이 실패해도 나머지는 정상**(FR-028). ⚠️ **오류 상태는 002가 만들지 않는다** — 001 `T060`(`-19`)의 `components/shell/RetryCard.tsx`를 감싸기만 한다. 001 태스크에 *"002~006이 공유 조회 실패 시 이 컴포넌트만 쓴다(FR-029)"*로 못 박혀 있다. `일시적으로 불러올 수 없습니다 · 다시 시도` 문구를 002가 다시 쓰면 헌법 I 위반이고 문구 변경 시 두 곳을 고쳐야 한다. ✅ **`-19`가 머지돼 스텁 없이 실물을 감쌌다.** `__tests__/AreaState.test.tsx`로 가드를 잠갔다(태스크 목록에 없던 추가) — 문구를 하드코딩하지 않고 `RETRY_MESSAGE` 상수를 단언하므로 누가 `AreaState`에 문구를 직접 타이핑하면 깨진다. 순서를 일부러 뒤집어 그 테스트만 빨개지는 것을 확인했다(AGENTS.md §9)
 - [X] T012 [P] `backend/src/test/java/com/penguinmilk/backend/company/CompanyArchTest.java` 신설 — ① 헌법 III(fx 원천 직접 접근 금지)을 `company` 패키지에 한정해 **다시 건다.** 001 `ConstitutionArchTest`가 `backend` 전체에 같은 규칙을 걸어두었지만 그 범위가 좁아지면 002가 조용히 보호를 잃는다 ② 002 plan의 구조 결정을 잠근다 — `calc/`는 스프링·JPA·리포지터리에 의존하지 않는다
 
 **Checkpoint**: 파생 값 공용 함수와 화면 껍데기가 섰다 — 스토리 넷을 병렬로 시작할 수 있다
@@ -210,16 +210,18 @@
 
 | 태스크 | 막는 것 | 풀리는 조건 |
 | --- | --- | --- |
-| 화면 전체 | `S15P21E103-9` | 001 `T002`(Next.js 교체) · `T033`(`schema.d.ts`) · `T034`(`client.ts`) · `T035`(라우트 껍데기). **넷 다 필요하다** |
-| **T028** 완성 | `S15P21E103-18` (001 US2) | `FxUnavailable.tsx` — 그전엔 임시 스텁 |
-| **T011·T023** 완성 | `S15P21E103-19` (001 US3) | `RetryCard.tsx` · `DelayedBadge.tsx` — 그전엔 임시 스텁 |
+| ~~화면 전체~~ | ~~`S15P21E103-9`~~ | ✅ **풀렸다** (2026-09-01) — Next.js 15·`schema.d.ts`·`client.ts`·라우트 넷 다 `dev`에 있다 |
+| **T028** 완성 | `S15P21E103-18` (001 US2) | `FxUnavailable.tsx` — **아직 없다.** `FxRateLabel.tsx`·`StaleFxBadge.tsx`는 있고 이것만 빠졌다 → T028은 임시 스텁 필요 |
+| ~~T011~~ · **T023** | ~~`S15P21E103-19`~~ | ✅ `RetryCard.tsx` · `DelayedBadge.tsx` 둘 다 `dev`에 있다 — **T011은 스텁 없이 완료**, T023도 실물을 삽입하면 된다 |
 | **FR-027** 검증 | `S15P21E103-20` (001 US4) | 001 `T068`이 `F/app/stocks/page.tsx` **비로그인 접근을 확인**한다. 002는 `security: []`(plan.md 헌법 VII)라 만들 것이 없고 별도 태스크를 두지 않는다 |
 | ~~T032~~ | ~~`S15P21E103-101`~~ | ✅ 머지됨 — `topic_company` 있음 |
 | ~~T028·T054~~ | ~~계약 정정 ①②~~ | ✅ 반영됨 (`-9` `d912955`) |
 
-> ⚠️ **`-9`만으로는 002 화면이 완성되지 않는다.** 공용 컴포넌트 3종이 001 US2(`-18`)·US3(`-19`)에 있고
-> 두 페이즈는 아직 **0/9 · 0/6**이다. `-9`가 오면 **개발은 시작**되지만, 오류 카드·지연 배지·환율 없음
-> 자리는 스텁으로 두고 나중에 교체해야 한다. 최성우에게 `-18`·`-19` 일정도 같이 물을 것.
+> ✅ **2026-09-01 — 공용 컴포넌트 차단이 거의 다 풀렸다.** `-19`(전역 셸)의 산출물이 `dev`에 머지돼
+> `RetryCard`·`DelayedBadge`가 실물로 있고, `-18`의 `FxRateLabel`·`StaleFxBadge`도 있다.
+> **남은 것은 `FxUnavailable.tsx` 하나뿐**이고 그건 T028만 쓴다.
+>
+> ⚠️ 다만 **Jira `-19`는 아직 "해야 할 일"이다** — 코드는 머지됐는데 티켓이 안 옮겨졌다. 001 오너 확인 필요.
 
 ### Within Each User Story
 

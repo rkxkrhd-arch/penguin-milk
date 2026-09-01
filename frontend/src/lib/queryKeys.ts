@@ -15,10 +15,19 @@ export const qk = {
   companies: (filters?: Record<string, unknown>) =>
     (filters ? ["companies", filters] : ["companies"]) as readonly unknown[],
 
-  /** 종목 하위 6개(상세·차트·토픽·지표·주문패널·시세)의 부모 */
+  /**
+   * 종목 하위 6개(상세·차트·토픽·지표·주문패널·시세)의 부모.
+   * **여기에 응답을 직접 담지 않는다** — 담으면 `getQueryData(qk.company(42))`가
+   * 이름공간이 아니라 상세 응답을 돌려주고, 체결 후 낙관적 `setQueryData`가 그걸 덮어쓴다.
+   */
   company: (id: number) => ["company", id] as const,
+  companyDetail: (id: number) => ["company", id, "detail"] as const,
   companyChart: (id: number, period: string) => ["company", id, "chart", period] as const,
-  companyTopics: (id: number) => ["company", id, "topics"] as const,
+  /**
+   * 기간이 키에 들어간다 — 차트와 **같은 기간 파라미터**를 쓰기 때문이다(002 FR-015).
+   * 빼면 `3M`으로 채워진 캐시가 `1Y` 탭에도 그대로 나와 핀·뉴스가 차트와 어긋난다.
+   */
+  companyTopics: (id: number, period: string) => ["company", id, "topics", period] as const,
   companyMetrics: (id: number) => ["company", id, "metrics"] as const,
   companyOrderPanel: (id: number) => ["company", id, "orderPanel"] as const,
   companyQuote: (id: number) => ["company", id, "quote"] as const,

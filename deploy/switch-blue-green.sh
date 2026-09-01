@@ -20,10 +20,6 @@ standby_of() {
   [ "$1" = blue ] && echo green || echo blue
 }
 
-port_of() {
-  [ "$1" = blue ] && echo 18080 || echo 18081
-}
-
 stop_failed_standby() {
   docker compose stop "backend-$STANDBY" >/dev/null 2>&1 || true
 }
@@ -46,7 +42,6 @@ case "$ACTIVE" in
 esac
 
 STANDBY="$(standby_of "$ACTIVE")"
-STANDBY_PORT="$(port_of "$STANDBY")"
 
 echo "현재 활성: backend-$ACTIVE / 배포 대상: backend-$STANDBY"
 
@@ -54,12 +49,39 @@ echo "[1/5] backend-$STANDBY 이미지 빌드·기동"
 docker compose build "backend-$STANDBY"
 docker compose up -d --no-deps "backend-$STANDBY"
 
+STANDBY_CONTAINER_ID="$(docker compose ps -q "backend-$STANDBY")"
+if [ -z "$STANDBY_CONTAINER_ID" ]; then
+  echo "대기 backend 컨테이너를 찾을 수 없습니다: backend-$STANDBY" >&2
+  exit 1
+fi
+
 echo "[2/5] backend-$STANDBY health 대기"
 i=0
-until curl -fsS "http://localhost:${STANDBY_PORT}${HEALTH_PATH}" >/dev/null 2>&1; do
+while true; do
+  health_status="$(
+    docker inspect \
+      --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
+      "$STANDBY_CONTAINER_ID" \
+      2>/dev/null || echo missing
+  )"
+
+  if [ "$health_status" = healthy ]; then
+    break
+  fi
+
+  case "$health_status" in
+    exited|dead|missing)
+      echo "대기 backend가 기동 중 종료됐습니다: $health_status" >&2
+      docker logs --tail 100 "$STANDBY_CONTAINER_ID" >&2 || true
+      stop_failed_standby
+      exit 1
+      ;;
+  esac
+
   i=$((i + 1))
   if [ "$i" -ge "$MAX_RETRIES" ]; then
-    echo "대기 backend health 실패 — 활성 backend-$ACTIVE는 유지합니다." >&2
+    echo "대기 backend health 실패($health_status) — 활성 backend-$ACTIVE는 유지합니다." >&2
+    docker logs --tail 100 "$STANDBY_CONTAINER_ID" >&2 || true
     stop_failed_standby
     exit 1
   fi

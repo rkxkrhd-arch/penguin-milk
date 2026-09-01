@@ -133,6 +133,49 @@ class OAuth2SuccessHandlerTest {
 
         assertThat(target).isEqualTo("/");
     }
+    /**
+     * 닉네임 화면 자신은 목적지가 될 수 없다 — 자기를 감싸기 때문이다.
+     *
+     * <p>이 핸들러가 만드는 URL이 {@code /onboarding/nickname?returnTo=…}인데 그 URL을 다시
+     * returnTo로 받으면 한 겹씩 쌓인다. 퍼센트 인코딩이 겹쳐 URL이 매번 두 배가 되고,
+     * 닉네임을 다 정하고 나면 방금 끝낸 닉네임 화면으로 되돌아간다.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "/onboarding/nickname",
+            "/onboarding/nickname?returnTo=%2Fstocks",
+            "/onboarding/nickname#top",
+    })
+    void nicknameScreenCannotBeItsOwnReturnTo(String selfReference) throws Exception {
+        assertThat(redirectFor(principal(null, null), requestWithSessionReturnTo(selfReference)))
+                .as("미확정자: %s", selfReference)
+                .isEqualTo("/onboarding/nickname?returnTo=%2F");
+        assertThat(redirectFor(principal(7L, "penguin1"), requestWithSessionReturnTo(selfReference)))
+                .as("확정자: %s", selfReference)
+                .isEqualTo("/");
+    }
+
+    /** 닉네임 화면 <b>아래</b>의 다른 경로까지 막지는 않는다 — 접두사가 아니라 경로 일치로 본다. */
+    @Test
+    void otherOnboardingPathsAreStillAllowed() throws Exception {
+        String target = redirectFor(principal(7L, "penguin1"),
+                requestWithSessionReturnTo("/onboarding/nickname-guide"));
+
+        assertThat(target).isEqualTo("/onboarding/nickname-guide");
+    }
+
+    /**
+     * 지나치게 긴 returnTo는 버린다. 위 중첩이 이미 일어난 URL을 세션에 담으면 세션이 계속
+     * 무거워지고, 되돌려 보낼 때 nginx 헤더 한도에 걸려 414가 난다.
+     */
+    @Test
+    void absurdlyLongReturnToFallsBackHome() throws Exception {
+        String tooLong = "/stocks/" + "a".repeat(OAuth2SuccessHandler.MAX_RETURN_TO_LENGTH);
+
+        assertThat(redirectFor(principal(7L, "penguin1"), requestWithSessionReturnTo(tooLong)))
+                .isEqualTo("/");
+    }
+
     /** 쿼리스트링이 붙은 경로도 그대로 살린다. */
     @Test
     void keepsQueryStringOnRelativePath() throws Exception {

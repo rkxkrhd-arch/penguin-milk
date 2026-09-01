@@ -31,14 +31,21 @@ function assetTone(pnlKrw: number | undefined): string {
 
 export function Header() {
   const pathname = usePathname() ?? "/";
-  const { authenticated, isLoading: authLoading } = useAuth();
+  const { authenticated, nicknameConfirmed, isLoading: authLoading } = useAuth();
 
-  // 지갑은 로그인이 확인된 뒤에만 부른다 — 비로그인으로 부르면 401이 `auth:required`를 쏘아
+  // 지갑은 **닉네임까지 확정된** 뒤에만 부른다. 조건이 `authenticated`이면 안 된다 —
+  // 구글 인증만 마치고 닉네임이 없는 사람도 authenticated는 true인데, 그 사람에게는
+  // 지갑이 아직 존재하지 않는다(지갑은 닉네임 확정 순간에 생긴다, FR-024).
+  // 즉 반드시 403 NICKNAME_REQUIRED가 나는 호출이고, client.ts가 그 코드를 보면
+  // 닉네임 화면으로 하드 내비게이션한다. 그 일이 닉네임 화면에서 벌어지면 헤더가 다시
+  // 마운트되며 무한 리다이렉트가 된다 — returnTo가 한 겹씩 쌓여 URL이 매번 두 배가 된다.
+  //
+  // 비로그인일 때 부르면 안 되는 이유도 그대로다 — 401이 `auth:required`를 쏘아
   // 아무것도 누르지 않은 사용자에게 로그인 다이얼로그가 뜬다(FR-007 위반).
   //
   // 그 대가로 auth/me → wallet 워터폴이 된다. T063이 말하는 '병렬'은 환율에만 해당한다.
   // 예산(1초) 안인지는 `?perf=1` 실측으로 확인할 것. 한 번에 받으려면 계약을 바꿔야 한다.
-  const { wallet, isLoading: walletLoading } = useWallet(authenticated);
+  const { wallet, isLoading: walletLoading } = useWallet(nicknameConfirmed);
   const { stale, isLoading: fxLoading } = useFx();
 
   const settled = !authLoading && !walletLoading && !fxLoading;

@@ -28,11 +28,10 @@ require_ref docker-compose.yml 'apache/kafka:3.9.2'
 require_ref docker-compose.yml 'apache/spark:3.5.7-scala2.12-java17-python3-r-ubuntu'
 require_ref backend/Dockerfile 'gradle:8.10.2-jdk21'
 require_ref backend/Dockerfile 'eclipse-temurin:21.0.12_8-jre-jammy'
-require_ref frontend/Dockerfile 'node:20.17.0-alpine'
-require_ref frontend/Dockerfile 'nginx:1.27.5-alpine'
+require_ref frontend/Dockerfile 'node:22.20.0-alpine'
 require_ref infra/jenkins/Dockerfile 'jenkins/jenkins:2.568.2-lts-jdk21'
 require_ref infra/jenkins/Dockerfile 'docker:29.7.2-cli'
-require_ref infra/jenkins/Dockerfile 'node:20.17.0-bookworm-slim'
+require_ref infra/jenkins/Dockerfile 'node:22.20.0-bookworm-slim'
 
 if [ -d ai/docker ]; then
   require_ref ai/docker/ai-batch.Dockerfile 'python:3.12.14-slim-bookworm'

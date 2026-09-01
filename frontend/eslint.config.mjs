@@ -1,3 +1,13 @@
+/*
+ * ⚠ eslint-config-next는 프레임워크(next 15)보다 메이저가 하나 앞선 16에 **의도적으로** 고정돼 있다.
+ *   16이 끌고 오는 eslint-plugin-react-hooks@7이 `set-state-in-effect` 같은 규칙을 켜 주는데,
+ *   이게 실제로 버그를 잡았다 — 헤더의 returnTo(useSyncExternalStore로 교체)와
+ *   003 주문 패널의 useEffect 폴링(useQuery로 교체) 둘 다 이 규칙이 찾아냈다.
+ *
+ *   15로 내리면 이 규칙이 사라지고, 게다가 15는 flat config를 내보내지 않아 FlatCompat이 필요하다.
+ *   범위를 `^16`으로 열어 두면 새 규칙이 조용히 추가돼 남의 기존 코드에서 CI가 깨진다
+ *   (2026-09-01 dev #25가 정확히 그렇게 죽었다). 올릴 때는 의도적으로, 전체 lint를 돌려 보고 올린다.
+ */
 import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 import nextTypescript from "eslint-config-next/typescript";
 

@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AUTH_REQUIRED_EVENT, api, ApiError } from "@/api/client";
+import { invalidateAfterTrade, qk } from "@/lib/queryKeys";
 import type { components } from "@/api/schema";
 import { TradeConfirmDialog } from "./TradeConfirmDialog";
 import { TradeResultDialog } from "./TradeResultDialog";
@@ -31,27 +33,24 @@ const NOTHING_SEEN: Saw = { news: false, chart: false, volume: false, fin: false
  *            신호를 넘겨줄 때까지는 전부 {@code false}로 둔다(research.md R-12).
  */
 export function OrderPanel({ companyId, saw = NOTHING_SEEN }: { companyId: number; saw?: Saw }) {
-  const [panel, setPanel] = useState<Panel | null>(null);
-  const [panelError, setPanelError] = useState<ApiError | null>(null);
   const [side, setSide] = useState<Side>("buy");
   const [qty, setQty] = useState(1);
+  const queryClient = useQueryClient();
 
-  const load = useCallback(async () => {
-    try {
-      setPanel(await api.get<Panel>(`/api/companies/${companyId}/order-panel`));
-      setPanelError(null);
-    } catch (e) {
-      setPanelError(e as ApiError);
-    }
-  }, [companyId]);
+  // 폴링·캐시·재시도는 쿼리가 맡는다. useEffect + useState로 직접 부르면 effect 안에서
+  // setState를 하게 되고(렌더가 한 번 더 돈다), 화면이 서버 상태를 따로 소유하게 된다
+  // — frontend/AGENTS.md §4.
+  const { data: panel, error } = useQuery({
+    queryKey: qk.companyOrderPanel(companyId),
+    queryFn: () => api.get<Panel>(`/api/companies/${companyId}/order-panel`),
+    refetchInterval: POLL_MS,
+  });
+  const panelError = error instanceof ApiError ? error : null;
 
-  useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(), POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [load]);
-
-  const flow = useOrderFlow(companyId, load);
+  // 체결 뒤에는 이 패널만이 아니라 헤더 총자산·주문내역·랭킹·포트폴리오가 함께 낡는다.
+  // 키를 손으로 나열하지 않고 한 곳(invalidateAfterTrade)에 모아 둔다 — 한 줄 빠지면
+  // 헤더에 옛날 잔고가 남고, 그건 diff에 안 보인다 (AGENTS.md §4).
+  const flow = useOrderFlow(companyId, () => invalidateAfterTrade(queryClient, companyId));
 
   if (!panel) {
     return (

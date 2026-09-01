@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 /**
@@ -10,6 +10,8 @@ import { createPortal } from "react-dom";
  * <p>`onDismiss`가 있으면 바깥 클릭·ESC로 닫힌다 — <b>아무것도 바꾸지 않고</b>(FR-022, SC-010).
  * 결과 다이얼로그처럼 확인만 받는 자리는 `onDismiss`를 주지 않는다.
  */
+const NO_SUBSCRIBE = () => () => {};
+
 export function DialogShell({
   title,
   onDismiss,
@@ -21,11 +23,14 @@ export function DialogShell({
   children: ReactNode;
   footer: ReactNode;
 }) {
-  const [root, setRoot] = useState<HTMLElement | null>(null);
-
-  useEffect(() => {
-    setRoot(document.getElementById("dialog-root"));
-  }, []);
+  // 서버에는 #dialog-root가 없고 클라이언트에는 있다. 이렇게 서버·클라이언트가 다른 값을
+  // 보는 상황이 useSyncExternalStore의 자리다 — effect에서 setState 하면 렌더가 한 번 더 돈다.
+  // 구독은 없다: 포털 루트는 layout.tsx가 항상 그리므로 마운트 후 바뀌지 않는다.
+  const root = useSyncExternalStore(
+    NO_SUBSCRIBE,
+    () => document.getElementById("dialog-root"),
+    () => null,
+  );
 
   useEffect(() => {
     if (!onDismiss) return;

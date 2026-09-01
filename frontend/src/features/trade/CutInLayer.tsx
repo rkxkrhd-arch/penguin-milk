@@ -19,8 +19,16 @@ const assetSrc = (key: string) => `/cutin/${key}.png`;
 export function CutInLayer({ cutInKey }: { cutInKey: string | null }) {
   const [gone, setGone] = useState(false);
 
-  useEffect(() => {
+  // 새 컷인이 오면 gone을 되돌린다. effect가 아니라 렌더 중에 하는 것이 React 공식 패턴이다
+  // ("Adjusting state when a prop changes") — effect에서 setState 하면 한 프레임 늦게 반영돼
+  // 이전 컷인이 사라진 자리가 잠깐 비어 보인다.
+  const [seenKey, setSeenKey] = useState(cutInKey);
+  if (seenKey !== cutInKey) {
+    setSeenKey(cutInKey);
     setGone(false);
+  }
+
+  useEffect(() => {
     if (!cutInKey) return;
     const timer = window.setTimeout(() => setGone(true), 1200);
     const dismiss = () => setGone(true);

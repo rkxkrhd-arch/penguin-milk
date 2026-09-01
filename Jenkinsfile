@@ -32,12 +32,20 @@ pipeline {
                 checkout scm
                 sh 'sh scripts/ci/detect-changes.sh > .ci-changes.env'
                 script {
-                    readFile('.ci-changes.env').readLines().each { line ->
-                        def pair = line.tokenize('=')
-                        if (pair.size() == 2) {
-                            env[pair[0]] = pair[1]
-                        }
+                    def readChangeFlag = { name ->
+                        sh(
+                            script: "sed -n 's/^${name}=//p' .ci-changes.env",
+                            returnStdout: true
+                        ).trim()
                     }
+
+                    env.BACKEND_CHANGED = readChangeFlag('BACKEND_CHANGED')
+                    env.FRONTEND_CHANGED = readChangeFlag('FRONTEND_CHANGED')
+                    env.AI_CHANGED = readChangeFlag('AI_CHANGED')
+                    env.DATA_CHANGED = readChangeFlag('DATA_CHANGED')
+                    env.PLATFORM_CHANGED = readChangeFlag('PLATFORM_CHANGED')
+                    env.APP_CHANGED = readChangeFlag('APP_CHANGED')
+
                     echo "backend=${env.BACKEND_CHANGED}, frontend=${env.FRONTEND_CHANGED}, " +
                          "ai=${env.AI_CHANGED}, data=${env.DATA_CHANGED}, platform=${env.PLATFORM_CHANGED}"
                 }

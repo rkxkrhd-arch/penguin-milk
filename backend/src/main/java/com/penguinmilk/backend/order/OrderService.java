@@ -1,0 +1,233 @@
+package com.penguinmilk.backend.order;
+
+import com.penguinmilk.backend.auth.PenguinPrincipal;
+import com.penguinmilk.backend.common.config.MarketInfoText;
+import com.penguinmilk.backend.common.config.TradingCostRates;
+import com.penguinmilk.backend.common.error.CustomError;
+import com.penguinmilk.backend.common.error.ErrorCode;
+import com.penguinmilk.backend.company.Company;
+import com.penguinmilk.backend.company.CompanyRepository;
+import com.penguinmilk.backend.fx.FxGate;
+import com.penguinmilk.backend.fx.FxQuote;
+import com.penguinmilk.backend.order.dto.CompanyRef;
+import com.penguinmilk.backend.order.dto.ConfirmRequest;
+import com.penguinmilk.backend.order.dto.FeeLine;
+import com.penguinmilk.backend.order.dto.OrderPreviewResponse;
+import com.penguinmilk.backend.order.dto.OrderResultResponse;
+import com.penguinmilk.backend.order.dto.PreviewRequest;
+import com.penguinmilk.backend.order.dto.Saw;
+import com.penguinmilk.backend.quote.QuoteService;
+import com.penguinmilk.backend.wallet.Order;
+import com.penguinmilk.backend.wallet.OrderRepository;
+import com.penguinmilk.backend.wallet.Position;
+import com.penguinmilk.backend.wallet.PositionRepository;
+import com.penguinmilk.backend.wallet.Wallet;
+import com.penguinmilk.backend.wallet.WalletRepository;
+import java.math.BigDecimal;
+import java.util.List;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+
+/**
+ * 주문 확인(preview)·확정(place) 오케스트레이션(FR-002·006·008·009·022~025, T029·T030·T032).
+ *
+ * <ul>
+ *   <li>{@link #preview}: 체결하지 않고 예상 비용 + {@code clientOrderId} 발급. 확정 시점 값으로 다시 계산됨.</li>
+ *   <li>{@link #place}: 멱등 확인 → {@link OrderPlacement#execute} (원자 트랜잭션) → <b>커밋 후</b>
+ *       {@code order.placed} 발행 → {@code OrderResult} 조립. 재도착은 {@code 200}(R-02).</li>
+ * </ul>
+ *
+ * 비로그인({@code 401})·닉네임 미확정({@code 403})은 {@code SecurityConfig}가 막는다(C2) — 여기 오면
+ * {@code principal}은 {@code ROLE_USER}다.
+ *
+ * <p><b>US1 범위 = 매수만.</b> 매도 preview/place는 US4·US5.
+ */
+@Service
+public class OrderService {
+
+    private final CompanyRepository companyRepository;
+    private final QuoteService quoteService;
+    private final FxGate fxGate;
+    private final MarketHours marketHours;
+    private final WalletRepository walletRepository;
+    private final PositionRepository positionRepository;
+    private final OrderRepository orderRepository;
+    private final Idempotency idempotency;
+    private final OrderPlacement orderPlacement;
+    private final OrderPlacedProducer orderPlacedProducer;
+
+    public OrderService(CompanyRepository companyRepository, QuoteService quoteService, FxGate fxGate,
+            MarketHours marketHours, WalletRepository walletRepository, PositionRepository positionRepository,
+            OrderRepository orderRepository, Idempotency idempotency, OrderPlacement orderPlacement,
+            OrderPlacedProducer orderPlacedProducer) {
+        this.companyRepository = companyRepository;
+        this.quoteService = quoteService;
+        this.fxGate = fxGate;
+        this.marketHours = marketHours;
+        this.walletRepository = walletRepository;
+        this.positionRepository = positionRepository;
+        this.orderRepository = orderRepository;
+        this.idempotency = idempotency;
+        this.orderPlacement = orderPlacement;
+        this.orderPlacedProducer = orderPlacedProducer;
+    }
+
+    /** 체결 결과 + HTTP 상태 구분(신규 201 / 재도착 200). */
+    public record PlacedResult(OrderResultResponse body, boolean created) {
+    }
+
+    // ── preview (T029) ──────────────────────────────────────────────
+
+    public OrderPreviewResponse preview(PreviewRequest req, PenguinPrincipal principal) {
+        requireBuy(req.side());
+        Company company = company(req.companyId());
+        boolean us = "USD".equals(company.getCurrency());
+
+        if (!marketHours.isOpen(company.getMarket())) {
+            throw new CustomError(ErrorCode.MARKET_CLOSED);
+        }
+        QuoteService.Quote quote = quoteService.getQuote(company); // 실패 시 503 QUOTE_UNAVAILABLE
+
+        FxQuote fx = null;
+        BigDecimal fxRate = BigDecimal.ONE;
+        if (us) {
+            fx = fxGate.getUsdKrwRate(); // 성공값 전무면 503 FX_UNAVAILABLE (미국만)
+            fxRate = fx.rate();
+        }
+
+        Wallet wallet = wallet(principal);
+        TradingCost.Result cost = TradingCost.of("buy", company.getCurrency(), quote.price(), req.qty(), fxRate);
+        if (cost.settleKrw() > wallet.getCashKrw()) {
+            throw new CustomError(ErrorCode.INSUFFICIENT_CASH);
+        }
+        long cashAfterKrw = wallet.getCashKrw() - cost.settleKrw();
+
+        return new OrderPreviewResponse(
+                idempotency.issue(),
+                CompanyRef.of(company),
+                "buy",
+                req.qty(),
+                quote.price(),
+                company.getCurrency(),
+                cost.amountKrw(),
+                buyFeeLines(us, cost.feeKrw()),
+                cost.feeKrw(),
+                cost.taxKrw(),
+                cost.settleKrw(),
+                cashAfterKrw,
+                fx,
+                MarketInfoText.buyInfo(company.getMarket()),
+                null);
+    }
+
+    // ── place (T030·T032) ──────────────────────────────────────────
+
+    public PlacedResult place(ConfirmRequest req, PenguinPrincipal principal) {
+        requireBuy(req.side());
+
+        Order completed = idempotency.completedOrder(req.clientOrderId()).orElse(null);
+        if (completed != null) {
+            return new PlacedResult(replay(completed), false);
+        }
+
+        OrderPlacement.Placed placed;
+        try {
+            placed = orderPlacement.execute(req, principal.userId());
+        } catch (DataIntegrityViolationException race) {
+            // client_order_id UNIQUE 경합 — 상대 트랜잭션이 먼저 커밋. 재조회해 원래 결과를 200으로.
+            Order raced = orderRepository.findByClientOrderId(req.clientOrderId()).orElseThrow(() -> race);
+            return new PlacedResult(replay(raced), false);
+        }
+
+        // 커밋 후 발행 — Kafka 장애가 체결을 롤백시키지 않는다(프로듀서 내부에서 예외를 삼킨다). core는 no-op.
+        Order o = placed.order();
+        orderPlacedProducer.publish(new OrderPlacedEvent(
+                o.getId(), principal.userId(), o.getWalletId(), o.getCompanyId(), o.getSide(), o.getQty(),
+                o.getPriceLocal(), o.getFxRate(), o.getAmountKrw(), o.getFeeKrw(), o.getTaxKrw(),
+                o.getExecutedAt()));
+
+        return new PlacedResult(built(placed), true);
+    }
+
+    // ── 응답 조립 ──────────────────────────────────────────────────
+
+    private OrderResultResponse built(OrderPlacement.Placed p) {
+        Order o = p.order();
+        boolean us = "USD".equals(p.company().getCurrency());
+        return new OrderResultResponse(
+                o.getId(),
+                o.getExecutedAt(),
+                CompanyRef.of(p.company()),
+                o.getSide(),
+                o.getQty(),
+                o.getPriceLocal(),
+                p.company().getCurrency(),
+                p.cost().amountKrw(),
+                buyFeeLines(us, p.cost().feeKrw()),
+                p.cost().feeKrw(),
+                p.cost().taxKrw(),
+                p.cost().settleKrw(),
+                p.cashAfterKrw(),
+                p.fx(),
+                p.qtyBefore(),
+                p.qtyAfter(),
+                Saw.of(o),
+                null); // cutIn — US6 (T064·T065)
+    }
+
+    /**
+     * 재도착({@code 200}) — 이미 체결된 주문에서 결과를 되짚는다. {@code qtyBefore}는 현재 포지션에서
+     * 역산한 근사값이다(그 사이 다른 체결이 있었으면 정확하지 않다 — R-02 허용 범위).
+     */
+    private OrderResultResponse replay(Order o) {
+        Company company = companyRepository.findById(o.getCompanyId())
+                .orElseThrow(() -> new CustomError(ErrorCode.NOT_FOUND, "종목을 찾을 수 없습니다"));
+        Wallet wallet = walletRepository.findById(o.getWalletId())
+                .orElseThrow(() -> new CustomError(ErrorCode.NOT_FOUND, "지갑을 찾을 수 없습니다"));
+        boolean us = "USD".equals(company.getCurrency());
+        boolean sell = "sell".equals(o.getSide());
+
+        int qtyAfter = positionRepository.findByWalletIdAndCompanyId(o.getWalletId(), o.getCompanyId())
+                .map(Position::getQty)
+                .orElse(0);
+        int qtyBefore = sell ? qtyAfter + o.getQty() : qtyAfter - o.getQty();
+        long settleKrw = sell
+                ? o.getAmountKrw() - o.getFeeKrw() - o.getTaxKrw()
+                : o.getAmountKrw() + o.getFeeKrw();
+        FxQuote fx = us ? new FxQuote(o.getFxRate(), o.getExecutedAt(), false) : null;
+
+        return new OrderResultResponse(
+                o.getId(), o.getExecutedAt(), CompanyRef.of(company), o.getSide(), o.getQty(),
+                o.getPriceLocal(), company.getCurrency(), o.getAmountKrw(), buyFeeLines(us, o.getFeeKrw()),
+                o.getFeeKrw(), o.getTaxKrw(), settleKrw, wallet.getCashKrw(), fx, qtyBefore, qtyAfter,
+                Saw.of(o), null);
+    }
+
+    // ── helpers ───────────────────────────────────────────────────
+
+    private static void requireBuy(String side) {
+        if (!"buy".equals(side)) {
+            throw new CustomError(ErrorCode.VALIDATION, "매도 주문은 아직 준비 중입니다");
+        }
+    }
+
+    private Company company(long companyId) {
+        return companyRepository.findById(companyId)
+                .orElseThrow(() -> new CustomError(ErrorCode.NOT_FOUND, "종목을 찾을 수 없습니다"));
+    }
+
+    private Wallet wallet(PenguinPrincipal principal) {
+        return walletRepository.findByUserIdAndKind(principal.userId(), Wallet.KIND_LIVE)
+                .orElseThrow(() -> new CustomError(ErrorCode.NOT_FOUND, "지갑을 찾을 수 없습니다"));
+    }
+
+    /** 매수 비용 줄 — 위탁수수료 1줄(요율 라벨 포함, SC-011). 매도 2줄·미국 매도 양도소득세는 US5(T061). */
+    private static List<FeeLine> buyFeeLines(boolean us, long feeKrw) {
+        BigDecimal rate = us ? TradingCostRates.US_COMMISSION : TradingCostRates.KR_COMMISSION;
+        return List.of(new FeeLine("commission", "위탁수수료 " + pct(rate), feeKrw));
+    }
+
+    private static String pct(BigDecimal rate) {
+        return rate.multiply(BigDecimal.valueOf(100)).stripTrailingZeros().toPlainString() + "%";
+    }
+}

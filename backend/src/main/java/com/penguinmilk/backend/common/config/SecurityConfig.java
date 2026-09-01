@@ -3,6 +3,7 @@ package com.penguinmilk.backend.common.config;
 import com.penguinmilk.backend.auth.GoogleOAuth2UserService;
 import com.penguinmilk.backend.auth.PenguinPrincipal;
 import com.penguinmilk.backend.auth.OAuth2SuccessHandler;
+import com.penguinmilk.backend.auth.ReturnToCaptureFilter;
 import com.penguinmilk.backend.common.error.CustomError;
 import com.penguinmilk.backend.common.error.ErrorCode;
 import jakarta.servlet.FilterChain;
@@ -20,6 +21,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestRedirectFilter;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfException;
@@ -70,7 +72,7 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http, GoogleOAuth2UserService oidcUserService,
-            OAuth2SuccessHandler oauth2SuccessHandler)
+            OAuth2SuccessHandler oauth2SuccessHandler, ReturnToCaptureFilter returnToCaptureFilter)
             throws Exception {
         // R-13 — 쿠키로 나간 토큰을 헤더로 되돌려받아 있는 그대로 비교한다.
         // Spring Security 6의 기본값(Xor 핸들러)은 들어온 값을 XOR 복호하는데,
@@ -87,6 +89,8 @@ public class SecurityConfig {
                         .ignoringRequestMatchers("/health", "/v3/api-docs/**", "/login/oauth2/**",
                                 "/oauth2/**"))
                 .addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class)
+                // 구글로 떠나기 전에 returnTo를 세션에 적어 둔다(T065) — 인가 요청 리다이렉트보다 앞서야 한다
+                .addFilterBefore(returnToCaptureFilter, OAuth2AuthorizationRequestRedirectFilter.class)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, PERMIT_ALL_GET).permitAll()
                         .requestMatchers("/oauth2/**", "/login/oauth2/**", "/error").permitAll()

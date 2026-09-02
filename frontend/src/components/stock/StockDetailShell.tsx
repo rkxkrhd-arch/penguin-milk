@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { MobileOrderBar } from "@/features/trade/MobileOrderBar";
 import { OrderPanel } from "@/features/trade/OrderPanel";
 import { ChartSection } from "./ChartSection";
 import { PriceHeader } from "./PriceHeader";
@@ -92,13 +93,15 @@ export function StockDetailShell({ companyId }: { companyId: number }) {
          * ⚠️ `aria-hidden`을 걸지 않는다 — 여기 수량 입력과 매수/매도 버튼이 들어 있고,
          * 숨긴 조상 안의 버튼은 **스크린리더에는 안 보이면서 Tab으로는 잡힌다**(WCAG 4.1.2).
          *
-         * 📌 `lg:` 미만은 아직 비어 있다 — screens.md S5·§8이 정한 하단 고정 CTA 바(72px)
-         * → 바텀시트가 T081이다. 위 `pb-[72px]`이 그 자리를 이미 비워 두고 있다.
+         * `lg:` 미만은 이 열을 감추고 하단 고정 CTA 바 → 바텀시트로 간다(T081, 아래).
          */}
         <aside className="hidden lg:block lg:w-[320px] lg:shrink-0" data-company-id={companyId}>
           <OrderPanel companyId={companyId} />
         </aside>
       </div>
+
+      {/* 모바일 주문 진입(T081) — 위 `pb-[72px]`이 비워 둔 자리에 앉는다. `lg:` 이상은 스스로 숨는다. */}
+      <MobileOrderBar companyId={companyId} />
     </div>
   );
 }

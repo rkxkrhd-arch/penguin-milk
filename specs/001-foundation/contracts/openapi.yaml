@@ -363,8 +363,11 @@ paths:
               schema: { $ref: '#/components/schemas/OrderPreview' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/NicknameRequired' }
-        '422':
-          description: "`MARKET_CLOSED` · `INSUFFICIENT_CASH` · `INSUFFICIENT_QTY` · `FX_UNAVAILABLE`(환율 성공값 없음, 미국만)"
+        '409':
+          description: >
+            `MARKET_CLOSED` · `INSUFFICIENT_CASH` · `INSUFFICIENT_QTY` — 요청 형식은 옳고
+            **지금 상태에서 할 수 없는** 주문이다. `FX_UNAVAILABLE`은 여기가 아니라 503이다
+            (환율 성공값 부재는 서버 사정이고 `retryable: true`다).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -396,8 +399,11 @@ paths:
               schema: { $ref: '#/components/schemas/OrderResult' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/NicknameRequired' }
-        '422':
-          description: "`MARKET_CLOSED`(확인 중 마감) · `INSUFFICIENT_CASH`(확정 시점 재검사) · `INSUFFICIENT_QTY` · `FX_UNAVAILABLE`"
+        '409':
+          description: >
+            `MARKET_CLOSED`(확인 중 마감) · `INSUFFICIENT_CASH`(확정 시점 재검사) ·
+            `INSUFFICIENT_QTY` — 확인 다이얼로그를 지난 뒤에도 확정 시점에 다시 검사한다.
+            `FX_UNAVAILABLE`·`QUOTE_UNAVAILABLE`은 503이다.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1120,13 +1126,30 @@ components:
     Costs:
       type: object
       description: 003 FR-025. 항목별 원 단위 사사오입. 매수 tax=0
-      required: [amountKrw, feeKrw, taxKrw, settleKrw, cashAfterKrw]
+      required: [amountKrw, feeKrw, taxKrw, settleKrw, cashAfterKrw, fees]
       properties:
         amountKrw: { $ref: '#/components/schemas/Money', description: 체결금액 = 가격 × 수량 × 환율 }
         feeKrw: { $ref: '#/components/schemas/Money', description: 위탁수수료 }
         taxKrw: { $ref: '#/components/schemas/Money', description: "매도만 — 국내 증권거래세 | 미국 SEC 수수료" }
         settleKrw: { $ref: '#/components/schemas/Money', description: 매수 총 출금액 | 매도 총 입금액 }
         cashAfterKrw: { $ref: '#/components/schemas/Money' }
+        fees:
+          type: array
+          description: >
+            화면에 그대로 쓰는 비용 줄. `label`이 **요율까지 포함**한다(예: `위탁수수료 0.015%`) —
+            요율의 주인은 서버 `TradingCostRates` 하나이므로 화면이 숫자를 다시 적지 않는다.
+            줄 수는 국내 매수 1 · 국내 매도 2 · 미국 매수 1 · 미국 매도 2.
+            `feeKrw`·`taxKrw`와 **같은 값의 다른 표현**이다 — 합계는 그 둘이고 여기는 표시용 분해다.
+          items:
+            type: object
+            required: [key, label, amountKrw]
+            properties:
+              key:
+                type: string
+                enum: [commission, transferTax, secFee]
+                description: 화면이 순서·강조를 정할 때 쓴다. 라벨 문자열로 분기하지 않기 위해 있다
+              label: { type: string, description: "요율 포함 표기 — `위탁수수료 0.015%`" }
+              amountKrw: { $ref: '#/components/schemas/Money' }
     OrderPreview:
       allOf:
         - $ref: '#/components/schemas/Costs'

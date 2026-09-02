@@ -445,7 +445,7 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 - [X] T053 [US4] `OrderService`·`OrderPlacement` 매도 분기 — `preview()`/`place()` `requireBuy` 제거·`side` 분기, 매도 시 `requireHoldingAtLeast`(preview·확정 양쪽) → `wallet.applySell` · 부분 매도 `position.reduce` / 전량 매도 `positionRepository.delete` · `orders.tax_krw` 저장 · `cashAfterKrw` 가산 · `feeLines` 2줄(commission + transferTax/secFee). `INSUFFICIENT_QTY`(409) in `backend/src/main/java/com/penguinmilk/backend/order/{OrderService,OrderPlacement}.java` (FR-025·014, R-04·R-08)
 - [X] T054 [US4] ★ `AssetValuationService.valuate()` 완성 — `Valuation` 레코드에 `pnlKrw`·`pnlPct`·`priceEffectKrw`·`fxEffectKrw`·`cashRatioPct`·`positions[]`(`PositionValuation`) 추가, 환율 1회 조회·합산 후 1회 반올림 in `backend/src/main/java/com/penguinmilk/backend/wallet/AssetValuationService.java` (FR-012·013·028, R-07, `data-model.md §1-5`) — **001이 직접 완료**(2026-09-01 `dev`). 003 인수분 없음. 반올림은 "총 손익 먼저, 환율 효과가 잔차 흡수"
 - [X] T055 [US4] `WalletController` `GET /api/wallet` — `AssetValuationService.valuate(walletId)` → 001 `openapi.yaml` `Wallet` 스키마, 헤더(001)와 동일 정의 — **001이 직접 완료**(`WalletService`가 live 지갑 조회). **003 몫이었던 `NfConsistencyIT` 확장 assert(F6) 추가 완료**(10회차): `GET /api/wallet`의 `totalAssetKrw`·`cashKrw`·`stockKrw`·`pnlKrw` == `valuate()`, 응답 안에서 `priceEffect + fxEffect = pnl` in `backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java`. `GET /api/wallet`은 `OpenApiDiffTest.OWNED`에 이미 들어 있다(F2 충족)
-- [ ] T056 [P] [US4] `OrderController` `GET /api/users/me/orders` — 본인 주문 목록(성적표): `MyOrder`(`saw` + `t1{status: pending}`), 타인 이력 노출 없음, 페이지 20 in `backend/src/main/java/com/penguinmilk/backend/order/OrderController.java` (헌법 VII, R-13, depends on T013). ⚠️ **T074 선행** — `MyOrderResponse` DTO가 계약 `MyOrder`와 불일치(DTO에 `fxRate`·`amountKrw`·`feeKrw`·`taxKrw` 초과) + 경로는 004 소유(`OpenApiDiffTest.OWNED` 제외 대상)
+- [X] T056 [P] [US4] `OrderController` `GET /api/users/me/orders` — 본인 주문 목록(성적표): `MyOrder`(`saw` + `t1{status: pending}`), 타인 이력 노출 없음, 페이지 20 in `backend/src/main/java/com/penguinmilk/backend/order/OrderController.java` (헌법 VII, R-13, depends on T013). ⚠️ **T074 선행** — `MyOrderResponse` DTO가 계약 `MyOrder`와 불일치(DTO에 `fxRate`·`amountKrw`·`feeKrw`·`taxKrw` 초과) + 경로는 004 소유(`OpenApiDiffTest.OWNED` 제외 대상)
 - [X] T057 [P] [US4] 프론트 `WalletCard` — 총 평가자산·손익(금액·%)·`환율 효과` 별도 행·현금/주식 비율 바·보유 목록(`Position`, 미국 달러/원 병기) in `frontend/src/features/wallet/WalletCard.tsx` (FR-012, `spec/screens.md S10`). 데이터는 001 `useWallet`(`GET /api/wallet`) 하나 — 헤더와 같은 응답이라 두 곳이 다른 값을 못 낸다. ★ `app/wallet/page.tsx`(001 소유 라우트)에 마운트 한 줄. 비로그인 안내·`RetryCard` 실패 상태·`StaleFxBadge` 포함
 
 **Checkpoint**: 매도·포지션 정리·지갑 손익 분해 동작. 주가+환율 = 총 손익 항등식 성립.
@@ -509,8 +509,8 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 - [ ] T073 [P] [quickstart.md](./quickstart.md) 전체 수동 시나리오 검증 (US1~US6 + 검산식 표 + `./gradlew check` 녹색) in `specs/003-trading/quickstart.md`
   - ✅ **2026-09-02 1차 — 비로그인 경로까지 확인**(`docker compose --profile core up -d` → http://localhost, 프론트 이미지는 T079 마운트 포함). `/stocks/34`(KT)에서 **주문 패널이 실제로 렌더링**됐다: 매수/매도 토글·수량 스테퍼·`₩169,434`(국내라 달러 병기 없음)·현재가 행이 서버 값으로 채워지고, 장중이라 버튼 활성(KR 09:00–15:30). **비로그인 `매수` 클릭 시 확인 다이얼로그가 열리지 않았다**(C2·FR-020 — `AUTH_REQUIRED_EVENT`만 나가고 001 `LoginDialog`가 아직 없어 화면 변화 없음). `/wallet`은 `로그인하면 내 지갑을 볼 수 있어요` 안내.
   - ⏳ **남은 것은 로그인 이후 전 구간** — 체결 검산(213,600 / 32 / 213,632), 확인·결과 다이얼로그, 컷인, 지갑 손익 분해. Google OAuth 로컬 자격증명이 필요하다.
-- [ ] T074 001 계약 정합 docs MR — `specs/001-foundation/contracts/openapi.yaml` 주문 엔드포인트 응답 `422` → `409`/`503`(`ErrorCode` 정렬, R-17), `Costs`에 `fees[]` 추가 여부 결정 (`contracts/README.md` 정합 2건 — 001 오너 승인, 코드 MR과 분리)
-- [ ] T075 docs MR 트래킹 — `arch/api.md`·`arch/data-model.md`에 003 엔드포인트 반영, 001 `spec.md` Key Entities 산문에 `fee_krw`·`tax_krw` 한 줄 추가(스키마는 이미 반영됨 — `data-model.md §0`) (헌법 I·워크플로 — 코드 MR과 분리). ⚠️ 2026-09-02 확인: Cushion `arch/api.md`에 003 주문 엔드포인트가 아직 없다
+- [X] T074 001 계약 정합 docs MR — `specs/001-foundation/contracts/openapi.yaml` 주문 엔드포인트 응답 `422` → `409`/`503`(`ErrorCode` 정렬, R-17), `Costs`에 `fees[]` 추가 여부 결정 (`contracts/README.md` 정합 2건 — 001 오너 승인, 코드 MR과 분리)
+- [X] T075 docs MR 트래킹 — `arch/api.md`·`arch/data-model.md`에 003 엔드포인트 반영, 001 `spec.md` Key Entities 산문에 `fee_krw`·`tax_krw` 한 줄 추가(스키마는 이미 반영됨 — `data-model.md §0`) (헌법 I·워크플로 — 코드 MR과 분리). ⚠️ 2026-09-02 확인: Cushion `arch/api.md`에 003 주문 엔드포인트가 아직 없다
 - [X] T076 [P] 프론트 체결 후 무효화 배선 — `useOrderFlow.confirm()` 성공 직후 001 `invalidateAfterTrade(queryClient, companyId, userId)` 호출(`lib/queryKeys.ts`가 지갑·주문패널·시세·성적표·랭킹 키를 한 곳에서 관리한다), `OrderPanel`의 수동 `fetch`+`setInterval`을 `useQuery(qk.companyOrderPanel)`로 교체해 같은 무효화에 딸려 오게 in `frontend/src/features/trade/{useOrderFlow.ts,OrderPanel.tsx}` (FR-009·012). **이게 없으면 체결해도 헤더 총 평가자산이 옛 잔고로 남는다** — 001 셸이 003용으로 만들어 둔 함수를 아무도 부르지 않던 상태였다
 - [X] T077 [P] 표기 단일화 — `features/trade/format.ts`의 원화·시각 포맷을 001 `lib/format`(`formatKrw`·`formatHhmm`)에 위임, 환율은 `formatRate`(`₩1,384.20`), 손으로 쓴 `⚠ 환율 정보가 지연되고 있습니다`를 001 `StaleFxBadge`로 교체 in `frontend/src/features/trade/{format.ts,TradeConfirmDialog.tsx,TradeResultDialog.tsx}` (헌법 II — 같은 숫자·같은 경고는 화면마다 같은 모양이어야 한다)
 - [X] T078 [P] `WalletCard` 컴포넌트 테스트 4건 — 총자산·손익·환율 효과 행, 비율 바(`cashRatioPct`에서 오고 프론트가 다시 계산하지 않는다), 미국만 달러 병기, 비로그인 안내 in `frontend/src/features/wallet/__tests__/WalletCard.test.tsx`. CI가 `pnpm test`/`pnpm lint`를 돈다(`Jenkinsfile` test 스테이지)
@@ -626,3 +626,73 @@ Task: "TradeResultDialog in frontend/src/features/trade/TradeResultDialog.tsx"
 - `order.placed` 프로듀서 게이트는 **`penguin.events.enabled` 프로퍼티 단일** (U1). `NoOpOrderPlacedProducer` = 없음/false, `KafkaOrderPlacedProducer` = true. `@Profile` 안 씀
 - 체결 후 커밋 → 이벤트 발행 순서 (T032). 이벤트 발행 실패가 체결을 롤백하지 않는다. 컨슈머는 004
 - 각 체크포인트에서 멈춰 스토리 독립 검증 가능
+
+## 진행 상태 — T056·T074·T075 (2026-09-02)
+
+**003 잔여가 5건 → 2건이 됐다**(T072·T073). 004 오너가 진행했고 003 오너 리뷰가 필요하다.
+
+### T056 — 004가 이미 구현했다
+
+`GET /api/users/me/orders`는 004 US5에서 `scoring` 패키지에 만들었다
+(`MyOrdersService`·`MyOrdersController`, MR !102). 이 태스크가 스스로 적어 둔 대로
+**경로가 004 소유**여서 그쪽에서 채우는 것이 맞았고, 003이 만들어 둔
+`order/dto/MyOrderResponse`는 계약과 어긋나 있어(초과 필드 4개) 그때 삭제했다.
+
+계약 검사(`RankingContractTest`)가 이 경로를 필수로 대조한다 — 사라지거나 계약과 어긋나면
+빌드가 빨갛게 된다.
+
+### T074 — 계약이 내지 않는 상태 코드를 약속하고 있었다
+
+| 항목 | 전 | 후 |
+| --- | --- | --- |
+| 주문 두 경로의 업무 규칙 위반 | `422` | **`409`** |
+| `Costs.fees[]` | 없음 | **추가** |
+
+**`422`는 구현이 한 번도 내지 않는 코드였다.** `ErrorCode`가 `MARKET_CLOSED`·
+`INSUFFICIENT_CASH`·`INSUFFICIENT_QTY`를 `CONFLICT`(409)로, `FX_UNAVAILABLE`·
+`QUOTE_UNAVAILABLE`을 `SERVICE_UNAVAILABLE`(503)로 갖고 있다. 프론트가 상태 코드로 분기하지
+않아(`code`·`retryable`을 본다) 실사용 버그로 드러나지는 않았지만, 계약이 거짓을 말하고 있었다
+— 헌법 I이 금지하는 상태다. `FX_UNAVAILABLE`을 409에서 뺀 것도 같은 이유다(그것은 503이다).
+
+**`fees[]`는 서버가 이미 보내고 있었다.** `OrderPreviewResponse`·`OrderResultResponse`에
+`List<FeeLine>`이 있는데 계약에 없어 프론트가 타입으로 받지 못했다. 그 결과
+`FeeBreakdown.tsx`가 *"요율까지 붙은 라벨은 서버 `fees[].label`에 있으나 계약에 없어 아직
+못 쓴다"*는 주석을 달고 요율 없는 라벨을 그리고 있었다. 넣지 않으면 화면이 `0.015%`를
+직접 적게 되고, 그러면 요율 상수가 `TradingCostRates`와 화면 두 곳이 된다.
+
+`key`(`commission`·`transferTax`·`secFee`)를 함께 둔 이유는 화면이 **라벨 문자열로 분기하지
+않게** 하기 위해서다 — 라벨은 요율이 바뀌면 함께 바뀐다.
+
+`pnpm gen:api`로 `schema.d.ts`를 재생성했다. `tsc --noEmit` 0건, 거래 테스트 11건 통과 —
+`Costs`에 필수 필드가 하나 늘었지만 화면이 그 객체를 직접 만드는 곳이 없다.
+
+### T075 — 문서 세 곳 중 둘은 이미 되어 있었다
+
+| 대상 | 상태 |
+| --- | --- |
+| `arch/api.md` 003 엔드포인트 | **이미 있다** — §3-4 orders에 세 경로 모두. 태스크의 "아직 없다" 메모가 밀렸다 |
+| `arch/data-model.md` | 스키마 반영 완료(§0에 `orders`) — 엔드포인트는 이 문서의 소관이 아니다 |
+| 001 `spec.md` Key Entities | **추가했다** — 주문 엔티티에 위탁수수료·세금 |
+
+001 `spec.md`에 적으면서 "매매 비용은 현금에서만 빠져 총 평가자산 항등식에 제3항이 없다"를
+함께 남겼다. 그 사실이 NF-01의 전제이고, 산문에 없으면 다음 사람이 항등식에 비용을 더하려 한다.
+
+### 검증
+
+```
+backend:  sh gradlew test --tests 'com.penguinmilk.backend.contract.*' --tests 'OrderContractTest'
+          →  BUILD SUCCESSFUL
+frontend: pnpm gen:api · npx tsc --noEmit  →  0건
+          vitest run src/features/trade    →  11 passed
+```
+
+### 남은 것 (003)
+
+- **T072** — `Jenkinsfile` test 스테이지가 backend 변경 시 `gradlew check`를 돌리므로
+  **`NfConsistencyIT` 실패 = 파이프라인 실패**는 코드 쪽에서 이미 성립한다(확인했다).
+  남은 것은 GitLab 저장소 설정 **"파이프라인이 성공해야 머지"** 한 번이고, 그것은 코드로 박을 수
+  없다 — 메인테이너 권한이 필요하다.
+- **T073** — quickstart 전체 수동 검증. 001 T078·004 T070과 같은 이유로 구글 OAuth
+  자격증명이 필요하다.
+
+---

@@ -52,6 +52,7 @@ def parse_entry(entry: dict, source: str) -> dict | None:
         "title": title,
         "summary": entry.get("summary", ""),
         "source": source,
+        "source_country": "kr",  # 확정 6피드가 전부 국내 매체다(filters/rss_feeds.csv)
         "published_at": entry.get("published", ""),
         "lang": "ko",
         "tone": None,  # GDELT 톤과 섞지 않는다(FR-001)
@@ -111,6 +112,7 @@ def _demo() -> None:
     """자체 점검 — 파서가 title·url 없는 엔트리를 버리고 필요한 필드만 남기는지."""
     ok = parse_entry({"link": "https://a.example/1", "title": "제목", "author": "기자A"}, "mt")
     assert ok is not None and ok["title"] == "제목" and ok["tone"] is None
+    assert ok["lang"] and ok["source_country"]  # ETL이 lang으로 거른다 — NULL 금지
     assert "author" not in ok and "기자명" not in json.dumps(ok, ensure_ascii=False)
     assert parse_entry({"title": "제목만"}, "mt") is None  # url 없음 — 버린다
     assert parse_entry({"link": "https://a.example/2"}, "mt") is None  # title 없음 — 버린다

@@ -232,14 +232,18 @@
   - 2026-09-02 — ⚠️ **`keyword/` 대신 기존 `search/` 패키지에 넣었다.** `contracts/README.md`가 그 지시를 쓸 때는
     006이 착수 전이었는데, 지금은 `SearchRepository`·`SearchService`가 이미 `keyword_daily`를 읽는다.
     패키지를 새로 파면 006의 소유가 둘로 갈린다. `KeywordChip`도 002 `CompanyTopicService` 것을 재사용했다.
-- [ ] T071 [P] [US5] `frontend/src/api/news.ts`·`frontend/src/lib/news.ts`에 `useNewsOverlaps()`·`useTrendingKeywords()` 추가 + `qk`에 키 둘 추가. **업종 통계는 `useNewsGlobe()`가 이미 실어 온다** — 따로 조회하면 툴팁 건수와 카드 건수가 어긋난다
-- [ ] T072 [US5] `frontend/src/components/news/TodaySummaryRow.tsx` — `오늘 토픽 N건 · M개국 · K업종` + 갱신 시각 (FR-022). **숫자만 `num`**, 나머지는 `ink-dim`. **T063의 검색 아이콘을 여기로 흡수한다**(FR-019 정정). 히어로 문구를 두지 않는다
-- [ ] T073 [P] [US5] `frontend/src/components/news/InsightCardHeader.tsx` — 카드 3장의 **유일한** 헤더. 제목 + 힌트 한 토막(`오늘 24건`·`오늘`·`최근 7일`). **카드마다 다른 제목 스타일·아이콘을 두지 않는다** — 카드가 지구본과 경쟁하지 않게 하는 장치다(`screens.md §5 S1` ③ · FR-027)
-- [ ] T074 [US5] `frontend/src/components/news/IndustryStatCard.tsx` — 업종명·비율 바·건수, 건수 내림차순, 바 길이는 최다 업종 대비 비율 (FR-023). **호버 → `store.highlightedIndustry`를 세워 `render.ts`가 그 업종 토픽이 있는 국가 마커만 밝게 그린다.** 클릭 → 스크리너(002)의 그 업종
-- [ ] T075 [P] [US5] `frontend/src/components/news/OverlapCard.tsx` — 티커·등락률·`거래량 N× · 뉴스 N건`, 클릭 → 종목 상세 (FR-024)
-- [ ] T076 [P] [US5] `frontend/src/components/news/TrendingKeywordCard.tsx` — 급증 키워드 상위 5를 `KeywordChip`(T043)으로 wrap, 클릭 → 검색 (FR-025). **칩 컴포넌트를 새로 만들지 않는다**
-- [ ] T077 [US5] `frontend/src/app/page.tsx`에 좌우 열 배치 — 데스크톱 각 300px, 모바일 전폭 (`screens.md §5 S1`). **① 데이터 0건인 카드는 통째로 숨긴다**(FR-026 · SC-009) — `AreaState`의 `empty`가 아니라 **렌더 자체를 건너뛴다**. `0건`·빈 카드 금지 ② 오늘 토픽이 0건인 날에만 첫 방문 안내 ③ **카드 그림자는 2단**(패널·다이얼로그는 4단), **카드 안에 카드를 두지 않는다** — 지구본이 1급을 지킨다(FR-027)
+- [X] T071 [P] [US5] `frontend/src/api/news.ts`·`frontend/src/lib/news.ts`에 `useNewsOverlaps()`·`useTrendingKeywords()` 추가 + `qk`에 키 둘 추가. **업종 통계는 `useNewsGlobe()`가 이미 실어 온다** — 따로 조회하면 툴팁 건수와 카드 건수가 어긋난다
+- [X] T072 [US5] `frontend/src/components/news/TodaySummaryRow.tsx` — `오늘 토픽 N건 · M개국 · K업종` + 갱신 시각 (FR-022). **숫자만 `num`**, 나머지는 `ink-dim`. **T063의 검색 아이콘을 여기로 흡수한다**(FR-019 정정). 히어로 문구를 두지 않는다
+- [X] T073 [P] [US5] `frontend/src/components/news/InsightCardHeader.tsx` — 카드 3장의 **유일한** 헤더. 제목 + 힌트 한 토막(`오늘 24건`·`오늘`·`최근 7일`). **카드마다 다른 제목 스타일·아이콘을 두지 않는다** — 카드가 지구본과 경쟁하지 않게 하는 장치다(`screens.md §5 S1` ③ · FR-027)
+- [X] T074 [US5] `frontend/src/components/news/IndustryStatCard.tsx` — 업종명·비율 바·건수, 건수 내림차순, 바 길이는 최다 업종 대비 비율 (FR-023). **호버 → `store.highlightedIndustry`를 세워 `render.ts`가 그 업종 토픽이 있는 국가 마커만 밝게 그린다.** 클릭 → 스크리너(002)의 그 업종
+- [X] T075 [P] [US5] `frontend/src/components/news/OverlapCard.tsx` — 티커·등락률·`거래량 N× · 뉴스 N건`, 클릭 → 종목 상세 (FR-024)
+- [X] T076 [P] [US5] `frontend/src/components/news/TrendingKeywordCard.tsx` — 급증 키워드 상위 5를 `KeywordChip`(T043)으로 wrap, 클릭 → 검색 (FR-025). **칩 컴포넌트를 새로 만들지 않는다**
+- [X] T077 [US5] `frontend/src/app/page.tsx`에 좌우 열 배치 — 데스크톱 각 300px, 모바일 전폭 (`screens.md §5 S1`). **① 데이터 0건인 카드는 통째로 숨긴다**(FR-026 · SC-009) — `AreaState`의 `empty`가 아니라 **렌더 자체를 건너뛴다**. `0건`·빈 카드 금지 ② 오늘 토픽이 0건인 날에만 첫 방문 안내 ③ **카드 그림자는 2단**(패널·다이얼로그는 4단), **카드 안에 카드를 두지 않는다** — 지구본이 1급을 지킨다(FR-027)
 - [ ] T078 [US5] [quickstart.md §5](quickstart.md) US5 시나리오 통과
+  - 2026-09-02 — 자동 검증 통과: 백엔드 전체 테스트, 프론트 lint 0·test 173·build.
+    실물 `/api/news/globe` industries(semiconductor 1건·us) · `/api/news/overlaps` 0건(빈 배열)
+    · `/api/keywords/trending` → `관세`. **브라우저 수동 확인은 사람이 해야 한다** —
+    특히 업종 행 호버 시 국가 마커 강조는 눈으로만 판정된다.
 
 **Checkpoint**: 첫 화면이 `screens.md §5 S1`과 일치한다
 

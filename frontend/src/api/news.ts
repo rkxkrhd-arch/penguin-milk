@@ -24,6 +24,10 @@ export type CountryTopics =
   paths["/api/news/topics"]["get"]["responses"]["200"]["content"]["application/json"];
 export type TopicReport =
   paths["/api/topics/{topicId}"]["get"]["responses"]["200"]["content"]["application/json"];
+export type NewsOverlaps =
+  paths["/api/news/overlaps"]["get"]["responses"]["200"]["content"]["application/json"];
+export type TrendingKeywords =
+  paths["/api/keywords/trending"]["get"]["responses"]["200"]["content"]["application/json"];
 
 /** `kr | us | cn | jp | de` — 계약의 `CountryCode`. 화면이 문자열을 지어내지 못하게 한다. */
 export type CountryCode = NonNullable<
@@ -47,4 +51,14 @@ export const newsApi = {
 
   /** 토픽 레포트 — 배지·요약·기사 그룹·키워드·영향 종목(FR-012~016). */
   report: (topicId: number) => api.get<TopicReport>(`/api/topics/${topicId}`),
+
+  /** 오늘의 겹침 — 뉴스와 거래량이 같이 튄 종목(FR-024). 없으면 빈 배열. */
+  overlaps: () => api.get<NewsOverlaps>("/api/news/overlaps"),
+
+  /**
+   * 최근 7일 급증 키워드(FR-025).
+   * ⚠️ **경로는 006 소유다** — 005는 화면만 갖는다. 여기 둔 것은 뉴스 첫 화면이 유일한
+   * 소비자이기 때문이고, 006이 검색 화면에서 쓰기 시작하면 `api/search.ts`로 옮긴다.
+   */
+  trending: (limit = 5) => api.get<TrendingKeywords>(`/api/keywords/trending?limit=${limit}`),
 };

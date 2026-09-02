@@ -30,6 +30,46 @@ description: "Task list for 004-ranking implementation (origin/dev 69897a8 basel
 | **U1·T1** spec 문구 정정 2건 | T067 docs MR(스펙 오너 승인) |
 | **U2** `Ranking.me` null 조건 미명세 | T001 ④ 계약 description |
 
+---
+
+## 진행 상태 (2026-09-02, `/speckit-implement`)
+
+**Phase 1 Setup · Phase 2 Foundational 완료 (T001~T018). 남은 것: US1~US5 + Polish (T019~T070).**
+
+브랜치 `feat-S15P21E103-12-004-skeleton` (from `origin/dev` `b84d984`) · Jira S15P21E103-12.
+
+### 1회차 — 골격: ZSET 소유·리포지토리·확인율·가입 등재
+
+- **T001은 별도 MR로 이미 머지됐다** — 001 계약 정정 4건(S15P21E103-121, MR !80). `Ranking.fx` nullable이 US1을 막고 있었다. 이번 회차에서 `pnpm gen:api`로 `frontend/src/api/schema.d.ts`를 재생성해 `fx: FxRate | null`이 타입에 반영됐다.
+- **신규 파일 13** — `common/config/SchedulingConfig`, `ranking/{package-info, RankingSnapshot, RankingSnapshotRepository, RankingRefresher}`, `ranking/dto/{RankingResponse, PortfolioResponse, RivalCountResponse}`, `scoring/{package-info, CheckRate}`, `scoring/dto/MyOrder`, `wallet/{SawAggregate, TradedAmount}`
+- **★ 확장 6** — `RankingBoard`(+`all`·`putAll`·`updatedAt`·`Entry`), `OrderRepository`(+집계 3·미채점 조회·네이티브 채점 UPDATE·최근 매도), `UserRepository`(+`findForUpdateById`), `RivalRepository`(+`findByUserId`), `CompanyRepository`(+`findByMarket`), `RegistrationService`(+가입 후 등재), `lib/format.ts`(+`formatPct`), `features/trade/format.ts`(`pct` → 001 것 재수출)
+- **테스트 3** — `CheckRateTest` 6건, `RegistrationRankingIT` 4건, `RankingContractTest` 2건
+
+### 이번 회차에 판단한 것
+
+- **`formatSignedPct`는 이미 있었다.** 002가 `lib/format.ts`에 `roundedPct`와 함께 넣어 뒀다. T006을 "새로 만들기"에서 "003의 `pct`를 그것으로 재수출 + 부호 없는 `formatPct`만 추가"로 바꿨다. 003의 자체 구현은 반올림 전 값으로 부호를 정해 `-0.004`가 `-0.00%`이면서 손실 색을 받는 구멍이 있었고, 넘기면서 함께 닫혔다.
+- **`RankingContractTest`는 `contract` 패키지에 산다.** `ContractDocs`가 패키지 전용이다. tasks의 경로를 정정했다.
+- **`@Scheduled`를 테스트 컨텍스트에서 끈다.** 컨텍스트가 뜨는 순간 트리거가 발화해 seed 주문이 채점되면 `채점 대기`를 단언하는 US5 테스트가 실행 순서를 탄다. `SchedulingConfig`에 `penguin.scheduling.enabled` 게이트(003 `penguin.events.enabled`와 같은 결)를 두고 `PostgresRedisContainers`가 `false`를 준다.
+- 🐛 **테스트 오염을 한 번 만들고 고쳤다.** `RegistrationRankingIT`가 만든 사용자가 공유 컨테이너에 남아 `SeedSmokeIT`의 "랭킹에 3명"을 깨뜨렸다(`362 tests, 1 failed`). `@AfterEach`에서 만든 계정을 지우도록 고쳤다 — Testcontainers가 클래스 간 싱글턴이라는 것을 잊으면 다시 나올 실수다.
+- **가입 등재는 `afterCommit`이다.** 커밋 전에 올리면 닉네임 유니크 위반이 flush에서 터질 때 Redis만 남아 유령 엔트리가 된다. 001 `WithdrawalService`가 세션을 한 번 더 쓸어내는 자리와 같은 패턴.
+
+### 검증 (2026-09-02 실행)
+
+```
+backend:  sh gradlew check  →  BUILD SUCCESSFUL (366 tests, verifySchemaSync·ConstitutionArchTest 포함)
+frontend: pnpm lint         →  0 issues
+          pnpm test         →  13 files, 103 tests passed
+          pnpm build        →  ✓ 8/8 static pages
+```
+
+### 다음 회차가 딛는 것
+
+`RankingRefresher`·`RankingBoard.all()`·`CheckRate`·`RankingSnapshotRepository`가 준비됐다 —
+US1은 `RankingOrder`(순수 정렬) → `RankingService.board()` → `RankingController` 순서로 바로 들어갈 수 있다.
+`RankingContractTest`가 `GET /api/ranking` 미구현을 경고로 남기고 있어, 구현되는 순간 계약 대조가 붙는다.
+
+---
+
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: 병렬 가능 (다른 파일, 미완 태스크 의존 없음)
@@ -60,12 +100,12 @@ description: "Task list for 004-ranking implementation (origin/dev 69897a8 basel
 
 **Purpose**: 계약 정합(US1 차단) + 스케줄러 활성화 + 패키지 골격 + 계약 1:1 DTO + 공용 포맷
 
-- [ ] T001 **001 계약 정합 docs MR (US1 차단 — 먼저 머지)** — `specs/001-foundation/contracts/openapi.yaml`: ① `POST /api/rivals` `201` description에 "이미 등록된 상대면 상태 변경 없이 같은 응답(멱등)" + `409` description에서 "이미 등록됨" 삭제 ② **`Ranking.fx`를 `oneOf [FxRate, null]`**(성공값 전무 시 null → 화면 `환율 정보 없음`, stale은 null 아님) ③ `Ranking.me` description에 null 조건(신규 가입자 포함, 자가 복구 실패 시에만 null) ④(선택) `GET /api/ranking`·`GET /api/users/{userId}/portfolio`에 `'503': { $ref: '#/components/responses/Unavailable' }` → 머지 후 `cd frontend && pnpm gen:api`로 `frontend/src/api/schema.d.ts` 재생성 in `specs/001-foundation/contracts/openapi.yaml` (`contracts/README.md §2` — **②를 먼저 넣지 않으면 T022가 계약을 어긴 응답을 내리고 프런트 타입이 비널이라 `fx.rate`에서 깨진다**. `RankingContractTest`는 속성 이름만 비교해 못 잡는다. 001 스펙 오너 승인, 004 코드 MR과 분리. Cushion `arch/api.md §3` 동기화 포함)
-- [ ] T002 [P] `SchedulingConfig`(`@Configuration` + `@EnableScheduling`) in `backend/src/main/java/com/penguinmilk/backend/common/config/SchedulingConfig.java` — 001·003에 스케줄러가 없었다. `@Scheduled` 두 잡(T031·T055)의 전제. 테스트는 잡 메서드를 직접 호출하므로 비활성화 프로퍼티 불필요 (`data-model.md §1-8`)
-- [ ] T003 [P] `backend.scoring` 패키지 + `package-info.java` in `backend/src/main/java/com/penguinmilk/backend/scoring/package-info.java` — "채점 엔진 단일 모듈, Redis 접근 없음, 트리거와 분리"(SC-01, 헌법 VI). `ConstitutionArchTest`의 `com.penguinmilk.backend` 스코프 안
-- [ ] T004 [P] 랭킹 응답 DTO 레코드 — `RankingResponse{tab, updatedAt, fx, total, rivalCount, me, top, around}` · `RankingRowDto{rank, userId, nickname, totalAssetKrw, returnPct, checkRatePct, isRival, isMe}` · `PortfolioResponse{userId, nickname, rank, totalAssetKrw, returnPct, checkRatePct, cashRatioPct, holdings, isRival, isMe, scorecard, cutIn}` · `HoldingDto{company, weightPct, returnPct, valueKrw}` · `ScorecardDto{cumulativeReturnPct, checkRatePct, mddPct, contributions}` · `ContributionDto{company, pctPoints}` · `CutInDto{key}` · `RivalCountResponse{rivalCount}` in `backend/src/main/java/com/penguinmilk/backend/ranking/dto/` — 001 `openapi.yaml` `Ranking`·`RankingRow`·`Portfolio` 스키마와 **필드 이름 1:1**(`ContractDocs`가 최상위 속성 이름을 대조). `CompanyRef`는 003 `order.dto.CompanyRef` 재사용. **`HoldingDto`에 `qty`·`avgPriceLocal`·`avgFxRate`·`priceEffectKrw`·`fxEffectKrw` 필드를 두지 않는다**(FR-015)
-- [ ] T005 [P] 성적표 DTO — `MyOrder{orderId, executedAt, company, side, qty, priceLocal, saw, t1}` · `MyOrder.T1{status, closeLocal, returnPct}`(`pending()` 팩토리) · `MyOrdersPage{items, page, hasMore}` in `backend/src/main/java/com/penguinmilk/backend/scoring/dto/MyOrder.java` — 001 계약 `MyOrder` **그대로**(003 `MyOrderResponse`의 초과 필드 4개 없음, R-11). `Saw`는 003 `order.dto.Saw` 재사용
-- [ ] T006 [P] ★ 퍼센트 포맷을 공용 모듈로 — ① `features/trade/format.ts`의 `pct(value, digits=2)`(부호 있는 `+2.40%`)를 **`lib/format.ts`로 올리고** `formatSignedPct`로 이름을 맞춘다. `features/trade/format.ts`는 `export const pct = formatSignedPct`로 재수출해 003·`WalletCard` 호출부를 건드리지 않는다(같은 파일이 `won`·`rate`·`hhmmKst`를 이미 그렇게 재수출한다) ② 부호 없는 `formatPct(value)` → `"66.67%"` 추가 — 확인율·비중은 `+`가 붙으면 안 된다 in `frontend/src/lib/format.ts` · `frontend/src/features/trade/format.ts` (`frontend/AGENTS.md §5` "표시 숫자는 전부 `@/lib/format`을 지난다", `data-model.md §1-11`, analyze A1)
+- [X] T001 **001 계약 정합 docs MR (US1 차단 — 먼저 머지)** — `specs/001-foundation/contracts/openapi.yaml`: ① `POST /api/rivals` `201` description에 "이미 등록된 상대면 상태 변경 없이 같은 응답(멱등)" + `409` description에서 "이미 등록됨" 삭제 ② **`Ranking.fx`를 `oneOf [FxRate, null]`**(성공값 전무 시 null → 화면 `환율 정보 없음`, stale은 null 아님) ③ `Ranking.me` description에 null 조건(신규 가입자 포함, 자가 복구 실패 시에만 null) ④(선택) `GET /api/ranking`·`GET /api/users/{userId}/portfolio`에 `'503': { $ref: '#/components/responses/Unavailable' }` → 머지 후 `cd frontend && pnpm gen:api`로 `frontend/src/api/schema.d.ts` 재생성 in `specs/001-foundation/contracts/openapi.yaml` (`contracts/README.md §2` — **②를 먼저 넣지 않으면 T022가 계약을 어긴 응답을 내리고 프런트 타입이 비널이라 `fx.rate`에서 깨진다**. `RankingContractTest`는 속성 이름만 비교해 못 잡는다. 001 스펙 오너 승인, 004 코드 MR과 분리. Cushion `arch/api.md §3` 동기화 포함)
+- [X] T002 [P] `SchedulingConfig`(`@Configuration` + `@EnableScheduling`) in `backend/src/main/java/com/penguinmilk/backend/common/config/SchedulingConfig.java` — 001·003에 스케줄러가 없었다. `@Scheduled` 두 잡(T031·T055)의 전제. 테스트는 잡 메서드를 직접 호출하므로 비활성화 프로퍼티 불필요 (`data-model.md §1-8`)
+- [X] T003 [P] `backend.scoring` 패키지 + `package-info.java` in `backend/src/main/java/com/penguinmilk/backend/scoring/package-info.java` — "채점 엔진 단일 모듈, Redis 접근 없음, 트리거와 분리"(SC-01, 헌법 VI). `ConstitutionArchTest`의 `com.penguinmilk.backend` 스코프 안
+- [X] T004 [P] 랭킹 응답 DTO 레코드 — `RankingResponse{tab, updatedAt, fx, total, rivalCount, me, top, around}` · `RankingRowDto{rank, userId, nickname, totalAssetKrw, returnPct, checkRatePct, isRival, isMe}` · `PortfolioResponse{userId, nickname, rank, totalAssetKrw, returnPct, checkRatePct, cashRatioPct, holdings, isRival, isMe, scorecard, cutIn}` · `HoldingDto{company, weightPct, returnPct, valueKrw}` · `ScorecardDto{cumulativeReturnPct, checkRatePct, mddPct, contributions}` · `ContributionDto{company, pctPoints}` · `CutInDto{key}` · `RivalCountResponse{rivalCount}` in `backend/src/main/java/com/penguinmilk/backend/ranking/dto/` — 001 `openapi.yaml` `Ranking`·`RankingRow`·`Portfolio` 스키마와 **필드 이름 1:1**(`ContractDocs`가 최상위 속성 이름을 대조). `CompanyRef`는 003 `order.dto.CompanyRef` 재사용. **`HoldingDto`에 `qty`·`avgPriceLocal`·`avgFxRate`·`priceEffectKrw`·`fxEffectKrw` 필드를 두지 않는다**(FR-015)
+- [X] T005 [P] 성적표 DTO — `MyOrder{orderId, executedAt, company, side, qty, priceLocal, saw, t1}` · `MyOrder.T1{status, closeLocal, returnPct}`(`pending()` 팩토리) · `MyOrdersPage{items, page, hasMore}` in `backend/src/main/java/com/penguinmilk/backend/scoring/dto/MyOrder.java` — 001 계약 `MyOrder` **그대로**(003 `MyOrderResponse`의 초과 필드 4개 없음, R-11). `Saw`는 003 `order.dto.Saw` 재사용
+- [X] T006 [P] ★ 퍼센트 포맷을 공용 모듈로 — ① `features/trade/format.ts`의 `pct(value, digits=2)`(부호 있는 `+2.40%`)를 **`lib/format.ts`로 올리고** `formatSignedPct`로 이름을 맞춘다. `features/trade/format.ts`는 `export const pct = formatSignedPct`로 재수출해 003·`WalletCard` 호출부를 건드리지 않는다(같은 파일이 `won`·`rate`·`hhmmKst`를 이미 그렇게 재수출한다) ② 부호 없는 `formatPct(value)` → `"66.67%"` 추가 — 확인율·비중은 `+`가 붙으면 안 된다 in `frontend/src/lib/format.ts` · `frontend/src/features/trade/format.ts` (`frontend/AGENTS.md §5` "표시 숫자는 전부 `@/lib/format`을 지난다", `data-model.md §1-11`, analyze A1)
   - 003이 `pct`를 거래 화면 전용으로 두며 *"쓰는 곳이 늘면 그때 `lib`으로 올린다"*고 적어 두었다. `WalletCard`(003)가 이미 `@/features/trade/format`에서 끌어 쓰고 004가 세 번째라 지금이 그 시점이다
 
 ---
@@ -78,21 +118,21 @@ description: "Task list for 004-ranking implementation (origin/dev 69897a8 basel
 
 ### Tests (테스트 선행) ⚠️
 
-- [ ] T007 [P] `CheckRateTest` — `CheckRate.of(sawSum, orderCount)`: 4건 합 10 → 62.5%, seed `penguin1` 3건 합 8 → 66.67%(소수 `0.6667`), 0건 → `null`, 1건 합 4 → 100%, 계약 `%` 변환(`toPct()` 62.5) in `backend/src/test/java/com/penguinmilk/backend/scoring/CheckRateTest.java` (FR-021, `quickstart.md` 검산식, R-04)
-- [ ] T008 [P] `RegistrationRankingIT` (Testcontainers) — **가입 직후 랭킹 등재**(analyze G1): 새 `google_sub`로 `POST /api/users/me/nickname` 확정 → 커밋 후 `rankingBoard.score(newUserId)`가 `Constants.SEED_KRW`와 같다 · 확정 트랜잭션이 롤백되면(중복 닉네임) ZSET에 유령 엔트리가 없다 · `RankingRefresher`가 예외를 던져도 가입은 성공한다(Redis 정지 흉내) in `backend/src/test/java/com/penguinmilk/backend/ranking/RegistrationRankingIT.java` (spec Edge Cases "신규 사용자 … 랭킹에 포함된다", SC-001, R-01)
-- [ ] T009 [P] `RankingContractTest` 골격 — 002 `CompanyContractTest`와 같은 방식: `ContractDocs.loadContract()` ↔ `/v3/api-docs`, 004 소유 5 operation(`GET /api/ranking`·`POST /api/rivals`·`DELETE /api/rivals/{userId}`·`GET /api/users/{userId}/portfolio`·`GET /api/users/me/orders`)에 `assertMatchesContract`. **구현 전에는 미구현을 경고**로만 남기고(001 T030 패턴), T069에서 전부 필수로 승격 in `backend/src/test/java/com/penguinmilk/backend/ranking/RankingContractTest.java` (헌법 I, `contracts/README.md §3`)
+- [X] T007 [P] `CheckRateTest` — `CheckRate.of(sawSum, orderCount)`: 4건 합 10 → 62.5%, seed `penguin1` 3건 합 8 → 66.67%(소수 `0.6667`), 0건 → `null`, 1건 합 4 → 100%, 계약 `%` 변환(`toPct()` 62.5) in `backend/src/test/java/com/penguinmilk/backend/scoring/CheckRateTest.java` (FR-021, `quickstart.md` 검산식, R-04)
+- [X] T008 [P] `RegistrationRankingIT` (Testcontainers) — **가입 직후 랭킹 등재**(analyze G1): 새 `google_sub`로 `POST /api/users/me/nickname` 확정 → 커밋 후 `rankingBoard.score(newUserId)`가 `Constants.SEED_KRW`와 같다 · 확정 트랜잭션이 롤백되면(중복 닉네임) ZSET에 유령 엔트리가 없다 · `RankingRefresher`가 예외를 던져도 가입은 성공한다(Redis 정지 흉내) in `backend/src/test/java/com/penguinmilk/backend/ranking/RegistrationRankingIT.java` (spec Edge Cases "신규 사용자 … 랭킹에 포함된다", SC-001, R-01)
+- [X] T009 [P] `RankingContractTest` 골격 — 002 `CompanyContractTest`와 같은 방식: `ContractDocs.loadContract()` ↔ `/v3/api-docs`, 004 소유 5 operation(`GET /api/ranking`·`POST /api/rivals`·`DELETE /api/rivals/{userId}`·`GET /api/users/{userId}/portfolio`·`GET /api/users/me/orders`)에 `assertMatchesContract`. **구현 전에는 미구현을 경고**로만 남기고(001 T030 패턴), T069에서 전부 필수로 승격 in `backend/src/test/java/com/penguinmilk/backend/contract/RankingContractTest.java` (헌법 I, `contracts/README.md §3` — **`contract` 패키지에 둔다**: `ContractDocs`가 패키지 전용이라 `ranking`에서는 못 쓴다. 002 `CompanyContractTest`와 같은 자리)
 
 ### Implementation
 
-- [ ] T010 ★ `OrderRepository` 쿼리 추가 — `checkRateInputsAll()`(`select o.userId, count(o), sum(case when o.sawNews then 1 else 0 end + … sawFin …) from Order o group by o.userId`) · `checkRateInputs(userId)` · `tradedAmountByCompany(userId)`(`select o.companyId, o.side, sum(o.amountKrw) … group by o.companyId, o.side`) · `findByScoredAtIsNullOrderByExecutedAtAsc()` · `@Modifying` 네이티브 `scoreT1(id, close, ret)`(`update orders set scored_at = now(), score_close_local = :close, score_return = :ret where id = :id and scored_at is null`) · `findByUserIdAndSideAndExecutedAtAfter(userId, side, since)` in `backend/src/main/java/com/penguinmilk/backend/wallet/OrderRepository.java` (`data-model.md §1-2`, R-04·R-05·R-09·R-10 — `@Immutable` 유지, 네이티브 UPDATE로 우회)
-- [ ] T011 [P] ★ `UserRepository.findForUpdateById(Long id)` `@Lock(PESSIMISTIC_WRITE)` in `backend/src/main/java/com/penguinmilk/backend/user/UserRepository.java` (R-07 라이벌 20 상한 직렬화 — 003 `findForUpdateByUserIdAndKind` 패턴)
-- [ ] T012 [P] ★ `RivalRepository.findByUserId(Long userId)` in `backend/src/main/java/com/penguinmilk/backend/user/RivalRepository.java` (라이벌 탭·`isRival`)
-- [ ] T013 [P] ★ `CompanyRepository.findByMarket(String market)` in `backend/src/main/java/com/penguinmilk/backend/company/CompanyRepository.java` — 컷인 ⑦(전액 현금인데 시장 급등)이 그 시장 전 종목의 등락률 평균을 본다. 지금은 `findByIndustryAndMarketOrderByCode` 하나뿐이라 업종 6회 조회가 필요했다 (`data-model.md §1-9`, R-10, analyze I1)
-- [ ] T014 [P] ★ `RankingBoard` 확장 — `record Entry(long userId, long totalAssetKrw)` · `List<Entry> all()`(`ZREVRANGE 0 -1 WITHSCORES`) · `putAll(Map<Long, Long>)`(파이프라인 ZADD) · `Optional<Instant> updatedAt()` · `put`/`putAll` 직후 `SET ranking:updated_at <epochSeconds>`(`KEY_UPDATED_AT` 상수, TTL 없음) in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingBoard.java` (R-01·R-03, `contracts/internal.md §1` — Redis를 만지는 유일한 004 클래스, `ConstitutionArchTest` 허용 목록 그대로)
-- [ ] T015 [P] `RankingSnapshot` 엔티티(`ranking_snapshot` 매핑 — `id`·`userId`·`rank`·`totalAssetKrw`·`checkRate BigDecimal nullable`·`capturedAt`) + `RankingSnapshotRepository`(`findByCapturedAt(OffsetDateTime)` · `@Query select max(s.capturedAt)` `findMaxCapturedAt()` · `findByUserIdOrderByCapturedAtAsc(Long)` · 네이티브 `select pg_try_advisory_xact_lock(hashtext('ranking-snapshot'))` `tryLockSnapshotJob()`) in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingSnapshot.java` · `.../RankingSnapshotRepository.java` (`data-model.md §2`, R-06 — 테이블은 001이 만들어 둠, 스키마 변경 0)
-- [ ] T016 [P] `CheckRate` 순수 함수 — `static BigDecimal of(long sawSum, long orderCount)`(0건 → `null`, 소수 4자리 HALF_UP) + `static BigDecimal toPct(BigDecimal)` in `backend/src/main/java/com/penguinmilk/backend/scoring/CheckRate.java` (FR-021, T007 통과 대상)
-- [ ] T017 `RankingRefresher` — `refresh(userId)`: live 지갑 → `assetValuationService.valuate(walletId).totalAssetKrw` → `rankingBoard.put` · `refreshAll()`: `walletRepository.findByKind("live")` 전부 → `Map` → `rankingBoard.putAll` · `CustomError(QUOTE_UNAVAILABLE|FX_UNAVAILABLE)`는 **그 지갑만 건너뛰고 warn 로그, 이전 점수 유지**(틀린 점수보다 낡은 점수 — 007 `recompute_scores` 정책) · 어떤 예외도 호출자에게 전파하지 않음 in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingRefresher.java` (R-01, `data-model.md §3-1` — 점수를 계산하지 않는다, `valuate()`만. **가입·체결·매시·자가 복구 네 곳이 공유하므로 Foundational**, analyze G1)
-- [ ] T018 ★ `RegistrationService.confirmNickname()` — 커밋 후 `rankingRefresher.refresh(user.getId())`. `TransactionSynchronizationManager.registerSynchronization(...afterCommit)`(001 `WithdrawalService.sweepAgainAfterCommit`와 같은 패턴) — 롤백 시 유령 엔트리가 남지 않는다. 실패는 `RankingRefresher`가 흡수해 가입이 랭킹 때문에 실패하지 않는다 in `backend/src/main/java/com/penguinmilk/backend/user/RegistrationService.java` (spec Edge Cases·SC-001, `data-model.md §1-10`, T008 통과 대상 — **001 오너 리뷰**, analyze G1)
+- [X] T010 ★ `OrderRepository` 쿼리 추가 — `checkRateInputsAll()`(`select o.userId, count(o), sum(case when o.sawNews then 1 else 0 end + … sawFin …) from Order o group by o.userId`) · `checkRateInputs(userId)` · `tradedAmountByCompany(userId)`(`select o.companyId, o.side, sum(o.amountKrw) … group by o.companyId, o.side`) · `findByScoredAtIsNullOrderByExecutedAtAsc()` · `@Modifying` 네이티브 `scoreT1(id, close, ret)`(`update orders set scored_at = now(), score_close_local = :close, score_return = :ret where id = :id and scored_at is null`) · `findByUserIdAndSideAndExecutedAtAfter(userId, side, since)` in `backend/src/main/java/com/penguinmilk/backend/wallet/OrderRepository.java` (`data-model.md §1-2`, R-04·R-05·R-09·R-10 — `@Immutable` 유지, 네이티브 UPDATE로 우회)
+- [X] T011 [P] ★ `UserRepository.findForUpdateById(Long id)` `@Lock(PESSIMISTIC_WRITE)` in `backend/src/main/java/com/penguinmilk/backend/user/UserRepository.java` (R-07 라이벌 20 상한 직렬화 — 003 `findForUpdateByUserIdAndKind` 패턴)
+- [X] T012 [P] ★ `RivalRepository.findByUserId(Long userId)` in `backend/src/main/java/com/penguinmilk/backend/user/RivalRepository.java` (라이벌 탭·`isRival`)
+- [X] T013 [P] ★ `CompanyRepository.findByMarket(String market)` in `backend/src/main/java/com/penguinmilk/backend/company/CompanyRepository.java` — 컷인 ⑦(전액 현금인데 시장 급등)이 그 시장 전 종목의 등락률 평균을 본다. 지금은 `findByIndustryAndMarketOrderByCode` 하나뿐이라 업종 6회 조회가 필요했다 (`data-model.md §1-9`, R-10, analyze I1)
+- [X] T014 [P] ★ `RankingBoard` 확장 — `record Entry(long userId, long totalAssetKrw)` · `List<Entry> all()`(`ZREVRANGE 0 -1 WITHSCORES`) · `putAll(Map<Long, Long>)`(파이프라인 ZADD) · `Optional<Instant> updatedAt()` · `put`/`putAll` 직후 `SET ranking:updated_at <epochSeconds>`(`KEY_UPDATED_AT` 상수, TTL 없음) in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingBoard.java` (R-01·R-03, `contracts/internal.md §1` — Redis를 만지는 유일한 004 클래스, `ConstitutionArchTest` 허용 목록 그대로)
+- [X] T015 [P] `RankingSnapshot` 엔티티(`ranking_snapshot` 매핑 — `id`·`userId`·`rank`·`totalAssetKrw`·`checkRate BigDecimal nullable`·`capturedAt`) + `RankingSnapshotRepository`(`findByCapturedAt(OffsetDateTime)` · `@Query select max(s.capturedAt)` `findMaxCapturedAt()` · `findByUserIdOrderByCapturedAtAsc(Long)` · 네이티브 `select pg_try_advisory_xact_lock(hashtext('ranking-snapshot'))` `tryLockSnapshotJob()`) in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingSnapshot.java` · `.../RankingSnapshotRepository.java` (`data-model.md §2`, R-06 — 테이블은 001이 만들어 둠, 스키마 변경 0)
+- [X] T016 [P] `CheckRate` 순수 함수 — `static BigDecimal of(long sawSum, long orderCount)`(0건 → `null`, 소수 4자리 HALF_UP) + `static BigDecimal toPct(BigDecimal)` in `backend/src/main/java/com/penguinmilk/backend/scoring/CheckRate.java` (FR-021, T007 통과 대상)
+- [X] T017 `RankingRefresher` — `refresh(userId)`: live 지갑 → `assetValuationService.valuate(walletId).totalAssetKrw` → `rankingBoard.put` · `refreshAll()`: `walletRepository.findByKind("live")` 전부 → `Map` → `rankingBoard.putAll` · `CustomError(QUOTE_UNAVAILABLE|FX_UNAVAILABLE)`는 **그 지갑만 건너뛰고 warn 로그, 이전 점수 유지**(틀린 점수보다 낡은 점수 — 007 `recompute_scores` 정책) · 어떤 예외도 호출자에게 전파하지 않음 in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingRefresher.java` (R-01, `data-model.md §3-1` — 점수를 계산하지 않는다, `valuate()`만. **가입·체결·매시·자가 복구 네 곳이 공유하므로 Foundational**, analyze G1)
+- [X] T018 ★ `RegistrationService.confirmNickname()` — 커밋 후 `rankingRefresher.refresh(user.getId())`. `TransactionSynchronizationManager.registerSynchronization(...afterCommit)`(001 `WithdrawalService.sweepAgainAfterCommit`와 같은 패턴) — 롤백 시 유령 엔트리가 남지 않는다. 실패는 `RankingRefresher`가 흡수해 가입이 랭킹 때문에 실패하지 않는다 in `backend/src/main/java/com/penguinmilk/backend/user/RegistrationService.java` (spec Edge Cases·SC-001, `data-model.md §1-10`, T008 통과 대상 — **001 오너 리뷰**, analyze G1)
 
 **Checkpoint**: 리포지토리 쿼리·ZSET 읽기/쓰기·스냅샷 매핑·확인율 산식·가입 등재 준비 완료 — 스토리 구현 시작 가능
 

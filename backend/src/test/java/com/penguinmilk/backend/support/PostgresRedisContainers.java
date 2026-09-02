@@ -29,5 +29,9 @@ public abstract class PostgresRedisContainers {
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
         registry.add("spring.flyway.locations", () -> "classpath:db/migration,filesystem:../seed");
+        // 004: 컨텍스트가 뜨는 순간 @Scheduled 트리거가 한 번 발화한다. 그러면 seed 주문이
+        // 테스트가 보기도 전에 채점돼 `채점 대기`를 단언하는 테스트가 실행 순서를 탄다.
+        // 잡의 내용은 메서드를 직접 불러 검증하고, 컨텍스트에서는 아예 돌지 않게 한다(SchedulingConfig).
+        registry.add("penguin.scheduling.enabled", () -> "false");
     }
 }

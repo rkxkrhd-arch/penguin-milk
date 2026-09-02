@@ -61,6 +61,17 @@ export function formatSignedPct(value: number, digits = 2): string {
 }
 
 /**
+ * 부호 없는 퍼센트 — `66.67%` / `0.00%`.
+ *
+ * 확인율·비중·최대 낙폭처럼 **방향이 없는 값**에 쓴다. 여기에 `formatSignedPct`를 쓰면
+ * 확인율 66.67%가 `+66.67%`로 나와 "올랐다"로 읽힌다 — 그건 올라간 게 아니라 그냥 값이다.
+ * 반올림은 `roundedPct`를 함께 지나 표시와 색이 갈리지 않게 한다.
+ */
+export function formatPct(value: number, digits = 2): string {
+  return `${roundedPct(value, digits).toFixed(digits)}%`;
+}
+
+/**
  * `2026-08-31` → `8/31`.
  *
  * 토픽 핀·관련 뉴스 행·겹침 캡션이 **같은 형식이어야 한다**(FR-016) — 같은 토픽이 화면 세

@@ -852,6 +852,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["NicknameRequired"];
+                503: components["responses"]["Unavailable"];
             };
         };
         put?: never;
@@ -888,7 +889,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description 성공 */
+                /** @description 등록됨. **이미 등록된 상대면 상태를 바꾸지 않고 같은 응답을 준다**(멱등) — `✓ 라이벌`을 두 번 눌러도 결과가 같다. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -901,7 +902,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
-                /** @description `RIVAL_LIMIT`(20명) · `RIVAL_SELF` · 이미 등록됨 */
+                /** @description `RIVAL_LIMIT`(20명) · `RIVAL_SELF` */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -991,6 +992,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
+                503: components["responses"]["Unavailable"];
             };
         };
         put?: never;
@@ -1621,9 +1623,11 @@ export interface components {
              * @description `갱신 HH:MM`
              */
             updatedAt: string;
-            fx: components["schemas"]["FxRate"];
+            /** @description 응답 시점 환율 게이트 값. 성공값이 한 번도 없으면 null → 화면은 `환율 정보 없음`(001 FR-019). stale은 null이 아니다 — 마지막 성공값 + ⚠. 국내 종목만 보유한 사용자의 순위까지 503으로 막지 않기 위해 nullable이다(`Wallet.fx`와 같은 규칙). 점수를 만든 환율과 같다고 보장하지 않는다 — 점수는 ZSET에 이미 들어 있고 007 스트림이 다른 시점 값으로 썼을 수 있다. */
+            fx: components["schemas"]["FxRate"] | null;
             total: number;
             rivalCount: number;
+            /** @description 내 행. 신규 가입자도 시드 금액으로 포함된다 — 닉네임 확정 커밋 후 등재 + 조회 시 자가 복구(004 research R-01). null은 현재가·환율을 읽지 못해 자가 복구까지 실패한 경우뿐이며, 그때도 목록(`top`·`around`)은 정상 응답한다. */
             me: components["schemas"]["RankingRow"] | null;
             top: components["schemas"]["RankingRow"][];
             /** @description 내 순위 ±3. 내가 top 안이면 빈 배열 */

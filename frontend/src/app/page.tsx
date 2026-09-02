@@ -7,6 +7,7 @@ import { BriefingPanel } from "@/components/news/BriefingPanel";
 import { CountryFallbackList } from "@/components/news/CountryFallbackList";
 import { CountryTooltip } from "@/components/news/CountryTooltip";
 import { GlobeStage } from "@/components/news/GlobeStage";
+import { SearchEntryIcon } from "@/components/news/SearchEntryIcon";
 import { useNewsGlobe } from "@/lib/news";
 import { getEngine } from "@/lib/globe/engine";
 import { useGlobeStore } from "@/lib/globe/store";
@@ -39,6 +40,14 @@ export default function NewsPage() {
 
   return (
     <div className="starfield -mx-4 -my-6 flex min-h-[70vh] flex-col items-center gap-6 px-4 py-6">
+      {/*
+        검색 진입 (FR-019). ⚠️ **임시 자리다** — 최종은 오늘 요약 줄 우측이고
+        US5의 T072가 요약 줄을 만들면서 흡수한다.
+      */}
+      <div className="flex w-full max-w-[min(78vmin,620px)] justify-end">
+        <SearchEntryIcon />
+      </div>
+
       {/*
         지구본 무대 — `min(78vmin, 620px)`(screens.md §5 S1). 620이 상한인 이유는
         1440×900에서 제목까지 872px로 폴드 안에 들어가기 때문이다.

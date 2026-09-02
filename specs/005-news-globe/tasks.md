@@ -193,19 +193,23 @@
 
 ## Phase 6: User Story 4 — 로그인 없이 본다 (P2)
 
-**Jira**: `S15P21E103-39` — ⚠️ **제목이 `[NW-16]`인데 US4는 `AU-06`이다**(NW-16은 과거 날짜 선택, →2차). 제목 정정: `[AU-06] 지구본·레포트를 로그인 없이 본다` ([plan.md §드리프트 D-9](plan.md))
+**Jira**: `S15P21E103-39` `[AU-06]` — ✅ **2026-09-02 제목 정정 완료**(`[NW-16]` → `[AU-06]`). NW-16은 과거 날짜 선택으로 2차 항목이다
 
 **Goal**: 뉴스 페이지 전체가 로그인 없이 열린다. 헤더 우측에 검색 진입 아이콘.
 
 **Independent Test**: 로그아웃 상태로 `/` → 국가 클릭 → 카드 → 레포트까지 로그인 요구 없이 도달.
 
-- [ ] T063 [P] [US4] `frontend/src/components/news/SearchEntryIcon.tsx` — 검색 진입 아이콘 (FR-019). lucide `Search`, `aria-label` 필수·아이콘은 `aria-hidden`(`AGENTS.md §6`). 목적지는 T043의 라우트 상수를 함께 쓴다. **최종 자리는 오늘 요약 줄 우측이다**(FR-019 정정) — US5의 T072가 흡수한다. US5 전에는 페이지 우측 상단에 임시로 둔다
-- [ ] T064 [P] [US4] `frontend/src/components/news/__tests__/NewsPage.test.tsx` — **실제로 일어난 일을 단언한다**(`AGENTS.md §9`): 비로그인 렌더에서 호출된 경로에 `/api/wallet`·`/api/users/me`가 **없다**. 렌더 결과를 보는 단언은 가드를 지워도 통과해서 회귀를 못 잡는다. 005는 보호 API를 부르지 않으므로 `auth:required`가 뜰 일이 없어야 한다(001 FR-007)
+- [X] T063 [P] [US4] `frontend/src/components/news/SearchEntryIcon.tsx` — 검색 진입 아이콘 (FR-019). lucide `Search`, `aria-label` 필수·아이콘은 `aria-hidden`(`AGENTS.md §6`). 목적지는 T043의 라우트 상수를 함께 쓴다. **최종 자리는 오늘 요약 줄 우측이다**(FR-019 정정) — US5의 T072가 흡수한다. US5 전에는 페이지 우측 상단에 임시로 둔다
+- [X] T064 [P] [US4] `frontend/src/components/news/__tests__/NewsPage.test.tsx` — **실제로 일어난 일을 단언한다**(`AGENTS.md §9`): 비로그인 렌더에서 호출된 경로에 `/api/wallet`·`/api/users/me`가 **없다**. 렌더 결과를 보는 단언은 가드를 지워도 통과해서 회귀를 못 잡는다. 005는 보호 API를 부르지 않으므로 `auth:required`가 뜰 일이 없어야 한다(001 FR-007)
 - [ ] T065 [US4] [quickstart.md §4](quickstart.md) 4항목 수동 통과 — 로그아웃 상태로 전 경로를 다시 밟는다(SC-008)
+  - 2026-09-02 — 자동 검증 통과: `NewsPage.test.tsx` 4건 — **호출된 경로에 `/api/wallet`·`/api/users/*`가 없다**를
+    직접 단언한다(렌더 결과를 보면 가드를 지워도 통과한다). **로그아웃 상태 브라우저 확인 4항목은 사람이 해야 한다.**
 
 ---
 
 ## Phase 7: User Story 5 — 첫 화면에서 오늘을 한눈에 본다 (P2)
+
+**Jira**: `S15P21E103-131` `[NW-07~09]` — ✅ **2026-09-02 생성**(드리프트 D-9 해소). 착수 전 계약 추가 ②③④가 선행이다
 
 **Jira**: 스토리 신설 필요 — `[NW-07] 첫 화면에서 오늘을 한눈에 본다` (에픽 `S15P21E103-5` 하위). 이 스펙 동기화는 `S15P21E103-119`
 

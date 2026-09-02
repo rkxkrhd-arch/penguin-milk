@@ -34,9 +34,21 @@ description: "Task list for 004-ranking implementation (origin/dev 69897a8 basel
 
 ## 진행 상태 (2026-09-02, `/speckit-implement`)
 
-**Setup · Foundational · US1~US5 완료 (T001~T064). 남은 것: Polish 6건(T065~T070).**
+**Setup · Foundational · US1~US5 + T068·T069 완료. 남은 것: T065(007 요청)·T066(Cushion)·T067(스펙 정정)·T070(실행·측정).**
 
 브랜치 `feat-S15P21E103-12-004-skeleton` (from `origin/dev` `b84d984`) · Jira S15P21E103-12(골격) · S15P21E103-31(RK-01).
+
+### 7회차 — Polish 착수: ArchUnit 확인(T068) · 계약 검사 승격(T069)
+
+- **T068은 규칙 추가 없이 확인으로 끝났다.** 기존 `lowLevelDataAccessOnlyInAllowedPlaces`가
+  허용 패키지를 `fx`·`quote`·`ranking`으로 열거하므로 새 `scoring` 패키지는 자동으로 금지 대상이고,
+  실제로 리포지토리만 쓴다. 004 컨트롤러 4개는 서비스만 주입하고, `fx_rate`·`FxQuote.rate()`를
+  꺼내는 곳도 없다(주석에 이름이 나오는 것뿐). 규칙을 하나 더 두면 같은 것을 두 번 말하게 된다.
+- **T069 — 계약 검사를 필수로 올렸다.** 골격 시절에는 미구현 경로를 경고로 넘겼는데(스토리를
+  채우는 동안 빌드를 빨갛게 두지 않으려고) 그 상태로 남기면 **누가 컨트롤러를 지웠을 때 계약
+  검사가 조용히 통과한다**. 미구현 판정을 별도 테스트로 분리하고 `continue`를 없앴다.
+  승격이 실제로 작동하는지 `MyOrdersController`의 경로를 잠시 바꿔 두 테스트가 빨갛게 되는 것을
+  확인하고 되돌렸다.
 
 ### 6회차 — US5 과정을 채점받는다 (T050~T064)
 
@@ -505,8 +517,8 @@ US4에서 포트폴리오를 그 단언에 더한다.
 - [ ] T065 [P] 007 요청 — `jobs/stream_realtime.py` `process_batch()`의 `r.zadd(RANKING_KEY, …)` 직후 `r.set("ranking:updated_at", int(time.time()))` 1줄 + `RANKING_UPDATED_AT_KEY` 상수 + `ai/tests/test_valuation.py`에 상수 assert 1건 — 007 오너 코드 MR. 요청 근거는 `specs/004-ranking/contracts/internal.md §1` (R-03 — 반영 전까지 `updatedAt`은 004 갱신만 반영)
 - [ ] T066 [P] Cushion 문서 3건 — ① `arch/infra.md` `## 5. Redis 키 네이밍` 표에 `ranking:updated_at | String | 없음 | 랭킹 마지막 갱신 시각(epochSeconds) — ZSET 쓰기 주체(004 RankingBoard·007 stream-realtime)가 함께 SET` 행 추가, "TTL을 걸지 않는 두 개" → 세 개 ② **`arch/architecture.md` `## 1. 1차의 구조적 특징 4개` §1-2 랭킹 연산 표를 전량 적재 + 애플리케이션 정렬로 갱신** — `ZREVRANK`/`ZREVRANGE` 창 방식과 `ZSCORE × 21` 라이벌 조회는 동점 규칙(FR-001) 때문에 채택하지 않았다(research R-02, analyze I2) ③ `arch/architecture.md` `## 8. 남은 결정` "랭킹 ZSET 갱신 주기" 체크(008 clarify 2026-08-28 5초 마이크로배치) — `doc_get`으로 sha 확보 후 `doc_put(heading, base_sha)` (`cushion` 스킬 규칙). 008 data-model.md §3 "Redis 키 10종" 갱신은 008 오너에게 알림
 - [ ] T067 [P] `spec.md` 정정 요청 docs MR — ① FR-006 "반영 지연 30초 이내"에 프로파일 조건 한 줄(현재가 트리거는 007 스트림이 도는 `data`·`full`에서 성립. `core`에는 시세 틱 원천이 없다 — research R-15, analyze U1) ② Key Entities의 "**랭킹 스냅샷(RankingSnap)** — 이 스펙이 생성"을 "001 `schema.sql`이 이미 보유, 004는 적재·복원"으로(analyze T1) in `specs/004-ranking/spec.md` (**스펙 오너 승인 필요, 코드 MR과 분리** — 헌법 개발 워크플로. 둘 다 구현 비차단)
-- [ ] T068 [P] `ConstitutionArchTest` 통과 확인 + 필요 시 규칙 1개 추가 — `scoring` 패키지가 `RedisTemplate|StringRedisTemplate`에 의존하지 않음(기존 `lowLevelDataAccessOnlyInAllowedPlaces`가 이미 잡는지 확인, 잡으면 추가 없음) · 004 컨트롤러 4개가 리포지토리 미주입 · `fx_rate` 미접근 in `backend/src/test/java/com/penguinmilk/backend/arch/ConstitutionArchTest.java` (헌법 III·VI — ★ 001 파일, 변경 없으면 확인만)
-- [ ] T069 [P] `RankingContractTest` 최종 — T009 골격의 5 operation을 전부 "구현 필수"로 승격(미구현 = 실패), `ContractDocs.assertMatchesContract` 통과 확인. T001 계약 정정이 머지된 상태를 전제로 한다 in `backend/src/test/java/com/penguinmilk/backend/ranking/RankingContractTest.java` (헌법 I)
+- [X] T068 [P] `ConstitutionArchTest` 통과 확인 + 필요 시 규칙 1개 추가 — `scoring` 패키지가 `RedisTemplate|StringRedisTemplate`에 의존하지 않음(기존 `lowLevelDataAccessOnlyInAllowedPlaces`가 이미 잡는지 확인, 잡으면 추가 없음) · 004 컨트롤러 4개가 리포지토리 미주입 · `fx_rate` 미접근 in `backend/src/test/java/com/penguinmilk/backend/arch/ConstitutionArchTest.java` (헌법 III·VI — ★ 001 파일, 변경 없으면 확인만)
+- [X] T069 [P] `RankingContractTest` 최종 — T009 골격의 5 operation을 전부 "구현 필수"로 승격(미구현 = 실패), `ContractDocs.assertMatchesContract` 통과 확인. T001 계약 정정이 머지된 상태를 전제로 한다 in `backend/src/test/java/com/penguinmilk/backend/contract/RankingContractTest.java` (헌법 I)
 - [ ] T070 `quickstart.md` 전체 실행 + **성능 측정 기록** — 시나리오 1~5(신규 가입자·자가 복구·stale 포함) + NF-01 + 복원 · `cd backend && sh gradlew check`(`RankingConsistencyIT`·`RankingSnapshotJobIT`·`PortfolioPiiTest`·`RankingContractTest`·`ConstitutionArchTest`·`verifySchemaSync` 전부 초록) · `cd frontend && pnpm lint && pnpm test && pnpm build` · `docker compose --profile core up` 후 `/ranking`·`/portfolio/me` 수동 확인(S8·S9 표) · **`quickstart.md` "성능 확인" 절의 4개 수치**(SC-009 진입 p95 `?perf=1`, SC-006 라이벌 반영, SC-007 채점 지연, SC-003은 007 quickstart와 함께) 실측해 아래 "진행 상태"에 기록 (SC-001~009 대조, analyze C1·E2)
 
 ---

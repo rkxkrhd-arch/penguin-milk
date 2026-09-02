@@ -1,0 +1,176 @@
+import Link from "next/link";
+import { Zap } from "lucide-react";
+import type { components } from "@/api/schema";
+import { formatMetricValue, formatMultiple, formatSignedPct, roundedPct } from "@/lib/format";
+import { DualCurrency } from "./DualCurrency";
+
+type Card = components["schemas"]["CompanyCard"];
+
+/** §2-4 · 계약 `CompanyCard.volumeRatio` 설명 — `≥2면 강조`. */
+const SPIKE_MULTIPLE = 2;
+
+/**
+ * 종목 카드 — S6 스크리너 (T045 · 002 FR-004·FR-005·FR-006 · `screens.md S6`).
+ *
+ * ```
+ * ┌────────────────────────┐
+ * │ NVDA        엔비디아    │
+ * │ $205.83                │  ← 달러 보조 (미국만)
+ * │ ₩284,916               │  ← 원화 주
+ * │ +2.40%          ▲      │
+ * │ 거래량 3.2× ⚡  뉴스 2건 │
+ * └────────────────────────┘
+ * ```
+ *
+ * ### 카드에 재무 지표를 넣지 않는다 (FR-004 · SC-003)
+ *
+ * 3급 정보는 상세 화면에만 둔다(헌법 II). 계약 `CompanyCard`에 `per` 같은 필드가 **아예 없는
+ * 것이 그 규칙의 형태**다 — 서버가 안 주므로 여기서 그릴 수도 없다.
+ *
+ * 예외는 **정렬 뱃지** 하나다(FR-005). `이익 대비 싼 순`·`잘 크고 있는 순`에서만 `badge`가
+ * 오고, **업종 평균을 병기**한다(절대값 단독 금지 — 헌법 II).
+ *
+ * ### 통화 규칙은 상세와 같은 컴포넌트를 쓴다
+ *
+ * FR-026이 *"통화 표시는 단일 규칙을 모든 위치에서"*를 요구한다. `DualCurrency`(T023)를
+ * `size="card"`로 재사용한다 — 카드가 제 나름으로 조립하면 같은 종목의 달러가 목록과 상세에서
+ * 다른 자리·다른 크기로 나온다.
+ */
+export function CompanyCard({ card }: { card: Card }) {
+  const { company, price, priceKrw, changePct, volumeRatio, newsCount, badge } = card;
+
+  return (
+    <li>
+      <Link
+        href={`/stocks/${company.id}`}
+        /*
+         * 호버 `border-neon-blue` + `scale-[1.02]` — `screens.md S6`.
+         * `glass`는 4단 그림자 램프를 이미 품고 있어 `shadow-*`를 더 얹지 않는다(§2-8).
+         */
+        className="glass block rounded-2xl p-5 transition-transform hover:scale-[1.02] hover:border-neon-blue"
+      >
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="num text-sm font-bold text-ink">{company.code}</span>
+          <span className="min-w-0 truncate text-sm text-ink-dim">{company.name}</span>
+        </div>
+
+        <div className="mt-3">
+          <DualCurrency
+            priceKrw={priceKrw}
+            price={price}
+            currency={company.currency}
+            size="card"
+          />
+        </div>
+
+        <ChangePct changePct={changePct} />
+
+        {/* 칩 줄 — 거래량 배수 · 뉴스 건수. 둘 다 없어도 높이는 남는다 */}
+        <ChipRow volumeRatio={volumeRatio} newsCount={newsCount} />
+
+        {badge && <SortBadge badge={badge} />}
+      </Link>
+    </li>
+  );
+}
+
+/**
+ * FR-004 — 등락률. 상세 헤더(`PriceHeader`)와 **같은 규칙**이다:
+ * 반올림한 값으로 색·부호를 정하고, 0%에는 의미색을 칠하지 않는다.
+ *
+ * 포맷은 `lib/format`의 `formatSignedPct`를 지난다 — 화면마다 자릿수가 달라지지 않게.
+ */
+function ChangePct({ changePct }: { changePct: number }) {
+  const shown = roundedPct(changePct);
+  const tone = shown > 0 ? "text-neon-emerald" : shown < 0 ? "text-neon-pink" : "text-ink-dim";
+  return <p className={`num mt-2 text-sm font-bold ${tone}`}>{formatSignedPct(changePct)}</p>;
+}
+
+/**
+ * 거래량 배수 + 뉴스 칩.
+ *
+ * - **배수 2배 이상은 강조**(FR-004 · §2-4 급증 색) — 차트 급증 막대와 같은 `neon-blue`다.
+ *
+ *   ⚠️ **차트와 판정 주체가 다르다.** `Bar`에는 서버가 계산한 `spike`가 오지만(FR-011)
+ *   `CompanyCard`에는 그 필드가 없고, 계약이 설명에 *"≥2면 강조"*로 **임계값을 화면 쪽에**
+ *   적어 뒀다. 그래서 여기서만 비교한다. 두 화면의 기준이 같은 2배로 유지되는 것은
+ *   서버 `VolumeRatio.SPIKE_MULTIPLE`이 그 값이기 때문이고, **연결해 두는 장치는 없다** —
+ *   계약에 `spike`를 추가하는 정정을 요청했다(`contracts/README.md §2-6` 요청 ⑭).
+ *
+ *   ⚠️ **표기는 버림이다**(`formatMultiple`). `toFixed(1)`로 반올림하면 `1.9987`이 `2.0×`로
+ *   쓰이면서 강조는 안 붙어, 같은 화면에 `2.0×` 강조된 카드와 안 된 카드가 나란히 선다
+ *   (코드리뷰 2026-09-02). 판정을 반올림값으로 바꾸면 차트와 갈리므로 표기를 낮췄다.
+ * - **뉴스 0건이면 칩을 숨긴다**(FR-004). `뉴스 0건`은 정보가 아니라 잡음이다.
+ * - 배수가 `null`(거래일 21일 미만)이면 배수 칩만 없다 — `0×`로 때우지 않는다(FR-023).
+ * - **둘 다 없어도 줄은 남는다** — 없애면 그 카드만 짧아져 그리드가 들쭉날쭉해진다
+ *   (코드리뷰 2026-09-02. `badge()`가 값 없어도 뱃지를 만드는 것과 같은 판단이다).
+ */
+function ChipRow({ volumeRatio, newsCount }: { volumeRatio: number | null; newsCount: number }) {
+  const spike = volumeRatio !== null && volumeRatio >= SPIKE_MULTIPLE;
+
+  return (
+    // 둘 다 없어도 줄을 없애지 않는다 — 그 카드만 짧아져 그리드가 들쭉날쭉해진다.
+    // `badge()`가 값 없어도 뱃지를 만드는 것과 같은 이유다(ScreenerService).
+    <div className="mt-2 flex h-4 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+      {volumeRatio !== null && (
+        <span
+          className={`num inline-flex items-center gap-1 ${
+            spike ? "font-bold text-neon-blue" : "text-ink-faint"
+          }`}
+        >
+          거래량 {formatMultiple(volumeRatio)}
+          {/* 색만으로 강조하지 않는다 — 아이콘을 함께 붙인다(AGENTS.md §6) */}
+          {spike && <Zap aria-hidden className="size-3.5 fill-current" />}
+          {spike && <span className="sr-only">평소보다 많이 거래됨</span>}
+        </span>
+      )}
+      {newsCount > 0 && (
+        <span className="num rounded-md bg-void-2 px-2 py-0.5 text-ink-dim">뉴스 {newsCount}건</span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 정렬 뱃지 (FR-005) — **값 하나 + 업종 평균 병기.**
+ *
+ * 헌법 II가 절대값 단독을 금지한다: `PER 8.0`만 보여주면 사용자가 높은지 낮은지 알 수 없다.
+ * 업종 평균이 없으면(`industryAvg === null`) 그 사실을 말한다 — 상세 화면의 참고 지표는
+ * 평균이 없으면 지표를 **숨기지만**(FR-023a), 카드는 숨길 수 없다. 그 값이 지금 정렬 기준이라
+ * 감추면 왜 이 순서인지가 사라진다.
+ *
+ * `value === null`이면 `공시 자료 없음`이다(계약 설명 · FR-023 — 0이나 `-`로 표시하지 않는다).
+ */
+function SortBadge({ badge }: { badge: NonNullable<Card["badge"]> }) {
+  const label = badge.metric === "per" ? "PER" : "매출 YoY";
+  const isRatio = badge.metric === "revenue_yoy";
+
+  return (
+    <div className="mt-3 border-t border-glass-border pt-2 text-xs">
+      <span className="text-ink-faint">{label} </span>
+      {badge.value === null ? (
+        <span className="text-ink-dim">공시 자료 없음</span>
+      ) : (
+        <span className="num font-bold text-ink">{formatMetric(badge.value, isRatio)}</span>
+      )}
+      {badge.industryAvg !== null && (
+        <span className="num text-ink-faint">
+          {" · 업종 "}
+          {formatMetric(badge.industryAvg, isRatio)}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * PER은 배수(`17.4`), 매출 YoY는 비율(`+22%`)이다 — 서버가 `revenue_yoy`를 0~1 소수로 준다
+ * (`financial_snapshot.revenue_yoy NUMERIC(10,6)`).
+ *
+ * 비율에 부호를 붙이는 이유: 매출이 줄어든 것과 늘어난 것을 구분해야 하고,
+ * 색으로 말하지 않는다(뱃지는 정렬 기준 표시라 의미색을 쓰지 않는다).
+ */
+function formatMetric(value: number, isRatio: boolean): string {
+  if (!isRatio) return formatMetricValue(value);
+  return formatSignedPct(value * 100, 0);
+}

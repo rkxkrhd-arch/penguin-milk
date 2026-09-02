@@ -240,7 +240,10 @@ description: "Task list for 001-foundation implementation"
 **Purpose**: 스토리 전부 끝난 뒤 정합·성능·문서.
 
 - [ ] T075 [P] `README.md` — `seed` 프로파일, `gen:api`, Testcontainers(Docker 필요), NF-01 실행법, `/prometheus`는 내부 전용 갱신
-- [ ] T076 [P] `BT/arch/ConstitutionArchTest.java` 보강 — SC-004: `BigDecimal`/`long` 곱셈에 환율 리터럴·`fx_rate` 조회가 `..fx..`·`AssetValuationService` 밖에 없음(정적 스캔 규칙 추가)
+- [x] T076 [P] `BT/arch/ConstitutionArchTest.java` 보강 — SC-004: `BigDecimal`/`long` 곱셈에 환율 리터럴·`fx_rate` 조회가 `..fx..`·`AssetValuationService` 밖에 없음(정적 스캔 규칙 추가)
+  — 구현 시 두 갈래로 나눴다. **ArchUnit**(`krwConversionHappensOnlyInKnownPlaces`)은 `FxQuote.rate()`를 읽는 패키지를 `fx`·`wallet`·`order`·`company` 넷으로 고정한다.
+  태스크 원문의 "`..fx..`·`AssetValuationService`"는 002·003이 오기 전에 쓴 것이라 실제 환산 지점과 다르다 — 넷 다 게이트를 거치므로 SC-004 위반이 아니고, 목록이 **세는** 것이 검사의 목적이다.
+  **소스 스캔**(`BT/arch/FxSourceScanTest.java`)이 나머지를 맡는다: 환율 리터럴·`fx:` 캐시 키·`FROM fx_rate` 생 SQL. 셋 다 리터럴이라 컴파일 후 클래스 참조가 없어 ArchUnit의 사정권 밖이다(특히 `FxCacheWarmer.KEY_*`는 `static final String`이라 자바가 인라인한다)
 - [ ] T077 [P] `frontend/` 접근성·반응형 — `screens.md §8` 모바일(헤더 축약, 푸터 2줄), 키보드로 LoginDialog 닫기
 - [ ] T078 `specs/001-foundation/quickstart.md` 전체 실행 — §1 US1~US5 · §2 6항목 · §3 전 테스트, 결과를 Jira `-17`~`-21`·`-9` 코멘트에 기록
 - [ ] T079 `docs`: `arch/api.md`·`arch/data-model.md`와 구현 어긋남 0건 확인(OpenApiDiffTest 결과), 어긋나면 **계약 먼저** docs MR

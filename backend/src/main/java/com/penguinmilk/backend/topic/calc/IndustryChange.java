@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+import com.penguinmilk.backend.company.calc.IndustryChangeAverage;
+
 /**
  * 업종 평균 등락률과 스파크라인 (T038 · {@code data-model.md §2}).
  *
@@ -18,9 +20,15 @@ import java.util.TreeMap;
  * {@code {US, KR}} 합산이 환산 없이 성립한다(헌법 III · research.md R-05).
  * 005에 원화 환산 지점이 없다 — {@code fx} 패키지를 의존하지 않는 것이 설계다.
  *
- * <p>⚠️ <b>이 값은 002 스크리너 머리글({@code Screener.industryAvgChangePct},
- * {@code 반도체 · 4종목 · 업종 평균 +1.8%})과 같은 수치여야 한다.</b> 002가 그 부분을 구현할 때
- * 이 함수를 부르도록 맞춘다 — 두 벌이 되면 같은 날 첫 화면과 스크리너가 다른 숫자를 말한다.
+ * <p>⚠️ <b>평균 산식은 002 {@link IndustryChangeAverage}를 그대로 부른다.</b>
+ * 002 스크리너 머리글({@code 반도체 · 4종목 · 업종 평균 +1.8%})이 이미 그 함수를 쓰고 있어서,
+ * 여기서 따로 평균을 내면 같은 날 첫 화면과 스크리너가 다른 숫자를 말한다.
+ * <b>이 클래스가 더하는 것은 두 가지뿐이다</b> — ① {@code daily_price} 종가에서 종목별 등락률을
+ * 뽑는 것({@code change_pct} 컬럼이 없다) ② 그 평균을 최근 거래일에 반복해 스파크라인을 만드는 것.
+ *
+ * <p>모집단이 002와 다른 점이 하나 있다. 002는 {@code (업종, 시장)} 하나를 보고, 005는
+ * 열람 전용국(cn·jp·de) 토픽에서 {@code {US, KR}}을 합산한다 — 그 나라 종목을 우리가 갖고 있지
+ * 않기 때문이다. 겹치는 경우(us·kr 토픽)에는 두 모집단이 같다.
  *
  * <p>순수 함수다. DB도 시계도 보지 않는다 — 입력은 {@code daily_price} 행 묶음뿐이다.
  */
@@ -83,10 +91,14 @@ public final class IndustryChange {
         return new Result(today, spark.isEmpty() ? null : List.copyOf(spark));
     }
 
-    /** 그 날의 단순평균 등락률(%). 표본이 없으면 {@code null}. */
+    /**
+     * 그 날의 단순평균 등락률(%). 표본이 없으면 {@code null}.
+     *
+     * <p>종목별 등락률까지만 여기서 만들고 <b>평균은 002 {@link IndustryChangeAverage}에 넘긴다</b> —
+     * 반올림 자리수까지 스크리너와 같아야 한다.
+     */
     private static Double average(Map<String, TreeMap<LocalDate, BigDecimal>> byTicker, LocalDate day) {
-        double sum = 0;
-        int n = 0;
+        List<BigDecimal> changePcts = new ArrayList<>();
         for (TreeMap<LocalDate, BigDecimal> series : byTicker.values()) {
             BigDecimal close = series.get(day);
             if (close == null) continue; // 그날 행이 없는 종목은 뺀다
@@ -94,9 +106,9 @@ public final class IndustryChange {
             if (prev == null) continue; // 전일 종가가 없으면 등락률을 만들 수 없다(상장 첫날)
             BigDecimal before = prev.getValue();
             if (before.signum() == 0) continue;
-            sum += close.subtract(before).divide(before, MC).doubleValue() * 100.0;
-            n++;
+            changePcts.add(close.subtract(before).divide(before, MC).movePointRight(2));
         }
-        return n == 0 ? null : sum / n;
+        BigDecimal avg = IndustryChangeAverage.of(changePcts);
+        return avg == null ? null : avg.doubleValue();
     }
 }

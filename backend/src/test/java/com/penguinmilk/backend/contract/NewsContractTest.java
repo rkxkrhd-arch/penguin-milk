@@ -35,11 +35,18 @@ class NewsContractTest extends PostgresRedisContainers {
 
     private static final Logger log = LoggerFactory.getLogger(NewsContractTest.class);
 
-    /** 005가 구현하는 경로 3개. contracts/README.md §1 표와 1:1. */
+    /**
+     * 005가 구현하는 경로. contracts/README.md §1 표 + §3 추가분(US5).
+     *
+     * <p>{@code /api/keywords/trending}은 <b>006 소유</b>({@code tags: [search]})지만 005가
+     * 최소 구현을 넣었으므로 계약 일치를 여기서 본다 — 006이 확장할 때 이 테스트가 경계가 된다.
+     */
     private static final Set<String> OWNED = Set.of(
-            "GET /api/news/globe",        // FR-003·004  지구본 5개국 + 오늘 건수
-            "GET /api/news/topics",       // FR-008·009  국가별 오늘의 토픽
-            "GET /api/topics/{topicId}"); // FR-012~016  토픽 레포트
+            "GET /api/news/globe",         // FR-003·004·022·023  지구본 + 업종 통계
+            "GET /api/news/topics",        // FR-008·009  국가별 오늘의 토픽
+            "GET /api/topics/{topicId}",   // FR-012~016  토픽 레포트
+            "GET /api/news/overlaps",      // FR-024  오늘의 겹침
+            "GET /api/keywords/trending"); // FR-025  급증 키워드 (006 소유 경로)
 
     @Autowired
     private MockMvc mvc;
@@ -62,7 +69,7 @@ class NewsContractTest extends PostgresRedisContainers {
     }
 
     @Test
-    @DisplayName("005 소유 경로 3개가 계약에 정의되어 있다 — 없으면 001에 정정 요청부터")
+    @DisplayName("005 소유 경로가 계약에 정의되어 있다 — 없으면 001에 정정 요청부터")
     void ownedPathsAreDeclaredInContract() {
         Set<String> contractOps = ContractDocs.operations(contract);
 

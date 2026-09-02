@@ -6,6 +6,52 @@ import { useEffect, useState } from "react";
 const assetSrc = (key: string) => `/cutin/${key}.png`;
 
 /**
+ * 같은 조건은 하루 한 번만 (004 FR-016·R-10).
+ *
+ * **서버가 아니라 화면이 기억한다.** 컷인 전용 테이블·이벤트는 헌법 V로 기각됐고, 백엔드
+ * `order` 패키지는 Redis 직접 접근이 막혀 있다(헌법 VI). 남은 자리가 브라우저였다 —
+ * 잃어도 손해가 "컷인이 한 번 더 뜬다"뿐이라 이 정도 보장이 값에 맞는다.
+ * 서버는 조건을 매번 그대로 답하고, 보여 줄지는 여기서 정한다.
+ *
+ * **읽기와 기록을 갈라 놓았다.** 판정은 순수한 읽기라 렌더 중에 해도 되고, 기록은 컷인이
+ * 실제로 <b>다 보인 뒤</b>(자동 퇴장·클릭) 한다. 표시하는 순간 기록하면 이미지 파일이 없어
+ * `onError`로 사라진 날까지 "봤다"로 세어 그날을 날린다.
+ *
+ * **저장이 막힌 브라우저에서는 매번 보여 준다.** 사파리 사생활 보호 모드에서 `localStorage`가
+ * 던지는데, 그때 아무것도 안 띄우면 기능이 조용히 사라진다. 한 번 더 보이는 쪽이 낫다.
+ */
+
+/** 하루의 경계는 KST다 — 사용자가 사는 날짜로 "하루 1회"를 센다. */
+const kstToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
+
+const storageKey = (cutInKey: string) => `cutin:${cutInKey}:${kstToday()}`;
+
+/** 오늘 이 조건을 이미 보여 줬는가. 순수한 읽기다. */
+function seenToday(cutInKey: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(storageKey(cutInKey)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** 다 보여 준 뒤 기록한다. 같은 조건의 지난 날짜 줄은 지워 저장소가 자라지 않게 한다. */
+function markSeenToday(cutInKey: string): void {
+  if (typeof window === "undefined") return;
+  const prefix = `cutin:${cutInKey}:`;
+  try {
+    for (let i = window.localStorage.length - 1; i >= 0; i -= 1) {
+      const existing = window.localStorage.key(i);
+      if (existing?.startsWith(prefix)) window.localStorage.removeItem(existing);
+    }
+    window.localStorage.setItem(storageKey(cutInKey), "1");
+  } catch {
+    // 저장이 막혔다 — 다음에 한 번 더 보이는 것이 유일한 손해다.
+  }
+}
+
+/**
  * 체결 결과 다이얼로그에만 붙는 연출 층(T066·T067, FR-016·018, screens.md S7 ②).
  *
  * <ul>
@@ -26,19 +72,25 @@ export function CutInLayer({ cutInKey }: { cutInKey: string | null }) {
   // 리뷰에서 먼저 것이 낫다고 보면 되돌려도 된다.
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
   const gone = dismissedKey === cutInKey;
+  // 오늘 이미 본 조건이면 여기서 걸린다(004 R-10). 판정은 서버가, 표시 이력은 화면이 갖는다.
+  const alreadySeen = cutInKey !== null && seenToday(cutInKey);
 
   useEffect(() => {
-    if (!cutInKey) return;
-    const dismiss = () => setDismissedKey(cutInKey);
+    if (!cutInKey || alreadySeen) return;
+    // 다 보인 시점에 기록한다 — 그래야 "오늘 봤다"가 실제로 본 것을 뜻한다.
+    const dismiss = () => {
+      markSeenToday(cutInKey);
+      setDismissedKey(cutInKey);
+    };
     const timer = window.setTimeout(dismiss, 1200);
     window.addEventListener("click", dismiss, { once: true });
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("click", dismiss);
     };
-  }, [cutInKey]);
+  }, [cutInKey, alreadySeen]);
 
-  if (!cutInKey || gone) return null;
+  if (!cutInKey || gone || alreadySeen) return null;
 
   return (
     <div className="pointer-events-none fixed inset-y-0 left-0 z-[45] flex items-center">

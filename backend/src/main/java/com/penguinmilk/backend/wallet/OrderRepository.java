@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -19,8 +20,15 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     /** 003 멱등(FR-008, research.md R-02) — 같은 clientOrderId 재도착이면 체결하지 않고 원래 결과를 200으로. */
     Optional<Order> findByClientOrderId(UUID clientOrderId);
 
-    /** 003 성적표 GET /api/users/me/orders — 본인 주문만, 최신순, 페이지 20(헌법 VII). */
-    List<Order> findByUserIdOrderByExecutedAtDesc(Long userId, Pageable pageable);
+    /**
+     * 003 성적표 GET /api/users/me/orders — 본인 주문만, 최신순, 페이지 20(헌법 VII).
+     *
+     * <p><b>{@code Slice}인 이유</b>(004): "다음 페이지가 있는가"만 필요하고 전체 건수는 필요 없다.
+     * {@code Slice}는 내부적으로 한 건 더 읽어 {@code hasNext()}를 만들면서 <b>오프셋은
+     * {@code page × size}로 유지</b>한다. 직접 {@code size + 1}을 요청하면 오프셋도 21씩 밀려
+     * 페이지 경계에서 한 건이 사라진다 — 실제로 그렇게 21번째 주문을 잃었다.
+     */
+    Slice<Order> findByUserIdOrderByExecutedAtDesc(Long userId, Pageable pageable);
 
     // ── 004: 확인율 집계 (FR-021) ──────────────────────────────────
 

@@ -33,6 +33,16 @@ export type Portfolio =
 /** 보유 한 줄. **수량이 없는 것이 이 타입의 요점이다**(FR-015) — 지갑의 `Position`과 다르다. */
 export type Holding = Portfolio["holdings"][number];
 
+/** `GET /api/users/me/orders` 200 (FR-019·020). */
+export type MyOrders =
+  paths["/api/users/me/orders"]["get"]["responses"]["200"]["content"]["application/json"];
+
+/** 주문 한 줄 — 확인 체크리스트와 T+1 성과가 함께 온다. */
+export type MyOrder = MyOrders["items"][number];
+
+/** 본인 성적표. 타인 열람에서는 `null`이라 `NonNullable`로 좁혀 쓴다. */
+export type Scorecard = NonNullable<Portfolio["scorecard"]>;
+
 /** `POST /api/rivals` 201 — 등록 후 내 라이벌 수. */
 export type RivalCount =
   paths["/api/rivals"]["post"]["responses"]["201"]["content"]["application/json"];
@@ -56,4 +66,7 @@ export const rankingApi = {
    */
   portfolio: (userIdOrMe: number | "me") =>
     api.get<Portfolio>(`/api/users/${userIdOrMe}/portfolio`),
+
+  /** 내 주문 목록 (FR-019·020). 경로에 `me`가 박혀 있어 남을 가리킬 수 없다. */
+  myOrders: (page: number) => api.get<MyOrders>(`/api/users/me/orders?page=${page}`),
 };

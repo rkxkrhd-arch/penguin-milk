@@ -180,4 +180,23 @@ public class Order {
     public boolean isSawFin() {
         return sawFin;
     }
+
+    // ── 004 T+1 채점 결과 (FR-019) ─────────────────────────────────
+    // 쓰기는 OrderRepository.scoreT1() 네이티브 UPDATE가 한다(@Immutable이 엔티티 UPDATE를 막는다).
+    // 읽기는 성적표 목록과 채점 대기 판정이 쓴다.
+
+    /** 채점 시각. {@code null}이면 아직 T+1 종가가 없다 — 화면 `채점 대기`. */
+    public OffsetDateTime getScoredAt() {
+        return scoredAt;
+    }
+
+    /** T+1 종가(종목 통화). 미채점이면 {@code null}. */
+    public BigDecimal getScoreCloseLocal() {
+        return scoreCloseLocal;
+    }
+
+    /** T+1 성과율 — <b>소수</b>다(0.02 = 2%). 계약의 {@code returnPct}는 이 값 ×100. */
+    public BigDecimal getScoreReturn() {
+        return scoreReturn;
+    }
 }

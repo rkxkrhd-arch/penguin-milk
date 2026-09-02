@@ -1,0 +1,57 @@
+package com.penguinmilk.backend.search;
+
+import com.penguinmilk.backend.common.error.CustomError;
+import com.penguinmilk.backend.common.error.ErrorCode;
+import java.util.Map;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 키워드 검색(006) — 001 계약 {@code GET /api/search}.
+ *
+ * <p><b>비로그인도 볼 수 있다</b>(FR-013). 계약에 {@code security: []}이고 {@code SecurityConfig}의
+ * {@code PERMIT_ALL_GET}에 {@code /api/search}가 이미 들어 있다 — 006이 보안 설정을 건드리지 않는다.
+ *
+ * <p>컨트롤러는 <b>입력 거부만</b> 한다. 나머지는 서비스가 조립하고, 조회 실패는 전역 핸들러가
+ * 503 + {@code retryable}로 낸다(001 R-06 — 에러 출구는 하나).
+ */
+@RestController
+public class SearchController {
+
+    /**
+     * 페이지 상한. 토픽이 3개월 누적 수천 건이고 페이지가 20건이니 실제로는 백 페이지도 안 된다.
+     * 상한을 두는 이유는 사용자를 막으려는 것이 아니라 {@code page * PAGE_SIZE}의 오버플로를
+     * 막는 것이다 — 없으면 큰 값이 음수 OFFSET이 되어 500이 난다.
+     */
+    static final int MAX_PAGE = 10_000;
+
+    private final SearchService searchService;
+
+    public SearchController(SearchService searchService) {
+        this.searchService = searchService;
+    }
+
+    /**
+     * @param q 2자 이상. 공백만은 거부(FR-001). 계약의 {@code minLength: 2}와 같은 기준이며
+     *     <b>공백을 포함한 길이</b>로 잰다 — 단어 하나가 1자인 것은 막지 않는다
+     *     ({@code contracts/search-matching.md} §1, `칩 수출 통제` 시나리오)
+     * @param page 0부터. 페이지 크기 20 고정(FR-010)
+     */
+    @GetMapping("/api/search")
+    public SearchResponse search(@RequestParam String q,
+            @RequestParam(defaultValue = "0") int page) {
+        if (KeywordMatcher.normalize(q).isEmpty()) {
+            throw new CustomError(ErrorCode.VALIDATION, "2자 이상 입력하세요",
+                    Map.of("q", "%d~%d자, 공백만은 불가"
+                            .formatted(KeywordMatcher.MIN_QUERY_LENGTH, KeywordMatcher.MAX_QUERY_LENGTH)));
+        }
+        // 상한이 없으면 큰 page가 `page * PAGE_SIZE`에서 int 오버플로로 음수가 되고,
+        // postgres가 음수 OFFSET을 거부해 500이 된다. 3개월 누적으로는 닿을 수 없는 깊이다.
+        if (page < 0 || page > MAX_PAGE) {
+            throw new CustomError(ErrorCode.VALIDATION, "잘못된 페이지입니다",
+                    Map.of("page", "0~" + MAX_PAGE));
+        }
+        return searchService.search(q, page);
+    }
+}

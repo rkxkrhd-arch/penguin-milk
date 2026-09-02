@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronDown, Trophy } from "lucide-react";
+import { ChevronDown, Search, Trophy } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useSyncExternalStore } from "react";
 import { useFx } from "@/lib/fx";
@@ -128,6 +128,14 @@ export function Header() {
             로그인
           </a>
         )}
+
+        {/*
+          검색 진입점 — 006 FR-001. 뉴스 페이지에서 결과까지 조작 2회(아이콘 → 입력)여야 한다(SC-005).
+          헤더에 두면 어느 화면에서든 한 번이라 그 예산 안에 들어온다.
+        */}
+        <Link href="/search" aria-label="검색" className="text-ink-dim hover:text-ink">
+          <Search aria-hidden className="size-[18px]" />
+        </Link>
 
         <Link href="/ranking" aria-label="랭킹" className="text-ink-dim hover:text-ink">
           <Trophy aria-hidden className="size-[18px]" />

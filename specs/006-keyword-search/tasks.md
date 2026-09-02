@@ -55,9 +55,9 @@ description: "Task list for 006-keyword-search implementation"
 
 **Purpose**: 006이 기대는 전제를 확인하고 응답 타입·프론트 골격을 놓는다. 코드 로직 없음.
 
-- [ ] T001 목 사전 커버리지 확인 — `seed/R__004_topics.sql`(001 T026)이 SC-002 다섯 시나리오를 덮는지 대조하고 결과를 `specs/006-keyword-search/research.md` "미해결" 절에 표로 기록한다. 확인 항목: ① `반도`→`반도체` 부분 일치 ② `반도채` 오타 ③ `fed`·`semiconductor` 별칭 ④ 업종명 `반도체` ⑤ **대표 키워드에 없고 `topic.title`에만 있는 표현**. ⑤가 비어 있으면 seed 보강이 필요한데 `seed/`는 **001 소유 파일이므로 별도 MR**로 낸다(코드 MR에 섞지 않는다, 헌법 I). **새로 만드는 태스크가 아니라 확인하는 태스크다**
-- [ ] T002 [P] `B/search/dto/` — 001 계약을 그대로 옮긴 응답 record: `SearchResponse`(계약 `SearchResult`) · `KeywordChipDto` · `SearchItemDto`(`TopicRow` + `articleHighlight`) · `DailyPointDto` · `CompanyShortcutDto`. **계약을 재정의하지 말고 필드·필수 여부를 `openapi.yaml`에서 그대로 베낀다**. 국가 배지는 002 `company/Countries`를 쓴다(자기 것을 또 만들면 springdoc이 `Country_1`을 생성해 계약 스키마가 갈린다)
-- [ ] T003 [P] `F/lib/queryKeys.ts`에 `search` 키 추가 + `F/lib/search.ts` — `useSearch(q, filters)` TanStack Query 훅 골격. 타입은 `F/api/schema.d.ts`(`pnpm gen:api` 생성물)에서 가져온다
+- [x] T001 목 사전 커버리지 확인 — `seed/R__004_topics.sql`(001 T026)이 SC-002 다섯 시나리오를 덮는지 대조하고 결과를 `specs/006-keyword-search/research.md` "미해결" 절에 표로 기록한다. 확인 항목: ① `반도`→`반도체` 부분 일치 ② `반도채` 오타 ③ `fed`·`semiconductor` 별칭 ④ 업종명 `반도체` ⑤ **대표 키워드에 없고 `topic.title`에만 있는 표현**. ⑤가 비어 있으면 seed 보강이 필요한데 `seed/`는 **001 소유 파일이므로 별도 MR**로 낸다(코드 MR에 섞지 않는다, 헌법 I). **새로 만드는 태스크가 아니라 확인하는 태스크다**
+- [x] T002 [P] `B/search/dto/` — 001 계약을 그대로 옮긴 응답 record: `SearchResponse`(계약 `SearchResult`) · `KeywordChipDto` · `SearchItemDto`(`TopicRow` + `articleHighlight`) · `DailyPointDto` · `CompanyShortcutDto`. **계약을 재정의하지 말고 필드·필수 여부를 `openapi.yaml`에서 그대로 베낀다**. 국가 배지는 002 `company/Countries`를 쓴다(자기 것을 또 만들면 springdoc이 `Country_1`을 생성해 계약 스키마가 갈린다)
+- [x] T003 [P] `F/lib/queryKeys.ts`에 `search` 키 추가 + `F/lib/search.ts` — `useSearch(q, filters)` TanStack Query 훅 골격. 타입은 `F/api/schema.d.ts`(`pnpm gen:api` 생성물)에서 가져온다
 
 ---
 
@@ -67,12 +67,12 @@ description: "Task list for 006-keyword-search implementation"
 
 **⚠️ CRITICAL**: T006·T007(순수 매칭 로직)이 이 기능의 핵심 난이도다. DB 없이 빠르게 돌 수 있어야 한다.
 
-- [ ] T004 `B/company/Industries.java` — 업종 한글명 ↔ 코드 6쌍(`반도체`↔`semiconductor` · `자동차`↔`auto` · `석유`↔`oil` · `금융`↔`finance` · `통신`↔`telecom` · `신재생`↔`renewable`). 값은 `schema.sql`의 `industry` CHECK 제약과 같아야 한다. **`search`가 아니라 `company`에 두는 이유**: 업종은 종목의 속성이고 002 스크리너·005 지구본·006 검색이 함께 쓴다. `company/Countries.java`의 주석이 경고하는 상황("남이 자기 것을 또 만들면 계약 스키마가 갈린다")을 반복하지 않는다. `Countries`와 같은 미결도 물려받는다 — 도메인 패키지에 `topic`이 생기면 둘을 함께 옮길지 팀이 정한다 (R-07)
-- [ ] T005 [P] `BT/company/IndustriesTest.java` — 6쌍 왕복, 목록에 없는 이름은 빈 값, `schema.sql` CHECK의 6개와 코드가 일치하는지
-- [ ] T006 `B/search/KeywordMatcher.java` — **DB를 모르는 순수 클래스**. `contracts/search-matching.md` §1 정규화(trim → 연속 공백 축약 → 소문자 → 공백 분리) · §2 자모 변환(한글 음절이 하나라도 있는 단어만 `Jamo.decompose`, 없으면 원문) · §5 정렬(완전 → 접두 → 부분 → 유사도 → `doc_freq`) · 2자 미만 거부 판정. **DB 접근 금지**(헌법 VI·R-09)
-- [ ] T007 `BT/search/KeywordMatcherTest.java` — 단위. **Testcontainers 없이 돌아야 한다**. 정규화 표 전부, `Fed`→`fed`(별칭 조회가 소문자를 기대), 한글 없는 단어는 자모 변환하지 않음, 다중 단어 분리, 정렬 순서, 2자 미만·공백만 거부
-- [ ] T008 `B/search/SearchRepository.java` — **1단계 쿼리만**(R-04): `keyword`(부분 일치 `ILIKE` + 자모 유사 `similarity`) ∪ `keyword_alias`(완전 일치) → 매칭 키워드 ID·`term`·`doc_freq`·유사도, 상위 10. 별칭이 `company_id`면 종목 후보로 따로 반환. `pg_trgm` GIN 인덱스(`idx_keyword_term_trgm`·`idx_keyword_jamo_trgm`)를 타야 한다. **네이티브 SQL은 이 클래스에만**(헌법 VI)
-- [ ] T009 `B/search/SearchController.java` + `B/search/SearchService.java` 골격 — `GET /api/search`, `security: []`(비로그인, FR-013). 2자 미만·공백만은 400 `VALIDATION`(FR-001, 계약 `minLength: 2`). 이 단계의 서비스는 매칭 키워드만 채우고 나머지 필드는 빈 값으로 둔다. 조회 실패는 전역 핸들러가 503 + `retryable`로 낸다 — **서비스에 try/catch를 두지 않는다**(R-06·001 T012)
+- [x] T004 `B/company/Industries.java` — 업종 한글명 ↔ 코드 6쌍(`반도체`↔`semiconductor` · `자동차`↔`auto` · `석유`↔`oil` · `금융`↔`finance` · `통신`↔`telecom` · `신재생`↔`renewable`). 값은 `schema.sql`의 `industry` CHECK 제약과 같아야 한다. **`search`가 아니라 `company`에 두는 이유**: 업종은 종목의 속성이고 002 스크리너·005 지구본·006 검색이 함께 쓴다. `company/Countries.java`의 주석이 경고하는 상황("남이 자기 것을 또 만들면 계약 스키마가 갈린다")을 반복하지 않는다. `Countries`와 같은 미결도 물려받는다 — 도메인 패키지에 `topic`이 생기면 둘을 함께 옮길지 팀이 정한다 (R-07)
+- [x] T005 [P] `BT/company/IndustriesTest.java` — 6쌍 왕복, 목록에 없는 이름은 빈 값, `schema.sql` CHECK의 6개와 코드가 일치하는지
+- [x] T006 `B/search/KeywordMatcher.java` — **DB를 모르는 순수 클래스**. `contracts/search-matching.md` §1 정규화(trim → 연속 공백 축약 → 소문자 → 공백 분리) · §2 자모 변환(한글 음절이 하나라도 있는 단어만 `Jamo.decompose`, 없으면 원문) · §5 정렬(완전 → 접두 → 부분 → 유사도 → `doc_freq`) · 2자 미만 거부 판정. **DB 접근 금지**(헌법 VI·R-09)
+- [x] T007 `BT/search/KeywordMatcherTest.java` — 단위. **Testcontainers 없이 돌아야 한다**. 정규화 표 전부, `Fed`→`fed`(별칭 조회가 소문자를 기대), 한글 없는 단어는 자모 변환하지 않음, 다중 단어 분리, 정렬 순서, 2자 미만·공백만 거부
+- [x] T008 `B/search/SearchRepository.java` — **1단계 쿼리만**(R-04): `keyword`(부분 일치 `ILIKE` + 자모 유사 `similarity`) ∪ `keyword_alias`(완전 일치) → 매칭 키워드 ID·`term`·`doc_freq`·유사도, 상위 10. 별칭이 `company_id`면 종목 후보로 따로 반환. `pg_trgm` GIN 인덱스(`idx_keyword_term_trgm`·`idx_keyword_jamo_trgm`)를 타야 한다. **네이티브 SQL은 이 클래스에만**(헌법 VI)
+- [x] T009 `B/search/SearchController.java` + `B/search/SearchService.java` 골격 — `GET /api/search`, `security: []`(비로그인, FR-013). 2자 미만·공백만은 400 `VALIDATION`(FR-001, 계약 `minLength: 2`). 이 단계의 서비스는 매칭 키워드만 채우고 나머지 필드는 빈 값으로 둔다. 조회 실패는 전역 핸들러가 503 + `retryable`로 낸다 — **서비스에 try/catch를 두지 않는다**(R-06·001 T012)
 
 **Checkpoint**: `q=반도`로 부르면 매칭 키워드가 나오고, `q=반`은 400이다. 결과 목록은 아직 비어 있다.
 
@@ -88,22 +88,22 @@ description: "Task list for 006-keyword-search implementation"
 
 > **이 둘은 구현보다 먼저 쓰고 실패하는 상태로 커밋한다.** R-03이 임계값의 진실을 T010에 두었기 때문에, T010이 없으면 임계값 0.4에 근거가 없다.
 
-- [ ] T010 [P] [US1] `BT/search/SearchMatchingIT.java` — `contracts/search-matching.md` §4 표를 그대로 단언한다. `반도`→`반도체` 포함 · `반도채`→`반도체` 포함 · **`금리`→`거리` 제외(반례)** · `fed`→`금리` 포함 · `semiconductor`→`반도체` 포함(외국 토픽) · 업종명 `반도체`→업종 토픽 포함 · 제목에만 있는 표현 포함. 반례가 없으면 "임계를 0으로" 같은 엉터리 해결이 통과한다. Testcontainers + `seed/R__004_topics.sql`. **먼저 실패**
-- [ ] T011 [P] [US1] `BT/search/SearchDedupIT.java` — SC-007. 한 토픽이 키워드·업종·제목 세 경로로 걸려도 결과에 **1행**. `total`도 합집합 기준. `DISTINCT`가 아니라 구조로 막히는지 보는 테스트다(R-04). **먼저 실패**
+- [x] T010 [P] [US1] `BT/search/SearchMatchingIT.java` — `contracts/search-matching.md` §4 표를 그대로 단언한다. `반도`→`반도체` 포함 · `반도채`→`반도체` 포함 · **`금리`→`거리` 제외(반례)** · `fed`→`금리` 포함 · `semiconductor`→`반도체` 포함(외국 토픽) · 업종명 `반도체`→업종 토픽 포함 · 제목에만 있는 표현 포함. 반례가 없으면 "임계를 0으로" 같은 엉터리 해결이 통과한다. Testcontainers + `seed/R__004_topics.sql`. **먼저 실패**
+- [x] T011 [P] [US1] `BT/search/SearchDedupIT.java` — SC-007. 한 토픽이 키워드·업종·제목 세 경로로 걸려도 결과에 **1행**. `total`도 합집합 기준. `DISTINCT`가 아니라 구조로 막히는지 보는 테스트다(R-04). **먼저 실패**
 
 ### Implementation for User Story 1
 
-- [ ] T012 [US1] `B/search/SearchRepository` — **2단계 토픽 조회**(R-04). `topic` 기준 단일 `SELECT`에 `EXISTS`/`OR`로 키워드 ∪ 업종 ∪ 제목 조건을 얹는다. `WHERE t.industry IS NOT NULL`(라벨 없는 토픽 제외 — 계약 `TopicRow`가 `industry`를 필수로 요구, 002 `findRelated`와 같은 규칙). 정렬 `(매칭 단어 수) DESC, occurred_on DESC, id DESC`. `LIMIT 21`로 `hasMore` 판정. **`DISTINCT` 금지 — 조인 폭발을 만들지 않는 것이 요점이다**
-- [ ] T013 [US1] `B/search/SearchRepository` — 총 건수 `COUNT(*)`(같은 조건) + 토픽별 대표 키워드 **배치 조회**. 002 `CompanyTopicRepository.findKeywords(topicIds)` 패턴을 그대로 따른다 — 토픽 목록을 받고 키워드를 한 번에 긁어 메모리에서 묶는다. **토픽마다 쿼리를 날리면 N+1이고 R-05의 쿼리 수 상한을 깬다**
-- [ ] T014 [US1] `B/search/SearchService` — 응답 조립. `matchedKeywords`(FR-004, 상위 10) · `items` · `total` · `page` · `hasMore`. 매칭 키워드 집합을 **한 번 확정해** 이후 필드들이 나눠 쓰도록 만든다(R-04 — `daily`·`relatedKeywords`가 같은 입력을 쓴다)
-- [ ] T015 [US1] `B/search/SearchRepository`·`SearchService` — 별칭 처리(FR-002 ②). `keyword_alias`는 **완전 일치만**(부분·유사 일치까지 허용하면 `fed`가 `federal`을 끌어와 정밀도가 무너진다). 대표 키워드로 접어 ①과 합친다. 별칭과 키워드가 동시 매칭되면(`금리` 입력 → 키워드 `금리` + 별칭 `기준금리→금리`) **같은 대표 키워드로 합쳐 1번만 센다**(Edge Case)
-- [ ] T016 [US1] `B/search/SearchService` — 업종명 처리(FR-002 ③). `Industries`(T004)로 검색어를 코드로 바꿔 그 업종 토픽 전부를 합친다. **완전 일치만**(`반도`로 업종 수백 건을 끌어오면 키워드 매칭의 의미가 없다). `반도체`처럼 업종명이면서 키워드면 **합집합**이고 건수도 합집합(Edge Case)
-- [ ] T017 [US1] `B/search/SearchRepository` — 제목 매칭(FR-002 ④). ①~③으로 안 잡힌 토픽 중 `topic.title` 부분 일치를 **2순위**로 덧붙인다. 요약·기사 본문으로 확장하지 않는다(헌법 V). **인덱스가 없다** — R-06의 판단(토픽 규모상 불필요)에 기대고 있으므로 T036이 그 가정을 지킨다
-- [ ] T018 [US1] `B/search/SearchRepository`·`SearchService` — 공출현 칩(FR-015). `keyword_related`에서 매칭 키워드들의 관련 키워드를 `rank` 오름차순 상위 5. **3개 미만이면 빈 배열**(화면이 줄을 숨긴다). **이 토픽들을 결과에 섞지 않는다** — 제안이고 클릭해야 재검색이다. `total`에도 포함하지 않는다
-- [ ] T019 [US1] `B/search/SearchService` — 종목 바로가기(FR-016). `keyword_alias.company_id`가 채워진 행이면 종목이다. 종목명·시장·현재가·등락률·`priceKrw`를 **`company` 패키지에서 받는다**. ⚠️ **`search`가 `FxQuote.rate()`를 직접 부르면 빌드가 깨진다** — `-9`의 ArchUnit `krwConversionHappensOnlyInKnownPlaces`가 허용하는 패키지는 `fx`·`wallet`·`order`·`company` 넷이고 `search`는 없다. 환율 성공값이 한 번도 없으면 `priceKrw`는 `null`(001 FR-019, `CompanyCard.priceKrw`와 **같은 규칙** — 두 곳에서 구현하면 갈린다). 토픽 결과에는 그 종목의 002 FR-017 관련 토픽을 합친다 (R-08)
-- [ ] T020 [US1] `B/search/SearchService` — `articleHighlight`를 `null`로 채운다. FR-011은 SHOULD이고 1차 필수가 아니다. 계약에 필드가 필수로 있으므로 키는 있고 값만 `null`이다. 실제 구현은 T038(선택)
-- [ ] T021 [P] [US1] `BT/search/SearchContractIT.java` — MockMvc. `SearchResult` 필수 필드 전부 존재, `matchedKeywords` ≤ 10, `relatedKeywords` ≤ 5(3개 미만이면 빈 배열), `items` ≤ 20, 비로그인 200(FR-013), 2자 미만 400 `VALIDATION`
-- [ ] T022 [P] [US1] 프론트 — `F/app/search/page.tsx` + `F/features/search/`(검색창·결과 목록·매칭 칩·공출현 칩·종목 바로가기 행). 뉴스 페이지의 검색 아이콘 → 검색 화면(조작 2회, SC-005). 결과 행 클릭 → 레포트(005) 라우트. 조회 실패는 **결과 영역만** `일시적으로 불러올 수 없습니다 · 다시 시도`(001 FR-029) — 화면 전체가 죽지 않는다. 국가 배지는 002 `Countries`. **⚠️ 담당 미정 — 001에서 프론트는 타 담당자였다**
+- [x] T012 [US1] `B/search/SearchRepository` — **2단계 토픽 조회**(R-04). `topic` 기준 단일 `SELECT`에 `EXISTS`/`OR`로 키워드 ∪ 업종 ∪ 제목 조건을 얹는다. `WHERE t.industry IS NOT NULL`(라벨 없는 토픽 제외 — 계약 `TopicRow`가 `industry`를 필수로 요구, 002 `findRelated`와 같은 규칙). 정렬 `(매칭 단어 수) DESC, occurred_on DESC, id DESC`. `LIMIT 21`로 `hasMore` 판정. **`DISTINCT` 금지 — 조인 폭발을 만들지 않는 것이 요점이다**
+- [x] T013 [US1] `B/search/SearchRepository` — 총 건수 `COUNT(*)`(같은 조건) + 토픽별 대표 키워드 **배치 조회**. 002 `CompanyTopicRepository.findKeywords(topicIds)` 패턴을 그대로 따른다 — 토픽 목록을 받고 키워드를 한 번에 긁어 메모리에서 묶는다. **토픽마다 쿼리를 날리면 N+1이고 R-05의 쿼리 수 상한을 깬다**
+- [x] T014 [US1] `B/search/SearchService` — 응답 조립. `matchedKeywords`(FR-004, 상위 10) · `items` · `total` · `page` · `hasMore`. 매칭 키워드 집합을 **한 번 확정해** 이후 필드들이 나눠 쓰도록 만든다(R-04 — `daily`·`relatedKeywords`가 같은 입력을 쓴다)
+- [x] T015 [US1] `B/search/SearchRepository`·`SearchService` — 별칭 처리(FR-002 ②). `keyword_alias`는 **완전 일치만**(부분·유사 일치까지 허용하면 `fed`가 `federal`을 끌어와 정밀도가 무너진다). 대표 키워드로 접어 ①과 합친다. 별칭과 키워드가 동시 매칭되면(`금리` 입력 → 키워드 `금리` + 별칭 `기준금리→금리`) **같은 대표 키워드로 합쳐 1번만 센다**(Edge Case)
+- [x] T016 [US1] `B/search/SearchService` — 업종명 처리(FR-002 ③). `Industries`(T004)로 검색어를 코드로 바꿔 그 업종 토픽 전부를 합친다. **완전 일치만**(`반도`로 업종 수백 건을 끌어오면 키워드 매칭의 의미가 없다). `반도체`처럼 업종명이면서 키워드면 **합집합**이고 건수도 합집합(Edge Case)
+- [x] T017 [US1] `B/search/SearchRepository` — 제목 매칭(FR-002 ④). ①~③으로 안 잡힌 토픽 중 `topic.title` 부분 일치를 **2순위**로 덧붙인다. 요약·기사 본문으로 확장하지 않는다(헌법 V). **인덱스가 없다** — R-06의 판단(토픽 규모상 불필요)에 기대고 있으므로 T036이 그 가정을 지킨다
+- [x] T018 [US1] `B/search/SearchRepository`·`SearchService` — 공출현 칩(FR-015). `keyword_related`에서 매칭 키워드들의 관련 키워드를 `rank` 오름차순 상위 5. **3개 미만이면 빈 배열**(화면이 줄을 숨긴다). **이 토픽들을 결과에 섞지 않는다** — 제안이고 클릭해야 재검색이다. `total`에도 포함하지 않는다
+- [x] T019 [US1] `B/search/SearchService` — 종목 바로가기(FR-016). `keyword_alias.company_id`가 채워진 행이면 종목이다. 종목명·시장·현재가·등락률·`priceKrw`를 **`company` 패키지에서 받는다**. ⚠️ **`search`가 `FxQuote.rate()`를 직접 부르면 빌드가 깨진다** — `-9`의 ArchUnit `krwConversionHappensOnlyInKnownPlaces`가 허용하는 패키지는 `fx`·`wallet`·`order`·`company` 넷이고 `search`는 없다. 환율 성공값이 한 번도 없으면 `priceKrw`는 `null`(001 FR-019, `CompanyCard.priceKrw`와 **같은 규칙** — 두 곳에서 구현하면 갈린다). 토픽 결과에는 그 종목의 002 FR-017 관련 토픽을 합친다 (R-08)
+- [x] T020 [US1] `B/search/SearchService` — `articleHighlight`를 `null`로 채운다. FR-011은 SHOULD이고 1차 필수가 아니다. 계약에 필드가 필수로 있으므로 키는 있고 값만 `null`이다. 실제 구현은 T038(선택)
+- [x] T021 [P] [US1] `BT/search/SearchContractIT.java` — MockMvc. `SearchResult` 필수 필드 전부 존재, `matchedKeywords` ≤ 10, `relatedKeywords` ≤ 5(3개 미만이면 빈 배열), `items` ≤ 20, 비로그인 200(FR-013), 2자 미만 400 `VALIDATION`
+- [x] T022 [P] [US1] 프론트 — `F/app/search/page.tsx` + `F/features/search/`(검색창·결과 목록·매칭 칩·공출현 칩·종목 바로가기 행). 뉴스 페이지의 검색 아이콘 → 검색 화면(조작 2회, SC-005). 결과 행 클릭 → 레포트(005) 라우트. 조회 실패는 **결과 영역만** `일시적으로 불러올 수 없습니다 · 다시 시도`(001 FR-029) — 화면 전체가 죽지 않는다. 국가 배지는 002 `Countries`. **⚠️ 담당 미정 — 001에서 프론트는 타 담당자였다**
 
 **Checkpoint**: `quickstart.md` §2 US1 항목 1~11 통과. T010·T011·T021 녹색. **여기까지가 MVP다.**
 
@@ -118,7 +118,7 @@ description: "Task list for 006-keyword-search implementation"
 - [ ] T023 [US2] `B/search/SearchRepository` — 필터 조건(`contracts/search-matching.md` §7). `period`(`all`은 조건 없음, `1w`·`1m`·`3m`은 `occurred_on >= 오늘 - N`) · **`date`가 `period`보다 우선**(그 하루로 고정, FR-007 막대 클릭) · `country` · `industry` · `companyId`. 전부 조합 가능, 기본 전체
 - [ ] T024 [US2] `B/search/SearchController`·`SearchService` — 파라미터 배선 + 종목 스코프(FR-014). `companyId`는 002 FR-017 관련 토픽 집합(직접 영향 ∪ 업종 매핑)으로 제한한다 — **002 `CompanyTopicRepository.findRelated`의 조건을 재사용한다**(두 곳에서 구현하면 갈린다). 잘못된 enum 값은 400 `VALIDATION`
 - [ ] T025 [P] [US2] `BT/search/SearchFilterIT.java` — 국가·업종·기간 조합 시 건수 단조 감소, 기본값 전체, `date`가 `period`를 이김, 종목 스코프로 좁혀짐, **종목 스코프인데 그 키워드 토픽이 무관하면 0건**(Edge Case), 잘못된 enum 400
-- [ ] T026 [P] [US2] 프론트 — `F/features/search/`에 필터 UI(기간 4·국가 6·업종 7 선택), 건수 갱신, `더 보기` 페이지네이션. 0건이면 필터 해제 안내. **⚠️ 담당 미정**
+- [ ] T026 [P] [US2] 프론트 — `F/features/search/`에 필터 UI(기간 4·국가 6·업종 7 선택), 건수 갱신, (`더 보기`는 US1이 이미 구현 — T022). 0건이면 필터 해제 안내. **⚠️ 담당 미정**
 
 **Checkpoint**: `quickstart.md` §2 US2 항목 12~14 + 엣지 24 통과. 필터 반영 1초 이내(SC-001).
 

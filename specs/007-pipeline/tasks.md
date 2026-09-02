@@ -6,9 +6,9 @@
 
 **Organization**: 스펙의 US1~US5 우선순위(P1·P1·P2·P2·P2) 그대로. 전제 — 실행 자원(컨테이너·Kafka·스케줄러)은 008 tasks가 만든다. 여기의 모든 실행은 `data` 프로파일 위에서다.
 
-> **진행 상태** (2026-09-01): Phase 1~5 + T046·T047 완료 — 48/61. dev 머지 `c9d5a20`(US1) · `9ad3408`(US2) · `61670fe`(US3).
-> 남은 15개: US4 백필(T046~T048·T059·T060) · US5 품질(T049~T053) · 마무리(T054~T058).
-> 인프라 없이 착수 가능: T046·T047·T049·T050·T051·T052·T056. 나머지는 `data` 프로파일·사전 6종·실데이터 대기.
+> **진행 상태** (2026-09-01): Phase 1~5 + US4 착수분 + US5 구현분 완료 — 53/61. dev 머지 `c9d5a20`(US1) · `9ad3408`(US2) · `61670fe`(US3).
+> 남은 8개: T059 사전 구축 · T048·T060 실측·게이트 · T053 US5 통합검증 · T054·T055·T057·T058 마무리.
+> 남은 것은 전부 사전 6종(T059) · `data` 프로파일 · 실데이터 대기다.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -135,10 +135,10 @@
 
 **Independent Test**: quickstart US5 — 블랙리스트 등록 → 다음 배치 소멸, 같은 시드 재실행 diff 0, 프롬프트 변경 시 기존 토픽 불변.
 
-- [ ] T049 [P] [US5] QA 검사 `ai/quality/qa.py` — 스키마·null·중복·범위 위반 검사, `pipeline_qa_violations{check}` (FR-029)
-- [ ] T050 [P] [US5] 품질 지표 `ai/quality/metrics.py` — data-model.md §4 13종 계산(커버리지 직접/간접/없음 국가별·업종명 잔존율·제목-키워드 겹침률·매체별 제외 수) (FR-030)
-- [ ] T051 [US5] 배치 훅 연결 — `ai/batch/run.py`·`ai/report/run.py` 종료 시 T049·T050 실행, Grafana(008)에서 보이는지 확인 (US5 시나리오 1·6)
-- [ ] T052 [US5] 주간 검수 런북 — Cushion `runbook/pipeline-review.md` 신설(`doc_put`): 샘플 20건 추출 방법·오매핑 판정 기준·사전/민감도 맵 수정 절차·검수 기록 양식 (SC-004, US5 시나리오 5)
+- [x] T049 [P] [US5] QA 검사 `ai/quality/qa.py` — 스키마·null·중복·범위 위반 검사, `pipeline_qa_violations{check}` (FR-029)
+- [x] T050 [P] [US5] 품질 지표 `ai/quality/metrics.py` — data-model.md §4 13종 계산(커버리지 직접/간접/없음 국가별·업종명 잔존율·제목-키워드 겹침률·매체별 제외 수) (FR-030)
+- [x] T051 [US5] 배치 훅 연결 — `ai/batch/run.py`·`ai/report/run.py` 종료 시 T049·T050 실행, Grafana(008)에서 보이는지 확인 (US5 시나리오 1·6)
+- [x] T052 [US5] 주간 검수 런북 — Cushion `runbook/pipeline-review.md` 신설(`doc_put`): 샘플 20건 추출 방법·오매핑 판정 기준·사전/민감도 맵 수정 절차·검수 기록 양식 (SC-004, US5 시나리오 5)
 - [ ] T053 [US5] US5 통합 검증 — quickstart US5 5개 시나리오 전부 (SC-008, FR-013·019·028)
 
 ---
@@ -147,7 +147,7 @@
 
 - [ ] T054 [P] 임베딩 모델 확정 (2주차) — 실데이터 하루치로 e5-small vs MiniLM-L12-v2 군집 대조·검수, 결정을 `ai/common/config.py`와 Cushion `arch/ai-pipeline.md §3`·§11에 기록 (R1)
 - [ ] T055 [P] LLM 티어 A/B (3주차) — 주 20건 검수 절차 재사용, Opus 5 vs 하위 티어 제목 적절성 대조 → `arch/ai-pipeline.md §5-3`·§11 갱신 (R5)
-- [ ] T056 [P] arch 문서 정정 — `arch/ai-pipeline.md §5-4` custom_id를 cluster_id 기준으로(R6 발견), 완료된 §11 항목 체크 (`doc_put`)
+- [x] T056 [P] arch 문서 정정 — `arch/ai-pipeline.md §5-4` custom_id를 cluster_id 기준으로(R6 발견), 완료된 §11 항목 체크 (`doc_put`)
 - [ ] T057 성능 실측 — 일일 배치 총 소요(1시간 게이트)·임베딩 처리량·실제 토큰 수 측정 → `arch/ai-pipeline.md §6`·§7 갱신(§11 잔여 항목) (FR-026, SC-001)
 - [ ] T058 quickstart 전체 재실행 + SC-001~012 대조표를 MR 본문에 첨부
 

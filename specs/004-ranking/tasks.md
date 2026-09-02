@@ -34,9 +34,68 @@ description: "Task list for 004-ranking implementation (origin/dev 69897a8 basel
 
 ## 진행 상태 (2026-09-02, `/speckit-implement`)
 
-**Setup · Foundational · US1~US5 + T068·T069 완료. 남은 것: T065(007 요청)·T066(Cushion)·T067(스펙 정정)·T070(실행·측정).**
+**T001~T069 완료. T070은 자동 검증·측정까지 끝났고 화면 수동 확인만 남았다(구글 OAuth 자격증명 필요).**
 
 브랜치 `feat-S15P21E103-12-004-skeleton` (from `origin/dev` `b84d984`) · Jira S15P21E103-12(골격) · S15P21E103-31(RK-01).
+
+### 8회차 — Polish 마무리: 007 요청(T065) · 문서(T066·T067) · 측정(T070)
+
+- **T065 — 007 `stream_realtime.py`에 `ranking:updated_at` 쓰기.** MR !104(별도 브랜치).
+  ZADD 직후 `r.set(RANKING_UPDATED_AT_KEY, int(time.time()))` 1줄 + 상수 + 키 이름 assert.
+  `pytest ai/tests/test_valuation.py` 16 passed · `ruff check ai jobs` clean
+  (로컬에 pytest·ruff가 없어 스크래치패드 venv로 돌렸다 — 사용자 환경은 건드리지 않았다).
+- **T066 — Cushion 3건 반영.**
+  ① `arch/infra.md §5`에 `ranking:updated_at` 행 추가, "TTL을 걸지 않는 두 개" → **세 개**,
+     갱신 시각을 왜 별도 키로 두는지 소절 추가.
+  ② `arch/architecture.md §1-2`를 **전량 적재 + 애플리케이션 정렬**로 정정하고 제목을
+     "랭킹 재계산 트리거가 두 개다" → "랭킹 점수를 쓰는 곳과 읽는 방식"으로 바꿨다 —
+     쓰기 주체가 이제 여섯이라 "두 개"가 거짓이 됐다. `ZREVRANK`/`ZREVRANGE` 창 방식과
+     `ZSCORE × 21`을 채택하지 않은 이유(동점 규칙)와 되돌릴 조건을 함께 적었다.
+  ③ `§8 남은 결정`의 "랭킹 ZSET 갱신 주기"를 5초 마이크로배치로 체크(008 clarify 2026-08-28).
+  008 `data-model.md §3` "Redis 키 10종" 갱신은 008 오너 몫으로 남는다.
+- **T067 — spec 문구 정정 2건.** MR !105(docs, 스펙 오너 승인 대기).
+  FR-006에 프로파일 조건, Key Entities의 스냅샷 소유를 "001 보유 · 004 적재·복원"으로.
+- **T068·T069는 7회차에 끝냈다.**
+
+### 성능 확인 결과 (T070, 2026-09-02 실측)
+
+| 기준 | 측정 | 결과 | 판정 |
+| --- | --- | --- | --- |
+| SC-009 랭킹 진입 1초(95th) — **서버 몫** | `GET /api/ranking` 워밍업 10 + 50회, 사용자 203명 | **p50 24ms · p95 30ms · max 32ms** | ✅ 예산 1초의 3% |
+| SC-006 라이벌 반영 1초 | `POST /api/rivals` + `?tab=rivals` 재조회 20회 | **p50 57ms · p95 220ms** | ✅ (max 220ms는 첫 회차 — JIT·행 잠금 초기화) |
+| SC-007 종가 후 1시간 채점 | 잡 1회 비용 + 폴링 주기 | **잡 61ms**, 주기 기본 10분 → **최악 10분 + 61ms** | ✅ 예산 1시간 |
+| SC-003 30초 반영 | `data` 프로파일 필요 | **미측정** | 007 quickstart US2와 함께 |
+
+측정 환경: Testcontainers(postgres 16.15 · redis 7.4.11) + MockMvc, 같은 코드 경로.
+전용 부하 도구를 들이지 않았다(quickstart 방침). 측정용 테스트는 커밋하지 않고 지웠다 —
+남기면 CI에서 하드웨어에 따라 흔들리는 테스트가 하나 늘어난다.
+
+랭킹 조회가 Redis 1회 + SQL 2회(닉네임·확인율)라 `arch/infra.md §10`의 전제와 달라졌는데,
+203명에서 p95 30ms라 확인율 집계 캐싱(research R-02 첫 후보)은 아직 필요하지 않다.
+
+### T070에 남은 것
+
+`docker compose --profile core up` 후 `/ranking`·`/portfolio/me` **수동 화면 확인**이 남았다.
+`.env`가 없고 두 화면이 로그인 전용이라(FR-005) **구글 OAuth 자격증명이 있어야 한다** —
+자격증명 없이 띄우면 비로그인 안내 문구까지만 확인되고 S8·S9 표는 볼 수 없다.
+자동 검증은 그 자리를 상당 부분 메운다: `RankingControllerIT`·`PortfolioControllerIT`가
+응답을, `RankingTable`·`HoldingsList`·`Scorecard`·`MyOrdersList` 테스트가 렌더를 본다.
+
+### 최종 검증 (2026-09-02)
+
+```
+backend:  sh gradlew check  →  BUILD SUCCESSFUL (605 tests, 0 failed)
+                               verifySchemaSync · ConstitutionArchTest ·
+                               RankingContractTest(필수 승격) · RankingConsistencyIT(NF-01) 포함
+frontend: pnpm lint         →  0 issues
+          pnpm test         →  23 files, 196 tests passed
+          pnpm build        →  9/9
+ai:       pytest ai/tests/test_valuation.py  →  16 passed
+          ruff check ai jobs                 →  All checks passed
+```
+
+quickstart `검산식 요약` 12행 전부가 테스트로 존재한다 — 확인율 62.5%/66.67%/`null`,
+T+1 매수 +2.0000%·매도 +1.4694%, 동점 순위, `around` 세 경계, MDD 6.67%/0%, 누적 +2.4%.
 
 ### 7회차 — Polish 착수: ArchUnit 확인(T068) · 계약 검사 승격(T069)
 
@@ -514,9 +573,9 @@ US4에서 포트폴리오를 그 단언에 더한다.
 
 **Purpose**: 타 스펙 요청, 문서 정합, 최종 검증·측정
 
-- [ ] T065 [P] 007 요청 — `jobs/stream_realtime.py` `process_batch()`의 `r.zadd(RANKING_KEY, …)` 직후 `r.set("ranking:updated_at", int(time.time()))` 1줄 + `RANKING_UPDATED_AT_KEY` 상수 + `ai/tests/test_valuation.py`에 상수 assert 1건 — 007 오너 코드 MR. 요청 근거는 `specs/004-ranking/contracts/internal.md §1` (R-03 — 반영 전까지 `updatedAt`은 004 갱신만 반영)
-- [ ] T066 [P] Cushion 문서 3건 — ① `arch/infra.md` `## 5. Redis 키 네이밍` 표에 `ranking:updated_at | String | 없음 | 랭킹 마지막 갱신 시각(epochSeconds) — ZSET 쓰기 주체(004 RankingBoard·007 stream-realtime)가 함께 SET` 행 추가, "TTL을 걸지 않는 두 개" → 세 개 ② **`arch/architecture.md` `## 1. 1차의 구조적 특징 4개` §1-2 랭킹 연산 표를 전량 적재 + 애플리케이션 정렬로 갱신** — `ZREVRANK`/`ZREVRANGE` 창 방식과 `ZSCORE × 21` 라이벌 조회는 동점 규칙(FR-001) 때문에 채택하지 않았다(research R-02, analyze I2) ③ `arch/architecture.md` `## 8. 남은 결정` "랭킹 ZSET 갱신 주기" 체크(008 clarify 2026-08-28 5초 마이크로배치) — `doc_get`으로 sha 확보 후 `doc_put(heading, base_sha)` (`cushion` 스킬 규칙). 008 data-model.md §3 "Redis 키 10종" 갱신은 008 오너에게 알림
-- [ ] T067 [P] `spec.md` 정정 요청 docs MR — ① FR-006 "반영 지연 30초 이내"에 프로파일 조건 한 줄(현재가 트리거는 007 스트림이 도는 `data`·`full`에서 성립. `core`에는 시세 틱 원천이 없다 — research R-15, analyze U1) ② Key Entities의 "**랭킹 스냅샷(RankingSnap)** — 이 스펙이 생성"을 "001 `schema.sql`이 이미 보유, 004는 적재·복원"으로(analyze T1) in `specs/004-ranking/spec.md` (**스펙 오너 승인 필요, 코드 MR과 분리** — 헌법 개발 워크플로. 둘 다 구현 비차단)
+- [X] T065 [P] 007 요청 — `jobs/stream_realtime.py` `process_batch()`의 `r.zadd(RANKING_KEY, …)` 직후 `r.set("ranking:updated_at", int(time.time()))` 1줄 + `RANKING_UPDATED_AT_KEY` 상수 + `ai/tests/test_valuation.py`에 상수 assert 1건 — 007 오너 코드 MR. 요청 근거는 `specs/004-ranking/contracts/internal.md §1` (R-03 — 반영 전까지 `updatedAt`은 004 갱신만 반영)
+- [X] T066 [P] Cushion 문서 3건 — ① `arch/infra.md` `## 5. Redis 키 네이밍` 표에 `ranking:updated_at | String | 없음 | 랭킹 마지막 갱신 시각(epochSeconds) — ZSET 쓰기 주체(004 RankingBoard·007 stream-realtime)가 함께 SET` 행 추가, "TTL을 걸지 않는 두 개" → 세 개 ② **`arch/architecture.md` `## 1. 1차의 구조적 특징 4개` §1-2 랭킹 연산 표를 전량 적재 + 애플리케이션 정렬로 갱신** — `ZREVRANK`/`ZREVRANGE` 창 방식과 `ZSCORE × 21` 라이벌 조회는 동점 규칙(FR-001) 때문에 채택하지 않았다(research R-02, analyze I2) ③ `arch/architecture.md` `## 8. 남은 결정` "랭킹 ZSET 갱신 주기" 체크(008 clarify 2026-08-28 5초 마이크로배치) — `doc_get`으로 sha 확보 후 `doc_put(heading, base_sha)` (`cushion` 스킬 규칙). 008 data-model.md §3 "Redis 키 10종" 갱신은 008 오너에게 알림
+- [X] T067 [P] `spec.md` 정정 요청 docs MR — ① FR-006 "반영 지연 30초 이내"에 프로파일 조건 한 줄(현재가 트리거는 007 스트림이 도는 `data`·`full`에서 성립. `core`에는 시세 틱 원천이 없다 — research R-15, analyze U1) ② Key Entities의 "**랭킹 스냅샷(RankingSnap)** — 이 스펙이 생성"을 "001 `schema.sql`이 이미 보유, 004는 적재·복원"으로(analyze T1) in `specs/004-ranking/spec.md` (**스펙 오너 승인 필요, 코드 MR과 분리** — 헌법 개발 워크플로. 둘 다 구현 비차단)
 - [X] T068 [P] `ConstitutionArchTest` 통과 확인 + 필요 시 규칙 1개 추가 — `scoring` 패키지가 `RedisTemplate|StringRedisTemplate`에 의존하지 않음(기존 `lowLevelDataAccessOnlyInAllowedPlaces`가 이미 잡는지 확인, 잡으면 추가 없음) · 004 컨트롤러 4개가 리포지토리 미주입 · `fx_rate` 미접근 in `backend/src/test/java/com/penguinmilk/backend/arch/ConstitutionArchTest.java` (헌법 III·VI — ★ 001 파일, 변경 없으면 확인만)
 - [X] T069 [P] `RankingContractTest` 최종 — T009 골격의 5 operation을 전부 "구현 필수"로 승격(미구현 = 실패), `ContractDocs.assertMatchesContract` 통과 확인. T001 계약 정정이 머지된 상태를 전제로 한다 in `backend/src/test/java/com/penguinmilk/backend/contract/RankingContractTest.java` (헌법 I)
 - [ ] T070 `quickstart.md` 전체 실행 + **성능 측정 기록** — 시나리오 1~5(신규 가입자·자가 복구·stale 포함) + NF-01 + 복원 · `cd backend && sh gradlew check`(`RankingConsistencyIT`·`RankingSnapshotJobIT`·`PortfolioPiiTest`·`RankingContractTest`·`ConstitutionArchTest`·`verifySchemaSync` 전부 초록) · `cd frontend && pnpm lint && pnpm test && pnpm build` · `docker compose --profile core up` 후 `/ranking`·`/portfolio/me` 수동 확인(S8·S9 표) · **`quickstart.md` "성능 확인" 절의 4개 수치**(SC-009 진입 p95 `?perf=1`, SC-006 라이벌 반영, SC-007 채점 지연, SC-003은 007 quickstart와 함께) 실측해 아래 "진행 상태"에 기록 (SC-001~009 대조, analyze C1·E2)

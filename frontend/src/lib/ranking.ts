@@ -1,6 +1,7 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ApiError } from "@/api/client";
 import { rankingApi, type Ranking, type RankingTab } from "@/api/ranking";
 import { qk } from "./queryKeys";
 
@@ -34,4 +35,33 @@ export function useRanking(tab: RankingTab, enabled: boolean) {
   // enabled=false면 TanStack은 isLoading이 아니라 isPending을 세운다. 호출조차 없는 상태를
   // "불러오는 중"으로 보고하면 화면이 영원히 스켈레톤에 머문다(001 useWallet과 같은 처리).
   return { ...query, isPending: enabled && query.isPending };
+}
+
+/** 등록·해제 한 번의 입력. `isRival`이 방향을 정한다 — 버튼이 보여 주는 상태 그대로다. */
+export type RivalToggle = { userId: number; isRival: boolean };
+
+/**
+ * 라이벌 등록·해제 (FR-010·011).
+ *
+ * <p><b>성공 즉시 무효화한다.</b> SC-006의 "1초 안에 반영"은 30초 폴링으로는 못 만든다 —
+ * `["ranking"]`을 통째로 지워 전체·라이벌 두 탭이 함께 다시 읽히게 한다.
+ * 그 사람 포트폴리오의 `isRival`도 같이 낡으므로 함께 지운다.
+ *
+ * <p><b>낙관적 업데이트를 하지 않는다.</b> 상한 20(SC-006)과 멱등을 서버가 판정하므로
+ * 먼저 눌린 것처럼 그려 두면 21번째에서 되돌려야 하고, 그 되돌림이 사용자에게는 깜빡임이다.
+ * 응답이 오면 목록이 다시 읽히고, 그 사이 버튼은 `isPending`으로 잠긴다.
+ *
+ * <p>실패는 삼키지 않고 `ApiError`로 남긴다 — 버튼이 서버 `message`를 그대로 옆에 쓴다.
+ */
+export function useRivalMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation<unknown, ApiError, RivalToggle>({
+    mutationFn: ({ userId, isRival }) =>
+      isRival ? rankingApi.removeRival(userId) : rankingApi.addRival(userId),
+    onSuccess: (_result, { userId }) => {
+      queryClient.invalidateQueries({ queryKey: ["ranking"] });
+      queryClient.invalidateQueries({ queryKey: qk.portfolio(userId) });
+    },
+  });
 }

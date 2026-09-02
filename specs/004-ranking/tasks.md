@@ -34,9 +34,45 @@ description: "Task list for 004-ranking implementation (origin/dev 69897a8 basel
 
 ## 진행 상태 (2026-09-02, `/speckit-implement`)
 
-**Setup · Foundational · US1 · US2 완료 (T001~T033 + T036·T039). 남은 것: US3~US5 + Polish 35건.**
+**Setup · Foundational · US1 · US2 · US3 완료 (T001~T042). 남은 것: US4·US5 + Polish 28건.**
 
 브랜치 `feat-S15P21E103-12-004-skeleton` (from `origin/dev` `b84d984`) · Jira S15P21E103-12(골격) · S15P21E103-31(RK-01).
+
+### 4회차 — US3 라이벌 등록·해제 (T034·T035·T037·T038·T040~T042)
+
+- **백엔드** — `RivalService`(등록·해제·id 집합), `RivalController`(`POST /api/rivals` 201 ·
+  `DELETE /api/rivals/{userId}` 204). 계약 검사에서 이 두 경로가 "미구현" 경고를 벗었다 —
+  남은 경고는 US4·US5의 두 경로뿐이다.
+- **프론트** — `api/ranking.ts`에 `addRival`·`removeRival`, `lib/ranking.ts`에 `useRivalMutation`,
+  `features/ranking/RivalButton.tsx`, 페이지가 `rivalSlot`으로 행마다 버튼을 넘긴다.
+  `/ranking` 2.5 kB → 4.6 kB.
+- **테스트** — `RivalServiceIT` 9건, `RivalButton.test.tsx` 5건.
+
+### 4회차에 판단한 것
+
+- **상한을 지키는 잠금은 나를 잠근다.** 세는 것과 넣는 것 사이가 벌어지면 두 요청이 각각
+  "19명이네"를 읽고 21번째가 생긴다. `findForUpdateById(me)`로 <b>내</b> 계정 행을 잠가
+  같은 사람의 등록만 줄 세운다 — 상대를 잠그면 인기 있는 사람이 병목이 된다.
+  잠금을 뺀 채 돌려 빨간불(`9 tests, 1 failed`)을 확인하고 되돌렸다.
+- **라이벌 집합의 주인을 하나로 모았다.** US1에서 `RankingService`가 `RivalRepository`를
+  직접 읽고 있었는데, `RivalService.rivalIdsOf()`가 생기면서 같은 스트림이 두 곳이 됐다.
+  서비스 쪽으로 넘겨 한 곳만 남겼다.
+- **해제는 멱등이 아니다.** 등록은 두 번 눌러도 같은 응답(계약에 "이미 등록됨" 코드가 없다),
+  해제는 없는 관계면 404다. 계약이 그렇게 적혀 있고, 화면에서 사라진 버튼을 다시 누를 경로도 없다.
+- **낙관적 업데이트를 하지 않았다.** 상한과 멱등을 서버가 판정하므로 먼저 눌린 것처럼 그리면
+  21번째에서 되돌려야 하고, 그 되돌림이 사용자에게는 깜빡임이다. 대신 `isPending` 동안 버튼을
+  잠그고 성공 시 `["ranking"]`을 통째로 무효화한다(SC-006의 1초 반영).
+- **거부 문구는 버튼 아래 남는다.** toast로 띄우면 표에서 어느 행이 거부됐는지 알 수 없다.
+  문구는 서버 `message`를 그대로 쓴다 — 상한 20을 화면에도 적으면 상수가 두 곳이 된다.
+
+### 검증 (4회차, 2026-09-02 실행)
+
+```
+backend:  sh gradlew check  →  BUILD SUCCESSFUL (415 tests, 0 failed)
+frontend: pnpm lint         →  0 issues
+          pnpm test         →  15 files, 118 tests passed
+          pnpm build        →  ✓ 8/8 · /ranking 4.6 kB
+```
 
 ### 3회차 — US2 NF-01 게이트 · 스냅샷 · 복원 (T029~T033)
 
@@ -276,18 +312,18 @@ US4에서 포트폴리오를 그 단언에 더한다.
 
 ### Tests for User Story 3 (테스트 선행) ⚠️
 
-- [ ] T034 [P] [US3] `RivalButton.test.tsx`(vitest + testing-library) — `isRival false` → `+ 라이벌` 렌더·클릭 시 `POST /api/rivals` 1회(경로·바디 단언), `isRival true` → `✓ 라이벌`·클릭 시 `DELETE /api/rivals/{id}`, `isMe true` → **아무것도 렌더하지 않음**, 409 응답 시 서버 `message`가 버튼 아래 텍스트로 노출되고 toast·alert 호출 0 in `frontend/src/features/ranking/__tests__/RivalButton.test.tsx` (FR-010·011, `frontend/AGENTS.md §3·§9` — 렌더가 아니라 일어난 일을 단언)
-- [ ] T035 [P] [US3] `RivalServiceIT` (Testcontainers) — `add(me, target)` 201 `rivalCount 1` · 재등록 201 `rivalCount 1`(멱등, 행 1개) · `add(me, me)` → `CustomError(RIVAL_SELF)` · 대상 없음 → `NOT_FOUND` · 사용자 25명 픽스처: 20명 등록 후 21번째 → `RIVAL_LIMIT` · **동시성**: 19명 상태에서 스레드 2개가 서로 다른 대상을 동시에 `add` → 성공 정확히 1건(`findForUpdateById` 직렬화) · `remove` 204 → 없으면 `NOT_FOUND` · `penguin2`→`penguin3` 등록 후 `WithdrawalService.withdraw(penguin3)` → `countByUserId(penguin2) == 0` in `backend/src/test/java/com/penguinmilk/backend/ranking/RivalServiceIT.java` (FR-010·011, SC-006, R-07)
+- [X] T034 [P] [US3] `RivalButton.test.tsx`(vitest + testing-library) — `isRival false` → `+ 라이벌` 렌더·클릭 시 `POST /api/rivals` 1회(경로·바디 단언), `isRival true` → `✓ 라이벌`·클릭 시 `DELETE /api/rivals/{id}`, `isMe true` → **아무것도 렌더하지 않음**, 409 응답 시 서버 `message`가 버튼 아래 텍스트로 노출되고 toast·alert 호출 0 in `frontend/src/features/ranking/__tests__/RivalButton.test.tsx` (FR-010·011, `frontend/AGENTS.md §3·§9` — 렌더가 아니라 일어난 일을 단언)
+- [X] T035 [P] [US3] `RivalServiceIT` (Testcontainers) — `add(me, target)` 201 `rivalCount 1` · 재등록 201 `rivalCount 1`(멱등, 행 1개) · `add(me, me)` → `CustomError(RIVAL_SELF)` · 대상 없음 → `NOT_FOUND` · 사용자 25명 픽스처: 20명 등록 후 21번째 → `RIVAL_LIMIT` · **동시성**: 19명 상태에서 스레드 2개가 서로 다른 대상을 동시에 `add` → 성공 정확히 1건(`findForUpdateById` 직렬화) · `remove` 204 → 없으면 `NOT_FOUND` · `penguin2`→`penguin3` 등록 후 `WithdrawalService.withdraw(penguin3)` → `countByUserId(penguin2) == 0` in `backend/src/test/java/com/penguinmilk/backend/ranking/RivalServiceIT.java` (FR-010·011, SC-006, R-07)
 - [X] T036 [P] [US3] `RankingControllerIT` 라이벌 탭 케이스 추가 — `penguin1`이 `penguin2`·`penguin3` 등록 후 `?tab=rivals` → `tab: rivals`, `total 3`, `rivalCount 2`, `top` 3행 순위 1~3 재계산(전체 순위와 다를 수 있음), `me` 포함, `top[].isRival`(나 제외 true) · `penguin3`(라이벌 0) `?tab=rivals` → `total 1`, `rivalCount 0`, `top` = 내 행만 · `?tab=foo` → 400 · `all` 탭 행의 `isRival`이 viewer 기준 in `backend/src/test/java/com/penguinmilk/backend/ranking/RankingControllerIT.java` (FR-012, T020 같은 파일 — T020 후)
 
 ### Implementation for User Story 3
 
-- [ ] T037 [US3] `RivalService` — `@Transactional add(me, target)`: `me == target` → `RIVAL_SELF` → `userRepository.existsById(target)` 아니면 `NOT_FOUND` → `userRepository.findForUpdateById(me)` 잠금 → `rivalRepository.existsById(new RivalId(me, target))`면 현재 `countByUserId` 반환(멱등) → `countByUserId(me) >= Constants.RIVAL_MAX` → `RIVAL_LIMIT` → `save(new Rival(me, target))` → `countByUserId` · `@Transactional remove(me, target)`: `existsById` 아니면 `NOT_FOUND`, `deleteById` · `Set<Long> rivalIdsOf(me)` in `backend/src/main/java/com/penguinmilk/backend/ranking/RivalService.java` (FR-010·011·013, R-07, `data-model.md §3-4` — 알림·동의 코드 없음)
-- [ ] T038 [US3] `RivalController` — `POST /api/rivals` `@Valid {userId @NotNull}` → `201 RivalCountResponse` · `DELETE /api/rivals/{userId}` → `204` in `backend/src/main/java/com/penguinmilk/backend/ranking/RivalController.java` (`contracts/README.md §1`)
+- [X] T037 [US3] `RivalService` — `@Transactional add(me, target)`: `me == target` → `RIVAL_SELF` → `userRepository.existsById(target)` 아니면 `NOT_FOUND` → `userRepository.findForUpdateById(me)` 잠금 → `rivalRepository.existsById(new RivalId(me, target))`면 현재 `countByUserId` 반환(멱등) → `countByUserId(me) >= Constants.RIVAL_MAX` → `RIVAL_LIMIT` → `save(new Rival(me, target))` → `countByUserId` · `@Transactional remove(me, target)`: `existsById` 아니면 `NOT_FOUND`, `deleteById` · `Set<Long> rivalIdsOf(me)` in `backend/src/main/java/com/penguinmilk/backend/ranking/RivalService.java` (FR-010·011·013, R-07, `data-model.md §3-4` — 알림·동의 코드 없음)
+- [X] T038 [US3] `RivalController` — `POST /api/rivals` `@Valid {userId @NotNull}` → `201 RivalCountResponse` · `DELETE /api/rivals/{userId}` → `204` in `backend/src/main/java/com/penguinmilk/backend/ranking/RivalController.java` (`contracts/README.md §1`)
 - [X] T039 [US3] `RankingService` 라이벌 탭 — `board(viewer, tab)`: `tab == rivals`면 `rivalService.rivalIdsOf(viewer)`로 전체 `Ranked` 목록을 `나 + 라이벌`로 필터 → `RankingOrder.rank`로 1부터 재부여 → `slice` · `rivalCount` · 모든 행 `isRival = rivalIds.contains(userId)`, `isMe` in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingService.java` (FR-012, R-02 — 별도 ZSET·점수 없음. T032 후 순차)
-- [ ] T040 [P] [US3] 프론트 훅 `useRivalMutation()` — `useMutation`(`api.post("/api/rivals", {userId})` / `api.delete("/api/rivals/{userId}")`) → `onSuccess`: `queryClient.invalidateQueries({queryKey: ["ranking"]})` + `qk.portfolio(userId)` · `error`는 `ApiError` 그대로 반환(`message` 표시용) in `frontend/src/lib/ranking.ts` (T024 같은 파일 — 순차)
-- [ ] T041 [P] [US3] `RivalButton` — `isRival`이면 `✓ 라이벌`(클릭 → DELETE), 아니면 `+ 라이벌`(클릭 → POST), `isPending` 비활성, `isMe`면 렌더하지 않음, 실패 시 버튼 아래 `text-xs text-neon-pink`로 서버 `message`(`라이벌은 20명까지 등록할 수 있습니다`) — **toast 금지** · `aria-pressed` in `frontend/src/features/ranking/RivalButton.tsx` (FR-010·011, `frontend/AGENTS.md §3·§6`, T034 통과 대상)
-- [ ] T042 [US3] `app/ranking/page.tsx` + `RankingTable` 라이벌 탭 조립 — 탭 `라이벌` 선택 시 `useRanking("rivals")`, 헤더 `라이벌 {rivalCount}명`, `rivalCount === 0`이면 표 대신 `라이벌을 추가하면 그 사람들과만 겨루는 순위를 볼 수 있어요`, 행마다 `RivalButton`(내 행 제외) in `frontend/src/app/ranking/page.tsx` · `frontend/src/features/ranking/RankingTable.tsx` (FR-012, `spec/screens.md S8` — T027·T026 후 순차)
+- [X] T040 [P] [US3] 프론트 훅 `useRivalMutation()` — `useMutation`(`api.post("/api/rivals", {userId})` / `api.delete("/api/rivals/{userId}")`) → `onSuccess`: `queryClient.invalidateQueries({queryKey: ["ranking"]})` + `qk.portfolio(userId)` · `error`는 `ApiError` 그대로 반환(`message` 표시용) in `frontend/src/lib/ranking.ts` (T024 같은 파일 — 순차)
+- [X] T041 [P] [US3] `RivalButton` — `isRival`이면 `✓ 라이벌`(클릭 → DELETE), 아니면 `+ 라이벌`(클릭 → POST), `isPending` 비활성, `isMe`면 렌더하지 않음, 실패 시 버튼 아래 `text-xs text-neon-pink`로 서버 `message`(`라이벌은 20명까지 등록할 수 있습니다`) — **toast 금지** · `aria-pressed` in `frontend/src/features/ranking/RivalButton.tsx` (FR-010·011, `frontend/AGENTS.md §3·§6`, T034 통과 대상)
+- [X] T042 [US3] `app/ranking/page.tsx` + `RankingTable` 라이벌 탭 조립 — 탭 `라이벌` 선택 시 `useRanking("rivals")`, 헤더 `라이벌 {rivalCount}명`, `rivalCount === 0`이면 표 대신 `라이벌을 추가하면 그 사람들과만 겨루는 순위를 볼 수 있어요`, 행마다 `RivalButton`(내 행 제외) in `frontend/src/app/ranking/page.tsx` · `frontend/src/features/ranking/RankingTable.tsx` (FR-012, `spec/screens.md S8` — T027·T026 후 순차)
 
 **Checkpoint**: 라이벌 등록·해제·탭이 동작하고 21번째는 거부된다. 전체 랭킹 점수를 그대로 쓰며 별도 자료가 없다.
 

@@ -8,8 +8,6 @@ import com.penguinmilk.backend.fx.FxQuote;
 import com.penguinmilk.backend.fx.FxUnavailableException;
 import com.penguinmilk.backend.ranking.dto.RankingResponse;
 import com.penguinmilk.backend.scoring.CheckRate;
-import com.penguinmilk.backend.user.Rival;
-import com.penguinmilk.backend.user.RivalRepository;
 import com.penguinmilk.backend.user.User;
 import com.penguinmilk.backend.user.UserRepository;
 import com.penguinmilk.backend.wallet.OrderRepository;
@@ -25,7 +23,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.lang.Nullable;
@@ -58,18 +55,18 @@ public class RankingService {
     private final RankingRefresher rankingRefresher;
     private final RankingSnapshotRepository snapshotRepository;
     private final UserRepository userRepository;
-    private final RivalRepository rivalRepository;
+    private final RivalService rivalService;
     private final OrderRepository orderRepository;
     private final FxGate fxGate;
 
     public RankingService(RankingBoard rankingBoard, RankingRefresher rankingRefresher,
             RankingSnapshotRepository snapshotRepository, UserRepository userRepository,
-            RivalRepository rivalRepository, OrderRepository orderRepository, FxGate fxGate) {
+            RivalService rivalService, OrderRepository orderRepository, FxGate fxGate) {
         this.rankingBoard = rankingBoard;
         this.rankingRefresher = rankingRefresher;
         this.snapshotRepository = snapshotRepository;
         this.userRepository = userRepository;
-        this.rivalRepository = rivalRepository;
+        this.rivalService = rivalService;
         this.orderRepository = orderRepository;
         this.fxGate = fxGate;
     }
@@ -87,9 +84,7 @@ public class RankingService {
             ranked = rankedAll();
         }
 
-        Set<Long> rivalIds = rivalRepository.findByUserId(viewerUserId).stream()
-                .map(Rival::getRivalUserId)
-                .collect(Collectors.toSet());
+        Set<Long> rivalIds = rivalService.rivalIdsOf(viewerUserId);
 
         List<RankingOrder.Ranked> scoped = TAB_RIVALS.equals(normalized)
                 ? rivalScope(ranked, viewerUserId, rivalIds)

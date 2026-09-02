@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/stock/Skeleton";
 import { RankingDisclaimer } from "@/components/shell/RankingDisclaimer";
 import { RankingHeader } from "@/features/ranking/RankingHeader";
 import { RankingTable } from "@/features/ranking/RankingTable";
+import { RivalButton } from "@/features/ranking/RivalButton";
 import { useRanking } from "@/lib/ranking";
 import { useAuth } from "@/lib/session";
 
@@ -64,7 +65,9 @@ export default function RankingPage() {
             : undefined
         }
       >
-        {data && <RankingTable board={data} />}
+        {data && (
+          <RankingTable board={data} rivalSlot={(row) => <RivalButton row={row} />} />
+        )}
       </AreaState>
 
       <RankingDisclaimer />

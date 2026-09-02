@@ -26,7 +26,20 @@ export type RankingTab = NonNullable<
  */
 export type RankingRow = Ranking["top"][number];
 
+/** `POST /api/rivals` 201 — 등록 후 내 라이벌 수. */
+export type RivalCount =
+  paths["/api/rivals"]["post"]["responses"]["201"]["content"]["application/json"];
+
 export const rankingApi = {
   /** 상위 N + 내 주변 ±3. 로그인 전용이라 비로그인은 401이 온다(FR-005). */
   board: (tab: RankingTab) => api.get<Ranking>(`/api/ranking?tab=${tab}`),
+
+  /**
+   * 라이벌 등록 (FR-010). **멱등이다** — 이미 등록된 상대여도 201에 같은 수가 온다.
+   * 관계의 소유자는 세션의 사용자이므로 내 id를 보내지 않는다.
+   */
+  addRival: (userId: number) => api.post<RivalCount>("/api/rivals", { userId }),
+
+  /** 라이벌 해제 (FR-011). 204라 본문이 없다. */
+  removeRival: (userId: number) => api.delete<void>(`/api/rivals/${userId}`),
 };

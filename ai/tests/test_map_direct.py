@@ -81,6 +81,56 @@ def test_contaminated_entity_not_counted():
     assert "semiconductor" not in labels
 
 
+def test_latin_alias_needs_word_boundary():
+    """`ford`가 `Stanford`에, `intel`이 `intelligence`에 걸리면 안 된다.
+
+    2026-09-02 GDELT 실데이터에서 확인된 실제 표기: `stanford university`,
+    `fordham law school`, `cyber superintelligence lab`, `occidental college`.
+    원문 부분 문자열 매칭은 이것들을 전부 오매핑으로 만든다 — 헌법의 오매핑 0 위반.
+    """
+    d = Dictionaries(
+        alias={"ford": ("US", "F"), "intel": ("US", "INTC")},
+        ticker_industry={("US", "F"): "auto", ("US", "INTC"): "semiconductor"},
+    )
+    for text in (
+        "Stanford University launches AI program",
+        "Oxford study on climate",
+        "Fordham Law School ruling",
+        "Artificial intelligence market grows",
+        "Superintelligence lab opens",
+    ):
+        labels, _ = map_direct([_art(title=text)], d, excluded={})
+        assert labels == {}, f"오매핑: {text!r} → {labels}"
+
+
+def test_latin_alias_matches_whole_word():
+    """경계를 지키되 정상 언급은 잡아야 한다 — 문장부호·소유격도."""
+    d = Dictionaries(
+        alias={"ford": ("US", "F"), "general motors": ("US", "GM")},
+        ticker_industry={("US", "F"): "auto", ("US", "GM"): "auto"},
+    )
+    for text in (
+        "Ford recalls 100,000 vehicles",
+        "shares of Ford, GM rose",
+        "Ford's new plant",
+        "(Ford) said Monday",
+        "General Motors expands EV line",
+    ):
+        labels, _ = map_direct([_art(title=text)], d, excluded={})
+        assert "auto" in labels, f"놓침: {text!r}"
+
+
+def test_korean_alias_matches_with_particle():
+    """한국어는 조사가 붙으므로 부분 문자열이 맞다 — `엔비디아의`·`엔비디아는`."""
+    d = Dictionaries(
+        alias={"엔비디아": ("US", "NVDA")},
+        ticker_industry={("US", "NVDA"): "semiconductor"},
+    )
+    for text in ("엔비디아의 신제품", "엔비디아는 발표했다", "엔비디아·AMD 경쟁"):
+        labels, _ = map_direct([_art(title=text)], d, excluded={})
+        assert "semiconductor" in labels, f"놓침: {text!r}"
+
+
 def test_multi_industry_labels():
     # 두 업종 모두 임계 이상 — 다중 라벨
     arts = [_art(["nvidia", "toyota"]), _art(["nvidia", "byd"])]

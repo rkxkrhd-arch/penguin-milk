@@ -5,6 +5,11 @@ import type { CountryCode } from "@/api/news";
 export interface CountryFeature {
   code: CountryCode;
   feature: Feature<Geometry>;
+  /**
+   * 정면 회전 목표(FR-006). 히트 테스트는 쓰지 않지만 호출자가 같이 받아 간다.
+   * **필수다** — optional로 두면 값이 빠졌을 때 클릭이 조용히 무시된다.
+   */
+  centroid: [number, number];
 }
 
 /**

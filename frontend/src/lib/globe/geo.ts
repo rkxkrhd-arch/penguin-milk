@@ -1,5 +1,6 @@
 import type { Feature, Geometry } from "geojson";
 import type { Topology, GeometryCollection } from "topojson-specification";
+import { geoCentroid } from "d3-geo";
 import { feature } from "topojson-client";
 import type { CountryCode } from "@/api/news";
 
@@ -28,8 +29,12 @@ const ISO_NUMERIC: Record<CountryCode, string> = {
 export interface GlobeGeo {
   /** 육지·윤곽선용 전체 feature (v2.0.2에서 177개). */
   land: Feature<Geometry>[];
-  /** 열람 5개국만 — 국가색으로 덧그리고 히트 테스트에 쓴다. */
-  countries: { code: CountryCode; feature: Feature<Geometry> }[];
+  /**
+   * 열람 5개국만 — 국가색으로 덧그리고 히트 테스트에 쓴다.
+   * `centroid`는 클릭 시 정면 회전 목표다(FR-006) — 국경에서 계산하므로
+   * 수도 좌표를 따로 들고 다니지 않는다.
+   */
+  countries: { code: CountryCode; feature: Feature<Geometry>; centroid: [number, number] }[];
 }
 
 /**
@@ -52,7 +57,7 @@ async function fetchGeo(): Promise<GlobeGeo> {
     const hit = byId.get(iso);
     // 하나라도 없으면 그 국가만 조용히 빠진다 — 지구본은 그려지고 그 나라만 선택이 안 된다.
     // 전체를 던지면 데이터셋 갱신 한 번에 뉴스 페이지가 통째로 죽는다.
-    if (hit) countries.push({ code, feature: hit });
+    if (hit) countries.push({ code, feature: hit, centroid: geoCentroid(hit) as [number, number] });
   }
 
   return { land, countries };

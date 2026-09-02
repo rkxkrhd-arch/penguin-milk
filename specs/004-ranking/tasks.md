@@ -34,9 +34,50 @@ description: "Task list for 004-ranking implementation (origin/dev 69897a8 basel
 
 ## 진행 상태 (2026-09-02, `/speckit-implement`)
 
-**Phase 1 Setup · Phase 2 Foundational 완료 (T001~T018). 남은 것: US1~US5 + Polish (T019~T070).**
+**Setup · Foundational · US1 완료 (T001~T028 + T036·T039). 남은 것: US2~US5 + Polish 40건.**
 
-브랜치 `feat-S15P21E103-12-004-skeleton` (from `origin/dev` `b84d984`) · Jira S15P21E103-12.
+브랜치 `feat-S15P21E103-12-004-skeleton` (from `origin/dev` `b84d984`) · Jira S15P21E103-12(골격) · S15P21E103-31(RK-01).
+
+### 2회차 — US1 전체 랭킹 (T019~T028) + 라이벌 탭 조회 선반영
+
+- **백엔드** — `RankingOrder`(순수 정렬·창), `RankingService.board()`, `RankingController`.
+  `GET /api/ranking`이 계약과 대조되기 시작했다(`RankingContractTest`가 이제 이 경로를 실제로 검사).
+- **프론트** — `api/ranking.ts`(타입 바인딩), `lib/ranking.ts`(`useRanking`, 30초 폴링),
+  `features/ranking/{RankingHeader, RankingTable, RankingRow}`, `app/ranking/page.tsx` 스텁 교체.
+  `/ranking` 라우트가 130 B → 2.5 kB로 바뀌었다(실제 화면이 붙었다는 뜻).
+- **테스트** — `RankingOrderingTest` 13건(정렬·동점·창 경계), `RankingControllerIT` 15건,
+  `RankingTable.test.tsx` 10건.
+- **T036·T039를 US1에서 선반영했다.** 라이벌 탭은 `RivalRepository.findByUserId`(Foundational T012)만
+  있으면 되는 3줄 필터이고, `isRival` 표시는 전체 탭에도 필요하다. 한 operation을 반쪽만
+  구현해 `tab=rivals`가 거짓을 말하게 두는 것이 더 나빴다. US3에는 **쓰기 경로**(등록·해제·상한)와
+  버튼만 남는다.
+
+### 2회차에 판단한 것
+
+- **동점 정렬을 순수 함수로 뺐다.** `RankingOrder`는 조회를 모른다 — 47등·12등·5등·꼴등·빈 목록
+  경계를 Redis 없이 13건으로 굳혔다. `around`가 7행을 넘지 않는다는 계약(maxItems)도 1~100등 전부를
+  돌려 확인한다.
+- **`···`를 화면이 다시 판정한다.** 서버가 겹침을 제거해 보내지만, 그것을 믿고 무조건 그리면
+  11등에게 존재하지 않는 생략 구간이 보인다. `around[0].rank > top.last.rank + 1`일 때만 접는다.
+- **손익 색은 반올림한 값으로 정한다.** `-0.004`는 `0.00%`로 쓰이는데 원본 부호로 색을 고르면
+  0%인데 분홍이 된다. 002가 `roundedPct`를 만든 이유가 그것이고 랭킹 행도 그것을 쓴다.
+- **환율 실패를 랭킹에서 삼킨다.** `FxUnavailableException`을 `RankingService` 한 곳에서 잡아
+  `fx: null`로 내린다 — 전파하면 국내 종목만 보유한 사람들의 순위표까지 환율 하나 때문에 사라진다.
+  계약이 nullable인 이유(S15P21E103-121)를 코드가 그대로 쓴다.
+- **테스트가 Redis를 직접 만진다.** 갱신 시각 키를 지우는 것은 테스트만의 필요라
+  `RankingBoard`에 삭제 API를 두지 않았다. 운영 코드에 쓸 곳 없는 문을 여는 대신
+  테스트에서 `StringRedisTemplate`을 주입한다(ArchUnit은 테스트를 보지 않는다).
+
+### 검증 (2회차, 2026-09-02 실행)
+
+```
+backend:  sh gradlew check  →  BUILD SUCCESSFUL (verifySchemaSync·ConstitutionArchTest·RankingContractTest 포함)
+frontend: pnpm lint         →  0 issues
+          pnpm test         →  14 files, 113 tests passed
+          pnpm build        →  ✓ 8/8 · /ranking 2.5 kB
+```
+
+### 1회차 — 골격: ZSET 소유·리포지토리·확인율·가입 등재
 
 ### 1회차 — 골격: ZSET 소유·리포지토리·확인율·가입 등재
 
@@ -64,9 +105,11 @@ frontend: pnpm lint         →  0 issues
 
 ### 다음 회차가 딛는 것
 
-`RankingRefresher`·`RankingBoard.all()`·`CheckRate`·`RankingSnapshotRepository`가 준비됐다 —
-US1은 `RankingOrder`(순수 정렬) → `RankingService.board()` → `RankingController` 순서로 바로 들어갈 수 있다.
-`RankingContractTest`가 `GET /api/ranking` 미구현을 경고로 남기고 있어, 구현되는 순간 계약 대조가 붙는다.
+US2(NF-01 머지 게이트)가 다음이다. `RankingRefresher.refreshAll()`과 `RankingSnapshotRepository`가
+이미 있어 `RankingSnapshotJob`(락 → 재계산 → 스냅샷)과 `RankingService`의 복원 분기만 더하면 된다.
+`RankingConsistencyIT`는 지갑·랭킹·포트폴리오 세 응답을 비교하는데 포트폴리오는 US4다 —
+US2에서는 `GET /api/wallet` ↔ `GET /api/ranking`.me ↔ ZSET 점수 셋으로 먼저 굳히고,
+US4에서 포트폴리오를 그 단언에 더한다.
 
 ---
 
@@ -146,19 +189,19 @@ US1은 `RankingOrder`(순수 정렬) → `RankingService.board()` → `RankingCo
 
 ### Tests for User Story 1 (테스트 선행) ⚠️
 
-- [ ] T019 [P] [US1] `RankingOrderingTest` — `RankingOrder.rank(entries)` 순수 함수: 동점 3명(확인율 80/`null`/80, 닉네임 `b`/`a`/`a2`) → `a2`·`b`·`a` 순, `null` 확인율 최후 · `slice(sorted, me)`: 내 순위 47 → `top` 1~10 + `around` 44~50 / 내 순위 12 → `around` 11~15(top 9·10 제외) / 내 순위 5 → `around []` / 사용자 3명 → `top` 3 + `around []` · `rank`는 동점이어도 1씩 증가 in `backend/src/test/java/com/penguinmilk/backend/ranking/RankingOrderingTest.java` (FR-001·002, R-02, `quickstart.md` 검산식)
-- [ ] T020 [P] [US1] `RankingControllerIT` (Testcontainers, `seed` 프로파일, MockMvc) — `penguin1`로 `GET /api/ranking` → 200, `tab: all`, `top` 3행(seed 3명), `around []`, `me.isMe true`, `me.checkRatePct 66.67`, `penguin2.checkRatePct null`, `updatedAt` 존재 · 사용자 100명 INSERT + `RankingBoard.putAll` 픽스처에서 47위 → `top` 10·`around` 7 · 비로그인 → 401 `UNAUTHENTICATED` · ZSET에 `users`에 없는 멤버(`"999"`) 넣고 조회 → 응답에 없고 ZREM됨 · 응답 JSON 문자열에 `"usd"`·`"priceLocal"` 부재(원화만) · **자가 복구**: 내 엔트리만 `ZREM` 후 조회 → `me` 채워지고 엔트리 복구(analyze G1) · **stale**: `fx_rate.as_of`를 3일 전으로 → `fx.stale true`, 순위·행 수 불변(spec Edge, analyze C2) · **갱신 지연**: `ranking:updated_at` 삭제 → `updatedAt`이 최신 스냅샷 `captured_at`으로 떨어지고 200 유지(spec Edge) in `backend/src/test/java/com/penguinmilk/backend/ranking/RankingControllerIT.java` (FR-001, FR-002, FR-003, FR-004, FR-005, SC-001, SC-004)
+- [X] T019 [P] [US1] `RankingOrderingTest` — `RankingOrder.rank(entries)` 순수 함수: 동점 3명(확인율 80/`null`/80, 닉네임 `b`/`a`/`a2`) → `a2`·`b`·`a` 순, `null` 확인율 최후 · `slice(sorted, me)`: 내 순위 47 → `top` 1~10 + `around` 44~50 / 내 순위 12 → `around` 11~15(top 9·10 제외) / 내 순위 5 → `around []` / 사용자 3명 → `top` 3 + `around []` · `rank`는 동점이어도 1씩 증가 in `backend/src/test/java/com/penguinmilk/backend/ranking/RankingOrderingTest.java` (FR-001·002, R-02, `quickstart.md` 검산식)
+- [X] T020 [P] [US1] `RankingControllerIT` (Testcontainers, `seed` 프로파일, MockMvc) — `penguin1`로 `GET /api/ranking` → 200, `tab: all`, `top` 3행(seed 3명), `around []`, `me.isMe true`, `me.checkRatePct 66.67`, `penguin2.checkRatePct null`, `updatedAt` 존재 · 사용자 100명 INSERT + `RankingBoard.putAll` 픽스처에서 47위 → `top` 10·`around` 7 · 비로그인 → 401 `UNAUTHENTICATED` · ZSET에 `users`에 없는 멤버(`"999"`) 넣고 조회 → 응답에 없고 ZREM됨 · 응답 JSON 문자열에 `"usd"`·`"priceLocal"` 부재(원화만) · **자가 복구**: 내 엔트리만 `ZREM` 후 조회 → `me` 채워지고 엔트리 복구(analyze G1) · **stale**: `fx_rate.as_of`를 3일 전으로 → `fx.stale true`, 순위·행 수 불변(spec Edge, analyze C2) · **갱신 지연**: `ranking:updated_at` 삭제 → `updatedAt`이 최신 스냅샷 `captured_at`으로 떨어지고 200 유지(spec Edge) in `backend/src/test/java/com/penguinmilk/backend/ranking/RankingControllerIT.java` (FR-001, FR-002, FR-003, FR-004, FR-005, SC-001, SC-004)
 
 ### Implementation for User Story 1
 
-- [ ] T021 [US1] `RankingOrder` 순수 함수 — `record Ranked(int rank, long userId, String nickname, long totalAssetKrw, BigDecimal checkRate)` · `static List<Ranked> rank(List<Row>)`(정렬: `totalAssetKrw DESC, checkRate DESC NULLS LAST, nickname ASC` → 1부터) · `static Slice slice(List<Ranked>, Long meUserId)`(`TOP_N = 10`, `AROUND = 3` 상수; `around = max(N+1, me−3)…me+3`, 내가 top이면 `[]`) in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingOrder.java` (R-02, T019 통과 대상)
-- [ ] T022 [US1] `RankingService.board(viewerUserId)` — `rankingBoard.all()` → `userRepository.findAllById`(없는 멤버는 건너뛰고 `rankingBoard.remove`) → `orderRepository.checkRateInputsAll()` → `CheckRate.of` → `RankingOrder.rank/slice` → `RankingResponse`(`returnPct = (총자산 − Constants.SEED_KRW) ÷ SEED × 100`, `fx = fxGate.getUsdKrwRate()` — `FxUnavailableException`만 이 한 곳에서 잡아 `null`, `updatedAt = rankingBoard.updatedAt()` 없으면 `snapshotRepository.findMaxCapturedAt()`) · **`me` 자가 복구**: 정렬 목록에 viewer가 없으면 `rankingRefresher.refresh(viewer)` **1회** 후 `all()` 재조회, 그래도 없으면 `me = null`로 두고 목록은 정상 응답(analyze G1·U2) · `rankOf(userId)` · `tab`은 이 단계에서 `all`만(라이벌은 T039) in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingService.java` (FR-001~004, R-01·R-02·R-03, `contracts/README.md §2 ②③`)
-- [ ] T023 [US1] `RankingController` `GET /api/ranking` — `@RequestParam(defaultValue = "all") tab`(`all|rivals` 외 400 `VALIDATION`), `@AuthenticationPrincipal PenguinPrincipal` → `rankingService.board(...)`. 서비스만 주입(헌법 VI) in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingController.java`
-- [ ] T024 [P] [US1] 프론트 훅 `useRanking(tab, enabled)` — `useQuery({ queryKey: qk.ranking(tab), queryFn: () => api.get<Ranking>("/api/ranking?tab=…"), enabled, refetchInterval: 30_000 })`, 타입은 `paths["/api/ranking"]["get"]["responses"]["200"]…` in `frontend/src/lib/ranking.ts` (R-13, `frontend/AGENTS.md §4` — 화면은 fetch하지 않는다, 키는 `qk`에서만)
-- [ ] T025 [P] [US1] `RankingHeader` — 제목 `랭킹` + 우측 `갱신 {formatHhmm(updatedAt)}` + **`<FxRateLabel />` 한 줄**(001 컴포넌트가 props 없이 `useFx()`로 읽고 `환율 정보 없음`·`⚠ StaleFxBadge`를 스스로 처리한다 — **004가 `Ranking.fx`로 같은 줄을 다시 그리지 않는다**, analyze D1·research R-13) + 라이벌 탭용 `라이벌 N명` 슬롯(US3) in `frontend/src/features/ranking/RankingHeader.tsx` (FR-004, 001 T055 "004 화면 배치")
-- [ ] T026 [P] [US1] `RankingTable` + `RankingRow` — 열: 순위(1~3위 `font-display text-xl` accent)·닉네임(`Link` → `/portfolio/{userId}`)·총 평가자산(`num`, `formatKrw`, 원화만)·수익률(`formatSignedPct`, emerald/pink)·확인율(`checkRatePct === null → —`, 아니면 `formatPct`, `< 30 → text-ink-faint`)·`RivalButton` 슬롯(US3, `isMe`면 없음) · 내 행 `bg-neon-blue/10 border-l-2 border-neon-blue` · `top` 뒤 `around[0].rank > 11`이면 `···` 행 · 빈 상태 슬롯 in `frontend/src/features/ranking/RankingTable.tsx` · `frontend/src/features/ranking/RankingRow.tsx` (`spec/screens.md S8` 표, `frontend/AGENTS.md §1·§2·§5` — 포맷 함수는 T006)
-- [ ] T027 [US1] `app/ranking/page.tsx` 스텁 교체 — `"use client"`, `useAuth()` → `nicknameConfirmed`일 때만 `useRanking(tab, true)`; 비로그인이면 `window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT))`(001 `LoginDialog` 구독, 003 `OrderPanel` 방식) + 안내 문구; `AreaState`(스켈레톤·`RetryCard`) → `RankingHeader` → 탭 `전체/라이벌`(`useState`, 라이벌 동작은 T042) → `RankingTable` → 하단 `RankingDisclaimer`(001) in `frontend/src/app/ranking/page.tsx` (FR-004·005, 001 FR-014, R-13)
-- [ ] T028 [P] [US1] `RankingTable.test.tsx`(vitest + testing-library) — 확인율 18 행이 `text-ink-faint`, `null` → `—`, `around` 있으면 `···` 1개, 내 행 `aria-current`/하이라이트 클래스, 비로그인 렌더에서 `/api/ranking` 호출 0(가드 회귀 — 001 `Header.test.tsx` 방식 "일어난 일을 단언") in `frontend/src/features/ranking/__tests__/RankingTable.test.tsx` (`frontend/AGENTS.md §9`)
+- [X] T021 [US1] `RankingOrder` 순수 함수 — `record Ranked(int rank, long userId, String nickname, long totalAssetKrw, BigDecimal checkRate)` · `static List<Ranked> rank(List<Row>)`(정렬: `totalAssetKrw DESC, checkRate DESC NULLS LAST, nickname ASC` → 1부터) · `static Slice slice(List<Ranked>, Long meUserId)`(`TOP_N = 10`, `AROUND = 3` 상수; `around = max(N+1, me−3)…me+3`, 내가 top이면 `[]`) in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingOrder.java` (R-02, T019 통과 대상)
+- [X] T022 [US1] `RankingService.board(viewerUserId)` — `rankingBoard.all()` → `userRepository.findAllById`(없는 멤버는 건너뛰고 `rankingBoard.remove`) → `orderRepository.checkRateInputsAll()` → `CheckRate.of` → `RankingOrder.rank/slice` → `RankingResponse`(`returnPct = (총자산 − Constants.SEED_KRW) ÷ SEED × 100`, `fx = fxGate.getUsdKrwRate()` — `FxUnavailableException`만 이 한 곳에서 잡아 `null`, `updatedAt = rankingBoard.updatedAt()` 없으면 `snapshotRepository.findMaxCapturedAt()`) · **`me` 자가 복구**: 정렬 목록에 viewer가 없으면 `rankingRefresher.refresh(viewer)` **1회** 후 `all()` 재조회, 그래도 없으면 `me = null`로 두고 목록은 정상 응답(analyze G1·U2) · `rankOf(userId)` · `tab`은 이 단계에서 `all`만(라이벌은 T039) in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingService.java` (FR-001~004, R-01·R-02·R-03, `contracts/README.md §2 ②③`)
+- [X] T023 [US1] `RankingController` `GET /api/ranking` — `@RequestParam(defaultValue = "all") tab`(`all|rivals` 외 400 `VALIDATION`), `@AuthenticationPrincipal PenguinPrincipal` → `rankingService.board(...)`. 서비스만 주입(헌법 VI) in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingController.java`
+- [X] T024 [P] [US1] 프론트 훅 `useRanking(tab, enabled)` — `useQuery({ queryKey: qk.ranking(tab), queryFn: () => api.get<Ranking>("/api/ranking?tab=…"), enabled, refetchInterval: 30_000 })`, 타입은 `paths["/api/ranking"]["get"]["responses"]["200"]…` in `frontend/src/lib/ranking.ts` (R-13, `frontend/AGENTS.md §4` — 화면은 fetch하지 않는다, 키는 `qk`에서만)
+- [X] T025 [P] [US1] `RankingHeader` — 제목 `랭킹` + 우측 `갱신 {formatHhmm(updatedAt)}` + **`<FxRateLabel />` 한 줄**(001 컴포넌트가 props 없이 `useFx()`로 읽고 `환율 정보 없음`·`⚠ StaleFxBadge`를 스스로 처리한다 — **004가 `Ranking.fx`로 같은 줄을 다시 그리지 않는다**, analyze D1·research R-13) + 라이벌 탭용 `라이벌 N명` 슬롯(US3) in `frontend/src/features/ranking/RankingHeader.tsx` (FR-004, 001 T055 "004 화면 배치")
+- [X] T026 [P] [US1] `RankingTable` + `RankingRow` — 열: 순위(1~3위 `font-display text-xl` accent)·닉네임(`Link` → `/portfolio/{userId}`)·총 평가자산(`num`, `formatKrw`, 원화만)·수익률(`formatSignedPct`, emerald/pink)·확인율(`checkRatePct === null → —`, 아니면 `formatPct`, `< 30 → text-ink-faint`)·`RivalButton` 슬롯(US3, `isMe`면 없음) · 내 행 `bg-neon-blue/10 border-l-2 border-neon-blue` · `top` 뒤 `around[0].rank > 11`이면 `···` 행 · 빈 상태 슬롯 in `frontend/src/features/ranking/RankingTable.tsx` · `frontend/src/features/ranking/RankingRow.tsx` (`spec/screens.md S8` 표, `frontend/AGENTS.md §1·§2·§5` — 포맷 함수는 T006)
+- [X] T027 [US1] `app/ranking/page.tsx` 스텁 교체 — `"use client"`, `useAuth()` → `nicknameConfirmed`일 때만 `useRanking(tab, true)`; 비로그인이면 `window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT))`(001 `LoginDialog` 구독, 003 `OrderPanel` 방식) + 안내 문구; `AreaState`(스켈레톤·`RetryCard`) → `RankingHeader` → 탭 `전체/라이벌`(`useState`, 라이벌 동작은 T042) → `RankingTable` → 하단 `RankingDisclaimer`(001) in `frontend/src/app/ranking/page.tsx` (FR-004·005, 001 FR-014, R-13)
+- [X] T028 [P] [US1] `RankingTable.test.tsx`(vitest + testing-library) — 확인율 18 행이 `text-ink-faint`, `null` → `—`, `around` 있으면 `···` 1개, 내 행 `aria-current`/하이라이트 클래스, 비로그인 렌더에서 `/api/ranking` 호출 0(가드 회귀 — 001 `Header.test.tsx` 방식 "일어난 일을 단언") in `frontend/src/features/ranking/__tests__/RankingTable.test.tsx` (`frontend/AGENTS.md §9`)
 
 **Checkpoint**: 로그인 사용자가 `/ranking`에서 전체 순위·내 위치·확인율·갱신 시각·환율을 본다. 갓 가입한 사람도 자기 행이 보인다. 라이벌 탭은 비어 있음(US3).
 
@@ -196,13 +239,13 @@ US1은 `RankingOrder`(순수 정렬) → `RankingService.board()` → `RankingCo
 
 - [ ] T034 [P] [US3] `RivalButton.test.tsx`(vitest + testing-library) — `isRival false` → `+ 라이벌` 렌더·클릭 시 `POST /api/rivals` 1회(경로·바디 단언), `isRival true` → `✓ 라이벌`·클릭 시 `DELETE /api/rivals/{id}`, `isMe true` → **아무것도 렌더하지 않음**, 409 응답 시 서버 `message`가 버튼 아래 텍스트로 노출되고 toast·alert 호출 0 in `frontend/src/features/ranking/__tests__/RivalButton.test.tsx` (FR-010·011, `frontend/AGENTS.md §3·§9` — 렌더가 아니라 일어난 일을 단언)
 - [ ] T035 [P] [US3] `RivalServiceIT` (Testcontainers) — `add(me, target)` 201 `rivalCount 1` · 재등록 201 `rivalCount 1`(멱등, 행 1개) · `add(me, me)` → `CustomError(RIVAL_SELF)` · 대상 없음 → `NOT_FOUND` · 사용자 25명 픽스처: 20명 등록 후 21번째 → `RIVAL_LIMIT` · **동시성**: 19명 상태에서 스레드 2개가 서로 다른 대상을 동시에 `add` → 성공 정확히 1건(`findForUpdateById` 직렬화) · `remove` 204 → 없으면 `NOT_FOUND` · `penguin2`→`penguin3` 등록 후 `WithdrawalService.withdraw(penguin3)` → `countByUserId(penguin2) == 0` in `backend/src/test/java/com/penguinmilk/backend/ranking/RivalServiceIT.java` (FR-010·011, SC-006, R-07)
-- [ ] T036 [P] [US3] `RankingControllerIT` 라이벌 탭 케이스 추가 — `penguin1`이 `penguin2`·`penguin3` 등록 후 `?tab=rivals` → `tab: rivals`, `total 3`, `rivalCount 2`, `top` 3행 순위 1~3 재계산(전체 순위와 다를 수 있음), `me` 포함, `top[].isRival`(나 제외 true) · `penguin3`(라이벌 0) `?tab=rivals` → `total 1`, `rivalCount 0`, `top` = 내 행만 · `?tab=foo` → 400 · `all` 탭 행의 `isRival`이 viewer 기준 in `backend/src/test/java/com/penguinmilk/backend/ranking/RankingControllerIT.java` (FR-012, T020 같은 파일 — T020 후)
+- [X] T036 [P] [US3] `RankingControllerIT` 라이벌 탭 케이스 추가 — `penguin1`이 `penguin2`·`penguin3` 등록 후 `?tab=rivals` → `tab: rivals`, `total 3`, `rivalCount 2`, `top` 3행 순위 1~3 재계산(전체 순위와 다를 수 있음), `me` 포함, `top[].isRival`(나 제외 true) · `penguin3`(라이벌 0) `?tab=rivals` → `total 1`, `rivalCount 0`, `top` = 내 행만 · `?tab=foo` → 400 · `all` 탭 행의 `isRival`이 viewer 기준 in `backend/src/test/java/com/penguinmilk/backend/ranking/RankingControllerIT.java` (FR-012, T020 같은 파일 — T020 후)
 
 ### Implementation for User Story 3
 
 - [ ] T037 [US3] `RivalService` — `@Transactional add(me, target)`: `me == target` → `RIVAL_SELF` → `userRepository.existsById(target)` 아니면 `NOT_FOUND` → `userRepository.findForUpdateById(me)` 잠금 → `rivalRepository.existsById(new RivalId(me, target))`면 현재 `countByUserId` 반환(멱등) → `countByUserId(me) >= Constants.RIVAL_MAX` → `RIVAL_LIMIT` → `save(new Rival(me, target))` → `countByUserId` · `@Transactional remove(me, target)`: `existsById` 아니면 `NOT_FOUND`, `deleteById` · `Set<Long> rivalIdsOf(me)` in `backend/src/main/java/com/penguinmilk/backend/ranking/RivalService.java` (FR-010·011·013, R-07, `data-model.md §3-4` — 알림·동의 코드 없음)
 - [ ] T038 [US3] `RivalController` — `POST /api/rivals` `@Valid {userId @NotNull}` → `201 RivalCountResponse` · `DELETE /api/rivals/{userId}` → `204` in `backend/src/main/java/com/penguinmilk/backend/ranking/RivalController.java` (`contracts/README.md §1`)
-- [ ] T039 [US3] `RankingService` 라이벌 탭 — `board(viewer, tab)`: `tab == rivals`면 `rivalService.rivalIdsOf(viewer)`로 전체 `Ranked` 목록을 `나 + 라이벌`로 필터 → `RankingOrder.rank`로 1부터 재부여 → `slice` · `rivalCount` · 모든 행 `isRival = rivalIds.contains(userId)`, `isMe` in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingService.java` (FR-012, R-02 — 별도 ZSET·점수 없음. T032 후 순차)
+- [X] T039 [US3] `RankingService` 라이벌 탭 — `board(viewer, tab)`: `tab == rivals`면 `rivalService.rivalIdsOf(viewer)`로 전체 `Ranked` 목록을 `나 + 라이벌`로 필터 → `RankingOrder.rank`로 1부터 재부여 → `slice` · `rivalCount` · 모든 행 `isRival = rivalIds.contains(userId)`, `isMe` in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingService.java` (FR-012, R-02 — 별도 ZSET·점수 없음. T032 후 순차)
 - [ ] T040 [P] [US3] 프론트 훅 `useRivalMutation()` — `useMutation`(`api.post("/api/rivals", {userId})` / `api.delete("/api/rivals/{userId}")`) → `onSuccess`: `queryClient.invalidateQueries({queryKey: ["ranking"]})` + `qk.portfolio(userId)` · `error`는 `ApiError` 그대로 반환(`message` 표시용) in `frontend/src/lib/ranking.ts` (T024 같은 파일 — 순차)
 - [ ] T041 [P] [US3] `RivalButton` — `isRival`이면 `✓ 라이벌`(클릭 → DELETE), 아니면 `+ 라이벌`(클릭 → POST), `isPending` 비활성, `isMe`면 렌더하지 않음, 실패 시 버튼 아래 `text-xs text-neon-pink`로 서버 `message`(`라이벌은 20명까지 등록할 수 있습니다`) — **toast 금지** · `aria-pressed` in `frontend/src/features/ranking/RivalButton.tsx` (FR-010·011, `frontend/AGENTS.md §3·§6`, T034 통과 대상)
 - [ ] T042 [US3] `app/ranking/page.tsx` + `RankingTable` 라이벌 탭 조립 — 탭 `라이벌` 선택 시 `useRanking("rivals")`, 헤더 `라이벌 {rivalCount}명`, `rivalCount === 0`이면 표 대신 `라이벌을 추가하면 그 사람들과만 겨루는 순위를 볼 수 있어요`, 행마다 `RivalButton`(내 행 제외) in `frontend/src/app/ranking/page.tsx` · `frontend/src/features/ranking/RankingTable.tsx` (FR-012, `spec/screens.md S8` — T027·T026 후 순차)

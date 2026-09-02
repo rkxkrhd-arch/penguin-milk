@@ -1,0 +1,32 @@
+import { api } from "./client";
+import type { paths } from "./schema";
+
+/**
+ * 004 소유 경로의 타입 바인딩 (`specs/004-ranking/contracts/README.md §1`).
+ *
+ * **여기는 HTTP 계층이다** — 화면은 이 함수를 직접 부르지 않고 `@/lib/ranking`의 훅을 지난다
+ * (AGENTS.md §4·§10).
+ *
+ * ⚠️ **`/api/fx/usdkrw`를 여기에 넣지 않는다**(헌법 III). 랭킹 헤더의 기준환율은 001
+ * `FxRateLabel`이 `useFx()`로 읽는다. 응답의 `Ranking.fx`는 서버가 조회 시점에 본 게이트 값이고
+ * 화면 입력이 아니다 — 그 필드로 같은 줄을 다시 그리면 표시 경로가 둘이 된다.
+ */
+
+export type Ranking =
+  paths["/api/ranking"]["get"]["responses"]["200"]["content"]["application/json"];
+
+/** `all | rivals` — 계약 enum 그대로. */
+export type RankingTab = NonNullable<
+  NonNullable<paths["/api/ranking"]["get"]["parameters"]["query"]>["tab"]
+>;
+
+/**
+ * 행 타입은 응답에서 좁혀 쓴다. `top`이 비어 있을 수 있으니 인덱스 접근이 아니라
+ * `[number]`로 뽑는다 — 별칭을 손으로 쓰면 계약이 바뀌어도 조용히 통과한다.
+ */
+export type RankingRow = Ranking["top"][number];
+
+export const rankingApi = {
+  /** 상위 N + 내 주변 ±3. 로그인 전용이라 비로그인은 401이 온다(FR-005). */
+  board: (tab: RankingTab) => api.get<Ranking>(`/api/ranking?tab=${tab}`),
+};

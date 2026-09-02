@@ -5,10 +5,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AUTH_REQUIRED_EVENT, api, ApiError } from "@/api/client";
 import { invalidateAfterTrade, qk } from "@/lib/queryKeys";
 import type { components } from "@/api/schema";
+import { DualCurrency } from "./DualCurrency";
 import { TradeConfirmDialog } from "./TradeConfirmDialog";
 import { TradeResultDialog } from "./TradeResultDialog";
 import { useOrderFlow } from "./useOrderFlow";
-import { hhmmKst, price, usd, won } from "./format";
+import { hhmmKst, price, won } from "./format";
 
 type Panel = components["schemas"]["OrderPanel"];
 type Side = components["schemas"]["Side"];
@@ -130,11 +131,8 @@ export function OrderPanel({ companyId, saw = NOTHING_SEEN }: { companyId: numbe
         </button>
       </div>
 
-      {/* 예상 금액 — 원화 크게, 달러 작게 */}
-      <div>
-        <p className="font-display text-2xl font-bold text-ink">{won(amountKrw)}</p>
-        {us && <p className="text-sm text-ink-faint">{usd(amountLocal)}</p>}
-      </div>
+      {/* 예상 금액 — 원화 크게, 달러 작게(병기는 DualCurrency가 소유한다, AGENTS.md §5) */}
+      <DualCurrency krw={amountKrw} usdAmount={us ? amountLocal : null} layout="stack" />
 
       {/* 요약 */}
       <dl className="flex flex-col gap-1 text-sm">

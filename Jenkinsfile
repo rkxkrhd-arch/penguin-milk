@@ -198,14 +198,46 @@ pipeline {
         stage('deploy') {
             when {
                 beforeInput true
-                branch 'main'
+                allOf {
+                    branch 'main'
+                    expression { env.APP_CHANGED == 'true' }
+                }
             }
             input {
                 message 'pma에 변경된 서비스만 배포할까요?'
                 ok '배포'
             }
+            environment {
+                PMA_DEPLOY_ROOT = '/home/ubuntu/penguinmilk-deploy'
+            }
             steps {
-                error 'T029 미완료: pma 배포 기반과 Jenkins Credentials를 먼저 구성하세요.'
+                withCredentials([
+                    string(credentialsId: 'server-b-host', variable: 'PMA_HOST'),
+                    string(credentialsId: 'server-b-ssh-user', variable: 'PMA_USER'),
+                    sshUserPrivateKey(credentialsId: 'server-b-ssh-key', keyFileVariable: 'PMA_KEY')
+                ]) {
+                    // pm과 달리 pma에는 레포도 Jenkins도 없다. 검증된 커밋을 git archive로
+                    // 스트리밍해 넣고, 배포 판단은 pma에서 도는 deploy-pma.sh에 맡긴다.
+                    // 자격증명은 Groovy 문자열이 아니라 셸 변수로만 다룬다(로그 노출 방지).
+                    sh '''
+                        set -eu
+
+                        SSH_OPTS="-i $PMA_KEY -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
+                        TARGET="$PMA_USER@$PMA_HOST"
+                        RELEASE_DIR="$PMA_DEPLOY_ROOT/releases/$GIT_COMMIT"
+
+                        # 릴리스 디렉터리는 커밋 SHA로 갈린다 — 재전송은 같은 내용을 덮어쓰는 것이라 안전하다.
+                        if ssh $SSH_OPTS "$TARGET" "test -f '$RELEASE_DIR/.release-complete'"; then
+                            echo "이미 전송된 릴리스: $GIT_COMMIT"
+                        else
+                            ssh $SSH_OPTS "$TARGET" "mkdir -p '$RELEASE_DIR'"
+                            git archive "$GIT_COMMIT" | ssh $SSH_OPTS "$TARGET" "tar -x -C '$RELEASE_DIR'"
+                            ssh $SSH_OPTS "$TARGET" "printf '%s\\n' '$GIT_COMMIT' > '$RELEASE_DIR/.release-complete'"
+                        fi
+
+                        ssh $SSH_OPTS "$TARGET" "cd '$RELEASE_DIR' && GIT_COMMIT='$GIT_COMMIT' PMA_DEPLOY_ROOT='$PMA_DEPLOY_ROOT' BACKEND_CHANGED='$BACKEND_CHANGED' FRONTEND_CHANGED='$FRONTEND_CHANGED' PLATFORM_CHANGED='$PLATFORM_CHANGED' bash deploy/deploy-pma.sh"
+                    '''
+                }
             }
         }
     }

@@ -61,6 +61,17 @@ export function formatSignedPct(value: number, digits = 2): string {
 }
 
 /**
+ * 부호 없는 퍼센트 — `66.67%` / `0.00%`.
+ *
+ * 확인율·비중·최대 낙폭처럼 **방향이 없는 값**에 쓴다. 여기에 `formatSignedPct`를 쓰면
+ * 확인율 66.67%가 `+66.67%`로 나와 "올랐다"로 읽힌다 — 그건 올라간 게 아니라 그냥 값이다.
+ * 반올림은 `roundedPct`를 함께 지나 표시와 색이 갈리지 않게 한다.
+ */
+export function formatPct(value: number, digits = 2): string {
+  return `${roundedPct(value, digits).toFixed(digits)}%`;
+}
+
+/**
  * 거래량 배수 — `3.2×`의 숫자 부분. **버림이다.**
  *
  * `toFixed(1)`로 반올림하면 `1.9987`이 **`2.0×`로 쓰이는데 급증 강조는 안 붙는다** — 서버 기준

@@ -5,7 +5,7 @@
  * 다이얼로그에서는 다른 모양으로 보이면 사용자는 다른 값으로 읽는다. 여기 남은 것은
  * 거래 화면에만 필요한 표기(달러 병기·퍼센트)뿐이다.
  */
-import { formatHhmm, formatKrw, formatRate } from "@/lib/format";
+import { formatHhmm, formatKrw, formatRate, formatSignedPct } from "@/lib/format";
 
 /** 원화 — 항상 정수(서버가 원 단위로 반올림해 준다). */
 export const won = formatKrw;
@@ -29,7 +29,12 @@ export function price(amount: number, currency: string): string {
   return currency === "USD" ? usd(amount) : won(amount);
 }
 
-/** 퍼센트 — 부호 포함. */
-export function pct(value: number, digits = 2): string {
-  return `${value > 0 ? "+" : ""}${value.toFixed(digits)}%`;
-}
+/**
+ * 퍼센트 — 부호 포함. 001 셸의 것을 그대로 쓴다.
+ *
+ * 자체 구현이었을 때는 반올림 전 값으로 부호를 정해, `-0.004`가 `-0.00%`로 쓰이면서 손실 색을
+ * 받는 구멍이 있었다(`lib/format`의 `roundedPct` 주석). 004 랭킹·포트폴리오가 세 번째 소비처가
+ * 되면서 그 파일의 *"쓰는 곳이 늘면 `lib`으로 올린다"*는 규칙대로 넘겼다 —
+ * `won`·`rate`·`hhmmKst`가 이미 그렇게 넘어가 있다.
+ */
+export const pct = formatSignedPct;

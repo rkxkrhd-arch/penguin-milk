@@ -141,6 +141,22 @@ def persist_topic(
     return topic_ids
 
 
+def delete_orphan_topics(cur, country_code: str, occurred_on, cluster_ids: list[str]) -> int:
+    """이번 실행의 집합에 없는 cluster_id의 topic 행 삭제 (S15P21E103-130).
+
+    같은 파티션(국가×날짜) 재실행에서 군집 구성이 바뀌면 이전 실행의 cluster_id 행이
+    upsert만으로는 남아 유령 토픽이 된다. 파티션 적재 트랜잭션 안에서 upsert 완료 후
+    호출한다 — 자식(topic_article·topic_keyword·topic_company)은 FK ON DELETE CASCADE.
+    같은 입력·시드 재실행은 집합이 동일해 삭제 0건(SC-008 멱등 유지). 반환: 삭제 건수.
+    """
+    cur.execute(
+        "DELETE FROM topic WHERE country_code = %s AND occurred_on = %s "
+        "AND cluster_id != ALL(%s)",
+        (country_code, occurred_on, list(cluster_ids)),
+    )
+    return cur.rowcount
+
+
 def persist_aliases(cur, aliases: dict[tuple[str, str], str]) -> None:
     """`keyword_alias` — 파티션 전체에서 한 번(토픽마다 아님). FR-011: 원문 표기 → 대상 키워드.
 

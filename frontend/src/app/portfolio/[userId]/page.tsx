@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect } from "react";
-import { ApiError, AUTH_REQUIRED_EVENT } from "@/api/client";
+import { ApiError } from "@/api/client";
 import { AreaState } from "@/components/stock/AreaState";
 import { Skeleton } from "@/components/stock/Skeleton";
 import { RankingDisclaimer } from "@/components/shell/RankingDisclaimer";
+import { RequireAuth } from "@/components/shell/RequireAuth";
 import { HoldingsList } from "@/features/ranking/HoldingsList";
 import { MyOrdersList } from "@/features/ranking/MyOrdersList";
 import { RivalButton } from "@/features/ranking/RivalButton";
@@ -30,31 +30,24 @@ import { useAuth } from "@/lib/session";
  *
  * <p>컷인은 `CutInLayer`가 받는다. 조건 판정은 서버가 하고 "하루 1회"는 그 안의
  * `useCutInOnce`가 `localStorage`로 기억한다(R-10) — 003 체결 다이얼로그와 같은 층이다.
+ *
+ * <p>가드는 `RequireAuth`가 한다(001 T067) — `/ranking`과 같은 규칙이다.
  */
 export default function PortfolioPage() {
+  return (
+    <RequireAuth>
+      <Portfolio />
+    </RequireAuth>
+  );
+}
+
+function Portfolio() {
   const params = useParams<{ userId: string }>();
   const userId = params.userId;
-  const { authenticated, nicknameConfirmed, isLoading: authLoading } = useAuth();
+  const { nicknameConfirmed, isLoading: authLoading } = useAuth();
   const { data, isPending, error, refetch } = usePortfolio(userId, nicknameConfirmed);
   // 주문 목록은 본인 열람에서만 부른다 — 타인 화면에서 부르면 내 주문이 남의 화면에 붙는다.
   const myOrders = useMyOrders(nicknameConfirmed && data?.isMe === true);
-
-  // 포트폴리오도 로그인 전용이다(FR-005). URL로 바로 들어온 비로그인 방문자에게 다이얼로그를 띄운다.
-  useEffect(() => {
-    if (!authLoading && !authenticated) {
-      window.dispatchEvent(
-        new CustomEvent(AUTH_REQUIRED_EVENT, { detail: { path: `/api/users/${userId}/portfolio` } }),
-      );
-    }
-  }, [authLoading, authenticated, userId]);
-
-  if (!authLoading && !authenticated) {
-    return (
-      <section className="glass mx-auto max-w-2xl rounded-3xl p-8 text-center text-sm text-ink-dim">
-        로그인하면 다른 사람의 포트폴리오를 볼 수 있어요.
-      </section>
-    );
-  }
 
   // 없는 사용자에게 `다시 시도`를 내밀지 않는다 — 몇 번 눌러도 없다(`retryable: false`).
   if (notFound(error)) {

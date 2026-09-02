@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const routes = vi.hoisted(() => ({
   map: new Map<string, unknown>(),
   called: [] as string[],
+  replaced: [] as string[],
 }));
 
 vi.mock("@/api/client", () => ({
@@ -34,6 +35,9 @@ vi.mock("@/api/client", () => ({
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ userId: "7" }),
+  useRouter: () => ({ replace: routes.replaced.push.bind(routes.replaced), push: () => {} }),
+  usePathname: () => "/portfolio/7",
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 import { HoldingsList } from "../HoldingsList";
@@ -82,6 +86,7 @@ function renderWithClient(ui: React.ReactNode) {
 beforeEach(() => {
   routes.map.clear();
   routes.called.length = 0;
+  routes.replaced.length = 0;
 });
 
 describe("HoldingsList", () => {
@@ -105,14 +110,13 @@ describe("HoldingsList", () => {
 });
 
 describe("PortfolioPage", () => {
-  it("비로그인 렌더에서 포트폴리오를 부르지 않는다 — 로그인 다이얼로그가 먼저 뜨면 안 된다", async () => {
+  it("비로그인은 포트폴리오를 부르지 않고 뉴스 화면으로 보낸다 (001 RequireAuth · FR-007)", async () => {
     routes.map.set("/api/auth/me", { authenticated: false, nicknameConfirmed: false, user: null });
 
     renderWithClient(<PortfolioPage />);
 
-    await waitFor(() =>
-      expect(screen.getByText(/로그인하면 다른 사람의 포트폴리오를/)).toBeInTheDocument(),
-    );
+    // 401을 받아 로그인 다이얼로그가 뜨는 것이 아니라, **부르기 전에** 가드가 막는다.
+    await waitFor(() => expect(routes.replaced).toContain("/"));
     expect(routes.called.filter((p) => p.includes("/portfolio"))).toHaveLength(0);
   });
 

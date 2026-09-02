@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { AUTH_REQUIRED_EVENT, ApiError } from "@/api/client";
+import { ApiError } from "@/api/client";
 import { invalidateAfterTrade } from "@/lib/queryKeys";
+import { useRequireLogin } from "@/lib/useRequireLogin";
 import { useOrderPanel } from "@/lib/trade";
 import type { components } from "@/api/schema";
 import { DualCurrency } from "./DualCurrency";
@@ -54,6 +55,9 @@ export function OrderPanel({
   // 헤더에 옛날 잔고가 남고, 그건 diff에 안 보인다 (AGENTS.md §4).
   const flow = useOrderFlow(companyId, () => invalidateAfterTrade(queryClient, companyId));
 
+  // 진입은 자유롭고 **동작만** 로그인을 요구한다(001 AU-06 "로그인 없이 체험").
+  const requireLogin = useRequireLogin();
+
   if (!panel) {
     return (
       <section className="glass rounded-2xl p-4 text-sm text-ink-faint">
@@ -75,14 +79,9 @@ export function OrderPanel({
   const tradable = panel.market.open && panel.quote !== null && (!us || panel.fx !== null);
   const canSubmit = tradable && qty >= 1 && (!loggedIn || limit >= qty);
 
-  const submit = () => {
-    if (!loggedIn) {
-      // 001 LoginDialog가 구독한다 — 확인 다이얼로그는 열지 않는다(C2)
-      window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT, { detail: { path: "/api/orders" } }));
-      return;
-    }
-    void flow.open(side, qty);
-  };
+  // 로그인 판정과 이벤트 발행을 화면이 직접 하지 않는다(001 useRequireLogin) —
+  // 로그인돼 있지 않으면 확인 다이얼로그를 열지 않고 로그인 다이얼로그가 뜬다(C2).
+  const submit = () => requireLogin.run(() => void flow.open(side, qty));
 
   return (
     <section className="glass flex flex-col gap-4 rounded-2xl p-4">

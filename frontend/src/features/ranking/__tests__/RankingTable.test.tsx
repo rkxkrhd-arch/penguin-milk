@@ -3,7 +3,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // next/link만 쓰므로 라우터 컨텍스트는 필요 없다.
-const routes = vi.hoisted(() => ({ map: new Map<string, unknown>(), called: [] as string[] }));
+const routes = vi.hoisted(() => ({
+  map: new Map<string, unknown>(),
+  called: [] as string[],
+  replaced: [] as string[],
+}));
 vi.mock("@/api/client", () => ({
   AUTH_REQUIRED_EVENT: "auth:required",
   ApiError: class ApiError extends Error {
@@ -16,6 +20,16 @@ vi.mock("@/api/client", () => ({
       return routes.map.get(path);
     },
   },
+}));
+
+/**
+ * `RequireAuth`(001 T067)가 라우터를 쓴다 — 비로그인이면 뉴스 화면으로 보낸다.
+ * jsdom에는 app router가 없으므로 목을 두고, **어디로 보냈는지**를 단언 대상으로 삼는다.
+ */
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: routes.replaced.push.bind(routes.replaced), push: () => {} }),
+  usePathname: () => "/ranking",
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 import { RankingTable } from "../RankingTable";
@@ -68,6 +82,7 @@ function renderTable(data: ReturnType<typeof board>) {
 beforeEach(() => {
   routes.map.clear();
   routes.called.length = 0;
+  routes.replaced.length = 0;
 });
 
 describe("RankingTable", () => {

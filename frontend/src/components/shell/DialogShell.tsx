@@ -4,7 +4,12 @@ import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 /**
- * 거래 다이얼로그 공용 껍데기 — `layout.tsx`의 `#dialog-root`(z-40)로 포털한다.
+ * 다이얼로그 공용 껍데기 — `layout.tsx`의 `#dialog-root`(z-40)로 포털한다.
+ *
+ * <p>원래 003 `features/trade/`에 있었다. 001 `LoginDialog`가 두 번째 소비자가 되면서
+ * `components/shell/`로 올렸다 — AGENTS.md §10이 "만들기 전에 `components/shell/`을 먼저 본다,
+ * 비슷한 걸 새로 만들지 않는다"고 정해 둔 그 경우다. 전역 셸이 기능 폴더를 import 하는 것도
+ * 방향이 거꾸로였다.
  * screens.md §3 z-index: 배경 0 · 콘텐츠 20 · 헤더/푸터 30 · **다이얼로그 40** · 컷인 45.
  *
  * <p>`onDismiss`가 있으면 바깥 클릭·ESC로 닫힌다 — <b>아무것도 바꾸지 않고</b>(FR-022, SC-010).

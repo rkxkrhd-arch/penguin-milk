@@ -4,6 +4,7 @@ import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
 import { Header } from "@/components/shell/Header";
 import { Footer } from "@/components/shell/Footer";
+import { LoginDialog } from "@/components/shell/LoginDialog";
 import { Providers } from "./providers";
 
 export const metadata: Metadata = {
@@ -41,8 +42,12 @@ export default function RootLayout({
           <Footer />
         </footer>
 
-        {/* 다이얼로그 포털 — LoginDialog(T066)가 여기에 붙는다. */}
+        {/* 다이얼로그 포털 — LoginDialog·거래 다이얼로그가 여기로 포털한다. */}
         <div id="dialog-root" className="relative z-40" />
+
+        {/* 전역에 하나. `auth:required`를 듣는 유일한 구독자다(T066, FR-007) —
+            003 주문 패널·004 랭킹·포트폴리오가 쏘는 이벤트가 여기로 모인다. */}
+        <LoginDialog />
         </Providers>
       </body>
     </html>

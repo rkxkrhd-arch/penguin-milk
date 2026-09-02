@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AUTH_REQUIRED_EVENT } from "@/api/client";
+import { useState } from "react";
 import type { RankingTab } from "@/api/ranking";
 import { AreaState } from "@/components/stock/AreaState";
 import { Skeleton } from "@/components/stock/Skeleton";
 import { RankingDisclaimer } from "@/components/shell/RankingDisclaimer";
+import { RequireAuth } from "@/components/shell/RequireAuth";
 import { RankingHeader } from "@/features/ranking/RankingHeader";
 import { RankingTable } from "@/features/ranking/RankingTable";
 import { RivalButton } from "@/features/ranking/RivalButton";
@@ -18,29 +18,22 @@ import { useAuth } from "@/lib/session";
  * <p><b>탭은 `useState`다.</b> `useSearchParams()`를 쓰면 Suspense 경계가 필요해지고 이 트리가
  * 통째로 클라이언트 렌더로 내려간다(AGENTS.md §8). 탭은 새로고침에 살아남아야 할 상태가 아니다.
  *
- * <p><b>조회는 닉네임까지 확정된 뒤에만 켠다.</b> 비로그인으로 부르면 401이 나고 `client.ts`가
- * 로그인 다이얼로그를 띄운다 — 아무것도 누르지 않은 사용자에게 그게 뜨면 FR-007 위반이다.
- * 001 US4의 `RequireAuth`가 아직 없어 여기서 직접 가드하고, 머지되면 그것으로 교체한다.
+ * <p><b>가드는 `RequireAuth`가 한다</b>(001 T067). 랭킹은 로그인 전용이라(FR-005) 비로그인
+ * 방문자는 뉴스 화면으로 보내고 그 위에 로그인 다이얼로그를 띄운다 — 예전에는 이 파일이
+ * 손으로 같은 일을 했는데, `/wallet`·`/portfolio`와 판정이 조금씩 달라 셋을 하나로 모았다.
  */
 export default function RankingPage() {
+  return (
+    <RequireAuth>
+      <RankingBoard />
+    </RequireAuth>
+  );
+}
+
+function RankingBoard() {
   const [tab, setTab] = useState<RankingTab>("all");
-  const { authenticated, nicknameConfirmed, isLoading: authLoading } = useAuth();
+  const { nicknameConfirmed, isLoading: authLoading } = useAuth();
   const { data, isPending, error, refetch } = useRanking(tab, nicknameConfirmed);
-
-  // 랭킹은 로그인 전용이다(FR-005). URL로 바로 들어온 비로그인 방문자에게 001 LoginDialog를 띄운다.
-  useEffect(() => {
-    if (!authLoading && !authenticated) {
-      window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT, { detail: { path: "/api/ranking" } }));
-    }
-  }, [authLoading, authenticated]);
-
-  if (!authLoading && !authenticated) {
-    return (
-      <section className="glass mx-auto max-w-2xl rounded-3xl p-8 text-center text-sm text-ink-dim">
-        로그인하면 순위와 라이벌을 볼 수 있어요.
-      </section>
-    );
-  }
 
   return (
     <section className="mx-auto flex max-w-3xl flex-col gap-5">

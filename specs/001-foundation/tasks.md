@@ -149,7 +149,7 @@ description: "Task list for 001-foundation implementation"
 - [X] T052 [US2] `B/fx/RedisFxGate.java` — T049를 통과시키는 구현(`FxGate` 주 구현으로 교체, `DbOnlyFxGate` 삭제): `StringRedisTemplate` `fx:usdkrw`/`fx:usdkrw:last`, `FxRateRepository`, `MarketCalendarRepository`로 기대 고시 시각 계산, `Metrics.fxCacheHit(result)` (R-03·R-04)
 - [X] T053 [US2] `B/fx/FxController.java` `GET /api/fx/usdkrw` 계약 ② — `FxRate{rate, asOf, stale}`, 503 `FX_UNAVAILABLE` (FR-028 ②)
 - [X] T054 [US2] `B/wallet/AssetValuationService.java` 완성 — T051 통과: 손익 분해(`priceEffectKrw`·`fxEffectKrw`), `pnlPct`, `cashRatioPct`, `fx` 스냅샷 1회. `public` API로 노출해 004(랭킹 점수)·007(FR-023 재계산)이 **같은 함수**를 호출 (FR-026, R-05)
-- [ ] T055 [P] [US2] `F/components/shell/FxRateLabel.tsx`(`오늘의 기준환율 ₩1,3xx.xx · 고시 HH:MM`) + `F/components/shell/StaleFxBadge.tsx`(`⚠ 환율 정보가 지연되고 있습니다` — `stale`이면 라벨 옆 + 헤더 자산 옆) + `F/lib/fx.ts`(`GET /api/fx/usdkrw` 1분 폴링) — 미국 종목 화면·랭킹 화면에 배치(002·004가 그 화면에 삽입) (FR-015·FR-019, US2-2·3)
+- [X] T055 [P] [US2] `F/components/shell/FxRateLabel.tsx`(`오늘의 기준환율 ₩1,3xx.xx · 고시 HH:MM`) + `F/components/shell/StaleFxBadge.tsx`(`⚠ 환율 정보가 지연되고 있습니다` — `stale`이면 라벨 옆 + 헤더 자산 옆) + `F/lib/fx.ts`(`GET /api/fx/usdkrw` 1분 폴링) — 미국 종목 화면·랭킹 화면에 배치(002·004가 그 화면에 삽입) (FR-015·FR-019, US2-2·3)
   - 2026-09-01 — 파일 3개(`lib/fx.ts`·`StaleFxBadge.tsx`·`FxRateLabel.tsx`)는 US3 T059가 먼저 만들었다.
     **남은 것은 002·004 화면에 배치하는 것뿐**이다.
 - [ ] T056 [P] [US2] `F/components/shell/FxUnavailable.tsx` — 503 `FX_UNAVAILABLE`이면 미국 종목 원화 금액 자리에 `환율 정보 없음`, 미국 매매 버튼 비활성 신호(`useFx().unavailable`), 국내는 영향 없음 (clarify Q4, Edge Case)
@@ -203,9 +203,9 @@ description: "Task list for 001-foundation implementation"
 ### Implementation for User Story 4
 
 - [X] T065 [US4] `B/auth/OAuth2SuccessHandler.java` 완성 — `returnTo` 검증(상대 경로·같은 오리진만) + 세션에 보존(닉네임 화면 경유 후에도 복귀) (FR-007, US4-3)
-- [ ] T066 [P] [US4] `F/components/shell/LoginDialog.tsx` — `auth:required` 이벤트(T034) 또는 보호 라우트 진입 시 열림, 배경 화면 유지(z-40 포털), `구글로 로그인` → `/oauth2/authorization/google?returnTo=<현재 경로>`; 닫기 가능 (FR-007, US4-2)
-- [ ] T067 [P] [US4] `F/components/shell/RequireAuth.tsx` — `/wallet`·`/ranking`·포트폴리오 등 보호 라우트 래퍼: `GET /api/auth/me`가 비로그인이면 **뉴스 페이지를 배경으로** `LoginDialog` (Edge Case "URL 직접 진입"); `nicknameConfirmed=false`면 `/onboarding/nickname` (FR-003)
-- [ ] T068 [US4] `F/app/page.tsx`·`F/app/stocks/page.tsx` 비로그인 접근 확인 + 매수 버튼(003 패널 자리) 클릭 시 `auth:required` 발생하는 훅 `F/lib/useRequireLogin.ts` (002·003·004가 매매·라이벌 버튼에 사용) (US4-2)
+- [X] T066 [P] [US4] `F/components/shell/LoginDialog.tsx` — `auth:required` 이벤트(T034) 또는 보호 라우트 진입 시 열림, 배경 화면 유지(z-40 포털), `구글로 로그인` → `/oauth2/authorization/google?returnTo=<현재 경로>`; 닫기 가능 (FR-007, US4-2)
+- [X] T067 [P] [US4] `F/components/shell/RequireAuth.tsx` — `/wallet`·`/ranking`·포트폴리오 등 보호 라우트 래퍼: `GET /api/auth/me`가 비로그인이면 **뉴스 페이지를 배경으로** `LoginDialog` (Edge Case "URL 직접 진입"); `nicknameConfirmed=false`면 `/onboarding/nickname` (FR-003)
+- [X] T068 [US4] `F/app/page.tsx`·`F/app/stocks/page.tsx` 비로그인 접근 확인 + 매수 버튼(003 패널 자리) 클릭 시 `auth:required` 발생하는 훅 `F/lib/useRequireLogin.ts` (002·003·004가 매매·라이벌 버튼에 사용) (US4-2)
 
 **Checkpoint**: quickstart US4 1~4 통과. SC-007.
 
@@ -343,6 +343,63 @@ Task: "T052 RedisFxGate" → Task: "T053 FxController" → Task: "T054 AssetValu
 ### Parallel Team Strategy
 
 001 오너 1명(최성우) 기준: Phase 2를 먼저 혼자 끝내고 dev 머지 → US1·US2를 순차(둘 다 돈 경로) → US3·US4·US5는 프론트 비중이 커서 프론트 담당과 나눌 수 있음(Header·LoginDialog·WithdrawDialog는 백엔드 없이 prism 목 서버로 개발 가능).
+
+---
+
+## 진행 상태 — US4 로그인 유도 (2026-09-02)
+
+**T066·T067·T068 완료** (S15P21E103-20 AU-06). 004 랭킹·포트폴리오를 만들다 발견한 공백을
+메운 것이다 — 004 오너가 001 파일을 건드렸으므로 001 오너 리뷰가 필요하다.
+
+### 왜 지금 했나
+
+`auth:required`를 **쏘는 곳이 셋인데 듣는 곳이 없었다.** 003 `OrderPanel`(매수·매도),
+004 `/ranking`, 004 `/portfolio/[userId]`가 각각 그 이벤트를 쏘고 `LoginDialog`가 구독한다는
+주석까지 달아 뒀는데 그 컴포넌트가 없었다. 결과적으로 비로그인 사용자가 매수를 눌러도
+화면에 아무 일도 일어나지 않았다 — FR-007이 요구하는 "필요할 때 로그인 유도"의 그 순간이
+전부 조용히 사라지고 있었다. `/wallet`은 가드가 아예 없어 401만 받고 빈 카드가 남았다.
+
+### 한 것
+
+- `components/shell/LoginDialog.tsx` — 전역에 하나. `auth:required`의 **유일한 구독자**다.
+  `returnTo`는 이벤트가 실어 보낸 경로, 없으면 지금 화면. 닫을 수 있다(AU-06 "로그인 없이 체험").
+- `components/shell/RequireAuth.tsx` — 보호 라우트 래퍼. 비로그인이면 뉴스 화면으로 보내고
+  가려던 경로를 실어 다이얼로그를 띄운다. 닉네임 미확정은 다이얼로그가 아니라
+  `/onboarding/nickname` 이동이다(FR-003).
+- `lib/useRequireLogin.ts` — 진입은 자유롭고 **동작만** 막는 훅. 002·003·004의 매매·라이벌
+  버튼이 쓴다. 판정은 `nicknameConfirmed` 하나로 고정했다.
+- ★ `features/trade/DialogShell.tsx` → `components/shell/DialogShell.tsx` 이동.
+  전역 셸이 기능 폴더를 import 하는 방향이 거꾸로였고, AGENTS.md §10이 정한 "전역 공유물"의
+  자리가 맞다. import 3줄 변경(003 소유).
+- ★ 004 `/ranking`·`/portfolio`의 손으로 짠 가드를 `RequireAuth`로 교체(그 파일들이 달아 둔
+  "머지되면 교체한다" 주석대로) · `/wallet`에 가드 추가 · 003 `OrderPanel`의 즉석
+  이벤트 발행을 훅으로 교체.
+
+### 판단
+
+- **비로그인이면 뉴스로 보낸다.** 보호 라우트에 빈 화면을 두고 다이얼로그만 올리면 닫았을 때
+  막다른 길이 된다. 뉴스는 로그인 없이 볼 수 있는 화면이라(005 US4) 닫아도 할 일이 남는다.
+- **판정을 `nicknameConfirmed`로 통일했다.** `authenticated`만 보면 구글 인증만 마친 사람이
+  통과하고, 보호 API가 403 `NICKNAME_REQUIRED`를 내므로 결국 실패한다.
+- **`useSearchParams`는 Suspense 경계 안에 뒀다.** `layout.tsx`에서 마운트되는 컴포넌트라
+  경계가 없으면 앱 전체가 클라이언트 렌더로 내려간다(AGENTS.md §8).
+- **T055는 이미 되어 있었다.** `FxRateLabel`·`StaleFxBadge`가 존재하고 004 랭킹 헤더가
+  쓰고 있다 — 체크박스만 밀려 있었으므로 표시를 맞췄다. `FxUnavailable`(T056)은 실제로 없다.
+
+### 검증
+
+```
+frontend: pnpm lint   →  0 issues
+          pnpm test   →  28 files, 288 tests passed (신규 14: LoginDialog 7 · RequireAuth 4 · useRequireLogin 3)
+          pnpm build  →  9/9
+```
+
+004 페이지 테스트 2건이 손으로 짠 가드를 단언하고 있어 새 동작(호출 0 + 뉴스 이동)으로 고쳤다.
+
+### 남은 것 (001 US4·US5)
+
+T045(닉네임 화면) · T056(`FxUnavailable`) · T073·T074(로그아웃·탈퇴 UI) ·
+T075·T077·T078·T079(문서·접근성·quickstart).
 
 ---
 

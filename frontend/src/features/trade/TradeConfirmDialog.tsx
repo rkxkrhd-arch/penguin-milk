@@ -3,7 +3,7 @@
 import type { ApiError } from "@/api/client";
 import type { components } from "@/api/schema";
 import { StaleFxBadge } from "@/components/shell/StaleFxBadge";
-import { DialogShell } from "./DialogShell";
+import { DialogShell } from "@/components/shell/DialogShell";
 import { FeeBreakdown } from "./FeeBreakdown";
 import { price, rate, won } from "./format";
 

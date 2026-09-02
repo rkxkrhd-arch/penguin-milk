@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { components } from "@/api/schema";
 import { useOrderPanel } from "@/lib/trade";
-import { DialogShell } from "./DialogShell";
+import { DialogShell } from "@/components/shell/DialogShell";
 import { DualCurrency } from "./DualCurrency";
 import { OrderPanel } from "./OrderPanel";
 

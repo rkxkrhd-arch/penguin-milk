@@ -4,24 +4,11 @@ import type { components } from "@/api/schema";
 import { RetryCard } from "@/components/shell/RetryCard";
 import { StaleFxBadge } from "@/components/shell/StaleFxBadge";
 import { formatKrw, formatSignedKrw } from "@/lib/format";
+import { industryLabel } from "@/lib/industry";
 import { useAuth, useWallet } from "@/lib/session";
 import { pct, usd } from "@/features/trade/format";
 
 type Position = components["schemas"]["Position"];
-type Industry = components["schemas"]["Industry"];
-
-/**
- * 업종 한글 표기. 002가 스크리너에서 같은 표를 쓰게 되면 그때 `lib`으로 올린다 —
- * 지금 올리면 쓰는 곳이 하나뿐인 공용 모듈이 된다.
- */
-const INDUSTRY_LABEL: Record<Industry, string> = {
-  semiconductor: "반도체",
-  auto: "자동차",
-  oil: "석유",
-  finance: "금융",
-  telecom: "통신",
-  renewable: "재생에너지",
-};
 
 /** 손익 색 — 이익 emerald · 손실 pink · 본전은 중립(헤더 `assetTone`과 같은 규칙). */
 function tone(krw: number): string {
@@ -150,7 +137,7 @@ function PositionRow({ position }: { position: Position }) {
     <li className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line-faint/30 py-3 last:border-0">
       <span className="font-semibold text-ink">{position.company.name}</span>
       <span className="rounded-lg border border-glass-border px-2 py-0.5 text-xs text-ink-faint">
-        {INDUSTRY_LABEL[position.company.industry]}
+        {industryLabel(position.company.industry)}
       </span>
       <span className="num text-sm text-ink-dim">{position.qty}주</span>
       <span className="num ml-auto text-sm text-ink">{formatKrw(position.valueKrw)}</span>

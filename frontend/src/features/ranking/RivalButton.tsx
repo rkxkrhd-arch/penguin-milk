@@ -14,8 +14,12 @@ import { useRivalMutation } from "@/lib/ranking";
  * 표에서 어느 행이 거부됐는지도 그래야 보인다(AGENTS.md §3).
  *
  * <p>문구는 서버 `message`를 그대로 쓴다. 상한 20을 화면에도 적어 두면 상수가 두 곳이 된다.
+ *
+ * <p><b>행 전체가 아니라 세 필드만 받는다.</b> 랭킹표는 행을 갖고 있지만 포트폴리오 헤더(S9)에는
+ * 순위·자산이 다른 모양으로 있다. 버튼이 쓰는 것은 대상 id와 두 불리언뿐이라, 요구를 그만큼으로
+ * 좁혀 두 화면이 각자 가진 것으로 부를 수 있게 했다.
  */
-export function RivalButton({ row }: { row: Row }) {
+export function RivalButton({ row }: { row: Pick<Row, "userId" | "isRival" | "isMe"> }) {
   const mutation = useRivalMutation();
 
   if (row.isMe) return null;

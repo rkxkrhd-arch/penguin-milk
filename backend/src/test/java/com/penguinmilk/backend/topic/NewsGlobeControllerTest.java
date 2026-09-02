@@ -96,6 +96,54 @@ class NewsGlobeControllerTest extends PostgresRedisContainers {
     }
 
     @Test
+    @DisplayName("industries가 건수 내림차순이고 0건 업종은 없다 (US5 T066 · FR-023)")
+    void industriesAreSortedAndNonZero() throws Exception {
+        JsonNode industries = globe().get("industries");
+        assertThat(industries.isArray()).isTrue();
+
+        int prev = Integer.MAX_VALUE;
+        for (JsonNode i : industries) {
+            int count = i.get("count").asInt();
+            // 0건 업종은 담지 않는다 — 화면이 그리지 않으므로(FR-026, 계약 minimum: 1).
+            assertThat(count).isGreaterThan(0);
+            assertThat(count).as("건수 내림차순").isLessThanOrEqualTo(prev);
+            prev = count;
+        }
+    }
+
+    @Test
+    @DisplayName("industries[].countries가 그 업종 토픽이 있는 국가만 담는다 (FR-023 호버 강조)")
+    void industryCountriesAreTheHighlightTargets() throws Exception {
+        JsonNode root = globe();
+
+        List<String> allCodes = new ArrayList<>();
+        root.get("countries").forEach(c -> allCodes.add(c.get("code").asText()));
+
+        root.get("industries").forEach(i -> {
+            JsonNode countries = i.get("countries");
+            // 업종 합계만으로는 "그 업종 토픽이 있는 국가 마커만 밝게"를 만들 수 없다.
+            assertThat(countries.size()).isGreaterThan(0);
+            countries.forEach(c -> assertThat(allCodes).contains(c.asText()));
+        });
+    }
+
+    @Test
+    @DisplayName("업종 건수 합이 국가 건수 합과 같다 — 같은 집계에서 나온다 (SC-007)")
+    void industryTotalMatchesCountryTotal() throws Exception {
+        JsonNode root = globe();
+
+        int byCountry = 0;
+        for (JsonNode c : root.get("countries")) byCountry += c.get("topicCount").asInt();
+        int byIndustry = 0;
+        for (JsonNode i : root.get("industries")) byIndustry += i.get("count").asInt();
+
+        // 국가 건수는 업종당 1건으로 접은 뒤의 수이고, 업종 건수는 업종이 그룹 키다.
+        // 둘 다 "그 날 · 라벨 있는 토픽"이라 합이 같아야 한다 — 다르면 요약 줄의 N과
+        // 툴팁 합계가 어긋난다.
+        assertThat(byIndustry).isEqualTo(byCountry);
+    }
+
+    @Test
     @DisplayName("비로그인도 200이다 — 계약이 security: []다 (FR-018)")
     void openToAnonymous() throws Exception {
         // MockMvc에 인증을 붙이지 않았다. 401이면 SecurityConfig가 이 경로를 막은 것이다.

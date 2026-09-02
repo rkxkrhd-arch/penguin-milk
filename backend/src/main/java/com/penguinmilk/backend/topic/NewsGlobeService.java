@@ -20,6 +20,12 @@ import com.penguinmilk.backend.company.Countries.Country;
 @Service
 public class NewsGlobeService {
 
+    /** {@code string_agg} 결과를 코드 목록으로. 빈 문자열이면 빈 목록이다. */
+    private static List<String> splitCodes(String joined) {
+        if (joined == null || joined.isBlank()) return List.of();
+        return List.of(joined.split(","));
+    }
+
     /**
      * 지구본이 그리는 국가 5개. {@code plan.md §14}의 열람 국가이고
      * {@code schema.sql}의 {@code country_code} CHECK와 같은 집합이다.
@@ -49,8 +55,15 @@ public class NewsGlobeService {
         }
     }
 
+    /**
+     * 계약 {@code /api/news/globe}의 {@code industries[]} (FR-022·023).
+     * {@code countries}는 <b>이 업종 토픽이 있는 국가</b>다 — 호버 강조 대상.
+     */
+    public record IndustryCount(String industry, int count, List<String> countries) {
+    }
+
     /** 계약 {@code /api/news/globe} 200 응답. */
-    public record GlobeView(LocalDate date, List<CountryCount> countries) {
+    public record GlobeView(LocalDate date, List<CountryCount> countries, List<IndustryCount> industries) {
     }
 
     /**
@@ -75,6 +88,20 @@ public class NewsGlobeService {
                 .map(code -> CountryCount.of(Countries.of(code), counts.getOrDefault(code, 0)))
                 .toList();
 
-        return new GlobeView(date, countries);
+        /*
+         * 업종 통계는 지구본 응답에 함께 실린다(계약 추가 ②). 따로 조회하면
+         * 같은 날 카드의 건수와 툴팁의 건수가 어긋날 수 있다 — SC-007과 같은 이유다.
+         * 0건 업종은 행이 없으므로 목록에 담기지 않는다(FR-026).
+         */
+        List<IndustryCount> industries = resolved.isEmpty()
+                ? List.of()
+                : topics.countByIndustry(date).stream()
+                        .map(row -> new IndustryCount(
+                                row.getIndustry(),
+                                row.getTopicCount(),
+                                splitCodes(row.getCountryCodes())))
+                        .toList();
+
+        return new GlobeView(date, countries, industries);
     }
 }

@@ -1033,7 +1033,106 @@ export interface paths {
                             /** Format: date */
                             date: string;
                             countries: components["schemas"]["CountryCount"][];
+                            /** @description 건수 내림차순(005 FR-023). 0건 업종은 담지 않는다 — 화면이 그리지 않으므로 */
+                            industries?: {
+                                industry: components["schemas"]["Industry"];
+                                count: number;
+                                /** @description 이 업종 토픽이 있는 국가 — FR-023 호버 강조 대상 */
+                                countries: components["schemas"]["CountryCode"][];
+                            }[];
                         };
+                    };
+                };
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/news/overlaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 오늘의 겹침 — 뉴스와 거래량이 같이 튄 종목
+         * @description 002 겹침 캡션과 **같은 판정**이다(005 SC-010). 없으면 빈 배열 → 화면이 카드를 숨긴다.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 성공 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: date */
+                            date: string;
+                            items: {
+                                company: components["schemas"]["CompanyRef"];
+                                changePct: number;
+                                /** @description 거래량 배수 — 002와 같은 계산 */
+                                volumeRatio: number;
+                                topicCount: number;
+                            }[];
+                        };
+                    };
+                };
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/keywords/trending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 최근 7일 급증 키워드
+         * @description 90일 평균 대비 증가율 상위. 006 `/api/search`의 `suggestions`와 **같은 산출**이다(005 SC-010).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 성공. 급증 키워드가 없으면 빈 배열 → 화면이 카드를 숨긴다 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KeywordChip"][];
                     };
                 };
                 503: components["responses"]["Unavailable"];

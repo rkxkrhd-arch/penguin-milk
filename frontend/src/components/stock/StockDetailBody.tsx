@@ -6,8 +6,8 @@ import { useCompanyTopics } from "@/lib/stocks";
 import { ChartSection } from "./ChartSection";
 import { OverlapCaption } from "./OverlapCaption";
 import { PriceHeader } from "./PriceHeader";
+import { MetricStrip } from "./MetricStrip";
 import { RelatedNewsList } from "./RelatedNewsList";
-import { Skeleton } from "./Skeleton";
 
 /**
  * S5 본문 열 — **기간 상태의 소유자** (T037 · 002 FR-015 · `screens.md S5`).
@@ -62,22 +62,8 @@ export function StockDetailBody({ companyId }: { companyId: number }) {
           <RelatedNewsList companyId={companyId} range={range} />
         </section>
 
-        {/* 3급 — 단일 컨테이너다. 지표 사이에 테두리·개별 배경을 두지 않는다(헌법 II) */}
-        <section
-          aria-label="참고 지표"
-          className="rounded-xl bg-void-2 px-4 py-3 xl:w-[380px] xl:shrink-0"
-        >
-          {/* T054 `MetricStrip`이 채운다 — US4 */}
-          <Skeleton className="h-3 w-16" />
-          <div className="mt-3 grid grid-cols-3 gap-3">
-            {Array.from({ length: 7 }, (_, i) => (
-              <div key={i}>
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="mt-1.5 h-3 w-3/4" />
-              </div>
-            ))}
-          </div>
-        </section>
+        {/* ── 3급 · 참고 지표 (T054·T055) — 단일 컨테이너, 카드형 금지(헌법 II) ── */}
+        <MetricStrip companyId={companyId} />
       </div>
     </>
   );

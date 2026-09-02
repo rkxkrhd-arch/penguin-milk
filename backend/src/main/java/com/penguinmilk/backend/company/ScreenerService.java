@@ -3,6 +3,7 @@ package com.penguinmilk.backend.company;
 import com.penguinmilk.backend.common.error.CustomError;
 import com.penguinmilk.backend.common.error.ErrorCode;
 import com.penguinmilk.backend.company.calc.IndustryChangeAverage;
+import com.penguinmilk.backend.company.calc.IndustryMetricAverage;
 import com.penguinmilk.backend.company.calc.VolumeRatio;
 import com.penguinmilk.backend.fx.FxGate;
 import com.penguinmilk.backend.fx.FxStaleRule;
@@ -131,8 +132,8 @@ public class ScreenerService {
         // 기본 화면(sort=change)이 가장 많이 열린다(코드리뷰 2026-09-02).
         Map<Long, ScreenerStatsRepository.SnapshotRow> snapshots =
                 sortKey.hasBadge() ? snapshots(ids) : Map.of();
-        Map<String, ScreenerStatsRepository.IndustryAvgRow> industryAvgs =
-                sortKey.hasBadge() ? industryAverages() : Map.of();
+        Map<String, IndustryMetricAverage.Stat> industryAvgs =
+                sortKey.hasBadge() ? industryAverages(sortKey) : Map.of();
 
         List<CompanyCard> items = companies.stream()
                 .map(company -> toCard(company, usdKrw, sortKey, volumeRatios, newsCounts, snapshots, industryAvgs))
@@ -195,7 +196,7 @@ public class ScreenerService {
     private CompanyCard toCard(Company company, BigDecimal usdKrw, ScreenerSort sortKey,
             Map<Long, BigDecimal> volumeRatios, Map<Long, Integer> newsCounts,
             Map<Long, ScreenerStatsRepository.SnapshotRow> snapshots,
-            Map<String, ScreenerStatsRepository.IndustryAvgRow> industryAvgs) {
+            Map<String, IndustryMetricAverage.Stat> industryAvgs) {
 
         QuoteService.Quote quote;
         try {
@@ -238,21 +239,22 @@ public class ScreenerService {
      */
     private Badge badge(Company company, ScreenerSort sortKey,
             Map<Long, ScreenerStatsRepository.SnapshotRow> snapshots,
-            Map<String, ScreenerStatsRepository.IndustryAvgRow> industryAvgs) {
+            Map<String, IndustryMetricAverage.Stat> industryAvgs) {
 
         if (!sortKey.hasBadge()) {
             return null;
         }
 
         ScreenerStatsRepository.SnapshotRow snapshot = snapshots.get(company.getId());
-        ScreenerStatsRepository.IndustryAvgRow avg = industryAvgs.get(company.getIndustry());
         boolean isPer = sortKey == ScreenerSort.PER;
+        IndustryMetricAverage.Stat avg =
+                industryAvgs.get(groupKey(company.getIndustry(), company.getMarket()));
 
         return new Badge(
                 // 계약 enum은 `per` · `revenue_yoy`다 — 정렬 파라미터(`revenueYoy`)와 표기가 다르다
                 isPer ? "per" : "revenue_yoy",
                 snapshot == null ? null : (isPer ? snapshot.getPer() : snapshot.getRevenueYoy()),
-                avg == null ? null : (isPer ? avg.getPer() : avg.getRevenueYoy()));
+                avg == null ? null : avg.average());
     }
 
     /**
@@ -305,12 +307,35 @@ public class ScreenerService {
         return out;
     }
 
-    private Map<String, ScreenerStatsRepository.IndustryAvgRow> industryAverages() {
-        Map<String, ScreenerStatsRepository.IndustryAvgRow> out = new HashMap<>();
-        for (ScreenerStatsRepository.IndustryAvgRow row : statsRepository.findIndustryMetricAverages()) {
-            out.put(row.getIndustry(), row);
+    /**
+     * (업종, 시장)별 뱃지 지표 평균 — <b>{@code IndustryMetricAverage}로 계산한다.</b>
+     *
+     * <p>예전에는 {@code industry_metric_avg} 뷰를 그대로 읽었다. 뷰는 업종만으로 묶어
+     * §2-5(<b>(industry, market)</b>)를 어겼고, 그래서 <b>같은 종목의 `업종 평균`이 카드와
+     * 상세에서 달랐다</b>(코드리뷰 2026-09-02).
+     *
+     * <p>PER은 {@code ofPositiveOnly}다 — 적자를 평균에 넣으면 업종이 실제보다 싸 보인다.
+     * 참고 지표 스트립({@code MetricService})이 쓰는 것과 <b>같은 함수</b>여야 두 화면의
+     * 평균이 같다.
+     */
+    private Map<String, IndustryMetricAverage.Stat> industryAverages(ScreenerSort sortKey) {
+        boolean isPer = sortKey == ScreenerSort.PER;
+
+        Map<String, List<BigDecimal>> byGroup = new HashMap<>();
+        for (ScreenerStatsRepository.PeerRow row : statsRepository.findAllPeerSnapshots()) {
+            byGroup.computeIfAbsent(groupKey(row.getIndustry(), row.getMarket()), k -> new ArrayList<>())
+                    .add(isPer ? row.getPer() : row.getRevenueYoy());
         }
+
+        Map<String, IndustryMetricAverage.Stat> out = new HashMap<>();
+        byGroup.forEach((key, values) -> out.put(key,
+                isPer ? IndustryMetricAverage.ofPositiveOnly(values) : IndustryMetricAverage.of(values)));
         return out;
+    }
+
+    /** (업종, 시장) 묶음 키. 둘을 합친 문자열이라 업종 이름에 구분자가 없어야 한다(enum이라 안전). */
+    private static String groupKey(String industry, String market) {
+        return industry + "|" + market;
     }
 
     private BigDecimal usdKrwOrNull(List<Company> companies) {

@@ -93,6 +93,23 @@ const TOPICS_1Y = {
   caption: { topicId: 7, date: "2026-08-15", title: "AI 칩 수요 급증", volumeRatio: 4.527836, changePct: 1.4602 },
 };
 
+/**
+ * 참고 지표 7종 — US4(T054)가 이 영역을 채운다. 여기서는 <b>이 영역이 따로 조회한다</b>는
+ * 사실만 중요하다: 등록하지 않으면 오류 카드가 하나 더 뜬다(FR-028대로).
+ */
+const METRICS = {
+  items: [
+    {
+      metric: "per",
+      value: 18.4,
+      industryAvg: 22.1,
+      industryCount: 4,
+      verdict: "good",
+      help: { whatIs: "가", whatToLook: "나", caveat: "다" },
+    },
+  ],
+};
+
 function renderBody() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
@@ -111,6 +128,8 @@ beforeEach(() => {
   routes.map.set("/api/companies/5/chart?range=1Y", CHART_1Y);
   routes.map.set("/api/companies/5/topics?range=3M", TOPICS_3M);
   routes.map.set("/api/companies/5/topics?range=1Y", TOPICS_1Y);
+  // US4가 붙으면서 참고 지표도 조회한다 — 등록하지 않으면 그 영역도 오류 카드를 띄운다
+  routes.map.set("/api/companies/5/metrics", METRICS);
 });
 
 describe("StockDetailBody — T037 기간 연동", () => {
@@ -184,7 +203,13 @@ describe("StockDetailBody — T037 기간 연동", () => {
     const news = screen.getByLabelText("이 종목 관련 뉴스");
     expect(within(news).getByRole("status")).toBeInTheDocument(); // RetryCard
     expect(within(screen.getByLabelText("차트")).queryByRole("status")).toBeNull();
-    // 오류 카드는 하나뿐이다 — 캡션 자리에까지 띄우면 한 번 실패에 카드가 둘 뜬다
+    /*
+     * 오류 카드는 **하나뿐이다.** `/topics`만 죽였으므로 관련 뉴스 영역 하나가 떠야 한다 —
+     * 캡션 자리에까지 띄우면 한 번 실패에 카드가 둘 뜬다.
+     *
+     * 차트(`/chart`)와 참고 지표(`/metrics`)는 각자 살아 있다. 셋이 따로 조회하고 따로
+     * 실패하는 것이 FR-028이고, 그래서 이 숫자가 1이다.
+     */
     expect(screen.getAllByRole("status")).toHaveLength(1);
   });
 

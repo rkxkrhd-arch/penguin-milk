@@ -51,8 +51,15 @@ export function renderGlobe(
   if (!ctx) return;
 
   const colors = readPalette();
-  const { width, height } = canvas;
-  ctx.clearRect(0, 0, width, height);
+
+  /*
+   * **투영은 CSS 픽셀 좌표계다**(engine.resizeToHost). 백킹 스토어는 DPR배 크므로
+   * 컨텍스트를 그만큼 확대해서 그린다 — 그리는 좌표와 히트 테스트 좌표가 같아진다.
+   * 투영에 DPR을 곱하면 눈에 보이는 나라와 눌리는 나라가 달라진다.
+   */
+  const dpr = window.devicePixelRatio || 1;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
 
   const path = geoPath(projection, ctx);
   const [cx, cy] = projection.translate();

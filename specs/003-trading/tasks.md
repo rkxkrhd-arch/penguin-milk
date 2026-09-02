@@ -45,7 +45,8 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 
 **백엔드 US1~US6 · 프론트 거래 플로우 · Polish 1·2차 — 완료. ★ A1 해제됨(아래).
 주문 패널도 종목 상세에 붙었다(T079).
-남은 것: T056(성적표, T074 대기) · T071 · T072(사실상 충족, 형식 확인) · T073(런타임 — 이제 가능) · T074(계약) · T075(docs) · T081(모바일 CTA 바).**
+데스크톱·모바일 모두 주문 진입점이 섰다(T079·T081).
+남은 것: T056(성적표, T074 대기) · T071 · T072(사실상 충족, 형식 확인) · T073(로그인 이후 런타임) · T074(계약) · T075(docs).**
 
 ### ★ A1 종료 (2026-09-01 `dev`, 001 global-shell 머지)
 
@@ -57,6 +58,15 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 | `WalletController GET /api/wallet` (T055) | **001 완료** — `WalletService`가 live 지갑을 찾아 `valuate()`에 넘긴다 |
 | `AssetValuationTest` (T050) | **001이 대부분 작성** — 국내 환율 1·분해 항등식·잔차 반례·`cashRatioPct`. 003이 `weightPct`와 국내 `fxEffectKrw = 0`을 더했다 |
 | 프론트 셸 | `Header`·`useAuth`·`useWallet`·`invalidateAfterTrade`·`lib/format`·`StaleFxBadge` 도착. `useRequireLogin`·`LoginDialog`는 여전히 없음(`AUTH_REQUIRED_EVENT` 우회 유지) |
+
+### 2026-09-02 12회차 — 모바일 주문 진입 (T081·T082)
+
+- **T081** — `MobileOrderBar` 신규. `lg:` 미만에서 하단 72px 고정 바(현재가 + 매도/매수) → 탭하면 `OrderPanel`이 바텀시트로 올라온다. 스펙이 세로 스택 맨 아래 배치를 기각한 이유가 그대로다(모바일에서 주문이 첫 화면 두 화면 아래 y≈1700에 놓인다).
+  - `DialogShell`이 모바일에서 **풀 바텀시트**가 된다(`items-end`·`rounded-t-3xl`·핸들·`max-h-[90dvh]`, §8 S7). `sm:` 이상은 기존 가운데 카드 그대로. 확인·결과 다이얼로그가 자동으로 같이 바뀐다 — 비용 9줄 + 양도소득세 3줄이 390px 축소 카드에 안 들어간다는 게 스펙의 근거다.
+  - `OrderPanel`에 `initialSide` — 바의 `매도`가 매수 상태로 열리면 **돈이 반대로 움직이는 자리**라 그냥 불편한 정도가 아니다. 토글에 `aria-pressed`도 붙였다(§6 — 배경색만으로 선택을 알리지 않는다).
+  - 테스트 5건(`MobileOrderBar.test.tsx`) — 현재가 원화 주/달러 보조, 탭 전 시트 없음, 매도/매수가 각각 그 상태로 열림, ESC로 닫히고 그동안 주문 요청 0건. 목의 `api.post`는 **일부러 던지게** 뒀다(실수로 나가면 조용히 통과하지 않게).
+- **T082 — §4 위반 정리.** `OrderPanel`이 `api.get`을 직접 부르고 있었다(dev의 병렬 작업도 같은 형태였다). T081로 소비자가 둘이 되면서 `useOrderPanel`(`lib/trade.ts`)로 모았다. 002의 `lib/stocks.ts`·001의 `lib/fx.ts`와 같은 자리다.
+- ✅ **프론트 3종 통과** (2026-09-02, 사용자 실행) — `next build`·`eslint` 통과, **vitest 73건(10파일)**. `/stocks/[companyId]` 7.74 → 8.19 kB(모바일 바 몫). 백엔드 변경 없음.
 
 ### 2026-09-02 11회차 — 주문 패널 마운트 + 달러 병기 (T079·T080)
 
@@ -494,7 +504,8 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 - [X] T078 [P] `WalletCard` 컴포넌트 테스트 4건 — 총자산·손익·환율 효과 행, 비율 바(`cashRatioPct`에서 오고 프론트가 다시 계산하지 않는다), 미국만 달러 병기, 비로그인 안내 in `frontend/src/features/wallet/__tests__/WalletCard.test.tsx`. CI가 `pnpm test`/`pnpm lint`를 돈다(`Jenkinsfile` test 스테이지)
 - [X] T079 `OrderPanel` 마운트 — 002가 `StockDetailShell`에 비워 둔 `lg:` 우측 열(`aside`, 320px)에 `<OrderPanel companyId={companyId} />`. 패널이 자기 데이터를 직접 가져오므로 002가 넘길 props는 없다. `StockDetailShell.test.tsx` 2건이 **마운트를 고정한다** — 패널이 `/api/companies/42/order-panel`을 실제로 부르는지 + 002의 영역 배치(현재가·차트·뉴스·지표)가 그대로인지. 📌 `lg:` 미만(모바일)은 T081
 - [X] T080 [P] `DualCurrency` — 원화 크게 + 달러 작게 병기 (`frontend/AGENTS.md §5`가 003 몫으로 예고). `OrderPanel` 예상 금액이 이걸 쓴다 in `frontend/src/features/trade/DualCurrency.tsx` (FR-011). ⚠️ **`WalletCard` 보유 목록에는 쓰지 않았다** — 그 행의 `$412.30`은 평가액이 아니라 **현재가**라 "같은 금액의 두 표기"가 아니다. 붙여 두면 `₩1,608,588 = $412.30`으로 읽힌다. 대신 `현재가` 라벨을 붙였다
-- [ ] T081 모바일 주문 진입 — `lg:` 미만에서 하단 고정 CTA 바(72px) → 바텀시트(`screens.md S5·§8`, S5b). 002가 `StockDetailShell`에 `pb-[72px]`로 자리를 이미 비워 뒀고 "바 자체는 003이 붙인다"고 적어 뒀다. **지금 모바일에는 주문 진입점이 없다** — 데스크톱만 거래 가능
+- [X] T081 모바일 주문 진입 — `lg:` 미만 하단 고정 CTA 바(72px, 현재가 + 매도/매수) → 탭하면 `OrderPanel`이 바텀시트로 in `frontend/src/features/trade/MobileOrderBar.tsx` (`screens.md S5`·§8 S5b). 002가 `pb-[72px]`로 비워 둔 자리에 앉는다. 곁들여: `DialogShell`이 모바일에서 **풀 바텀시트**(상단 `rounded-3xl` + 핸들, §8 S7)로, `OrderPanel`에 `initialSide`(바의 `매도`가 매도 상태로 열려야 한다) + 토글 `aria-pressed`(§6). 테스트 5건
+- [X] T082 [P] 주문 패널 조회를 `lib` 훅으로 — `useOrderPanel(companyId)` in `frontend/src/lib/trade.ts`. **`OrderPanel`이 `api.get`을 직접 부르던 것은 AGENTS.md §4 위반**이었고, T081로 소비자가 둘(패널·CTA 바)이 되면서 키 중복까지 생길 참이었다. 훅 하나로 모아 같은 키를 공유한다 — 한 화면에서 현재가가 갈리지 않고 체결 후 무효화도 둘 다 듣는다
 
 ---
 

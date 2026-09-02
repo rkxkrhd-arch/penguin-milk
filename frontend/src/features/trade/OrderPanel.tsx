@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AUTH_REQUIRED_EVENT, api, ApiError } from "@/api/client";
-import { invalidateAfterTrade, qk } from "@/lib/queryKeys";
+import { useQueryClient } from "@tanstack/react-query";
+import { AUTH_REQUIRED_EVENT, ApiError } from "@/api/client";
+import { invalidateAfterTrade } from "@/lib/queryKeys";
+import { useOrderPanel } from "@/lib/trade";
 import type { components } from "@/api/schema";
 import { DualCurrency } from "./DualCurrency";
 import { TradeConfirmDialog } from "./TradeConfirmDialog";
@@ -11,12 +12,8 @@ import { TradeResultDialog } from "./TradeResultDialog";
 import { useOrderFlow } from "./useOrderFlow";
 import { hhmmKst, price, won } from "./format";
 
-type Panel = components["schemas"]["OrderPanel"];
 type Side = components["schemas"]["Side"];
 type Saw = components["schemas"]["Saw"];
-
-/** 개폐 전환을 1분 안에 반영한다(T048, FR-004 · SC-003). */
-const POLL_MS = 60_000;
 
 const NOTHING_SEEN: Saw = { news: false, chart: false, volume: false, fin: false };
 
@@ -33,19 +30,23 @@ const NOTHING_SEEN: Saw = { news: false, chart: false, volume: false, fin: false
  * @param saw 이번 방문에서 사용자가 실제로 본 정보 4항목(FR-007). 002가 상세 화면의 상호작용
  *            신호를 넘겨줄 때까지는 전부 {@code false}로 둔다(research.md R-12).
  */
-export function OrderPanel({ companyId, saw = NOTHING_SEEN }: { companyId: number; saw?: Saw }) {
-  const [side, setSide] = useState<Side>("buy");
+export function OrderPanel({
+  companyId,
+  saw = NOTHING_SEEN,
+  initialSide = "buy",
+}: {
+  companyId: number;
+  saw?: Saw;
+  initialSide?: Side;
+}) {
+  const [side, setSide] = useState<Side>(initialSide);
   const [qty, setQty] = useState(1);
   const queryClient = useQueryClient();
 
-  // 폴링·캐시·재시도는 쿼리가 맡는다. useEffect + useState로 직접 부르면 effect 안에서
-  // setState를 하게 되고(렌더가 한 번 더 돈다), 화면이 서버 상태를 따로 소유하게 된다
-  // — frontend/AGENTS.md §4. 키가 `qk.company(id)` 아래라 체결 직후 무효화에도 따라온다.
-  const { data: panel, error } = useQuery({
-    queryKey: qk.companyOrderPanel(companyId),
-    queryFn: () => api.get<Panel>(`/api/companies/${companyId}/order-panel`),
-    refetchInterval: POLL_MS,
-  });
+  // 조회는 `lib/trade`의 훅을 지난다 — 화면이 `api.get`을 직접 부르지 않는다(AGENTS.md §4).
+  // 모바일 CTA 바(T081)와 같은 키를 쓰므로 한 화면에서 현재가가 갈리지 않고,
+  // 키가 `qk.company(id)` 아래라 체결 직후 무효화에도 함께 따라온다.
+  const { data: panel, error } = useOrderPanel(companyId);
   const panelError = error instanceof ApiError ? error : null;
 
   // 체결 뒤에는 이 패널만이 아니라 헤더 총자산·주문내역·랭킹·포트폴리오가 함께 낡는다.
@@ -91,6 +92,8 @@ export function OrderPanel({ companyId, saw = NOTHING_SEEN }: { companyId: numbe
           <button
             key={s}
             type="button"
+            // 배경색만으로 선택을 알리지 않는다(AGENTS.md §6) — 스크린리더에는 이게 유일한 신호다
+            aria-pressed={side === s}
             onClick={() => {
               setSide(s);
               setQty(1);

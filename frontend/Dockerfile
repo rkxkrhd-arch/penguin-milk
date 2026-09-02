@@ -26,5 +26,9 @@ ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
+# ⚠️ standalone은 public/을 자동으로 넣어 주지 않는다 — 직접 복사해야 한다.
+# 빠지면 정적 자산이 404인데 **빌드도 헬스체크도 통과한다**. 지구본이 육지 없이
+# 파란 구로만 보이고 콘솔에만 404가 찍힌다(2026-09-02 실제로 걸림).
+COPY --from=build /app/public ./public
 EXPOSE 3000
 CMD ["node", "server.js"]

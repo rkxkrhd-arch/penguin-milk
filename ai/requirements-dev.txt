@@ -1,7 +1,12 @@
 # 로컬 개발·테스트용 (컨테이너 이미지에 넣지 않는다)
 pytest==9.1.1
 ruff==0.16.5
-# 관통 테스트(test_run_partition)가 batch.cluster를 실제로 돈다 —
-# 런타임 의존성 중 numpy·scikit-learn만 개발 환경에도 필요(임베딩 모델은 가짜 인코더로 대체)
+# 관통 테스트(test_run_partition·test_backfill)가 실제 파이프라인을 돈다 —
+# 런타임 의존성 중 아래 셋이 개발 환경에도 필요하다.
+# 임베딩 모델(sentence-transformers·torch, 약 2GB)은 **필요 없다** —
+# 가짜 인코더를 주입해 검증하고, 실모델 관통은 data 프로파일 숙제다.
 numpy==2.3.4
 scikit-learn==1.9.0
+kiwipiepy==0.23.2
+pyarrow==25.0.1
+prometheus-client==0.26.0

@@ -25,8 +25,20 @@ import type { CountryCode } from "@/api/news";
  */
 export type GlobePlacement = "backdrop" | "stage";
 
+/**
+ * 배경 지구본의 진하기 (FR-028 · `screens.md §3`).
+ *
+ * - `normal` — 16%. 대부분의 화면
+ * - `dense` — **10%**. 정보 밀도가 높은 화면(S5 차트·지표, S7 다이얼로그)
+ *
+ * 1급 숫자의 배경 대비를 해치면 안 된다(`screens.md §1 ⑥`) — 차트와 지표가 빽빽한 화면에서
+ * 16%는 읽기를 방해한다. 화면이 스스로 선언한다.
+ */
+export type GlobeDensity = "normal" | "dense";
+
 interface GlobeState {
   placement: GlobePlacement;
+  density: GlobeDensity;
   /** 캔버스를 옮겨 붙일 곳. `null`이면 배경 슬롯(`#globe-backdrop`)으로 돌아간다. */
   hostEl: HTMLElement | null;
   /** 클릭으로 고른 나라. 브리핑 패널(US2)이 이 값을 본다. */
@@ -40,6 +52,7 @@ interface GlobeState {
   highlightedCountries: readonly CountryCode[];
 
   mount(hostEl: HTMLElement): void;
+  setDensity(density: GlobeDensity): void;
   unmount(): void;
   /** 클릭한 국가의 위경도 — 엔진이 정면 회전에 쓴다. 패널을 닫으면 null. */
   focusLonLat: [number, number] | null;
@@ -51,6 +64,7 @@ interface GlobeState {
 
 export const useGlobeStore = create<GlobeState>((set) => ({
   placement: "backdrop",
+  density: "normal",
   hostEl: null,
   selectedCountry: null,
   hoveredCountry: null,
@@ -59,6 +73,9 @@ export const useGlobeStore = create<GlobeState>((set) => ({
 
   /** 뉴스 페이지가 마운트되며 지구본을 자기 무대로 데려온다. */
   mount: (hostEl) => set({ hostEl, placement: "stage" }),
+
+  /** 정보 밀도가 높은 화면이 마운트하며 부른다. 떠날 때 `normal`로 되돌린다. */
+  setDensity: (density) => set({ density }),
 
   /**
    * 무대를 떠난다. **선택·호버를 함께 비운다** — 다시 들어왔을 때 이전 나라가 골라진 채

@@ -4,7 +4,7 @@ import { geoOrthographic, type GeoProjection } from "d3-geo";
 import { loadGlobeGeo, type GlobeGeo } from "./geo";
 import { createFocus, type Focus } from "./focus";
 import { createInertia, type Inertia } from "./inertia";
-import { useGlobeStore, type GlobePlacement } from "./store";
+import { useGlobeStore, type GlobeDensity, type GlobePlacement } from "./store";
 import { renderGlobe } from "./render";
 
 /**
@@ -76,10 +76,11 @@ export function initGlobeEngine(): void {
       // 여기서 throw하면 rAF 루프가 죽어 배경이 통째로 멈춘다.
     });
 
-  attach(useGlobeStore.getState().hostEl, useGlobeStore.getState().placement);
+  const initial = useGlobeStore.getState();
+  attach(initial.hostEl, initial.placement, initial.density);
   let lastFocus: [number, number] | null = null;
   engine.unsubscribe = useGlobeStore.subscribe((s) => {
-    attach(s.hostEl, s.placement);
+    attach(s.hostEl, s.placement, s.density);
     if (!engine) return;
     // 목표가 바뀐 순간에만 회전을 건다 — 매 구독 호출마다 걸면 애니메이션이 다시 시작한다.
     if (s.focusLonLat !== lastFocus) {
@@ -95,8 +96,17 @@ export function initGlobeEngine(): void {
   start();
 }
 
+/**
+ * 배경 불투명도 (FR-028 · `screens.md §3`).
+ * 정보 밀도가 높은 화면은 10% — 1급 숫자의 배경 대비를 해치면 안 된다(§1 ⑥).
+ */
+const BACKDROP_OPACITY: Record<GlobeDensity, string> = {
+  normal: "0.16",
+  dense: "0.10",
+};
+
 /** 캔버스를 `hostEl`(뉴스 페이지 무대) 또는 배경 슬롯으로 **옮긴다**. */
-function attach(hostEl: HTMLElement | null, placement: GlobePlacement): void {
+function attach(hostEl: HTMLElement | null, placement: GlobePlacement, density: GlobeDensity): void {
   if (!engine) return;
   const target = hostEl ?? document.getElementById("globe-backdrop");
   if (!target) return;
@@ -106,7 +116,7 @@ function attach(hostEl: HTMLElement | null, placement: GlobePlacement): void {
   // 배경일 때는 클릭 대상이 아니다(screens.md §3). 무대일 때만 포인터를 받는다.
   engine.canvas.style.pointerEvents = backdrop ? "none" : "auto";
   engine.canvas.style.filter = backdrop ? "blur(5px)" : "none";
-  engine.canvas.style.opacity = backdrop ? "0.16" : "1";
+  engine.canvas.style.opacity = backdrop ? BACKDROP_OPACITY[density] : "1";
   engine.canvas.style.width = "100%";
   engine.canvas.style.height = "100%";
   engine.canvas.style.display = "block";

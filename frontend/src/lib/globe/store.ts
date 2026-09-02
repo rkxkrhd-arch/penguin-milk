@@ -1,0 +1,60 @@
+"use client";
+
+import { create } from "zustand";
+import type { CountryCode } from "@/api/news";
+
+/**
+ * 지구본의 UI 상태 (T019 · AGENTS.md §4).
+ *
+ * **UI 상태만 담는다.** 토픽 카드·건수 같은 서버 응답을 여기 복사하지 않는다 —
+ * 그건 `useNewsGlobe`·`useCountryTopics`가 소유한다. 사본을 두면 쿼리 캐시가 갱신돼도
+ * 스토어만 옛 값을 들고 있고, 지구본 툴팁과 패널이 다른 건수를 보인다.
+ *
+ * **국가 선택을 URL에 두지 않는다** — `useSearchParams`가 Suspense 경계를 요구해
+ * 뉴스 페이지가 통째로 CSR로 내려간다(AGENTS.md §8 · research.md R-08).
+ * 공유 가능한 링크가 필요해지면 그때 토픽 레포트 URL로 푼다.
+ */
+
+/**
+ * ⚠️ 필드 이름이 `mode`가 아니라 **`placement`**다.
+ * `glossary.md §8`이 "모드"를 금지어로 두었고 헌법 VIII은 코드에도 적용된다 —
+ * 화면에 모드 토글이 없다는 결정(`screens.md §3`)을 코드 이름이 배신하면 안 된다.
+ *
+ * - `backdrop` — 22개 화면 뒤에서 흐리게 자전하는 배경 (FR-028)
+ * - `stage` — 뉴스 페이지의 주인공. 드래그·클릭이 되는 유일한 상태
+ */
+export type GlobePlacement = "backdrop" | "stage";
+
+interface GlobeState {
+  placement: GlobePlacement;
+  /** 캔버스를 옮겨 붙일 곳. `null`이면 배경 슬롯(`#globe-backdrop`)으로 돌아간다. */
+  hostEl: HTMLElement | null;
+  /** 클릭으로 고른 나라. 브리핑 패널(US2)이 이 값을 본다. */
+  selectedCountry: CountryCode | null;
+  /** 커서 아래의 나라. 렌더러가 밝기를, 툴팁이 내용을 결정한다. */
+  hoveredCountry: CountryCode | null;
+
+  mount(hostEl: HTMLElement): void;
+  unmount(): void;
+  select(country: CountryCode | null): void;
+  hover(country: CountryCode | null): void;
+}
+
+export const useGlobeStore = create<GlobeState>((set) => ({
+  placement: "backdrop",
+  hostEl: null,
+  selectedCountry: null,
+  hoveredCountry: null,
+
+  /** 뉴스 페이지가 마운트되며 지구본을 자기 무대로 데려온다. */
+  mount: (hostEl) => set({ hostEl, placement: "stage" }),
+
+  /**
+   * 무대를 떠난다. **선택·호버를 함께 비운다** — 다시 들어왔을 때 이전 나라가 골라진 채
+   * 패널만 없는 상태로 남으면, 클릭해도 같은 나라라 아무 일도 안 일어난 것처럼 보인다.
+   */
+  unmount: () => set({ hostEl: null, placement: "backdrop", selectedCountry: null, hoveredCountry: null }),
+
+  select: (selectedCountry) => set({ selectedCountry }),
+  hover: (hoveredCountry) => set({ hoveredCountry }),
+}));

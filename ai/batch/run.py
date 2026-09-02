@@ -27,6 +27,8 @@ from batch.rep_keywords import top_keywords
 from common import config, metrics, pg
 from common.dictionaries import load_dictionaries
 from common.partition_io import is_complete, partition_path
+from quality import metrics as quality_metrics
+from quality import qa
 
 LOG = metrics.setup_logging("ai-batch")
 
@@ -253,6 +255,19 @@ def process_partition(
     noise_total = sum(t["noise_count"] for t in topics)
     labeled = sum(1 for t in topics if t["industry_labels"])
     elapsed = time.time() - started
+
+    # T051 — 배치 후 QA·품질 지표(FR-029·030). 위반은 배치를 세우지 않고 지표로 남긴다:
+    # 세우면 그날 화면이 통째로 비고, 위반 대부분은 일부 토픽의 문제라 나머지는 살릴 수 있다.
+    for topic in topics:
+        topic.setdefault("country", country)
+    # 오염 제외는 기사만의 순수 함수라 여기서 다시 계산해도 같은 값이다(지표용).
+    excluded = kw.media_excluded_entities(articles)
+    violations = qa.check_partition(topics, len(articles))
+    coverage = quality_metrics.industry_coverage(topics)
+    buckets = quality_metrics.mapping_confidence_buckets(topics)
+    for violation in violations:
+        LOG.info(f"QA 위반 [{violation.check}] {violation.cluster_id}: {violation.detail}")
+
     metrics.emit(
         "ai-batch",
         {
@@ -260,9 +275,23 @@ def process_partition(
             metrics.CLUSTER_NOISE_RATIO: (
                 noise_total / len(articles) if articles else 0.0
             ),
-            metrics.INDUSTRY_COVERAGE_RATIO: labeled / len(topics) if topics else 0.0,
+            metrics.INDUSTRY_COVERAGE_RATIO: 1.0 - coverage["none"],
+            metrics.COUNTRY_INDUSTRY_CELL_RATIO: (
+                quality_metrics.country_industry_cell_ratio(topics)
+            ),
+            metrics.INDUSTRY_TERM_RETENTION_RATIO: (
+                quality_metrics.industry_term_retention(topics)
+            ),
+            metrics.MEDIA_EXCLUDED_ENTITIES: sum(
+                quality_metrics.media_excluded_counts(excluded).values()
+            ),
+            metrics.QA_VIOLATIONS: len(violations),
         },
         {"country": country, "date": date_str},
+    )
+    LOG.info(
+        f"품질 — 커버리지 직접 {coverage['direct']:.0%}·간접 {coverage['indirect']:.0%}·"
+        f"없음 {coverage['none']:.0%} · 확신분포 {buckets} · QA 위반 {len(violations)}건"
     )
     LOG.info(f"토픽 {len(topics)}건 (라벨 {labeled}건) → topics/{country}/{date_str}")
     return {

@@ -136,9 +136,11 @@ public interface ScreenerStatsRepository extends Repository<DailyPrice, DailyPri
             """, nativeQuery = true)
     List<SnapshotRow> findSnapshots(@Param("companyIds") Collection<Long> companyIds);
 
-    /** 업종별 지표 평균 — 뱃지 병기용. */
-    interface IndustryAvgRow {
+    /** (업종, 시장)별 평균의 모집단 한 줄. */
+    interface PeerRow {
         String getIndustry();
+
+        String getMarket();
 
         BigDecimal getPer();
 
@@ -146,19 +148,34 @@ public interface ScreenerStatsRepository extends Repository<DailyPrice, DailyPri
     }
 
     /**
-     * {@code industry_metric_avg} 뷰에서 두 지표만.
+     * 뱃지 업종 평균의 <b>모집단</b> — 스냅샷을 (업종, 시장)과 함께 그대로 가져온다.
+     * 평균 계산은 {@code IndustryMetricAverage}가 한다.
      *
-     * <p><b>뷰가 이미 결손을 분모에서 뺀다</b> — {@code AVG}는 NULL을 세지 않고, PER은
-     * {@code FILTER (WHERE per > 0)}로 흑자만 센다(적자를 넣으면 평균이 음수로 끌려간다).
-     * 그 규칙을 Java로 다시 쓰지 않는다.
+     * <h2>왜 {@code industry_metric_avg} 뷰를 쓰지 않는가 (코드리뷰 2026-09-02)</h2>
      *
-     * <p>뷰는 <b>업종만</b> 기준이다 — 시장별로 나누지 않는다. 요약 줄의 등락률 평균
-     * ({@code IndustryChangeAverage}, §2-4)이 (업종, 시장)인 것과 다르다.
-     * 지표는 회사 펀더멘털이라 상장 시장으로 갈라도 의미가 없다.
+     * 처음에는 그 뷰를 읽고 <i>"지표는 회사 펀더멘털이라 상장 시장으로 갈라도 의미가 없다"</i>는
+     * 주석을 달았다. <b>그건 §2-5를 조용히 어긴 것이었다</b> — §2-5는 대상을
+     * <b>같은 (industry, market)</b>으로 못박았고, 뷰는 {@code GROUP BY c.industry}만 한다.
+     *
+     * 결과가 눈에 보이는 어긋남이었다: 반도체 미국 종목을 열면 <b>카드 뱃지는 5개국 전체 평균,
+     * 상세 스트립은 (반도체, US) 평균</b>이 떠서 같은 종목의 `업종 평균`이 두 값이 됐다.
+     * US4가 {@code IndustryMetricAverage}를 만들면서 뱃지도 그쪽으로 옮겼다.
+     *
+     * <p>뷰는 지우지 않았다 — 007이 쓸 수 있고 002가 지울 파일이 아니다. 정정 요청은
+     * {@code contracts/README.md §2-7} 요청 ⑲.
+     *
+     * <h2>왜 전체를 읽는가</h2>
+     *
+     * 스크리너 결과가 <b>여러 (업종, 시장) 조합에 걸칠 수 있다</b> — 계약이 필터 생략을
+     * 허용하기 때문이다(골격 목 목록 경로). 조합마다 쿼리를 돌리면 최대 12번이 된다.
+     * {@code financial_snapshot}은 종목당 한 줄이라 전체가 48행이고, 한 번에 읽어 Java에서
+     * 묶는 것이 싸다.
      */
     @Query(value = """
-            select industry as industry, per as per, revenue_yoy as revenueYoy
-            from industry_metric_avg
+            select c.industry as industry, c.market as market,
+                   s.per as per, s.revenue_yoy as revenueYoy
+            from financial_snapshot s
+            join company c on c.id = s.company_id
             """, nativeQuery = true)
-    List<IndustryAvgRow> findIndustryMetricAverages();
+    List<PeerRow> findAllPeerSnapshots();
 }

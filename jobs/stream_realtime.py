@@ -10,7 +10,10 @@ spark-client에서 제출: spark-submit --master yarn /jobs/stream_realtime.py \
   캐시 갱신은 001 FxGate/FxCacheWarmer 소관(헌법 III).
 - 총 평가자산 재계산(008 FR-008 합의): 현재가 갱신 → 그 종목 보유 지갑만,
   환율 갱신 → 전체. 산식 001 FR-026, 환율은 `fx:usdkrw:last` **읽기 전용**.
-  결과 → `ranking:live` ZSET (member = user_id, score = totalAssetKrw — 004 소비).
+  결과 → `ranking:live` ZSET (member = user_id, score = totalAssetKrw — 004 소비)
+  + `ranking:updated_at` = epochSeconds. 004 랭킹 헤더의 `갱신 HH:MM`이 이 값을 읽는다 —
+  응답 시각을 쓰면 아무 일도 없었는데 매번 새로 계산된 것처럼 보인다
+  (요청: specs/004-ranking/contracts/internal.md §1).
 - 5초 마이크로배치, 체크포인트 HDFS 경로 인자(FR-027 — 재시작 시 유실·중복 없음).
 
 산식·선별은 아래 순수 함수 — Spark 없이 단위 테스트(ai/tests/test_valuation.py, T061 선행).
@@ -21,6 +24,7 @@ import argparse
 import json
 import logging
 import os
+import time
 from decimal import ROUND_HALF_UP, Decimal
 from typing import NamedTuple
 
@@ -30,6 +34,9 @@ log = logging.getLogger("stream_realtime")
 
 PRICE_TTL_SECONDS = 60
 RANKING_KEY = "ranking:live"
+# ZSET을 쓴 주체가 함께 SET 한다 — 004 RankingBoard도 같은 키를 쓴다(arch/infra.md §5).
+# TTL 없음: 마지막 갱신 시각은 만료되면 안 된다(사라지면 004가 스냅샷 시각으로 폴백한다).
+RANKING_UPDATED_AT_KEY = "ranking:updated_at"
 FX_LAST_KEY = "fx:usdkrw:last"  # 읽기 전용 — 쓰기는 001 FxGate/FxCacheWarmer만 (헌법 III)
 
 CHANNEL_PRICE_US = "ingest.price.us"
@@ -216,6 +223,7 @@ def process_batch(rows, pg_dsn: str, redis_url: str) -> None:
     )
     if scores:
         r.zadd(RANKING_KEY, {str(user_id): score for user_id, score in scores.items()})
+        r.set(RANKING_UPDATED_AT_KEY, int(time.time()))
     log.info(
         "batch done: price=%d fx=%d targets=%d scored=%d",
         len(price_updates), len(fx_updates), len(targets), len(scores),

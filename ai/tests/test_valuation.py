@@ -163,4 +163,6 @@ def test_price_key_and_ttl():
     assert sr.price_key("US", "NVDA") == "price:US:NVDA"
     assert sr.PRICE_TTL_SECONDS == 60
     assert sr.RANKING_KEY == "ranking:live"
+    # 004가 이 키 이름으로 읽는다 — 바뀌면 랭킹 헤더의 갱신 시각이 조용히 사라진다.
+    assert sr.RANKING_UPDATED_AT_KEY == "ranking:updated_at"
     assert sr.FX_LAST_KEY == "fx:usdkrw:last"

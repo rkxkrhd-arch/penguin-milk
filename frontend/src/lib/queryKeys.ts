@@ -37,7 +37,12 @@ export const qk = {
   portfolio: (userId: number) => ["portfolio", userId] as const,
 
   newsGlobe: ["news", "globe"] as const,
-  newsTopics: ["news", "topics"] as const,
+  /**
+   * 국가별 오늘의 토픽. **국가가 키에 들어가야 한다** — 상수로 두면 5개국이 캐시 한 칸을
+   * 공유해서, 독일을 열어 둔 채 미국을 누르면 미국 응답이 오기 전까지 독일 카드가 그대로 보인다.
+   * `["news"]`를 무효화하면 지구본 건수와 5개국 패널이 함께 갱신된다.
+   */
+  newsTopics: (country: string) => ["news", "topics", country] as const,
   topic: (id: number) => ["topic", id] as const,
   search: (q: string) => ["search", q] as const,
 } as const;

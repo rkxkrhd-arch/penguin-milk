@@ -1,0 +1,170 @@
+"use client";
+
+import { geoOrthographic, type GeoProjection } from "d3-geo";
+import { loadGlobeGeo, type GlobeGeo } from "./geo";
+import { createInertia, type Inertia } from "./inertia";
+import { useGlobeStore, type GlobePlacement } from "./store";
+import { renderGlobe } from "./render";
+
+/**
+ * 지구본 엔진 (T020 · FR-001·028 · research.md R-02).
+ *
+ * **캔버스는 문서 전체에 하나뿐이고, 화면을 옮겨 다닌다.** 화면 전환마다 새로 만들면
+ * WebGL/2D 컨텍스트와 105KB 지형이 매번 다시 준비되고, 배경 지구본이 깜빡인다.
+ * `appendChild`는 노드를 **옮기는** 연산이라 컨텍스트와 비트맵이 그대로 살아 있다.
+ *
+ * **React 상태를 쓰지 않는다.** rAF 루프가 60fps로 도는데 `setState`를 걸면
+ * 초당 60번 리렌더다. 스토어는 `subscribe`로 읽고, 그리는 것은 캔버스뿐이다.
+ */
+
+interface Engine {
+  canvas: HTMLCanvasElement;
+  projection: GeoProjection;
+  inertia: Inertia;
+  geo: GlobeGeo | null;
+  frame: number | null;
+  lastTs: number;
+  /** 자동 자전(배경). `prefers-reduced-motion`이면 0. */
+  autoSpinDegPerSec: number;
+  unsubscribe: (() => void) | null;
+}
+
+let engine: Engine | null = null;
+
+/** 배경 자전 — 1회전 약 90초(FR-028). 시선을 끌면 안 되므로 이보다 빠르게 하지 않는다. */
+const AUTO_SPIN_DEG_PER_SEC = 360 / 90;
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+}
+
+/**
+ * 엔진을 한 번만 만든다. `providers.tsx`가 부르므로 **22개 화면 전부에 배경 지구본이 깔린다**(FR-028).
+ * SSR에서는 아무것도 하지 않는다 — `document`가 없다.
+ */
+export function initGlobeEngine(): void {
+  if (typeof document === "undefined" || engine) return;
+
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("role", "img");
+  // 보이는 값을 덮지 않는 설명만 준다(AGENTS.md §6). 국가·건수는 툴팁과 폴백 목록이 읽어 준다.
+  canvas.setAttribute("aria-label", "회전하는 지구본. 나라별 오늘의 뉴스를 고를 수 있습니다.");
+
+  engine = {
+    canvas,
+    projection: geoOrthographic(),
+    inertia: createInertia(),
+    geo: null,
+    frame: null,
+    lastTs: 0,
+    // `prefers-reduced-motion: reduce`면 **자전만 멈춘다**. 배경을 없애지 않고 드래그도 계속 된다
+    // (screens.md §3) — 기능이 사라지지 않는다.
+    autoSpinDegPerSec: prefersReducedMotion() ? 0 : AUTO_SPIN_DEG_PER_SEC,
+    unsubscribe: null,
+  };
+
+  // 지형은 첫 페인트 이후 idle에 온다. 오기 전에는 구체만 그린다.
+  loadGlobeGeo()
+    .then((geo) => {
+      if (engine) engine.geo = geo;
+    })
+    .catch(() => {
+      // 지형을 못 받아도 구체는 돈다. 조회 실패 안내는 화면(AreaState)이 맡는다 —
+      // 여기서 throw하면 rAF 루프가 죽어 배경이 통째로 멈춘다.
+    });
+
+  attach(useGlobeStore.getState().hostEl, useGlobeStore.getState().placement);
+  engine.unsubscribe = useGlobeStore.subscribe((s) => attach(s.hostEl, s.placement));
+
+  start();
+}
+
+/** 캔버스를 `hostEl`(뉴스 페이지 무대) 또는 배경 슬롯으로 **옮긴다**. */
+function attach(hostEl: HTMLElement | null, placement: GlobePlacement): void {
+  if (!engine) return;
+  const target = hostEl ?? document.getElementById("globe-backdrop");
+  if (!target) return;
+  if (engine.canvas.parentElement !== target) target.appendChild(engine.canvas);
+
+  const backdrop = placement === "backdrop";
+  // 배경일 때는 클릭 대상이 아니다(screens.md §3). 무대일 때만 포인터를 받는다.
+  engine.canvas.style.pointerEvents = backdrop ? "none" : "auto";
+  engine.canvas.style.filter = backdrop ? "blur(5px)" : "none";
+  engine.canvas.style.opacity = backdrop ? "0.16" : "1";
+  engine.canvas.style.width = "100%";
+  engine.canvas.style.height = "100%";
+  engine.canvas.style.display = "block";
+}
+
+function start(): void {
+  if (!engine || engine.frame !== null) return;
+  const tick = (ts: number) => {
+    if (!engine) return;
+    const dt = engine.lastTs ? ts - engine.lastTs : 0;
+    engine.lastTs = ts;
+    step(dt);
+    engine.frame = requestAnimationFrame(tick);
+  };
+  engine.frame = requestAnimationFrame(tick);
+}
+
+function step(dtMs: number): void {
+  if (!engine || dtMs <= 0) return;
+  const { placement, hoveredCountry } = useGlobeStore.getState();
+
+  engine.inertia.advance(dtMs);
+  const dragDelta = engine.inertia.takeDelta();
+  // 배경은 자동으로, 무대는 사용자가 돌린다. 무대에서 자동 자전을 겹치면
+  // 손을 뗀 지구본이 제멋대로 계속 돌아 커서와 국가가 어긋난다.
+  const autoDelta = placement === "backdrop" ? (engine.autoSpinDegPerSec * dtMs) / 1000 : 0;
+
+  const [lambda, phi] = engine.projection.rotate();
+  engine.projection.rotate([lambda + dragDelta + autoDelta, phi]);
+
+  resizeToHost();
+  renderGlobe(engine.canvas, engine.projection, engine.geo, hoveredCountry);
+}
+
+/**
+ * 캔버스 백킹 스토어를 DPR 배율로 맞춘다.
+ * ⚠️ **히트 테스트에는 CSS 픽셀을 넘긴다** — 여기서 곱한 배율을 그대로 `hit.ts`에 주면
+ * 고DPI 화면에서 커서와 판정이 어긋난다.
+ */
+function resizeToHost(): void {
+  if (!engine) return;
+  const parent = engine.canvas.parentElement;
+  if (!parent) return;
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = parent.clientWidth;
+  const cssH = parent.clientHeight;
+  if (cssW === 0 || cssH === 0) return;
+
+  const w = Math.round(cssW * dpr);
+  const h = Math.round(cssH * dpr);
+  if (engine.canvas.width !== w || engine.canvas.height !== h) {
+    engine.canvas.width = w;
+    engine.canvas.height = h;
+  }
+  engine.projection
+    .scale((Math.min(cssW, cssH) / 2 - 2) * dpr)
+    .translate([w / 2, h / 2]);
+}
+
+/** 무대 컴포넌트가 포인터 이벤트를 넘길 때 쓴다. */
+export function getEngine(): {
+  canvas: HTMLCanvasElement;
+  projection: GeoProjection;
+  inertia: Inertia;
+  geo: GlobeGeo | null;
+} | null {
+  return engine;
+}
+
+/** 테스트·HMR 정리용. 프로덕션 경로에서는 부르지 않는다. */
+export function destroyGlobeEngine(): void {
+  if (!engine) return;
+  if (engine.frame !== null) cancelAnimationFrame(engine.frame);
+  engine.unsubscribe?.();
+  engine.canvas.remove();
+  engine = null;
+}

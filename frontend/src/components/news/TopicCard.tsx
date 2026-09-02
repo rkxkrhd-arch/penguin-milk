@@ -1,0 +1,71 @@
+import Link from "next/link";
+import type { CountryTopics } from "@/api/news";
+import { DirectionBadge, ImpactBadge, IndustryBadge } from "./badges";
+import { KeywordChip } from "./KeywordChip";
+import { Sparkline } from "./Sparkline";
+import { topicReport } from "./routes";
+
+type Card = CountryTopics["items"][number];
+
+/**
+ * 브리핑 패널의 토픽 카드 (T044 · FR-009).
+ *
+ * **제목이 카드에서 가장 크다**(`text-base`) — 카드의 1급 정보다. 배지·변동률·키워드는
+ * 그 아래 위계다. 폴백 제목(대표 키워드 나열)도 같은 크기로 둔다: 작게 만들면
+ * "덜 중요한 토픽"으로 읽히는데 사실은 배치가 제목을 못 만든 것뿐이다.
+ *
+ * ⚠️ **카드 전체를 `<Link>`로 감싸지 않는다.** 안에 키워드 칩이라는 또 다른 링크가 있고,
+ * 앵커 중첩은 HTML상 불법이라 하이드레이션이 깨지고 키워드를 눌러도 카드 이동이 같이 걸린다.
+ * 대신 제목 링크를 카드 전체로 늘린다(`after:absolute after:inset-0`) — 카드 아무 데나 눌러도
+ * 레포트로 가되, 키워드 칩만 `relative z-10`으로 그 위에 올려 자기 목적지를 지킨다.
+ */
+export function TopicCard({ card }: { card: Card }) {
+  const change = card.changePct;
+
+  return (
+    <article className="glass relative flex flex-col gap-2 rounded-2xl p-4 transition-colors hover:border-neon-blue">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <IndustryBadge industry={card.industry} />
+        <DirectionBadge direction={card.direction} />
+        <ImpactBadge impact={card.impact} />
+      </div>
+
+      <h3 className="font-display text-base leading-snug font-bold text-ink">
+        <Link href={topicReport(card.id)} className="after:absolute after:inset-0">
+          {card.title}
+        </Link>
+      </h3>
+
+      {/*
+        `changePct`가 null이면 **그 요소만 생략한다**(FR-010 · screens.md §7).
+        0이나 `-`로 채우지 않는다 — 표본이 없는 것과 안 움직인 것은 다르다.
+      */}
+      {change !== null && change !== undefined && (
+        <div className="flex items-center gap-2">
+          <span
+            className={
+              "num text-sm " + (change < 0 ? "text-neon-pink" : "text-neon-emerald")
+            }
+          >
+            업종 평균 {change >= 0 ? "+" : ""}
+            {change.toFixed(2)}%
+          </span>
+          <Sparkline values={card.sparkline} />
+        </div>
+      )}
+
+      {card.summaryFirstLine && (
+        <p className="line-clamp-2 text-sm leading-relaxed text-ink-dim">{card.summaryFirstLine}</p>
+      )}
+
+      {/* z-10으로 늘어난 제목 링크 위에 올린다 — 칩은 자기 목적지(006 검색)로 가야 한다. */}
+      {card.keywords.length > 0 && (
+        <div className="relative z-10 flex flex-wrap gap-1">
+          {card.keywords.slice(0, 5).map((k) => (
+            <KeywordChip key={k.id} term={k.term} />
+          ))}
+        </div>
+      )}
+    </article>
+  );
+}

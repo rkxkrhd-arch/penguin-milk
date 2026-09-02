@@ -171,6 +171,72 @@ public interface TopicQueryRepository extends Repository<Company, Long> {
             """, nativeQuery = true)
     List<TopicKeyword> findKeywords(@Param("topicIds") Collection<Long> topicIds);
 
+    /** 겹침 후보 종목의 하루치 가격·거래량 (US5 T069). */
+    interface OverlapBar {
+        Long getCompanyId();
+
+        String getMarket();
+
+        String getCode();
+
+        String getName();
+
+        String getIndustry();
+
+        String getCurrency();
+
+        java.time.LocalDate getTradeDate();
+
+        java.math.BigDecimal getCloseLocal();
+
+        long getVolume();
+    }
+
+    /**
+     * 그 날 토픽이 붙은 종목들의 최근 거래 이력 (US5 T069 · FR-024).
+     *
+     * <p><b>후보를 토픽 연결로 먼저 좁힌다.</b> 전 종목의 거래량 배수를 구한 뒤 토픽과
+     * 교집합을 내면 48종목 × 21일을 다 읽게 된다 — 겹침 카드는 최대 3장이다.
+     *
+     * <p>{@code VolumeRatio.WINDOW}(20)에 당일을 더해 21거래일이 필요하고, 휴장이 끼므로
+     * 달력일로 넉넉히 훑는다. 거래일 판정은 <b>행이 있는 날</b>이다.
+     */
+    @Query(value = """
+            select c.id        as companyId,
+                   c.market, c.code, c.name, c.industry, c.currency,
+                   p.trade_date  as tradeDate,
+                   p.close_local as closeLocal,
+                   p.volume      as volume
+              from topic_company tc
+              join topic t   on t.id = tc.topic_id
+              join company c on c.id = tc.company_id
+              join daily_price p on p.company_id = c.id
+             where t.occurred_on = :date
+               and t.industry is not null
+               and p.trade_date between :from and :date
+             group by c.id, c.market, c.code, c.name, c.industry, c.currency,
+                      p.trade_date, p.close_local, p.volume
+             order by c.id, p.trade_date
+            """, nativeQuery = true)
+    List<OverlapBar> findOverlapBars(@Param("date") LocalDate date, @Param("from") LocalDate from);
+
+    /** 그 날 종목별 토픽 건수 — 겹침 카드의 `뉴스 N건`. */
+    interface CompanyTopicCount {
+        Long getCompanyId();
+
+        int getTopicCount();
+    }
+
+    @Query(value = """
+            select tc.company_id as companyId, count(distinct t.id) as topicCount
+              from topic_company tc
+              join topic t on t.id = tc.topic_id
+             where t.occurred_on = :date
+               and t.industry is not null
+             group by tc.company_id
+            """, nativeQuery = true)
+    List<CompanyTopicCount> countTopicsByCompany(@Param("date") LocalDate date);
+
     /** {@link com.penguinmilk.backend.topic.calc.IndustryChange}에 넘길 종가 한 행. */
     interface IndustryClose {
         String getTicker();

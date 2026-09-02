@@ -32,7 +32,7 @@
 | 3 | **`qk`에 뉴스 키가 이미 있다** | ✅ `lib/queryKeys.ts`에 `newsGlobe`·`newsTopics`·`topic(id)`. ⚠️ **`newsTopics`가 국가 인자를 안 받는다** → `T006` |
 | 4 | **뉴스 라우트는 루트 `/`다** | ✅ `app/page.tsx`가 이미 `NewsPage`("005가 채운다. 지금은 라우트 자리만"). `Header` 탭이 `{ href: "/", label: "뉴스" }`. **`/news`를 새로 만들지 않는다** |
 | 5 | **계약 정정 ①** (`/api/topics/{topicId}`의 `503`) | ✅ **2026-09-02 반영**(005가 직접) — ~~미반영~~ — [contracts/README.md §2](contracts/README.md). **`T060`을 막는다.** 나머지는 진행 가능 |
-| 6 | **계약 추가 ②③④** (globe `industries[]` · `/api/news/overlaps` · `/api/keywords/trending`) | ❌ **미반영** — [contracts/README.md §3](contracts/README.md). **US5 전체(`T066`~`T078`)를 막는다.** US1~US4는 막지 않는다 |
+| 6 | **계약 추가 ②③④** (globe `industries[]` · `/api/news/overlaps` · `/api/keywords/trending`) | ✅ **2026-09-02 반영**(005가 직접) — ~~미반영~~ — [contracts/README.md §3](contracts/README.md). **US5 전체(`T066`~`T078`)를 막는다.** US1~US4는 막지 않는다 |
 | 7 | **시드에 `current_date` 토픽이 없다** | ⚠️ 최신이 `current_date - 2`짜리 미국 1건. **`T035`·`T048`·`T078` 수동 확인을 막는다** — [quickstart.md §0](quickstart.md)의 ⓐ 또는 ⓑ |
 | 8 | **드리프트 docs MR** | ✅ **2026-09-02 반영** — `spec.md`에 US5·FR-022~FR-028이 들어왔다. 남은 것은 Cushion 문서(D-7·D-8)·Jira(D-9)·오너 승인(D-11)이고 **코드를 막지 않는다** |
 
@@ -221,14 +221,17 @@
 
 ### Tests for User Story 5 ⚠️ 먼저 쓰고 실패시킨다
 
-- [ ] T066 [P] [US5] `backend/src/test/java/com/penguinmilk/backend/topic/NewsGlobeControllerTest.java`에 `industries[]` 검증 추가 — ① **건수 내림차순** ② **0건 업종은 담기지 않는다**(화면이 안 그리므로) ③ `countries[]`에 **그 업종 토픽이 실제로 있는 국가만** 들어간다(FR-023 호버 강조의 근거) ④ `industries.length`가 FR-022의 `K업종`과 같다
-- [ ] T067 [P] [US5] `backend/src/test/java/com/penguinmilk/backend/topic/NewsOverlapControllerTest.java` — ① 겹침이 없으면 `items: []`(화면이 카드를 숨긴다, FR-026) ② **`volumeRatio`가 002 `VolumeRatio`와 같은 값**이다 — 같은 날 같은 종목을 첫 화면과 종목 상세가 다르게 말하면 SC-010이 깨진다 ③ 최대 3건
+- [X] T066 [P] [US5] `backend/src/test/java/com/penguinmilk/backend/topic/NewsGlobeControllerTest.java`에 `industries[]` 검증 추가 — ① **건수 내림차순** ② **0건 업종은 담기지 않는다**(화면이 안 그리므로) ③ `countries[]`에 **그 업종 토픽이 실제로 있는 국가만** 들어간다(FR-023 호버 강조의 근거) ④ `industries.length`가 FR-022의 `K업종`과 같다
+- [X] T067 [P] [US5] `backend/src/test/java/com/penguinmilk/backend/topic/NewsOverlapControllerTest.java` — ① 겹침이 없으면 `items: []`(화면이 카드를 숨긴다, FR-026) ② **`volumeRatio`가 002 `VolumeRatio`와 같은 값**이다 — 같은 날 같은 종목을 첫 화면과 종목 상세가 다르게 말하면 SC-010이 깨진다 ③ 최대 3건
 
 ### Implementation for User Story 5
 
-- [ ] T068 [US5] `TopicQueryRepository`에 **업종 × 국가** 집계 쿼리 추가 + `NewsGlobeService`가 `industries[]`를 채운다 (FR-022·FR-023). ⚠️ **T022·T039·T052와 같은 파일이라 직렬이다**
-- [ ] T069 [P] [US5] `backend/src/main/java/com/penguinmilk/backend/topic/NewsOverlapService.java` · `NewsOverlapController.java` — `GET /api/news/overlaps` (FR-024). **판정은 002 `company/calc/VolumeRatio`를 부른다.** 배수 기준(2배)을 여기서 다시 쓰지 않는다 — 두 벌이 되는 순간 SC-010이 깨진다
-- [ ] T070 [P] [US5] `backend/src/main/java/com/penguinmilk/backend/keyword/TrendingKeywordController.java` — `GET /api/keywords/trending` **최소 구현** (FR-025). ⚠️ **`keyword/` 패키지는 006 소유다** — 005는 `keyword_daily` 최근 7일 대비 90일 평균 쿼리만 넣고 006이 착수하며 확장한다(001 `-9`가 `/api/companies` 최소 구현을 만들고 002가 확장한 방식). **`topic/` 안에 숨기지 않는다** — 006이 못 찾아 같은 쿼리를 다시 짠다
+- [X] T068 [US5] `TopicQueryRepository`에 **업종 × 국가** 집계 쿼리 추가 + `NewsGlobeService`가 `industries[]`를 채운다 (FR-022·FR-023). ⚠️ **T022·T039·T052와 같은 파일이라 직렬이다**
+- [X] T069 [P] [US5] `backend/src/main/java/com/penguinmilk/backend/topic/NewsOverlapService.java` · `NewsOverlapController.java` — `GET /api/news/overlaps` (FR-024). **판정은 002 `company/calc/VolumeRatio`를 부른다.** 배수 기준(2배)을 여기서 다시 쓰지 않는다 — 두 벌이 되는 순간 SC-010이 깨진다
+- [X] T070 [P] [US5] `backend/src/main/java/com/penguinmilk/backend/keyword/TrendingKeywordController.java` — `GET /api/keywords/trending` **최소 구현** (FR-025). ⚠️ **`keyword/` 패키지는 006 소유다** — 005는 `keyword_daily` 최근 7일 대비 90일 평균 쿼리만 넣고 006이 착수하며 확장한다(001 `-9`가 `/api/companies` 최소 구현을 만들고 002가 확장한 방식). **`topic/` 안에 숨기지 않는다** — 006이 못 찾아 같은 쿼리를 다시 짠다
+  - 2026-09-02 — ⚠️ **`keyword/` 대신 기존 `search/` 패키지에 넣었다.** `contracts/README.md`가 그 지시를 쓸 때는
+    006이 착수 전이었는데, 지금은 `SearchRepository`·`SearchService`가 이미 `keyword_daily`를 읽는다.
+    패키지를 새로 파면 006의 소유가 둘로 갈린다. `KeywordChip`도 002 `CompanyTopicService` 것을 재사용했다.
 - [ ] T071 [P] [US5] `frontend/src/api/news.ts`·`frontend/src/lib/news.ts`에 `useNewsOverlaps()`·`useTrendingKeywords()` 추가 + `qk`에 키 둘 추가. **업종 통계는 `useNewsGlobe()`가 이미 실어 온다** — 따로 조회하면 툴팁 건수와 카드 건수가 어긋난다
 - [ ] T072 [US5] `frontend/src/components/news/TodaySummaryRow.tsx` — `오늘 토픽 N건 · M개국 · K업종` + 갱신 시각 (FR-022). **숫자만 `num`**, 나머지는 `ink-dim`. **T063의 검색 아이콘을 여기로 흡수한다**(FR-019 정정). 히어로 문구를 두지 않는다
 - [ ] T073 [P] [US5] `frontend/src/components/news/InsightCardHeader.tsx` — 카드 3장의 **유일한** 헤더. 제목 + 힌트 한 토막(`오늘 24건`·`오늘`·`최근 7일`). **카드마다 다른 제목 스타일·아이콘을 두지 않는다** — 카드가 지구본과 경쟁하지 않게 하는 장치다(`screens.md §5 S1` ③ · FR-027)

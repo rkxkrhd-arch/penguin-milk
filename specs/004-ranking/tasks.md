@@ -34,9 +34,59 @@ description: "Task list for 004-ranking implementation (origin/dev 69897a8 basel
 
 ## 진행 상태 (2026-09-02, `/speckit-implement`)
 
-**Setup · Foundational · US1 · US2 · US3 완료 (T001~T042). 남은 것: US4·US5 + Polish 28건.**
+**Setup · Foundational · US1~US4 완료 (T001~T049). 남은 것: US5(T050~T064) + Polish 6건.**
 
 브랜치 `feat-S15P21E103-12-004-skeleton` (from `origin/dev` `b84d984`) · Jira S15P21E103-12(골격) · S15P21E103-31(RK-01).
+
+### 5회차 — US4 포트폴리오 열람 (T043~T049)
+
+브랜치 `feat-S15P21E103-34-004-portfolio` (from `origin/dev` `65cdca5` — US1~US3 머지 후) ·
+Jira S15P21E103-34(RK-08).
+
+- **백엔드** — `PortfolioService`(003 `valuate()` 결과를 **깎아** 담는다), `PortfolioController`
+  (`me` 별칭 해석), `scoring/ReturnRate`(수익률 산식을 `CheckRate` 옆으로 올림).
+  계약 검사에서 포트폴리오 경로가 미구현 경고를 벗었다 — 남은 것은 US5의 `GET /api/users/me/orders` 하나.
+- **프론트** — `usePortfolio`, `HoldingsList`, `app/portfolio/[userId]/page.tsx`.
+  `/portfolio/[userId]` 라우트가 새로 생겼다(1.99 kB).
+- **테스트** — `PortfolioPiiTest` 3건, `PortfolioControllerIT` 10건, `HoldingsList.test.tsx` 6건.
+
+### 5회차에 판단한 것
+
+- **이 서비스는 계산하지 않고 깎는다.** 총자산·비중·수익률은 003 `valuate()`가 이미 갖고 있다.
+  포트폴리오가 다시 계산하면 지갑과 갈라지고 그게 NF-01이 막는 사고다. `PortfolioControllerIT`가
+  지갑 응답과 원 단위 일치를 단언해 **NF-01의 네 번째 값**을 그 줄에 세웠다(T029에서 US4로 미뤄 둔 것).
+- **비노출을 두 겹으로 지킨다.** 응답 JSON 문자열에 금지 키 9개가 없는지 보는 테스트와,
+  `Holding` 레코드 컴포넌트 이름 집합을 리플렉션으로 고정하는 테스트를 함께 뒀다. 앞엣것은
+  "지금 응답"을, 뒤엣것은 **구조**를 지킨다 — 누가 `qty`를 되살리면 어떤 화면도 안 쓰더라도 걸린다.
+- **환율 장애를 여기서는 삼키지 않는다.** 랭킹은 `fx: null`로 내려도 이전 점수로 순위가 남지만,
+  포트폴리오는 미국 종목 평가액 없이 할 말이 없다. 계약이 이 경로에만 503을 선언한 이유이고,
+  `FxUnavailableException`이 `CustomError`라 전역 핸들러가 그대로 낸다 — 코드를 더할 것이 없었다.
+- **`me`는 별칭이지 다른 자원이 아니다.** 경로를 둘로 나누면 응답 조립도 둘이 되고 언젠가
+  한쪽에만 필드가 붙는다. 컨트롤러에서 세션 id로 바꿔 같은 서비스 호출로 흘린다 — 내 id를
+  타인 경로로 넣어도 `isMe`가 참인 이유다. 프론트 훅도 같은 이유로 캐시 키를 내 숫자 id로 통일한다.
+- **수익률 산식을 `scoring`으로 올렸다.** 랭킹 행·포트폴리오 헤더·US5 성적표 세 곳이 쓴다.
+  `CheckRate`가 이미 그 자리에 있었고 같은 이유(화면마다 다른 값이 보이면 안 된다)로 옆에 뒀다.
+- **`INDUSTRY_LABEL` 사본을 없앴다.** 003 `WalletCard`의 주석이 *"002가 같은 표를 쓰게 되면
+  그때 `lib`으로 올린다"*고 스스로 조건을 적어 뒀고, dev의 002 스크리너가 `lib/industry.ts`를
+  이미 만들어 그 조건이 충족돼 있었다. 004가 세 번째 소비자라 사본을 지우고 `industryLabel()`로
+  바꿨다(★ 003 파일 import 한 줄 — 안전한 조회 함수라 표 인덱싱보다 낫다).
+- **순위 0을 "1위"로 보이게 두지 않았다.** `rankOf()`는 순위표에 없으면 0을 준다. 화면이 그대로
+  `0위`를 쓰면 오류처럼 보이고 숨기면 1위 옆 빈칸이 된다 — `순위 집계 중`으로 적었다.
+- **404에 재시도 버튼을 주지 않는다.** 없는 사용자는 몇 번 눌러도 없다(`retryable: false`).
+  `AreaState`의 공통 오류 카드 대신 `찾을 수 없는 사용자입니다`를 쓴다.
+- **`RivalButton`의 요구를 세 필드로 좁혔다.** 랭킹표는 행 전체를 갖고 있지만 S9 헤더에는
+  순위·자산이 다른 모양으로 있다. 버튼이 쓰는 것은 대상 id와 두 불리언뿐이었다.
+- **`cashKrw`를 넣었다가 뺐다.** 계약이 주는 것은 현금 **비중**뿐이다 — 남의 현금 금액은
+  보여 주지 않는다. 쓸 데 없는 옵셔널 prop을 남기지 않았다.
+
+### 검증 (5회차, 2026-09-02 실행)
+
+```
+backend:  sh gradlew check  →  BUILD SUCCESSFUL (551 tests, 0 failed)
+frontend: pnpm lint         →  0 issues
+          pnpm test         →  21 files, 180 tests passed
+          pnpm build        →  9/9 · /portfolio/[userId] 1.99 kB
+```
 
 ### 4회차 — US3 라이벌 등록·해제 (T034·T035·T037·T038·T040~T042)
 
@@ -337,17 +387,17 @@ US4에서 포트폴리오를 그 단언에 더한다.
 
 ### Tests for User Story 4 (테스트 선행) ⚠️
 
-- [ ] T043 [P] [US4] `PortfolioPiiTest` (MockMvc) — `penguin2`가 `GET /api/users/{penguin1}/portfolio` → 응답 **JSON 문자열**에 `"qty"`·`"avgPriceLocal"`·`"avgFxRate"`·`"priceEffectKrw"`·`"fxEffectKrw"`·`"executedAt"`·`"googleSub"`·`"email"`·`"picture"` 부재, `"scorecard":null`·`"cutIn":null` · `HoldingDto` 레코드 컴포넌트 이름 집합 == `{company, weightPct, returnPct, valueKrw}`(리플렉션) in `backend/src/test/java/com/penguinmilk/backend/ranking/PortfolioPiiTest.java` (FR-015, SC-005, 헌법 VII, R-08)
-- [ ] T044 [P] [US4] `PortfolioControllerIT` (Testcontainers, `seed`) — `penguin2` → `penguin1`: `nickname penguin1`, `rank`(RankingService와 일치), `totalAssetKrw == GET /api/wallet(penguin1)`, `checkRatePct 66.67`, `holdings` 2건(`company.industry` 있음, `weightPct` 합 + `cashRatioPct` ≈ 100), `isMe false`, `isRival`(등록 여부 반영) · `penguin2` 자기 자신(`/api/users/me/portfolio` 및 `/api/users/{id}`) → `holdings []`, `cashRatioPct 100`, `isMe true` · 존재하지 않는 id → 404 · 비로그인 → 401 · `me`가 아닌 타인 경로로 자기 id → `isMe true` in `backend/src/test/java/com/penguinmilk/backend/ranking/PortfolioControllerIT.java` (FR-014·015, R-08)
+- [X] T043 [P] [US4] `PortfolioPiiTest` (MockMvc) — `penguin2`가 `GET /api/users/{penguin1}/portfolio` → 응답 **JSON 문자열**에 `"qty"`·`"avgPriceLocal"`·`"avgFxRate"`·`"priceEffectKrw"`·`"fxEffectKrw"`·`"executedAt"`·`"googleSub"`·`"email"`·`"picture"` 부재, `"scorecard":null`·`"cutIn":null` · `HoldingDto` 레코드 컴포넌트 이름 집합 == `{company, weightPct, returnPct, valueKrw}`(리플렉션) in `backend/src/test/java/com/penguinmilk/backend/ranking/PortfolioPiiTest.java` (FR-015, SC-005, 헌법 VII, R-08)
+- [X] T044 [P] [US4] `PortfolioControllerIT` (Testcontainers, `seed`) — `penguin2` → `penguin1`: `nickname penguin1`, `rank`(RankingService와 일치), `totalAssetKrw == GET /api/wallet(penguin1)`, `checkRatePct 66.67`, `holdings` 2건(`company.industry` 있음, `weightPct` 합 + `cashRatioPct` ≈ 100), `isMe false`, `isRival`(등록 여부 반영) · `penguin2` 자기 자신(`/api/users/me/portfolio` 및 `/api/users/{id}`) → `holdings []`, `cashRatioPct 100`, `isMe true` · 존재하지 않는 id → 404 · 비로그인 → 401 · `me`가 아닌 타인 경로로 자기 id → `isMe true` in `backend/src/test/java/com/penguinmilk/backend/ranking/PortfolioControllerIT.java` (FR-014·015, R-08)
 
 ### Implementation for User Story 4
 
-- [ ] T045 [US4] `PortfolioService.view(viewerUserId, targetUserId)` — `userRepository.findById(target)` 없으면 `NOT_FOUND` → `walletRepository.findByUserIdAndKind(target, "live")` → `assetValuationService.valuate(walletId)` → `holdings = positions.map(p → HoldingDto(p.company(), p.weightPct(), p.pnlPct(), p.valueKrw()))` · `rank = rankingService.rankOf(target)` · `returnPct = (totalAssetKrw − SEED_KRW) ÷ SEED × 100` · `checkRatePct = CheckRate.toPct(CheckRate.of(orderRepository.checkRateInputs(target)))` · `cashRatioPct = valuation.cashRatioPct()` · `isMe`, `isRival = rivalService.rivalIdsOf(viewer).contains(target)` · `scorecard = null`, `cutIn = null`(US5 T059가 채움) in `backend/src/main/java/com/penguinmilk/backend/ranking/PortfolioService.java` (FR-014·015, R-08, `data-model.md §4`)
-- [ ] T046 [US4] `PortfolioController` `GET /api/users/{userId}/portfolio` — 경로 변수 `"me"`면 `principal.userId()`, 아니면 `Long.parseLong`(실패 400 `VALIDATION`) → `portfolioService.view(...)` in `backend/src/main/java/com/penguinmilk/backend/ranking/PortfolioController.java` (`contracts/README.md §1` `UserIdOrMe`)
-- [ ] T047 [P] [US4] 프론트 훅 `usePortfolio(userIdOrMe, enabled)` — `qk.portfolio(id)`(`me`는 `useAuth().user.id`로 치환해 키 통일), `api.get<Portfolio>("/api/users/{id}/portfolio")` in `frontend/src/lib/ranking.ts` (T040 후 순차)
-- [ ] T048 [P] [US4] `HoldingsList` — 헤더 `보유 종목`, 행: 종목명·업종 배지·`비중 {formatPct(weightPct)}`·수익률(`formatSignedPct`, 부호 색)·`formatKrw(valueKrw)`(`num`), 마지막 행 `현금 · 비중 {formatPct(cashRatioPct)}`, `holdings.length === 0`이면 현금 한 줄만 · **수량·평단 열 없음**(S10 지갑과 다른 점) in `frontend/src/features/ranking/HoldingsList.tsx` (`spec/screens.md S9`, FR-015)
+- [X] T045 [US4] `PortfolioService.view(viewerUserId, targetUserId)` — `userRepository.findById(target)` 없으면 `NOT_FOUND` → `walletRepository.findByUserIdAndKind(target, "live")` → `assetValuationService.valuate(walletId)` → `holdings = positions.map(p → HoldingDto(p.company(), p.weightPct(), p.pnlPct(), p.valueKrw()))` · `rank = rankingService.rankOf(target)` · `returnPct = (totalAssetKrw − SEED_KRW) ÷ SEED × 100` · `checkRatePct = CheckRate.toPct(CheckRate.of(orderRepository.checkRateInputs(target)))` · `cashRatioPct = valuation.cashRatioPct()` · `isMe`, `isRival = rivalService.rivalIdsOf(viewer).contains(target)` · `scorecard = null`, `cutIn = null`(US5 T059가 채움) in `backend/src/main/java/com/penguinmilk/backend/ranking/PortfolioService.java` (FR-014·015, R-08, `data-model.md §4`)
+- [X] T046 [US4] `PortfolioController` `GET /api/users/{userId}/portfolio` — 경로 변수 `"me"`면 `principal.userId()`, 아니면 `Long.parseLong`(실패 400 `VALIDATION`) → `portfolioService.view(...)` in `backend/src/main/java/com/penguinmilk/backend/ranking/PortfolioController.java` (`contracts/README.md §1` `UserIdOrMe`)
+- [X] T047 [P] [US4] 프론트 훅 `usePortfolio(userIdOrMe, enabled)` — `qk.portfolio(id)`(`me`는 `useAuth().user.id`로 치환해 키 통일), `api.get<Portfolio>("/api/users/{id}/portfolio")` in `frontend/src/lib/ranking.ts` (T040 후 순차)
+- [X] T048 [P] [US4] `HoldingsList` — 헤더 `보유 종목`, 행: 종목명·업종 배지·`비중 {formatPct(weightPct)}`·수익률(`formatSignedPct`, 부호 색)·`formatKrw(valueKrw)`(`num`), 마지막 행 `현금 · 비중 {formatPct(cashRatioPct)}`, `holdings.length === 0`이면 현금 한 줄만 · **수량·평단 열 없음**(S10 지갑과 다른 점) in `frontend/src/features/ranking/HoldingsList.tsx` (`spec/screens.md S9`, FR-015)
   - 003 `features/wallet/WalletCard.tsx`(S10)가 같은 모양의 보유 목록을 이미 그린다. **행 구성·손익 색 규칙을 그쪽에 맞추고**, 거기 있는 `INDUSTRY_LABEL` 표는 *"쓰는 곳이 늘면 `lib`으로 올린다"*는 자체 주석대로 004가 두 번째 소비자이므로 `frontend/src/lib/industry.ts`로 올려 양쪽이 함께 쓴다(★ 003 파일 import 한 줄 변경)
-- [ ] T049 [US4] `app/portfolio/[userId]/page.tsx` — `"use client"`, `useAuth()` 가드(비로그인 → `AUTH_REQUIRED_EVENT`), `usePortfolio(params.userId)`, `AreaState`(스켈레톤·`RetryCard`·404는 `찾을 수 없는 사용자입니다`) → `[← 랭킹으로]`(`/ranking`) → 헤더 `닉네임 · {rank}위` + `RivalButton`(`isMe`면 없음) → `총 평가자산 {formatKrw} · {formatSignedPct(returnPct)} · 확인율 {checkRatePct ?? —}` → `HoldingsList` → 본인 섹션 슬롯(US5 T064) in `frontend/src/app/portfolio/[userId]/page.tsx` (FR-014, R-13, `spec/screens.md S9`)
+- [X] T049 [US4] `app/portfolio/[userId]/page.tsx` — `"use client"`, `useAuth()` 가드(비로그인 → `AUTH_REQUIRED_EVENT`), `usePortfolio(params.userId)`, `AreaState`(스켈레톤·`RetryCard`·404는 `찾을 수 없는 사용자입니다`) → `[← 랭킹으로]`(`/ranking`) → 헤더 `닉네임 · {rank}위` + `RivalButton`(`isMe`면 없음) → `총 평가자산 {formatKrw} · {formatSignedPct(returnPct)} · 확인율 {checkRatePct ?? —}` → `HoldingsList` → 본인 섹션 슬롯(US5 T064) in `frontend/src/app/portfolio/[userId]/page.tsx` (FR-014, R-13, `spec/screens.md S9`)
 
 **Checkpoint**: 랭킹 닉네임 클릭 → 포트폴리오. 타인 응답에 비노출 키 0건. 총 평가자산은 지갑·랭킹과 같은 함수의 값.
 

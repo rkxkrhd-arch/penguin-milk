@@ -26,6 +26,13 @@ export type RankingTab = NonNullable<
  */
 export type RankingRow = Ranking["top"][number];
 
+/** `GET /api/users/{userId|me}/portfolio` 200 (FR-014). */
+export type Portfolio =
+  paths["/api/users/{userId}/portfolio"]["get"]["responses"]["200"]["content"]["application/json"];
+
+/** 보유 한 줄. **수량이 없는 것이 이 타입의 요점이다**(FR-015) — 지갑의 `Position`과 다르다. */
+export type Holding = Portfolio["holdings"][number];
+
 /** `POST /api/rivals` 201 — 등록 후 내 라이벌 수. */
 export type RivalCount =
   paths["/api/rivals"]["post"]["responses"]["201"]["content"]["application/json"];
@@ -42,4 +49,11 @@ export const rankingApi = {
 
   /** 라이벌 해제 (FR-011). 204라 본문이 없다. */
   removeRival: (userId: number) => api.delete<void>(`/api/rivals/${userId}`),
+
+  /**
+   * 포트폴리오 열람 (FR-014). `me`도 숫자 id도 같은 경로다 — 서버가 별칭을 푼다.
+   * 타인 응답에는 수량·평단·손익 분해가 애초에 없다(FR-015).
+   */
+  portfolio: (userIdOrMe: number | "me") =>
+    api.get<Portfolio>(`/api/users/${userIdOrMe}/portfolio`),
 };

@@ -2,8 +2,9 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiError } from "@/api/client";
-import { rankingApi, type Ranking, type RankingTab } from "@/api/ranking";
+import { rankingApi, type Portfolio, type Ranking, type RankingTab } from "@/api/ranking";
 import { qk } from "./queryKeys";
+import { useAuth } from "./session";
 
 /**
  * 랭킹(004)의 데이터 계층 — 화면은 `api.get`을 직접 부르지 않고 이 훅을 지난다(AGENTS.md §4).
@@ -64,4 +65,34 @@ export function useRivalMutation() {
       queryClient.invalidateQueries({ queryKey: qk.portfolio(userId) });
     },
   });
+}
+
+/**
+ * 포트폴리오 열람 (FR-014).
+ *
+ * <p><b>`me`를 내 숫자 id로 바꿔 키를 통일한다.</b> `qk.portfolio("me")`와 `qk.portfolio(7)`이
+ * 따로 캐시되면 랭킹에서 내 행을 눌러 들어간 화면과 `/portfolio/me`가 서로 낡은 값을 보여 주고,
+ * 라이벌 mutation이 무효화하는 키도 하나만 맞는다. 서버가 두 경로를 같은 자원으로 보는 만큼
+ * 캐시도 하나여야 한다.
+ *
+ * <p>폴링하지 않는다 — 랭킹표는 순위가 실시간으로 움직이는 화면이지만(30초) 이쪽은 한 사람을
+ * 들여다보는 화면이고, 매매·라이벌 변경 때 무효화로 갱신된다(`invalidateAfterTrade`).
+ *
+ * @param userIdOrMe 경로 그대로. 숫자 문자열도 받는다(Next 동적 세그먼트가 문자열을 준다)
+ * @param enabled    닉네임까지 확정된 사용자일 때만 켠다 — 401이 로그인 다이얼로그를 띄운다
+ */
+export function usePortfolio(userIdOrMe: string, enabled: boolean) {
+  const { user } = useAuth();
+  const parsed = Number(userIdOrMe);
+  const isMeAlias = userIdOrMe === "me";
+  // `me`인데 아직 내 id를 모르면 키를 정할 수 없다 — 그 사이에는 조회를 켜지 않는다.
+  const resolvedId = isMeAlias ? user?.id : Number.isInteger(parsed) ? parsed : undefined;
+
+  const query = useQuery<Portfolio>({
+    queryKey: qk.portfolio(resolvedId ?? -1),
+    queryFn: () => rankingApi.portfolio(isMeAlias ? "me" : parsed),
+    enabled: enabled && resolvedId !== undefined,
+  });
+
+  return { ...query, isPending: enabled && query.isPending };
 }

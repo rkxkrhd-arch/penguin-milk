@@ -1,6 +1,5 @@
 package com.penguinmilk.backend.ranking;
 
-import com.penguinmilk.backend.common.config.Constants;
 import com.penguinmilk.backend.common.error.CustomError;
 import com.penguinmilk.backend.common.error.ErrorCode;
 import com.penguinmilk.backend.fx.FxGate;
@@ -8,12 +7,12 @@ import com.penguinmilk.backend.fx.FxQuote;
 import com.penguinmilk.backend.fx.FxUnavailableException;
 import com.penguinmilk.backend.ranking.dto.RankingResponse;
 import com.penguinmilk.backend.scoring.CheckRate;
+import com.penguinmilk.backend.scoring.ReturnRate;
 import com.penguinmilk.backend.user.User;
 import com.penguinmilk.backend.user.UserRepository;
 import com.penguinmilk.backend.wallet.OrderRepository;
 import com.penguinmilk.backend.wallet.SawAggregate;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -49,7 +48,6 @@ public class RankingService {
     public static final String TAB_RIVALS = "rivals";
 
     private static final Logger log = LoggerFactory.getLogger(RankingService.class);
-    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
     private final RankingBoard rankingBoard;
     private final RankingRefresher rankingRefresher;
@@ -256,23 +254,10 @@ public class RankingService {
         boolean isMe = r.userId() == viewerUserId;
         return new RankingResponse.Row(
                 r.rank(), r.userId(), r.nickname(), r.totalAssetKrw(),
-                returnPct(r.totalAssetKrw()),
+                ReturnRate.pct(r.totalAssetKrw()),
                 CheckRate.toPct(r.checkRate()),
                 !isMe && rivalIds.contains(r.userId()),
                 isMe);
     }
 
-    /**
-     * 수익률 = (총 평가자산 − 시드) ÷ 시드. 모든 계정이 같은 시드에서 출발하므로 이 값이 곧
-     * 성적이다(`spec/plan.md §8-1`). 시드는 {@code spec/plan.md §14} 단일 출처.
-     */
-    private static BigDecimal returnPct(long totalAssetKrw) {
-        long seed = Constants.SEED_KRW;
-        if (seed <= 0) {
-            return BigDecimal.ZERO.setScale(2);
-        }
-        return BigDecimal.valueOf(totalAssetKrw - seed)
-                .multiply(HUNDRED)
-                .divide(BigDecimal.valueOf(seed), 2, RoundingMode.HALF_UP);
-    }
 }

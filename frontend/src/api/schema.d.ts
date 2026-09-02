@@ -1123,6 +1123,7 @@ export interface paths {
                     };
                 };
                 404: components["responses"]["NotFound"];
+                503: components["responses"]["Unavailable"];
             };
         };
         put?: never;

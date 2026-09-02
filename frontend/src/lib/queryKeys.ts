@@ -44,7 +44,14 @@ export const qk = {
    */
   newsTopics: (country: string) => ["news", "topics", country] as const,
   topic: (id: number) => ["topic", id] as const,
-  search: (q: string) => ["search", q] as const,
+  /**
+   * 검색. **필터가 키에 들어가야 한다** — 검색어만 넣으면 기간·국가·업종을 바꿔도 캐시 한 칸을
+   * 공유해서 화면이 그대로 있고, 사용자는 필터가 고장 났다고 읽는다(위 `newsTopics`와 같은 함정).
+   *
+   * <p>`lib/search.ts`의 `searchParams()`가 만든 쿼리 문자열을 그대로 받는다 — <b>요청 URL과
+   * 같은 값</b>이라 키와 URL이 갈릴 수 없다.
+   */
+  search: (query: string) => ["search", query] as const,
 } as const;
 
 /**

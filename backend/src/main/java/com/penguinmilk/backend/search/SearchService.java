@@ -77,7 +77,7 @@ public class SearchService {
     }
 
     @Transactional(readOnly = true)
-    public SearchResponse search(String q, int page) {
+    public SearchResponse search(String q, int page, SearchFilters filters) {
         List<Word> words = KeywordMatcher.normalize(q);
         if (words.isEmpty()) {
             // 컨트롤러가 이미 막았어야 한다. 여기 오면 계약(minLength: 2)과 어긋난 것이라 빈 응답이 안전하다.
@@ -111,22 +111,27 @@ public class SearchService {
         }
 
         // ── 종목 바로가기 (FR-016) — id만 찾고 값은 company에 물어본다 (R-08) ──
-        Long companyId = searchRepository.findCompanyIdByAlias(texts);
+        // 이름을 `alias…`로 못박는다. 필터의 `filters.companyId()`(FR-014)와 **방향이 반대**여서다 —
+        // 이건 결과를 넓히고 그건 좁힌다. 한 이름으로 쓰면 언젠가 서로 바뀐다(SearchFilters 표 참고).
+        Long aliasCompanyId = searchRepository.findCompanyIdByAlias(texts);
         SearchResponse.CompanyShortcut shortcut =
-                companyId == null ? null : companyShortcutLookup.orNull(companyId);
+                aliasCompanyId == null ? null : companyShortcutLookup.orNull(aliasCompanyId);
 
         // ── 2단계 — 토픽 한 번에 (R-04). DISTINCT 없이 구조로 중복을 막는다 ──
         String keywordIdCsv = csv(keywordIds);
         String industryCsv = String.join(",", industries);
 
-        // companyId를 함께 넘긴다 — 종목 별칭 검색은 바로가기만이 아니라 그 종목의 관련 토픽까지
+        // aliasCompanyId를 함께 넘긴다 — 종목 별칭 검색은 바로가기만이 아니라 그 종목의 관련 토픽까지
         // 결과에 합친다(FR-016 · US1-10 "검색 `엔비디아` = 엔비디아 상세의 관련 뉴스").
         List<SearchRepository.TopicHit> hits = searchRepository.findTopics(
-                texts, keywordIdCsv, industryCsv, companyId, PAGE_SIZE + 1, page * PAGE_SIZE);
+                texts, keywordIdCsv, industryCsv, aliasCompanyId,
+                filters.country(), filters.industry(), filters.from(), filters.on(), filters.companyId(),
+                PAGE_SIZE + 1, page * PAGE_SIZE);
 
         boolean hasMore = hits.size() > PAGE_SIZE;
         List<SearchRepository.TopicHit> pageHits = hasMore ? hits.subList(0, PAGE_SIZE) : hits;
-        long total = searchRepository.countTopics(texts, keywordIdCsv, industryCsv, companyId);
+        long total = searchRepository.countTopics(texts, keywordIdCsv, industryCsv, aliasCompanyId,
+                filters.country(), filters.industry(), filters.from(), filters.on(), filters.companyId());
 
         List<SearchResponse.Item> items = toItems(pageHits);
 

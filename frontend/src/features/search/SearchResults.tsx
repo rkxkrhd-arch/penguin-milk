@@ -17,14 +17,25 @@ function directionLabel(direction: string): string {
   return "혼조";
 }
 
-function Chips({ label, chips, onPick }: {
+/**
+ * 키워드 칩 한 줄.
+ *
+ * <p><b>줄에 이름이 필요하다.</b> US2가 업종 필터를 붙이면서 화면에 `반도체`라는 이름의 버튼이
+ * <b>둘</b>이 됐다 — 하나는 그 키워드로 재검색(FR-004), 하나는 업종으로 좁히기(FR-005).
+ * 보는 사람은 위치로 구별하지만 스크린리더 사용자에게는 같은 이름의 버튼 둘이 다른 일을 하는
+ * 것으로만 들린다. `role="group"`에 이름을 주면 `매칭 / 반도체`로 읽힌다.
+ *
+ * @param group 스크린리더가 읽는 줄 이름. 보이는 라벨에서 콜론을 뺀 것
+ */
+function Chips({ label, group, chips, onPick }: {
   label: string;
+  group: string;
   chips: readonly KeywordChip[];
   onPick: (term: string) => void;
 }) {
   if (chips.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+    <div role="group" aria-label={group} className="flex flex-wrap items-center gap-1.5 text-xs">
       <span className="text-ink-dim">{label}</span>
       {chips.map((chip) => (
         <button
@@ -58,8 +69,13 @@ export function SearchResults({ result, onPick, hasMore, isLoadingMore, onLoadMo
 }) {
   return (
     <div className="flex flex-col gap-4">
-      <Chips label="매칭:" chips={result.matchedKeywords} onPick={onPick} />
-      <Chips label="함께 언급된:" chips={result.relatedKeywords} onPick={onPick} />
+      <Chips label="매칭:" group="매칭 키워드" chips={result.matchedKeywords} onPick={onPick} />
+      <Chips
+        label="함께 언급된:"
+        group="함께 언급된 키워드"
+        chips={result.relatedKeywords}
+        onPick={onPick}
+      />
 
       {result.company && <CompanyShortcut company={result.company} />}
 

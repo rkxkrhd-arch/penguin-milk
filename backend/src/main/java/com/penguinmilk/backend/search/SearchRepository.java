@@ -33,6 +33,92 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
     /** 단어 목록을 잇는 구분자 — 정규화된 단어에는 공백이 없다. */
     String WORD_DELIMITER = " ";
 
+    // ────────────────────────────────────────────────────────────────────────
+    // SQL 조각 — 같은 조건을 두 번 쓰지 않기 위한 것
+    //
+    // 결과 목록과 건수는 **반드시 같은 조건**이어야 한다. 갈리면 화면이 `14건`이라 말하고
+    // 13개를 그린다 — 사용자가 21번째를 못 찾는 것보다 나쁜, 조용한 거짓말이다. US1에서는
+    // 조건이 세 벌(findTopics의 WHERE·ORDER BY, countTopics) 있었고 US2의 필터 다섯 개를
+    // 그대로 더하면 다섯 벌이 됐다. 그래서 조각을 상수로 뽑아 **정의를 한 곳으로** 모았다.
+    //
+    // 애노테이션 값은 상수식이어야 하는데 텍스트 블록도 문자열 리터럴이라 상수이고,
+    // 상수끼리의 연결도 상수다. 그래서 @Query에 그대로 이어 붙일 수 있다.
+    // ────────────────────────────────────────────────────────────────────────
+
+    /**
+     * 계약 §3 <b>①~③</b>으로 잡힌 토픽 — 키워드 ∪ 업종명 ∪ 종목 별칭 관련.
+     *
+     * <p>제목(④)이 빠져 있는 것이 요점이다. 제목은 <b>2순위</b>라 정렬의 첫 키가 "이 조건으로
+     * 잡혔는가"이고(§3 ④), 그래서 이 조각만 따로 필요하다.
+     *
+     * <p>{@code aliasCompanyId}는 검색어가 종목 별칭일 때 결과를 <b>넓힌다</b>(FR-016) —
+     * 좁히는 {@code scopeCompanyId}(FR-014)와 방향이 반대다. 자세한 표는
+     * {@link SearchFilters} docblock에.
+     */
+    String PRIMARY_MATCH = """
+            (exists (select 1 from topic_keyword tk
+                     where tk.topic_id = t.id
+                       and tk.keyword_id = any (case when :keywordIds = '' then '{}'::bigint[]
+                                                     else string_to_array(:keywordIds, ',')::bigint[] end))
+             or t.industry = any (case when :industries = '' then '{}'::text[]
+                                       else string_to_array(:industries, ',') end)
+             or (cast(:aliasCompanyId as bigint) is not null
+                 and (exists (select 1 from topic_company tc
+                              where tc.topic_id = t.id
+                                and tc.company_id = cast(:aliasCompanyId as bigint))
+                   or t.industry = (select c.industry from company c
+                                    where c.id = cast(:aliasCompanyId as bigint)))))""";
+
+    /** 계약 §3 <b>④</b> — 제목 부분 일치. 자모 유사는 1차에 없다({@code S15P21E103-128}). */
+    String TITLE_MATCH = """
+            exists (select 1 from unnest(string_to_array(:words, ' ')) as w(text)
+                    where t.title ilike '%' || w.text || '%')""";
+
+    /**
+     * 계약 §7 필터 — 전부 조합 가능하고 <b>기본 전체</b>(FR-005).
+     *
+     * <p>{@code null}이면 조건이 사라지는 형태({@code param is null or …})다. 조건을 자바에서
+     * 문자열로 이어 붙이지 않는 이유: 그러면 쿼리 모양이 필터 조합마다 달라져 <b>플랜 캐시가
+     * 조합 수만큼 갈리고</b>, 조합을 하나 놓쳤을 때 그 조합만 조용히 필터 없이 돈다.
+     *
+     * <p>{@code from}과 {@code on}은 동시에 채워지지 않는다 — {@code date}가 {@code period}를
+     * 이기는 규칙을 {@link SearchFilters}가 이미 해소했다. 그래서 여기서는 둘을 그냥 얹는다.
+     *
+     * <p>{@code scopeCompanyId}의 "관련" 정의는 002 FR-017 그대로 — 직접 영향 ∪ 그 종목의 업종.
+     * {@link #PRIMARY_MATCH}의 별칭 분기와 <b>같은 조건이고 방향만 반대다</b>({@code is null or}
+     * 대 {@code is not null and}). 한쪽만 고치면 검색 진입과 필터가 다른 집합을 보게 된다.
+     *
+     * <p><b>002 {@code CompanyTopicRepository.findRelated}와는 두 벌이다.</b> 그쪽은
+     * {@code join company c} + {@code left join topic_company tc} 형태이고 여기는 {@code EXISTS}다 —
+     * {@code join}을 쓰면 토픽이 종목 수만큼 불어나 {@code DISTINCT}가 필요해지고, 그건 R-04가
+     * 구조로 막아 둔 중복이다. 조각을 공유하려면 002의 쿼리를 EXISTS로 다시 써야 해서
+     * 그 스펙 담당자와 협의할 일이라 1차에 합치지 않았다. 의미는 같고 양쪽에 테스트가 있다.
+     * 근거와 재검토 조건은 {@code contracts/search-matching.md} §7, 후속은 {@code S15P21E103-128}.
+     */
+    String FILTERS = """
+            and (cast(:country as text) is null or t.country_code = cast(:country as text))
+            and (cast(:industryFilter as text) is null or t.industry = cast(:industryFilter as text))
+            and (cast(:fromDate as date) is null or t.occurred_on >= cast(:fromDate as date))
+            and (cast(:onDate as date) is null or t.occurred_on = cast(:onDate as date))
+            and (cast(:scopeCompanyId as bigint) is null
+                 or exists (select 1 from topic_company tc
+                            where tc.topic_id = t.id
+                              and tc.company_id = cast(:scopeCompanyId as bigint))
+                 or t.industry = (select c.industry from company c
+                                  where c.id = cast(:scopeCompanyId as bigint)))""";
+
+    /**
+     * 결과 목록과 건수가 <b>공유하는</b> {@code where} 절. 이 상수가 하나라는 것이
+     * "{@code N건}과 목록이 갈리지 않는다"의 근거다.
+     *
+     * <p>{@code t.industry is not null} — 라벨 없는 군집은 저장되되 노출되지 않는다(007 FR-014).
+     * 계약 {@code TopicRow}가 {@code industry}를 필수로 요구하기도 한다. 002
+     * {@code CompanyTopicRepository.findRelated}와 같은 규칙이다.
+     */
+    String MATCH_WHERE = """
+            where t.industry is not null
+              and (""" + PRIMARY_MATCH + " or " + TITLE_MATCH + ")\n" + FILTERS;
+
     /** 1단계 결과 — 매칭된 키워드 하나(006 R-04). */
     interface MatchedKeyword {
 
@@ -156,9 +242,8 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
      * 키워드 수만큼 행이 불어나 {@code DISTINCT}로 지워야 했을 텐데, 그건 증상을 지우는 방식이라
      * 조건이 하나 늘었을 때 중복이 새로 생겨도 아무도 모른다.
      *
-     * <p>{@code t.industry is not null} — 라벨 없는 군집은 저장되되 노출되지 않는다(007 FR-014).
-     * 계약 {@code TopicRow}가 {@code industry}를 필수로 요구하기도 한다. 002
-     * {@code CompanyTopicRepository.findRelated}와 같은 규칙이다.
+     * <p>조건은 {@link #MATCH_WHERE} 하나이고 {@link #countTopics}가 <b>같은 상수</b>를 쓴다.
+     * 필터(§7)도 그 안에 들어 있다 — 목록과 건수가 갈릴 방법이 없다.
      *
      * <h4>종목 관련 토픽도 합친다 (FR-016)</h4>
      * 검색어가 종목 별칭이면 바로가기만 띄우는 것이 아니라 <b>그 종목의 관련 토픽을 결과에 합친다</b>.
@@ -178,8 +263,11 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
      * 여기뿐이라 값이 맞지 않는다.
      *
      * @param keywordIds 1단계 매칭 키워드 id를 쉼표로 이은 것. 없으면 빈 문자열
-     * @param industries 업종 코드를 쉼표로 이은 것(FR-002 ③). 없으면 빈 문자열
-     * @param companyId 검색어가 종목 별칭일 때 그 종목(FR-016). 아니면 null
+     * @param industries 업종 코드를 쉼표로 이은 것(FR-002 ③ — 검색어가 업종명일 때 <b>넓힌다</b>).
+     *     없으면 빈 문자열. 사용자가 고른 업종 <b>필터</b>는 {@code industryFilter}다
+     * @param aliasCompanyId 검색어가 종목 별칭일 때 그 종목(FR-016 — <b>넓힌다</b>). 아니면 null
+     * @param industryFilter 사용자가 고른 업종(FR-005 — <b>좁힌다</b>). 전체면 null
+     * @param scopeCompanyId 002에서 진입한 종목 스코프(FR-014 — <b>좁힌다</b>). 전체면 null
      * @param limit {@code PAGE_SIZE + 1} — 21번째 행의 존재로 {@code hasMore}를 판정한다
      */
     @Query(value = """
@@ -191,34 +279,10 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
                    t.direction     as direction,
                    t.impact        as impact
             from topic t
-            where t.industry is not null
-              and (
-                  exists (select 1 from topic_keyword tk
-                          where tk.topic_id = t.id
-                            and tk.keyword_id = any (case when :keywordIds = '' then '{}'::bigint[]
-                                                          else string_to_array(:keywordIds, ',')::bigint[] end))
-               or t.industry = any (case when :industries = '' then '{}'::text[]
-                                         else string_to_array(:industries, ',') end)
-               or (cast(:companyId as bigint) is not null
-                   and (exists (select 1 from topic_company tc
-                                where tc.topic_id = t.id and tc.company_id = cast(:companyId as bigint))
-                     or t.industry = (select c.industry from company c
-                                      where c.id = cast(:companyId as bigint))))
-               or exists (select 1 from unnest(string_to_array(:words, ' ')) as w(text)
-                          where t.title ilike '%' || w.text || '%')
-              )
+            """ + MATCH_WHERE + """
+
             order by
-                case when exists (select 1 from topic_keyword tk
-                                  where tk.topic_id = t.id
-                                    and tk.keyword_id = any (case when :keywordIds = '' then '{}'::bigint[]
-                                                                  else string_to_array(:keywordIds, ',')::bigint[] end))
-                       or t.industry = any (case when :industries = '' then '{}'::text[]
-                                                 else string_to_array(:industries, ',') end)
-                       or (cast(:companyId as bigint) is not null
-                           and (exists (select 1 from topic_company tc
-                                        where tc.topic_id = t.id and tc.company_id = cast(:companyId as bigint))
-                             or t.industry = (select c.industry from company c
-                                              where c.id = cast(:companyId as bigint))))
+                case when """ + PRIMARY_MATCH + """
                      then 0 else 1 end asc,
                 (select count(*) from unnest(string_to_array(:words, ' ')) as w(text)
                  where t.title ilike '%' || w.text || '%'
@@ -232,35 +296,34 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
     List<TopicHit> findTopics(@Param("words") String words,
                               @Param("keywordIds") String keywordIds,
                               @Param("industries") String industries,
-                              @Param("companyId") Long companyId,
+                              @Param("aliasCompanyId") Long aliasCompanyId,
+                              @Param("country") String country,
+                              @Param("industryFilter") String industryFilter,
+                              @Param("fromDate") LocalDate fromDate,
+                              @Param("onDate") LocalDate onDate,
+                              @Param("scopeCompanyId") Long scopeCompanyId,
                               @Param("limit") int limit,
                               @Param("offset") int offset);
 
-    /** {@link #findTopics}와 <b>같은 조건</b>의 건수. 화면의 `N건`이 여기서 온다(FR-003). */
+    /**
+     * {@link #findTopics}와 <b>같은 조건</b>의 건수. 화면의 `N건`이 여기서 온다(FR-003).
+     *
+     * <p>"같은 조건"이 주석의 약속이 아니라 <b>같은 상수</b>({@link #MATCH_WHERE})다. 조건이 갈리면
+     * 화면이 `14건`이라 말하고 13개를 그린다 — 사용자는 그것을 검색이 틀렸다고 읽는다.
+     */
     @Query(value = """
             select count(*)
             from topic t
-            where t.industry is not null
-              and (
-                  exists (select 1 from topic_keyword tk
-                          where tk.topic_id = t.id
-                            and tk.keyword_id = any (case when :keywordIds = '' then '{}'::bigint[]
-                                                          else string_to_array(:keywordIds, ',')::bigint[] end))
-               or t.industry = any (case when :industries = '' then '{}'::text[]
-                                         else string_to_array(:industries, ',') end)
-               or (cast(:companyId as bigint) is not null
-                   and (exists (select 1 from topic_company tc
-                                where tc.topic_id = t.id and tc.company_id = cast(:companyId as bigint))
-                     or t.industry = (select c.industry from company c
-                                      where c.id = cast(:companyId as bigint))))
-               or exists (select 1 from unnest(string_to_array(:words, ' ')) as w(text)
-                          where t.title ilike '%' || w.text || '%')
-              )
-            """, nativeQuery = true)
+            """ + MATCH_WHERE, nativeQuery = true)
     long countTopics(@Param("words") String words,
                      @Param("keywordIds") String keywordIds,
                      @Param("industries") String industries,
-                     @Param("companyId") Long companyId);
+                     @Param("aliasCompanyId") Long aliasCompanyId,
+                     @Param("country") String country,
+                     @Param("industryFilter") String industryFilter,
+                     @Param("fromDate") LocalDate fromDate,
+                     @Param("onDate") LocalDate onDate,
+                     @Param("scopeCompanyId") Long scopeCompanyId);
 
     /** 공출현 칩 하나. 여러 매칭 키워드에서 나오면 가장 좋은 순위로 접는다 — 아래 주석 참고. */
     interface RelatedKeyword {

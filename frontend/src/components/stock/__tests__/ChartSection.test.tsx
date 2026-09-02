@@ -17,7 +17,21 @@ vi.mock("@/api/client", () => ({
   },
 }));
 
+import { useState } from "react";
+import { DEFAULT_RANGE, type ChartRange } from "@/api/stocks";
 import { ChartSection } from "../ChartSection";
+
+/**
+ * `ChartSection`은 T037에서 `range`를 **props로 받게** 바뀌었다(소유자는 `StockDetailBody`).
+ * 탭이 실제로 도는지 보려면 테스트가 그 소유자 역할을 해 줘야 한다.
+ *
+ * 기간이 차트·핀·**뉴스**까지 함께 갱신되는지는 여기서 볼 수 없다 —
+ * 그건 `StockDetailBody.test.tsx`가 잠근다.
+ */
+function Harness({ companyId }: { companyId: number }) {
+  const [range, setRange] = useState<ChartRange>(DEFAULT_RANGE);
+  return <ChartSection companyId={companyId} range={range} onRangeChange={setRange} />;
+}
 
 function bars(count: number, close: number) {
   return Array.from({ length: count }, (_, i) => ({
@@ -36,7 +50,7 @@ function renderSection() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ChartSection companyId={5} />
+      <Harness companyId={5} />
     </QueryClientProvider>,
   );
 }
@@ -58,8 +72,9 @@ describe("ChartSection — 기간 전환", () => {
   });
 
   /**
-   * ★ `ChartSection` docblock이 *"`3M` 캐시가 `1Y` 탭에 그려지는 일이 없다"*에 설계를 걸어놨다.
-   * 그 근거는 `range`가 쿼리 키(`qk.companyChart`)에 들어 있다는 것 하나다.
+   * ★ 이 화면은 *"`3M` 캐시가 `1Y` 탭에 그려지는 일이 없다"*에 기대고 있고, 그 근거는
+   * **`range`가 쿼리 키에 들어 있다는 것 하나다** — `lib/queryKeys.ts`의
+   * `companyChart: (id, period) => ["company", id, "chart", period]`.
    * **`qk.companyChart`에서 `range`를 빼면 이 테스트가 깨진다** — 빼도 초록불이면
    * 그 docblock은 거짓말이 된다(AGENTS.md §9).
    */

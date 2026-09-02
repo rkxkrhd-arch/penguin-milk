@@ -2,26 +2,30 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { MobileOrderBar } from "@/features/trade/MobileOrderBar";
 import { OrderPanel } from "@/features/trade/OrderPanel";
-import { ChartSection } from "./ChartSection";
-import { PriceHeader } from "./PriceHeader";
-import { Skeleton } from "./Skeleton";
+import { StockDetailBody } from "./StockDetailBody";
 
 /**
- * S5 종목 상세의 **영역 배치** (T010·T027 · `spec/screens.md S5`·§7 · FR-025·028).
+ * S5 종목 상세의 **바깥 배치** (T010·T027·T037 · `spec/screens.md S5`·§7 · FR-025·028).
  *
  * 서버 컴포넌트다 — 첫 페인트를 서버에서 내보내고(plan.md 기술 접근 4), **조회하는 영역만**
- * 클라이언트 컴포넌트로 내려간다. 이 파일은 아무것도 조회하지 않으므로 배치가 서버에서 온다.
+ * 클라이언트로 내려간다. 이 파일이 갖는 것은 뒤로가기 링크·좌우 2열·003 주문 패널 자리뿐이고
+ * 조회를 하지 않으므로 서버에 남는다.
  *
- * **영역을 먼저 고정하는 이유**: 각 영역이 따로 조회하므로(FR-028) 도착 순서가 매번 다르다.
- * 자리를 미리 잡아두지 않으면 뉴스가 먼저 와서 위로 붙고 차트가 나중에 밀어내며 화면이 튄다.
+ * > **머지 기록 (2026-09-02)** — 002 US2와 003 `-29`가 이 파일을 같은 날 고쳐 import 블록에서
+ * > 충돌했다. 002는 본문 열을 `StockDetailBody`로 위임하고, 003은 `<aside>`에 `OrderPanel`과
+ * > 하단 `MobileOrderBar`를 붙였다. **둘은 다른 자리라 내용 충돌이 아니었다** — `ChartSection`·
+ * > `PriceHeader`·`Skeleton` import가 `StockDetailBody`로 옮겨간 것만 정리하면 됐다.
+ *
+ * 본문(헤더·차트·핀·캡션·뉴스·지표)은 `StockDetailBody`가 갖는다 — 기간 탭 하나가 그 셋을
+ * 함께 갱신해야 해서(FR-015) 클라이언트 경계가 거기 있다.
  *
  * 채워지는 순서:
  * | 영역 | 태스크 | 상태 |
  * | --- | --- | --- |
  * | 헤더(현재가·등락률·52주·기준환율·지연) | T023 `PriceHeader` | ✅ US1 |
  * | 기간 탭 · 가격·거래량 차트 | T024·T025·T026 `ChartSection` | ✅ US1 |
- * | 토픽 핀 · 겹침 캡션 | T034 `TopicPin` · T036 `OverlapCaption` | US2 |
- * | 관련 뉴스 | T035 `RelatedNewsList` | US2 |
+ * | 토픽 핀 · 겹침 캡션 | T034 `TopicPin` · T036 `OverlapCaption` | ✅ US2 |
+ * | 관련 뉴스 | T035 `RelatedNewsList` | ✅ US2 |
  * | 참고 지표 | T054 `MetricStrip` | US4 |
  * | 주문 패널 | 003 T079 `OrderPanel` | ✅ `lg:` 우측 열. 모바일 CTA 바는 003 T081 |
  */
@@ -42,46 +46,13 @@ export function StockDetailShell({ companyId }: { companyId: number }) {
 
       {/* lg: 이상은 차트 우측에 주문 패널 320px 고정 열 (screens.md S5 · §8) */}
       <div className="mt-4 flex flex-col gap-6 lg:flex-row">
+        {/*
+         * 본문 열은 통째로 `StockDetailBody`가 갖는다(T037). 기간 탭 하나가 차트·핀·뉴스를
+         * 함께 갱신해야 해서(FR-015) 그 셋 위에 클라이언트 경계가 필요했다.
+         * 이 파일은 배치만 하고 조회하지 않으므로 **서버 컴포넌트로 남는다**.
+         */}
         <div className="min-w-0 grow">
-          {/* ── 1급 · 헤더 (T023) ── */}
-          <PriceHeader companyId={companyId} />
-
-          {/* ── 1급 · 차트 (T024·T025·T026) · 화면의 40% ── */}
-          <ChartSection companyId={companyId} />
-
-          {/* ── 1급 · 겹침 캡션 (T036) — ★ 데모 무기라 차트 바로 아래 accent 한 줄 ── */}
-          <div className="mt-3">
-            <Skeleton className="h-5 w-80" />
-          </div>
-
-          {/* ── 관련 뉴스(1급·FILL) + 참고 지표(3급·380 고정)를 같은 행에 ──
-              배치 근거는 screens.md S5 '배치 결정(2026-08-27)'. 위계는 크기와 폭으로 만든다. */}
-          <div className="mt-6 flex flex-col gap-4 xl:flex-row">
-            <section aria-label="이 종목 관련 뉴스" className="glass min-w-0 grow rounded-2xl p-5">
-              <Skeleton className="h-4 w-32" />
-              <div className="mt-4 space-y-3">
-                <Skeleton className="h-5 w-full" />
-                <Skeleton className="h-5 w-11/12" />
-                <Skeleton className="h-5 w-10/12" />
-              </div>
-            </section>
-
-            {/* 3급 — 단일 컨테이너다. 지표 사이에 테두리·개별 배경을 두지 않는다(헌법 II) */}
-            <section
-              aria-label="참고 지표"
-              className="rounded-xl bg-void-2 px-4 py-3 xl:w-[380px] xl:shrink-0"
-            >
-              <Skeleton className="h-3 w-16" />
-              <div className="mt-3 grid grid-cols-3 gap-3">
-                {Array.from({ length: 7 }, (_, i) => (
-                  <div key={i}>
-                    <Skeleton className="h-4 w-full" />
-                    <Skeleton className="mt-1.5 h-3 w-3/4" />
-                  </div>
-                ))}
-              </div>
-            </section>
-          </div>
+          <StockDetailBody companyId={companyId} />
         </div>
 
         {/*

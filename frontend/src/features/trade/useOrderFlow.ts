@@ -19,8 +19,9 @@ type Saw = components["schemas"]["Saw"];
  *
  * <p>`cancel`은 <b>아무 요청도 보내지 않는다</b> — 확인 다이얼로그를 닫을 뿐 잔고·보유수량은 그대로다(FR-022).
  *
- * @param onExecuted 체결 성공 직후. 패널·헤더가 최신 현금/보유수량을 다시 읽는 훅
- *                   (헤더 총 평가자산은 `GET /api/wallet` — 003 T055 대기).
+ * @param onExecuted 체결 성공 직후. **호출부가 여기서 `invalidateAfterTrade`를 부른다**
+ *                  (`OrderPanel` 참고, AGENTS.md §4) — 이 훅은 캐시 무효화를 스스로 하지 않는다.
+ *                  소유자를 하나로 두려는 것이다: 훅과 호출부가 각자 부르면 두 번 무효화된다.
  */
 export interface OrderFlow {
   preview: OrderPreview | null;

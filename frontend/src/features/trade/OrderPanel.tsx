@@ -39,7 +39,7 @@ export function OrderPanel({ companyId, saw = NOTHING_SEEN }: { companyId: numbe
 
   // 폴링·캐시·재시도는 쿼리가 맡는다. useEffect + useState로 직접 부르면 effect 안에서
   // setState를 하게 되고(렌더가 한 번 더 돈다), 화면이 서버 상태를 따로 소유하게 된다
-  // — frontend/AGENTS.md §4.
+  // — frontend/AGENTS.md §4. 키가 `qk.company(id)` 아래라 체결 직후 무효화에도 따라온다.
   const { data: panel, error } = useQuery({
     queryKey: qk.companyOrderPanel(companyId),
     queryFn: () => api.get<Panel>(`/api/companies/${companyId}/order-panel`),

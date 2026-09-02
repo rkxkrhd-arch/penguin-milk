@@ -254,6 +254,44 @@ class AssetValuationTest {
         assertThat(result.cashRatioPct()).isEqualByComparingTo("6.67");
     }
 
+    /**
+     * 003 T050 — 포지션 비중은 <b>총자산</b> 대비이고, 국내 포지션의 환율 효과는 0이다(FR-013).
+     *
+     * <p>비중의 분모가 주식 평가액이 아니라 총자산인 것이 중요하다: 003 US6 ⑧ 컷인("한 종목 80% 이상")이
+     * 같은 정의를 쓰고(T065), 현금을 분모에서 빼면 현금 부자가 항상 집중 투자자로 보인다.
+     * 모든 비중과 현금 비중의 합이 100이 되는 것도 그래서다.
+     */
+    @Test
+    void positionWeightIsAgainstTotalAsset_andDomesticHasNoFxEffect() {
+        wallet(24_000L);
+        Company nvda = company(2L, "NVDA", "USD");
+        Company samsung = company(1L, "005930", "KRW");
+        quote(nvda, "120");
+        quote(samsung, "70000");
+        positions(position(2L, 2, "100", "1300"), position(1L, 1, "68000", "1"));
+        fx("1400");
+
+        AssetValuationService.Valuation result = service.valuate(WALLET_ID);
+
+        // 총자산 = 현금 24,000 + NVDA 336,000 + 삼성 70,000 = 430,000
+        assertThat(result.totalAssetKrw()).isEqualTo(430_000L);
+
+        AssetValuationService.PositionView us = result.positions().get(0);
+        assertThat(us.valueKrw()).isEqualTo(336_000L);
+        assertThat(us.weightPct()).isEqualByComparingTo("78.14");   // 336,000 / 430,000
+        assertThat(us.fxEffectKrw()).isEqualTo(24_000L);
+
+        AssetValuationService.PositionView domestic = result.positions().get(1);
+        assertThat(domestic.valueKrw()).isEqualTo(70_000L);
+        assertThat(domestic.weightPct()).isEqualByComparingTo("16.28");   // 70,000 / 430,000
+        assertThat(domestic.fxEffectKrw()).as("국내는 환율에 노출되지 않는다").isZero();
+        assertThat(domestic.pnlKrw()).isEqualTo(2_000L);                 // (70,000 − 68,000) × 1주
+
+        assertThat(us.weightPct().add(domestic.weightPct()).add(result.cashRatioPct()))
+                .as("비중의 합 = 100%")
+                .isEqualByComparingTo("100.00");
+    }
+
     /** 포지션마다 환율을 다시 묻지 않는다 — 한 응답 안에서는 모든 포지션이 같은 값을 본다(헌법 III). */
     @Test
     void fxGateIsCalledOncePerValuation() {

@@ -53,7 +53,8 @@
 | 블랙리스트 히트율 | `pipeline_keyword_blacklist_hit_ratio` | 하락 추세 |
 | 근거 ID 검증 통과율 | `pipeline_llm_evidence_pass_ratio` | ≥ 0.95 |
 | 매핑 확신 분포 | `pipeline_mapping_confidence`(histogram, `{impact}`) | — |
-| 업종 커버리지 (a) | `pipeline_industry_coverage_ratio`(`{path=direct\|indirect\|none}`) | ★ 실측 후 |
+| 수집 관련성 통과율 | `pipeline_ingest_relevance_ratio`(`{source}`, 분해 라벨 `direct\|macro\|none\|theme`) | ★ 실측 후 |
+| 업종 커버리지 (a) | `pipeline_industry_coverage_ratio`(`{path=direct\|indirect\|none}`) | ≈ 1.0 (게이트 후 불변식) |
 | 업종 커버리지 (b) | `pipeline_country_industry_cell_ratio` | ★ 실측 후 |
 | 업종명 잔존율 | `pipeline_industry_term_retention_ratio` | 관찰 |
 | 제목-키워드 겹침률 | `pipeline_title_keyword_overlap_ratio` | 관찰 |

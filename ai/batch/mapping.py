@@ -117,6 +117,16 @@ def map_direct(
     return labels, companies
 
 
+def macro_gate_open(lowered_text: str, terms: set[str]) -> bool:
+    """매크로 게이트 — 별칭과 **같은** 단어 경계 규칙을 쓴다.
+
+    부분 문자열로 보면 영어 `rate`가 `corporate`·`accurate`·`moderate`에 걸린다.
+    사전이 한국어 전용이던 동안은 드러나지 않던 함정이고, T048 결정 A에서 이 게이트가
+    수집 유입까지 결정하게 되면서 오탐 비용이 커졌다(`batch/relevance.py`).
+    """
+    return any(_text_matcher(term.lower())(lowered_text) for term in terms)
+
+
 def sigma_asof(rows: list[dict], variable: str, target: date) -> float:
     """그 날짜 **직전** SIGMA_WINDOW 관측의 change_pct 표준편차.
 
@@ -149,7 +159,7 @@ def map_indirect(
     out: dict[str, tuple[str, float]] = {}
 
     for variable, terms in macro_keywords.items():
-        if not any(term.lower() in blob for term in terms):
+        if not macro_gate_open(blob, terms):
             continue  # 게이트 닫힘 — 그 변수는 아예 보지 않는다
         move = moves.get(variable, 0.0)
         if move == 0.0:

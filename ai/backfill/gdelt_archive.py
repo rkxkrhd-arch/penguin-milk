@@ -30,9 +30,11 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
+from batch.relevance import REJECT, relevance
 from collector.news_gdelt import (  # 이 임포트가 csv.field_size_limit도 올린다
     _load_blacklist,
     _read_offset,
@@ -41,6 +43,7 @@ from collector.news_gdelt import (  # 이 임포트가 csv.field_size_limit도 �
     passes_filter,
 )
 from common import metrics
+from common.dictionaries import load_dictionaries
 from common.kafka import INGEST_NEWS, make_producer, produce_json
 
 GDELT_BASE = "http://data.gdeltproject.org/gdeltv2"
@@ -104,8 +107,14 @@ def _download(url: str, dest: Path) -> bool:
     raise last_err
 
 
-def _parse_and_filter(zip_path: Path, blacklist: set[str]) -> list[bytes]:
-    """zip 안의 GKG TSV → T024와 동일한 파싱·필터 → 발행 페이로드(bytes) 목록."""
+def _parse_and_filter(
+    zip_path: Path, blacklist: set[str], dicts, reasons: Counter
+) -> list[bytes]:
+    """zip 안의 GKG TSV → T024와 동일한 파싱·필터·관련성 게이트 → 페이로드 목록.
+
+    게이트를 여기서도 통과시켜야 백필과 일일 수집의 유입 기준이 같아진다 — 다르면
+    3개월치와 당일치가 서로 다른 모집단이 되어 2차 산출(T060)이 비교 불가가 된다.
+    """
     with zipfile.ZipFile(zip_path) as zf:
         (name,) = zf.namelist()
         text = zf.read(name).decode("utf-8", errors="ignore")
@@ -113,6 +122,11 @@ def _parse_and_filter(zip_path: Path, blacklist: set[str]) -> list[bytes]:
     for row in csv.reader(io.StringIO(text), delimiter="\t"):
         parsed = parse_gkg_row(row)
         if parsed is None or not passes_filter(parsed["themes"], parsed["source"], blacklist):
+            reasons["theme"] += 1
+            continue
+        reason = relevance(parsed, dicts)
+        reasons[reason] += 1
+        if reason == REJECT:
             continue
         payloads.append(json.dumps(parsed, ensure_ascii=False).encode("utf-8"))
     return payloads
@@ -124,9 +138,14 @@ def run_archive(
     state_path: Path,
     blacklist_path: Path,
     dry_run: bool = False,
+    dictionaries_dir: str = "dictionaries",
 ) -> dict:
     """기간 전체를 슬롯 단위로 수집·발행하고 요약을 반환한다."""
     blacklist = _load_blacklist(blacklist_path)
+    # 사전은 런 시작에 **한 번** 읽는다 — 3개월치 유입 기준이 중간에 바뀌면
+    # 앞부분과 뒷부분이 다른 모집단이 된다(일일 수집과 다른 점).
+    dicts = load_dictionaries(dictionaries_dir)
+    reasons: Counter = Counter()
     stamps = timestamp_range(from_date, to_date)
     todo = pending(stamps, _read_offset(state_path))
     LOG.info(
@@ -148,7 +167,7 @@ def run_archive(
                 if not _download(url, tmp):
                     missing += 1  # 404 — GDELT 쪽 장애 구간, 정상 스킵
                     continue
-                payloads = _parse_and_filter(tmp, blacklist)
+                payloads = _parse_and_filter(tmp, blacklist, dicts, reasons)
             except (OSError, zipfile.BadZipFile, csv.Error) as e:
                 # 아카이브라 다음 폴링이 없다 — 스킵 목록에 남겨 마지막에 요약한다.
                 LOG.warning(f"재시도 소진 — 스킵 {url} ({e})")
@@ -168,21 +187,25 @@ def run_archive(
 
     if skipped:
         LOG.warning(f"스킵된 파일 {len(skipped)}개 — 수동 재수집 대상:\n" + "\n".join(skipped))
+    seen = sum(reasons.values())
     summary = {
         "slots": len(todo),
         "files": files_done,
         "published": published,
         "missing_404": missing,
         "skipped": skipped,
+        "gate": dict(reasons),
     }
     metrics.emit(
         "backfill-gdelt-archive",
-        {},
-        {"files": str(files_done), "published": str(published), "skipped": str(len(skipped))},
+        {metrics.INGEST_RELEVANCE_RATIO: published / seen if seen else 0.0},
+        {"source": "gdelt-archive", "files": str(files_done),
+         "published": str(published), "skipped": str(len(skipped)),
+         **{k: str(v) for k, v in reasons.items()}},
     )
     LOG.info(
         f"아카이브 수집 완료 — 파일 {files_done} · 발행 {published}건 · "
-        f"404 {missing} · 스킵 {len(skipped)}"
+        f"404 {missing} · 스킵 {len(skipped)} · 게이트 {dict(reasons)}"
     )
     return summary
 
@@ -194,6 +217,7 @@ def main() -> int:
     ap.add_argument("--state-file", default="state/gdelt_archive_offset.txt")
     ap.add_argument("--blacklist", default="filters/gdelt_domain_blacklist.txt", help="FR-003")
     ap.add_argument("--dry-run", action="store_true", help="발행 없이 다운로드·필터만")
+    ap.add_argument("--dictionaries", default="dictionaries", help="관련성 게이트 사전")
     args = ap.parse_args()
 
     run_archive(
@@ -202,6 +226,7 @@ def main() -> int:
         Path(args.state_file),
         Path(args.blacklist),
         args.dry_run,
+        args.dictionaries,
     )
     return 0
 

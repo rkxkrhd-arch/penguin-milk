@@ -14,13 +14,18 @@ import argparse
 import csv
 import html
 import io
+import json
 import re
 import time
 import urllib.request
+import zipfile
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
+from batch.relevance import REJECT, relevance
 from common import metrics
+from common.dictionaries import load_dictionaries
 from common.kafka import INGEST_NEWS, make_producer, produce_json
 
 MASTER_FILE_LIST = "http://data.gdeltproject.org/gdeltv2/masterfilelist.txt"
@@ -164,9 +169,20 @@ def parse_gkg_row(row: list[str]) -> dict | None:
     }
 
 
-def poll_once(offset_path: Path, blacklist_path: Path, dry_run: bool = False) -> int:
-    """한 번 폴링 — 새 GKG 파일들을 처리해 발행한 레코드 수를 반환."""
+def poll_once(
+    offset_path: Path,
+    blacklist_path: Path,
+    dry_run: bool = False,
+    dictionaries_dir: str = "dictionaries",
+) -> int:
+    """한 번 폴링 — 새 GKG 파일들을 처리해 발행한 레코드 수를 반환.
+
+    2단 거름이다: 경제 테마·도메인(FR-003) → 관련성 게이트(T048 결정 A). 사전은
+    폴링마다 다시 읽는다 — 사람이 별칭을 추가하면 다음 주기에 반영되게 하려는 것이고,
+    잘못된 사전은 여기서 예외로 터져 이전 주기 상태를 유지한다(offset 불변).
+    """
     blacklist = _load_blacklist(blacklist_path)
+    dicts = load_dictionaries(dictionaries_dir)
     last_offset = _read_offset(offset_path)
 
     with urllib.request.urlopen(MASTER_FILE_LIST, timeout=30) as resp:
@@ -177,10 +193,10 @@ def poll_once(offset_path: Path, blacklist_path: Path, dry_run: bool = False) ->
 
     producer = None if dry_run else make_producer()
     published = 0
+    reasons: Counter = Counter()
     for file_url in new_files:
         with urllib.request.urlopen(file_url, timeout=60) as resp:
             raw = resp.read()
-        import zipfile
 
         with zipfile.ZipFile(io.BytesIO(raw)) as zf:
             (name,) = zf.namelist()
@@ -190,16 +206,26 @@ def poll_once(offset_path: Path, blacklist_path: Path, dry_run: bool = False) ->
         for row in csv.reader(io.StringIO(text), delimiter="\t"):
             parsed = parse_gkg_row(row)
             if parsed is None or not passes_filter(parsed["themes"], parsed["source"], blacklist):
+                reasons["theme"] += 1
                 continue
-            import json
-
+            reason = relevance(parsed, dicts)
+            reasons[reason] += 1
+            if reason == REJECT:
+                continue
             payloads.append(json.dumps(parsed, ensure_ascii=False).encode("utf-8"))
         if payloads and producer is not None:
             produce_json(producer, INGEST_NEWS, payloads)
         published += len(payloads)
         _write_offset(offset_path, file_url)
 
-    metrics.emit("collector-gdelt", {}, {"files": str(len(new_files))})
+    seen = sum(reasons.values())
+    metrics.emit(
+        "collector-gdelt",
+        {metrics.INGEST_RELEVANCE_RATIO: published / seen if seen else 0.0},
+        {"source": "gdelt", **{k: str(v) for k, v in reasons.items()},
+         "files": str(len(new_files))},
+    )
+    LOG.info(f"수집 거름 — 관측 {seen} · 발행 {published} · 분해 {dict(reasons)}")
     return published
 
 
@@ -246,6 +272,7 @@ def main() -> int:
     ap.add_argument(
         "--blacklist", default="filters/gdelt_domain_blacklist.txt", help="FR-003"
     )
+    ap.add_argument("--dictionaries", default="dictionaries", help="관련성 게이트 사전")
     ap.add_argument("--once", action="store_true", help="한 번만 폴링하고 종료(테스트용)")
     ap.add_argument("--selfcheck", action="store_true", help="파서·필터 자체 점검만 하고 종료")
     args = ap.parse_args()
@@ -257,7 +284,10 @@ def main() -> int:
 
     while True:
         try:
-            n = poll_once(Path(args.offset_file), Path(args.blacklist))
+            n = poll_once(
+                Path(args.offset_file), Path(args.blacklist),
+                dictionaries_dir=args.dictionaries,
+            )
             LOG.info(f"published={n}")
         except Exception:
             LOG.exception("GDELT 폴링 실패 — 다음 주기에 재시도(오프셋 불변)")

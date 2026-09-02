@@ -33,7 +33,7 @@ import zipfile
 from datetime import date, timedelta
 from pathlib import Path
 
-from collector.news_gdelt import (
+from collector.news_gdelt import (  # 이 임포트가 csv.field_size_limit도 올린다
     _load_blacklist,
     _read_offset,
     _write_offset,
@@ -149,7 +149,7 @@ def run_archive(
                     missing += 1  # 404 — GDELT 쪽 장애 구간, 정상 스킵
                     continue
                 payloads = _parse_and_filter(tmp, blacklist)
-            except (OSError, zipfile.BadZipFile) as e:
+            except (OSError, zipfile.BadZipFile, csv.Error) as e:
                 # 아카이브라 다음 폴링이 없다 — 스킵 목록에 남겨 마지막에 요약한다.
                 LOG.warning(f"재시도 소진 — 스킵 {url} ({e})")
                 skipped.append(url)

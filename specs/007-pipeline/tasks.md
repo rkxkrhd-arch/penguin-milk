@@ -21,8 +21,11 @@
 > | T063 실행(구현은 완료) | ECOS 키 발급 |
 > | T058 SC 대조표 | 위가 끝난 뒤 |
 >
-> 검증 상태: `pytest` 205 passed · `ruff` 0 (2026-09-02, 로컬 uv 환경). T059 사전은
-> T014 검증 통과로 마감 — `pytest tests/test_dictionaries.py` 15 passed(실물 파일 5건 포함).
+> 사전 6종 현황 — alias 161 · foreign_industry 128 · keyword_normalize 79 · sensitivity 14 ·
+> macro_keywords 13 · ticker_industry 48. T014 검증 통과로 마감(`pytest tests/test_dictionaries.py`
+> 15 passed, 실물 파일을 읽는 5건 포함). 정밀화는 T048 실측 결과를 보고 한다.
+>
+> 검증 상태: `pytest` 205 passed · `ruff` 0 (2026-09-02, 로컬 uv 환경).
 > `data` 프로파일 컨테이너 4종은 정의만 머지됐고 **`pm`에서 첫 이미지 빌드는 미검증**이다.
 
 ## Format: `[ID] [P?] [Story] Description`

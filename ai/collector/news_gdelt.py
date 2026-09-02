@@ -12,9 +12,12 @@ GDELT는 15분마다 새 GKG(Global Knowledge Graph) 파일을 게시한다. 마
 
 import argparse
 import csv
+import html
 import io
+import re
 import time
 import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
 
 from common import metrics
@@ -22,10 +25,37 @@ from common.kafka import INGEST_NEWS, make_producer, produce_json
 
 MASTER_FILE_LIST = "http://data.gdeltproject.org/gdeltv2/masterfilelist.txt"
 POLL_INTERVAL_SECONDS = 15 * 60
-# GDELT가 경제 뉴스 1차 거름으로 요구하는 최소 주제 태그(§2 — 전부는 아니고 대표적인 것들).
-# 실측 튜닝 대상 — ai/filters/에 파일로 빼지 않은 이유는 GDELT 고유 태그 체계라 사전
-# 6종(contracts/dictionaries.md)과 다른 층위이기 때문(DP-03 "소스별로 다르다").
-ECONOMIC_THEMES = {"ECON_", "BUS_", "TAX_", "TRADE", "MARKET"}
+
+# GKG의 V2GCAM·Extras 컬럼은 csv 모듈 기본 필드 한도(131,072자)를 넘는다. 올려두지
+# 않으면 실제 파일 첫 행에서 `_csv.Error: field larger than field limit`로 죽는다
+# (2026-09-01 실데이터에서 확인 — 이 줄이 없으면 수집이 0건이다).
+csv.field_size_limit(10_000_000)
+
+# 경제 뉴스 1차 거름 — V1Themes를 **태그 단위**로 본다(부분 문자열 아님).
+#
+# 이전 값 {"ECON_","BUS_","TAX_","TRADE","MARKET"}은 사실상 필터가 아니었다.
+# 2026-09-01 하루치(16슬롯 × 2스트림, 59,826행) 실측:
+#   - `TAX_`는 세금이 아니라 GDELT의 **taxonomy** 접두사다 —
+#     TAX_FNCACT_PRESIDENT · TAX_FNCACT_POLICE · TAX_WORLDMAMMALS_HUMAN.
+#     이 하나로 84.2%가 통과했다(=거름망이 아니었다).
+#   - `BUS_`·`TRADE`·`MARKET`은 GDELT 태그로 존재하지 않아 0건 매칭이었다.
+# 대안 실측(직접 경로 라벨 수 기준):
+#   ECON_ 만          17.6% 통과 · 라벨   459건
+#   아래 집합         33.0% 통과 · 라벨   686건  ← 채택(절대 라벨 수가 크다)
+# 사전 6종(contracts/dictionaries.md)과 다른 층위라 ai/filters/에 파일로 빼지 않는다.
+ECONOMIC_THEME_PREFIXES = (
+    "ECON_", "EPU_ECONOMY", "WB_1721_ECONOMIC", "SANCTIONS",
+    "ENV_OIL", "ENV_GAS", "ENV_SOLAR", "ENV_WINDPOWER",
+    "MANUFACTURING", "TRIAL_ANTITRUST",
+)
+ECONOMIC_THEME_TAGS = frozenset({"TRADE", "MARKET", "BUSINESS", "MANUFACTURING", "ENERGY"})
+
+_PAGE_TITLE_RE = re.compile(r"<PAGE_TITLE>(.*?)</PAGE_TITLE>", re.S)
+_SRCLC_RE = re.compile(r"srclc:(\w+)")
+# GDELT 번역 스트림의 3자리 언어 코드 → 우리가 쓰는 2자리. 목록 밖 언어도 그대로 흘리고
+# (lang은 NULL이 아니어야 한다 — ETL이 그걸로 거른다) 국가 판정은 하지 않는다.
+_LANG3_TO_2 = {"kor": "ko", "zho": "zh", "jpn": "ja", "deu": "de", "spa": "es",
+               "ita": "it", "rus": "ru", "fra": "fr", "por": "pt", "tur": "tr"}
 
 LOG = metrics.setup_logging("collector-gdelt")
 
@@ -63,33 +93,74 @@ def list_new_gkg_files(master_list_text: str, last_offset: str | None) -> list[s
 
 
 def passes_filter(themes: str, domain: str, blacklist: set[str]) -> bool:
+    """도메인 블랙리스트(FR-003) + 경제 태그 보유 여부.
+
+    `themes`는 V1Themes 원문(`;` 구분). **태그 단위로 쪼개서** 본다 — 부분 문자열로
+    보면 `TAX_`가 taxonomy 태그 전체를 통과시킨다(ECONOMIC_THEME_PREFIXES 주석).
+    """
     if domain.lower() in blacklist:
         return False
-    return any(tag in themes for tag in ECONOMIC_THEMES)
+    tags = {t.split(",")[0] for t in themes.split(";") if t}
+    return any(
+        tag.startswith(ECONOMIC_THEME_PREFIXES) or tag in ECONOMIC_THEME_TAGS
+        for tag in tags
+    )
 
 
 def parse_gkg_row(row: list[str]) -> dict | None:
-    """GKG 2.1 TSV 한 행 → raw/news 레코드(요약 없음 — GKG는 메타데이터만 준다).
+    """GKG 2.1 TSV 한 행 → `ingest.news` 레코드.
 
-    컬럼 순서(공식 GKG 2.1 스펙): 3=SourceCommonName, 4=DocumentIdentifier,
-    9=V1Themes, 12=V2.1Persons, 14=V2.1Organizations, 15=V1.5Tone.
+    컬럼 인덱스(0-기준, GKG 2.1은 27열 고정):
+      1=V2.1DATE · 3=SourceCommonName · 4=DocumentIdentifier · 7=V1Themes
+      11=V1Persons · 13=V1Organizations · 15=V1.5Tone
+      25=V2.1TranslationInfo · 26=V2ExtrasXML
+
+    RSS 수집기(collector.news_rss.parse_entry)와 **같은 키 집합**을 낸다. ETL이
+    `lang IS NOT NULL`로 거르고 `published_at`으로 거래일을 귀속하므로, 이 중 하나만
+    빠져도 GDELT 기사는 전부 유실된다(jobs/etl_news.py).
+
+    GKG는 본문·요약을 주지 않는다 — `summary`는 항상 빈 문자열이다. 제목은 Extras의
+    `<PAGE_TITLE>`에 있고(실측 99.6%) HTML 엔티티로 인코딩돼 있어 반드시 디코딩해야
+    한다: `&#xC0BC;&#xC131;`을 그대로 두면 한국어 별칭이 하나도 안 걸린다.
     """
-    if len(row) < 16:
+    if len(row) < 27:
         return None
-    domain, url, themes = row[3], row[4], row[8]
+    domain, url, themes = row[3], row[4], row[7]
     persons = [p for p in row[11].split(";") if p]
     orgs = [o.split(",")[0] for o in row[13].split(";") if o]
-    tone_field = row[14].split(",")[0] if row[14] else ""
+
+    tone_field = row[15].split(",")[0] if row[15] else ""
     try:
         tone = float(tone_field)
     except ValueError:
         tone = None
+
+    title_match = _PAGE_TITLE_RE.search(row[26])
+    # 이중 디코딩 — GDELT가 `&amp;#xC0BC;`처럼 한 번 더 감싼 행이 있다
+    title = html.unescape(html.unescape(title_match.group(1).strip())) if title_match else ""
+
+    srclc = _SRCLC_RE.search(row[25])
+    lang = _LANG3_TO_2.get(srclc.group(1), srclc.group(1)) if srclc else "en"
+
+    try:
+        published_at = datetime.strptime(row[1], "%Y%m%d%H%M%S").replace(
+            tzinfo=UTC
+        ).isoformat()
+    except ValueError:
+        return None  # DATE 없는 행은 거래일 귀속이 불가능하다
+
     return {
         "url": url,
+        "title": title,
+        "summary": "",  # GKG는 본문을 주지 않는다
         "source": domain,
-        "themes": themes,
-        "entities": sorted({*persons, *orgs}),
+        "source_country": None,  # 국가 판정 규칙 미확정 — T048 후속(오너 결정)
+        "published_at": published_at,
+        "lang": lang,
         "tone": tone,
+        "entities": sorted({*persons, *orgs}),
+        "ingest_source": "gdelt",
+        "themes": themes,  # passes_filter 입력 — ETL select에는 없다
     }
 
 
@@ -141,15 +212,32 @@ def _demo() -> None:
     assert list_new_gkg_files(listing, f1) == [f2]  # 오프셋 이후만 (누락 회수)
     assert list_new_gkg_files(listing, f2) == []  # 이미 다 처리 — 신규 없음
 
-    row = [""] * 16
-    row[3], row[4], row[8] = "newspim.com", "https://newspim.com/a", "ECON_TRADE;WB_1744"
-    row[11], row[13], row[14] = "nvidia;samsung", "commerce department,GOV", "-2.5,1,2"
+    row = [""] * 27
+    row[1], row[3], row[4] = "20260901123000", "newspim.com", "https://newspim.com/a"
+    row[7] = "ECON_STOCKMARKET;TAX_FNCACT_PRESIDENT;WB_1744"
+    row[11], row[13], row[15] = "nvidia;samsung", "commerce department,GOV", "-2.5,1,2"
+    row[25] = "srclc:kor;eng:Microsoft"
+    row[26] = "<PAGE_TITLE>&#xC0BC;&#xC131;&#xC804;&#xC790; &amp;amp; SK</PAGE_TITLE>"
     parsed = parse_gkg_row(row)
     assert parsed["source"] == "newspim.com"
     assert "nvidia" in parsed["entities"] and "commerce department" in parsed["entities"]
-    assert parsed["tone"] == -2.5
+    assert parsed["tone"] == -2.5  # row[15] = V1.5Tone (row[14]는 V2EnhancedOrganizations)
+    assert parsed["title"] == "삼성전자 & SK"  # PAGE_TITLE 이중 디코딩
+    assert parsed["lang"] == "ko" and parsed["published_at"].startswith("2026-09-01T12:30")
+    assert parsed.keys() >= set(parse_entry_keys()), "RSS와 키 집합이 어긋나면 ETL이 버린다"
     assert passes_filter(parsed["themes"], parsed["source"], set())
     assert not passes_filter(parsed["themes"], parsed["source"], {"newspim.com"})
+    # TAX_ 단독은 경제 뉴스가 아니다 — 이전 필터는 이걸 통과시켰다
+    assert not passes_filter("TAX_FNCACT_POLICE;TAX_WORLDMAMMALS_HUMAN", "x.com", set())
+    assert len(row) == 27 and parse_gkg_row(row[:16]) is None  # 짧은 행은 버린다
+
+
+def parse_entry_keys() -> set[str]:
+    """RSS 수집기가 내는 키 집합 — 두 수집기의 스키마 일치를 검증하기 위한 참조."""
+    from collector.news_rss import parse_entry
+
+    sample = parse_entry({"link": "https://a.example/1", "title": "t"}, "s")
+    return set(sample)
 
 
 def main() -> int:

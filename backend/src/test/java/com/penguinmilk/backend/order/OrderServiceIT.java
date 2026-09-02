@@ -51,9 +51,9 @@ import org.springframework.transaction.annotation.Transactional;
  * 돈 경로 선행 통합 테스트(헌법 IX, R-14, T022) — Testcontainers PostgreSQL·Redis + seed 픽스처.
  * FR-002·006·008, quickstart 시나리오 1. 국내 즉시 전량 체결의 원자성·확정 시점 재검사·멱등.
  *
- * <p>미국 환율({@code orders.fx_rate} 저장·{@code FX_UNAVAILABLE})은 T038(US2)이 아래에 더한다.
- * {@code fx.stale} 플래그는 {@code DbOnlyFxGate}가 항상 {@code false}라 여기서 못 태운다 — RedisFxGate(001-18)
- * 이후. 매도·{@code @Lock} 동시 경합은 US4(T051).
+ * <p>미국 환율({@code orders.fx_rate} 저장·{@code FX_UNAVAILABLE}·{@code fx.stale})은 T038(US2),
+ * 매도는 US4(T051). {@code @Lock} 동시 경합 스레드 테스트는 여전히 미포함 —
+ * sequential MockMvc로는 경합 catch 경로가 안 타진다.
  *
  * <p>{@code @Transactional} — 각 테스트가 롤백된다(seed 픽스처를 원상 복구). Redis·{@link MutableClock}은
  * 트랜잭션 밖이라 {@code @BeforeEach}에서 되돌린다.
@@ -329,6 +329,52 @@ class OrderServiceIT extends PostgresRedisContainers {
                 .andExpect(status().isOk());
     }
 
+    /**
+     * 고시가 지연돼도 미국 매매는 <b>막지 않는다</b>(FR-021, US2 §4) — 표시만 ⚠로 바꾼다.
+     * 막는 것은 성공값이 전무한 {@code FX_UNAVAILABLE}뿐이다(바로 위 테스트).
+     *
+     * <p>지연 상황 만들기: 시각은 KST 2026-09-01 01:00(= US 장중 12:00 ET)이고 오늘 11시 전이라
+     * 기대 고시는 직전 거래일 8/31 11:00이다. 고시를 그보다 이른 8/28 것 하나만 남기면
+     * {@code FxStaleRule}이 지연으로 판정한다. 나이가 아니라 "직전 영업일 고시인가"가 기준이다(R-04).
+     */
+    @Test
+    void stale_fx_is_flagged_but_the_us_order_still_executes() throws Exception {
+        clock.set(US_TRADING_NOON);
+        em.createNativeQuery("DELETE FROM fx_rate").executeUpdate();
+        em.createNativeQuery("INSERT INTO fx_rate (as_of, rate, source) VALUES (:asOf, :rate, 'test')")
+                .setParameter("asOf", OffsetDateTime.parse("2026-08-28T11:00:00+09:00"))
+                .setParameter("rate", new BigDecimal("1384.2000"))
+                .executeUpdate();
+        em.clear();
+        clearFxCache();   // 캐시에 남은 값이 있으면 게이트가 그걸 내서 지연 판정을 안 탄다
+
+        String clientOrderId = objectMapper.readTree(mvc.perform(post("/api/orders/preview")
+                        .with(penguin1()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + nvdaId + ",\"side\":\"buy\",\"qty\":2}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fx.stale").value(true))
+                .andExpect(jsonPath("$.amountKrw").value(553_680))   // 지연 값이어도 그 환율로 계산한다
+                .andReturn().getResponse().getContentAsString())
+                .get("clientOrderId").asText();
+
+        mvc.perform(post("/api/orders").with(penguin1()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyId\":" + nvdaId + ",\"side\":\"buy\",\"qty\":2,\"clientOrderId\":\""
+                                + clientOrderId
+                                + "\",\"saw\":{\"news\":false,\"chart\":false,\"volume\":false,\"fin\":false}}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.fx.stale").value(true));
+
+        assertThat(orderRepository.findByClientOrderId(UUID.fromString(clientOrderId)).orElseThrow()
+                .getFxRate()).isEqualByComparingTo(new BigDecimal("1384.2"));
+
+        // 패널도 같은 플래그 — 예상·확인·결과가 한 게이트 값을 본다(T042)
+        mvc.perform(get("/api/companies/{id}/order-panel", nvdaId).with(penguin1()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fx.stale").value(true));
+    }
+
     // ── 매도 (T051, US4) — FR-014, R-08 ────────────────────────────
 
     @Test
@@ -381,6 +427,33 @@ class OrderServiceIT extends PostgresRedisContainers {
                 .andExpect(jsonPath("$.qtyAfter").value(0));
 
         assertThat(positionRepository.findByWalletIdAndCompanyId(penguin1WalletId, samsungId)).isEmpty();
+    }
+
+    /**
+     * 전량 매도로 사라진 자리에 다시 사면 <b>새 기준</b>으로 다시 쌓인다(FR-014, R-08).
+     *
+     * <p>{@link com.penguinmilk.backend.wallet.PositionMathTest}가 엔티티 산술로 이미 못박은 규칙이지만,
+     * 여기서만 드러나는 것이 하나 있다: 같은 PK({@code wallet_id, company_id})를 지운 뒤 다시 넣는
+     * 저장 경로다. 삭제가 다음 INSERT보다 늦게 플러시되면 PK 충돌로 터진다.
+     */
+    @Test
+    void rebuying_after_a_full_sell_restarts_the_average_from_the_new_price() throws Exception {
+        placeSamsung(penguin1(), "sell", 20);   // 평단 71,000짜리 20주 전량 매도
+        assertThat(positionRepository.findByWalletIdAndCompanyId(penguin1WalletId, samsungId)).isEmpty();
+
+        // 운영에서 두 주문은 각각 다른 트랜잭션·영속성 컨텍스트다. 테스트는 @Transactional로 한 컨텍스트를
+        // 공유하므로 여기서 끊어 준다 — 안 끊으면 "지워진 엔티티가 같은 컨텍스트에 남아 있는" 테스트 고유의
+        // 상황을 검증하게 되고, 그건 운영에서 일어나지 않는다. PK 충돌은 DB가 그대로 잡는다.
+        em.flush();
+        em.clear();
+
+        placeSamsung(penguin1(), "buy", 3);     // 같은 종목 재매수 @ 71,200
+
+        var pos = positionRepository.findByWalletIdAndCompanyId(penguin1WalletId, samsungId).orElseThrow();
+        assertThat(pos.getQty()).isEqualTo(3);
+        assertThat(pos.getAvgPriceLocal()).as("옛 평단 71,000이 남아 있으면 안 된다")
+                .isEqualByComparingTo("71200");
+        assertThat(pos.getAvgFxRate()).isEqualByComparingTo("1");
     }
 
     @Test
@@ -484,6 +557,23 @@ class OrderServiceIT extends PostgresRedisContainers {
                 Map.of("sub", "mock-sub-2"));
         var provider = new DefaultOidcUser(List.of(new SimpleGrantedAuthority("OIDC_USER")), token);
         return oidcLogin().oidcUser(PenguinPrincipal.of(provider, penguin2Id, "penguin2"));
+    }
+
+    /** preview → confirm 한 사이클(삼성). 검산은 각 테스트가 하고 여기서는 흐름만 태운다. */
+    private void placeSamsung(RequestPostProcessor user, String side, int qty) throws Exception {
+        String body = "{\"companyId\":" + samsungId + ",\"side\":\"" + side + "\",\"qty\":" + qty;
+        String coid = objectMapper.readTree(mvc.perform(post("/api/orders/preview")
+                        .with(user).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(body + "}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString())
+                .get("clientOrderId").asText();
+
+        mvc.perform(post("/api/orders").with(user).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body + ",\"clientOrderId\":\"" + coid + "\""
+                                + ",\"saw\":{\"news\":false,\"chart\":false,\"volume\":false,\"fin\":false}}"))
+                .andExpect(status().isCreated());
     }
 
     private String previewBody(int qty) {

@@ -30,8 +30,8 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 | 의존 | 상태 | 처리 |
 | --- | --- | --- |
 | 001 스키마·엔티티·`FxGate`·`QuoteService`·`MarketCalendarRepository`·`ErrorCode`·seed | **머지됨** (`0f0cba0`) | 재사용. `V1__baseline.sql`이 `orders`·`position`·`wallet` 전부 보유 |
-| 001 `AssetValuationService` 손익 분해 완성 + `WalletController` (001 T044·T054) | **미착수** | **T054·T055가 인수 — ★ A1 미해결, 001 오너 결정 대기.** 거부 시 US4가 001 US2 대기 |
-| 001 프론트 프레임워크(Next.js 15)·셸 (001 T002·US1·US3·US4) | **미착수** | 003 백엔드 먼저. 프론트 태스크는 셸 확정 후 |
+| 001 `AssetValuationService` 손익 분해 완성 + `WalletController` (001 T044·T054) | **001이 완료** (2026-09-01 `dev`) | **★ A1 종료 — 인수 불필요.** T054는 001 산출물로 충족, T050·T055는 003이 검산 테스트만 더했다 |
+| 001 프론트 프레임워크(Next.js 15)·셸 (001 T002·US1·US3·US4) | **부분 도착** | `Header`·`useAuth`·`useWallet`·`invalidateAfterTrade`·`lib/format`·`StaleFxBadge` 있음. `useRequireLogin`·`LoginDialog`는 아직 — `AUTH_REQUIRED_EVENT` 직접 dispatch로 우회 중 |
 | 001 `openapi.yaml` 주문 엔드포인트 `422` ↔ `ErrorCode` `409`/`503` | 계약 내부 불일치 | T074 — 001 계약 docs MR (`422`→`409`), 코드 MR과 분리 |
 | 002 종목 상세 패널 슬롯·`saw`(뉴스·차트·거래량·재무) 상호작용 신호 | 미착수 | 프론트 `saw` 판정은 목 신호. 백엔드는 받은 값 저장만 |
 | 007 시장 캘린더·실시세 | 미착수 | `seed/R__002_calendar_fx.sql`·`R__003_prices.sql` 고정 데이터 |
@@ -41,9 +41,46 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 
 ---
 
-## 진행 상태 (2026-09-01, /speckit-implement)
+## 진행 상태 (2026-09-02, /speckit-implement)
 
-**백엔드 US1~US6 · 프론트 거래 플로우 · Polish 1차(T068·T069·T070) — 완료. 남은 것: T054·T055·T050(★ A1) · T056(성적표) · T057(WalletCard, T055 대기) · T038(`fx.stale`) · T071·T072·T073·T074·T075.**
+**백엔드 US1~US6 · 프론트 거래 플로우 · Polish 1·2차 — 완료. ★ A1 해제됨(아래).
+남은 것: T056(성적표, T074 대기) · T071 · T072(사실상 충족, 형식 확인) · T073(런타임) · T074(계약) · T075(docs) · T079(002 마운트 조율).**
+
+### ★ A1 종료 (2026-09-01 `dev`, 001 global-shell 머지)
+
+003이 인수하려던 것을 **001이 직접 내놨다.** 승인 대기는 더 이상 없다:
+
+| 대기 항목 | 지금 |
+| --- | --- |
+| `AssetValuationService` 손익 분해 (T054) | **001 완료** — `pnlKrw`·`pnlPct`·`priceEffectKrw`·`fxEffectKrw`·`cashRatioPct`·`positions[]`(`weightPct` 포함). 총 손익을 먼저 반올림하고 환율 효과가 잔차를 흡수하는 규칙까지 |
+| `WalletController GET /api/wallet` (T055) | **001 완료** — `WalletService`가 live 지갑을 찾아 `valuate()`에 넘긴다 |
+| `AssetValuationTest` (T050) | **001이 대부분 작성** — 국내 환율 1·분해 항등식·잔차 반례·`cashRatioPct`. 003이 `weightPct`와 국내 `fxEffectKrw = 0`을 더했다 |
+| 프론트 셸 | `Header`·`useAuth`·`useWallet`·`invalidateAfterTrade`·`lib/format`·`StaleFxBadge` 도착. `useRequireLogin`·`LoginDialog`는 여전히 없음(`AUTH_REQUIRED_EVENT` 우회 유지) |
+
+### 2026-09-02 10회차 — A1 해제분 회수 + 지갑 화면 (T050·T055·T057 · T038·T051 잔여 · T076~T078)
+
+- **백엔드는 테스트만** — 001이 낸 구현을 003의 요구사항으로 못박는 회차다.
+  - `AssetValuationTest` +1 (★ 001 소유) — 포지션 `weightPct`가 **총자산 대비**(주식 평가액 대비가 아니라)이고 비중 합 + 현금 비중 = 100%, 국내 포지션 `fxEffectKrw = 0`. 분모가 총자산인 것은 US6 ⑧ 컷인이 같은 정의를 쓰기 때문이다(T065).
+  - `NfConsistencyIT` +1 (F6) — `GET /api/wallet`의 `totalAssetKrw`·`cashKrw`·`stockKrw`·`pnlKrw`가 `valuate()`와 같고, 응답 안에서 `priceEffect + fxEffect = pnl`. **엔드포인트와 함수가 갈라지면 헤더·지갑·랭킹이 다른 자산을 보인다.**
+  - `OrderServiceIT` +2 — **T038 잔여**: 고시가 지연(`fx.stale=true`)이어도 미국 매수가 **체결된다**(막는 것은 `FX_UNAVAILABLE`뿐). 지연 상황은 8/28 고시만 남기고 US 장중(KST 9/1 01:00)으로 맞춰 만든다 — 나이가 아니라 "직전 영업일 고시인가"가 기준(R-04). **T051 잔여**: 전량 매도 후 재매수 시 평단이 새 가격으로 재누적(같은 PK delete→insert 경로).
+- **프론트**:
+  - `features/wallet/WalletCard.tsx` **신규** (T057) — 총 평가자산·손익(금액·%)·**환율 효과 별도 행**·현금/주식 비율 바·보유 목록(미국만 달러 병기). 숫자는 전부 `GET /api/wallet` 하나에서 온다(헌법 III — 프론트는 더하지도 나누지도 않는다). `app/wallet/page.tsx`에 **마운트 한 줄**(★ 001 소유 라우트).
+  - **T076 체결 후 무효화 배선** — 001이 003용으로 만들어 둔 `invalidateAfterTrade`(`lib/queryKeys.ts`)를 **아무도 부르지 않고 있었다.** 체결해도 헤더 총 평가자산·랭킹·성적표가 옛 값으로 남는 상태였다. `useOrderFlow.confirm()` 성공 직후 호출하도록 배선하고, `OrderPanel`의 수동 fetch+`setInterval`을 `useQuery(qk.companyOrderPanel)`로 바꿔 같은 무효화에 딸려 오게 했다(폴링 60초는 개장 전환용으로 유지).
+  - **T077 표기 단일화** — `features/trade/format.ts`의 원화·시각 포맷을 001 `lib/format`에 위임하고(같은 숫자가 헤더와 다이얼로그에서 다르게 보이면 안 된다), 환율은 `formatRate`(`₩1,384.20`)로, 손으로 쓴 `⚠ 환율 정보가 지연되고 있습니다`는 001 `StaleFxBadge`로 교체.
+  - **T078 `WalletCard` 컴포넌트 테스트 4건** — CI가 이제 `pnpm test`/`pnpm lint`를 돈다(`Jenkinsfile` test 스테이지). 003 프론트에 테스트가 하나도 없던 상태를 여기서 끊는다.
+- 🐛 **린트 게이트가 이번에 처음 켜졌다** — 001 셸이 `eslint.config.mjs`(eslint-config-next 16)를 들여오면서 `next build`가 실제로 린트를 돈다. 8회차 빌드가 통과했던 건 그때 ESLint 설정이 없어 린트가 통째로 스킵됐기 때문이고, 그 사이 003 프론트 3곳이 **React Compiler 규칙에 걸려 있었다**:
+  - `CutInLayer`·`DialogShell` — `react-hooks/set-state-in-effect`. 전자는 상태를 `gone`(boolean)에서 **`dismissedKey`(어느 컷인을 끝냈는지)**로 바꿔 리셋 자체를 없앴고, 후자는 포털 대상 조회를 `useSyncExternalStore`로 옮겼다(001 `Header`가 `window.location.search`에 쓰는 것과 같은 패턴).
+  - `useOrderFlow` — `react-hooks/preserve-manual-memoization`. `useCallback` 의존성을 `user?.id`로 좁게 쓰면 컴파일러 추론(`user`)과 어긋나 최적화가 꺼진다.
+- ✅ **`./gradlew check` 통과** (2026-09-02, 사용자 실행) — `BUILD SUCCESSFUL in 1m 32s`. 신규 4건(`weightPct`·`GET /api/wallet` 대조·`fx.stale` 체결·재매수 재누적) + 기존 전부 초록. **재매수 테스트가 통과했다는 건 전량 매도(delete) 후 같은 PK INSERT가 실제로 성립한다는 뜻**이다(5회차 보류 사유 해소).
+- ⚠️ **같은 문제를 dev가 먼저 고쳤다** — 브랜치를 푸시한 뒤 `origin/dev`(`5df10fd`)를 머지하니 `CutInLayer`·`DialogShell`·`OrderPanel` 3파일이 충돌했다. 누군가 병렬로 같은 린트 문제를 풀고 **`frontend/AGENTS.md`(프론트 구현 규칙)**까지 새로 넣어 둔 상태였다. 해결 방침:
+  - `DialogShell`·`OrderPanel` — **dev 채택.** 특히 `invalidateAfterTrade`를 dev는 `OrderPanel`이 `onExecuted`로 넘긴다. 003이 `useOrderFlow` 안에서도 부르고 있었으므로 **그쪽을 걷어냈다** — 안 그러면 체결마다 두 번 무효화된다(소유자는 하나, AGENTS.md §4).
+  - `CutInLayer` — 상태 하나(`dismissedKey`)로 합친 이번 판을 남겼다. dev의 `gone`+`seenKey` 두 상태와 **동작은 같고** 리셋 코드가 사라진다. 코드에 근거를 주석으로 남겼으니 리뷰에서 되돌려도 된다.
+  - `WalletCard`는 §3 스켈레톤(`bg-line-faint/30`), 테스트는 §9("렌더 결과가 아니라 일어난 일을 단언")에 맞춰 `routes.called`로 **비로그인 시 `/api/wallet`을 부르지 않는다**를 단언하도록 고쳤다.
+- 📌 **AGENTS.md §5 미준수 2건 — 오너 판단 요청**(고치기 전에 알린다는 그 문서 규칙대로 보고만 한다):
+  - 퍼센트 포맷 `pct()`가 003 `features/trade/format.ts`에 있다. §5는 "화면 숫자는 전부 `@/lib/format`을 지난다"인데 그 표에 퍼센트가 없다 → `formatPct`를 001 `lib/format`으로 올릴지 결정 필요.
+  - §5가 "달러 병기는 003이 만들 `DualCurrency`가 맡는다"고 예고하는데 아직 없다. `WalletCard` 보유 목록과 `OrderPanel` 예상 금액이 각자 병기 중 → T080.
+- ✅ **프론트 3종 통과** (2026-09-02, 사용자 실행, 머지 전 시점) — `next build` `✓ Compiled successfully` + 린트 통과, `vitest run` **17건 전부 통과**(`Header` 13 + `WalletCard` 4), `eslint .` 무출력.
+  - 📌 **`/wallet`이 3.64 kB / First Load 115 kB로 잡혔다** — 8회차에 `/stocks/[companyId]`가 135 B였던 것과 대비된다. 번들에 들어갔다는 건 **실제로 마운트됐다**는 뜻이고, 003 프론트에서 처음으로 화면이 붙은 라우트다. `/stocks/[companyId]`는 여전히 133 B — T079(002 조율) 전까지 주문 패널은 아무도 import하지 않는다.
 
 ### 2026-09-01 9회차 — Phase 9 Polish 1차 (T068·T069·T070)
 
@@ -207,6 +244,18 @@ backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java  (+매�
 backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java   (+매도 4건, penguin1WalletId)
 ```
 
+10회차 — A1 해제분 회수 + 지갑 화면:
+```
+backend/src/test/java/com/penguinmilk/backend/wallet/AssetValuationTest.java   (★ +weightPct·국내 fxEffect 0)
+backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java       (+GET /api/wallet == valuate())
+backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java        (+fx.stale 체결, +재매수 재누적, placeSamsung 헬퍼)
+frontend/src/features/wallet/WalletCard.tsx                                    (신규)
+frontend/src/features/wallet/__tests__/WalletCard.test.tsx                     (신규 4건)
+frontend/src/app/wallet/page.tsx                                               (★ 마운트 한 줄)
+frontend/src/features/trade/{format.ts,TradeConfirmDialog.tsx,TradeResultDialog.tsx}  (lib/format·StaleFxBadge 위임)
+frontend/src/features/trade/{useOrderFlow.ts,OrderPanel.tsx}                   (invalidateAfterTrade 배선·useQuery 전환)
+```
+
 Phase 7 US5 백엔드 (6회차):
 ```
 backend/src/main/java/com/penguinmilk/backend/order/CapitalGains.java          (신규 — 양도차익·세액)
@@ -303,7 +352,7 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 ### Tests for User Story 2 (테스트 선행) ⚠️
 
 - [X] T037 [P] [US2] `TradingCostTest` 확장 — 미국 매수 검산(₩1,608,588 / 1,609 / 1,610,197), 요율은 **원화 체결금액에 적용**(달러 계산 후 환산 아님) in `backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java` (FR-025, 헌법 III)
-- [X] T038 [P] [US2] `OrderServiceIT` 확장 — `orders.fx_rate` 저장(미국 = 체결 환율, 국내 = 1), `FX_UNAVAILABLE`(성공값 전무) 시 미국 `503`·국내 정상, 패널 fx·`maxBuyQty` in `backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java` (FR-005·021, R-17). 🔓 **잔여: `fx.stale` 플래그 검증** — 보류 사유였던 `DbOnlyFxGate`가 `RedisFxGate`+`FxStaleRule`로 교체되어(2026-09-01 `dev` 유입) 이제 태울 수 있다. stale 고시 상황에서 미국 매수가 **차단되지 않고 체결**되는지 + 응답 `fx.stale=true`를 assert 추가할 것
+- [X] T038 [P] [US2] `OrderServiceIT` 확장 — `orders.fx_rate` 저장(미국 = 체결 환율, 국내 = 1), `FX_UNAVAILABLE`(성공값 전무) 시 미국 `503`·국내 정상, 패널 fx·`maxBuyQty` in `backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java` (FR-005·021, R-17). ✅ **`fx.stale` 잔여분 완료**(10회차) — 8/28 고시만 남기고 US 장중(KST 9/1 01:00)에 매수: preview·확정·패널 셋 다 `fx.stale=true`인데 **체결은 정상 진행**되고 `orders.fx_rate`에 그 지연 값이 저장된다. 막는 것은 성공값이 전무한 `FX_UNAVAILABLE`뿐
 - [X] T039 [P] [US2] `NfConsistencyIT` (Testcontainers) — `seed/R__006_users.sql`의 `penguin1`(NVDA 3·삼성 20) 기준, 현재가·환율 고정 → **`AssetValuationService.valuate(walletId).totalAssetKrw`**(= 004 랭킹 점수 재계산이 부를 같은 함수, 001 R-05) 검증: `현금 + Σ(수량 × 현재가 × 환율)` 원 단위 성립, 매수 후 총자산은 **위탁수수료만큼만** 감소, 환율 변경 시 미국 포지션 평가액 함께 이동. **엔드포인트(`GET /api/wallet`)와의 일치는 T055에서 assert.** **머지 게이트** in `backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java` (FR-028, SC-012, 헌법 IX, F6 반영). ⚠️ 001 `Nf01FxConsistencyIT` 미착수 — seed 픽스처를 직접 사용
 
 ### Implementation for User Story 2
@@ -344,24 +393,24 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 
 **Goal**: 매도 시 총 입금액(체결금액 − 위탁수수료 − 거래세|SEC)이 현금에 더해지고, 수량 감소·전량 매도 시 포지션 삭제. 평단·평균 체결 환율은 매도로 변하지 않는다. 지갑 화면에 총 평가자산·손익(주가 효과 + 환율 효과 분리)·현금/주식 비율·보유 목록.
 
-**⚠️ A1 미해결**: T054·T055는 `AssetValuationService`(001 소유)·`WalletController`(001 T044 미착수)를 003이 인수한다는 전제 — **001 오너 승인 선행**. 거부 시 이 스토리는 001 US2 이후.
+**✅ A1 종료 (2026-09-01)**: `AssetValuationService` 손익 분해와 `WalletController`를 **001이 직접 내놨다** — 003 인수도, 오너 승인 대기도 없다. T054·T055는 001 산출물로 충족되고 003은 검산 테스트(T050·F6)만 얹었다.
 
 **Independent Test**: 미국 종목 환율 1,300 매수 → 환율 1,350·현재가 동일 → 지갑에서 총 손익 = 환율 효과, 주가 효과 = 0. 전량 매도 → 목록에서 제거.
 
 ### Tests for User Story 4 (테스트 선행) ⚠️
 
 - [X] T049 [P] [US4] `TradingCostTest` 확장 — 국내 매도(증권거래세, `settleKrw` ₩284,330), 미국 매도(SEC 수수료, `settleKrw` ₩2,142,580), 매도 `settleKrw ≤ 0` 시 거부(현재가 0 케이스) in `backend/src/test/java/com/penguinmilk/backend/order/TradingCostTest.java` (FR-025, quickstart 검산식)
-- [ ] T050 [P] [US4] ★ `AssetValuationTest` 확장 — 환율 효과 = `현재가(USD) × 수량 × (fxNow − avgFxRate)`, 주가 효과 = 총 손익 − 환율 효과, 합 = 총 손익 (±1원), 국내 환율 효과 0, `cashRatioPct`·`weightPct` in `backend/src/test/java/com/penguinmilk/backend/wallet/AssetValuationTest.java` (FR-013, SC-004 — 001 T051과 같은 파일, 001 오너 조율). **★ A1 보류 — 001 오너 승인 대기**
-- [X] T051 [P] [US4] `OrderServiceIT` 확장 — 매도 시 `position.qty` 감소·현금 가산·평단/평균 환율 불변, 전량 매도 시 행 삭제(`qtyAfter==0`이면 `reduce()` 대신 `delete` — `CHECK (qty>0)`), 매도 수량 초과·미보유 시 `409 INSUFFICIENT_QTY` in `backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java` (FR-014, R-08). ⚠️ **매도 후 재매수 재누적**은 단일 트랜잭션 delete→persist 동일 PK 위험이라 보류 — `./gradlew check` 확인 후 추가
+- [X] T050 [P] [US4] ★ `AssetValuationTest` 확장 — 환율 효과 = `현재가(USD) × 수량 × (fxNow − avgFxRate)`, 주가 효과 = 총 손익 − 환율 효과, 합 = 총 손익 (±1원), 국내 환율 효과 0, `cashRatioPct`·`weightPct` in `backend/src/test/java/com/penguinmilk/backend/wallet/AssetValuationTest.java` (FR-013, SC-004 — 001 T051과 같은 파일, 001 오너 조율). **001이 분해·잔차·`cashRatioPct`까지 작성** — 003은 `weightPct`(총자산 대비, 비중 합 100%)와 국내 `fxEffectKrw = 0` 1건 추가(10회차, ★ 001 소유 파일)
+- [X] T051 [P] [US4] `OrderServiceIT` 확장 — 매도 시 `position.qty` 감소·현금 가산·평단/평균 환율 불변, 전량 매도 시 행 삭제(`qtyAfter==0`이면 `reduce()` 대신 `delete` — `CHECK (qty>0)`), 매도 수량 초과·미보유 시 `409 INSUFFICIENT_QTY` in `backend/src/test/java/com/penguinmilk/backend/order/OrderServiceIT.java` (FR-014, R-08). ✅ **매도 후 재매수 재누적 완료**(10회차) — 전량 매도(행 삭제) → 같은 종목 재매수 시 평단이 옛 71,000이 아니라 새 71,200으로 다시 쌓인다. 우려했던 동일 PK delete→insert는 각 요청이 `saveAndFlush`로 끝나 삭제가 먼저 플러시되므로 성립한다
 
 ### Implementation for User Story 4
 
 - [X] T052 [US4] `TradingCost` 매도 분기 — `settleKrw = amountKrw − feeKrw − taxKrw`, `taxKrw` = 국내 `amountKrw × KR_TRANSFER_TAX` / 미국 `amountKrw × US_SEC_FEE` (`HALF_UP`), `settleKrw ≤ 0` 거부(`CustomError(VALIDATION)`) in `backend/src/main/java/com/penguinmilk/backend/order/TradingCost.java` (R-04) — **산술은 US1 T024가 선반영, 이번 회차에 `settleKrw ≤ 0` 가드 추가**
 - [X] T053 [US4] `OrderService`·`OrderPlacement` 매도 분기 — `preview()`/`place()` `requireBuy` 제거·`side` 분기, 매도 시 `requireHoldingAtLeast`(preview·확정 양쪽) → `wallet.applySell` · 부분 매도 `position.reduce` / 전량 매도 `positionRepository.delete` · `orders.tax_krw` 저장 · `cashAfterKrw` 가산 · `feeLines` 2줄(commission + transferTax/secFee). `INSUFFICIENT_QTY`(409) in `backend/src/main/java/com/penguinmilk/backend/order/{OrderService,OrderPlacement}.java` (FR-025·014, R-04·R-08)
-- [ ] T054 [US4] ★ `AssetValuationService.valuate()` 완성 — `Valuation` 레코드에 `pnlKrw`·`pnlPct`·`priceEffectKrw`·`fxEffectKrw`·`cashRatioPct`·`positions[]`(`PositionValuation`) 추가, 환율 1회 조회·합산 후 1회 반올림 in `backend/src/main/java/com/penguinmilk/backend/wallet/AssetValuationService.java` (FR-012·013·028, R-07, `data-model.md §1-5` — **★ A1: 001 오너 승인 대기**, 001 T054 계획분)
-- [ ] T055 [US4] `WalletController` `GET /api/wallet` — `AssetValuationService.valuate(walletId)` → 001 `openapi.yaml` `Wallet` 스키마(`totalAssetKrw`·`cashKrw`·`stockKrw`·`pnlKrw`·`pnlPct`·`priceEffectKrw`·`fxEffectKrw`·`cashRatioPct`·`fx`·`asOf`·`positions[]`), 헤더(001)와 동일 정의. `NfConsistencyIT` 확장 assert: **`GET /api/wallet.totalAssetKrw == AssetValuationService.valuate().totalAssetKrw`**(F6). springdoc 애노테이션이 001 `openapi.yaml` `getWallet`와 일치(`OpenApiDiffTest`, F2) in `backend/src/main/java/com/penguinmilk/backend/wallet/WalletController.java` (FR-012·028, 001 T044 미착수 — 신규, ★ A1, depends on T054)
-- [ ] T056 [P] [US4] `OrderController` `GET /api/users/me/orders` — 본인 주문 목록(성적표): `MyOrder`(`saw` + `t1{status: pending}`), 타인 이력 노출 없음, 페이지 20 in `backend/src/main/java/com/penguinmilk/backend/order/OrderController.java` (헌법 VII, R-13, depends on T013)
-- [ ] T057 [P] [US4] 프론트 `WalletCard` — 총 평가자산·손익(금액·%)·`환율 효과` 별도 행·현금/주식 비율 바·보유 목록(`Position`, 미국 달러/원 병기) in `frontend/src/features/wallet/WalletCard.tsx` (FR-012, `spec/screens.md S10`). ⚠️ 001 셸 + `/wallet` 라우트 후
+- [X] T054 [US4] ★ `AssetValuationService.valuate()` 완성 — `Valuation` 레코드에 `pnlKrw`·`pnlPct`·`priceEffectKrw`·`fxEffectKrw`·`cashRatioPct`·`positions[]`(`PositionValuation`) 추가, 환율 1회 조회·합산 후 1회 반올림 in `backend/src/main/java/com/penguinmilk/backend/wallet/AssetValuationService.java` (FR-012·013·028, R-07, `data-model.md §1-5`) — **001이 직접 완료**(2026-09-01 `dev`). 003 인수분 없음. 반올림은 "총 손익 먼저, 환율 효과가 잔차 흡수"
+- [X] T055 [US4] `WalletController` `GET /api/wallet` — `AssetValuationService.valuate(walletId)` → 001 `openapi.yaml` `Wallet` 스키마, 헤더(001)와 동일 정의 — **001이 직접 완료**(`WalletService`가 live 지갑 조회). **003 몫이었던 `NfConsistencyIT` 확장 assert(F6) 추가 완료**(10회차): `GET /api/wallet`의 `totalAssetKrw`·`cashKrw`·`stockKrw`·`pnlKrw` == `valuate()`, 응답 안에서 `priceEffect + fxEffect = pnl` in `backend/src/test/java/com/penguinmilk/backend/order/NfConsistencyIT.java`. `GET /api/wallet`은 `OpenApiDiffTest.OWNED`에 이미 들어 있다(F2 충족)
+- [ ] T056 [P] [US4] `OrderController` `GET /api/users/me/orders` — 본인 주문 목록(성적표): `MyOrder`(`saw` + `t1{status: pending}`), 타인 이력 노출 없음, 페이지 20 in `backend/src/main/java/com/penguinmilk/backend/order/OrderController.java` (헌법 VII, R-13, depends on T013). ⚠️ **T074 선행** — `MyOrderResponse` DTO가 계약 `MyOrder`와 불일치(DTO에 `fxRate`·`amountKrw`·`feeKrw`·`taxKrw` 초과) + 경로는 004 소유(`OpenApiDiffTest.OWNED` 제외 대상)
+- [X] T057 [P] [US4] 프론트 `WalletCard` — 총 평가자산·손익(금액·%)·`환율 효과` 별도 행·현금/주식 비율 바·보유 목록(`Position`, 미국 달러/원 병기) in `frontend/src/features/wallet/WalletCard.tsx` (FR-012, `spec/screens.md S10`). 데이터는 001 `useWallet`(`GET /api/wallet`) 하나 — 헤더와 같은 응답이라 두 곳이 다른 값을 못 낸다. ★ `app/wallet/page.tsx`(001 소유 라우트)에 마운트 한 줄. 비로그인 안내·`RetryCard` 실패 상태·`StaleFxBadge` 포함
 
 **Checkpoint**: 매도·포지션 정리·지갑 손익 분해 동작. 주가+환율 = 총 손익 항등식 성립.
 
@@ -420,10 +469,15 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 - [X] T070 [P] `ConstitutionArchTest` + `OpenApiDiffTest` 통과 확인 — 매 `./gradlew check`에서 초록. `backend.order`는 `fx.FxRate`·`RedisTemplate`·`EntityManager` 직접 접근이 없고, 컨트롤러 3종은 리포지토리를 주입받지 않는다(헌법 III·VI). 구현된 주문 경로 3개는 계약에 존재(`implementedPathsMustExistInContract`)
   - ⚠️ **잔여**: 주문 엔드포인트는 `OpenApiDiffTest.OWNED`에 없어 **200 응답 스키마 딥 대조가 안 걸린다**. springdoc이 `order.dto.CompanyRef`와 001 `CompanyService.CompanyRef`를 `CompanyRef`/`CompanyRef_1`로 쪼개는 문제도 그대로다. 둘 다 **T074 계약 정합**과 함께 처리(계약에 `fees[]`·`409`가 들어가야 `OWNED` 승격이 의미가 있다)
 - [ ] T071 [P] 주문 폭주 시 조회 지연 없음 — 체결 응답 동기 반환, `order.placed` 발행이 응답을 막지 않음(커밋 후 비동기 or no-op) 검증 in `backend/src/test/java/com/penguinmilk/backend/order/OrderThroughputIT.java` (FR-009, SC-009)
-- [ ] T072 `NfConsistencyIT`를 CI 필수 잡으로 등록 — 실패 시 머지 차단 in `.gitlab-ci.yml` 또는 Jenkins 파이프라인 정의 (헌법 IX, `runbook/ci-cd-status.md`, 008 FR-016)
+- [ ] T072 `NfConsistencyIT`를 CI 필수 잡으로 등록 — 실패 시 머지 차단 in `.gitlab-ci.yml` 또는 Jenkins 파이프라인 정의 (헌법 IX, `runbook/ci-cd-status.md`, 008 FR-016). 📌 2026-09-02 확인: `Jenkinsfile` test 스테이지가 backend 변경 시 `gradlew check`를 돌리므로 **`NfConsistencyIT` 실패 = 파이프라인 실패**는 이미 성립한다. 남은 것은 **GitLab 쪽 "파이프라인 성공해야 머지" 설정**(레포 설정이라 코드로 못 박는다) 확인 한 번
 - [ ] T073 [P] [quickstart.md](./quickstart.md) 전체 수동 시나리오 검증 (US1~US6 + 검산식 표 + `./gradlew check` 녹색) in `specs/003-trading/quickstart.md`
 - [ ] T074 001 계약 정합 docs MR — `specs/001-foundation/contracts/openapi.yaml` 주문 엔드포인트 응답 `422` → `409`/`503`(`ErrorCode` 정렬, R-17), `Costs`에 `fees[]` 추가 여부 결정 (`contracts/README.md` 정합 2건 — 001 오너 승인, 코드 MR과 분리)
-- [ ] T075 docs MR 트래킹 — `arch/api.md`·`arch/data-model.md`에 003 엔드포인트 반영, 001 `spec.md` Key Entities 산문에 `fee_krw`·`tax_krw` 한 줄 추가(스키마는 이미 반영됨 — `data-model.md §0`) (헌법 I·워크플로 — 코드 MR과 분리)
+- [ ] T075 docs MR 트래킹 — `arch/api.md`·`arch/data-model.md`에 003 엔드포인트 반영, 001 `spec.md` Key Entities 산문에 `fee_krw`·`tax_krw` 한 줄 추가(스키마는 이미 반영됨 — `data-model.md §0`) (헌법 I·워크플로 — 코드 MR과 분리). ⚠️ 2026-09-02 확인: Cushion `arch/api.md`에 003 주문 엔드포인트가 아직 없다
+- [X] T076 [P] 프론트 체결 후 무효화 배선 — `useOrderFlow.confirm()` 성공 직후 001 `invalidateAfterTrade(queryClient, companyId, userId)` 호출(`lib/queryKeys.ts`가 지갑·주문패널·시세·성적표·랭킹 키를 한 곳에서 관리한다), `OrderPanel`의 수동 `fetch`+`setInterval`을 `useQuery(qk.companyOrderPanel)`로 교체해 같은 무효화에 딸려 오게 in `frontend/src/features/trade/{useOrderFlow.ts,OrderPanel.tsx}` (FR-009·012). **이게 없으면 체결해도 헤더 총 평가자산이 옛 잔고로 남는다** — 001 셸이 003용으로 만들어 둔 함수를 아무도 부르지 않던 상태였다
+- [X] T077 [P] 표기 단일화 — `features/trade/format.ts`의 원화·시각 포맷을 001 `lib/format`(`formatKrw`·`formatHhmm`)에 위임, 환율은 `formatRate`(`₩1,384.20`), 손으로 쓴 `⚠ 환율 정보가 지연되고 있습니다`를 001 `StaleFxBadge`로 교체 in `frontend/src/features/trade/{format.ts,TradeConfirmDialog.tsx,TradeResultDialog.tsx}` (헌법 II — 같은 숫자·같은 경고는 화면마다 같은 모양이어야 한다)
+- [X] T078 [P] `WalletCard` 컴포넌트 테스트 4건 — 총자산·손익·환율 효과 행, 비율 바(`cashRatioPct`에서 오고 프론트가 다시 계산하지 않는다), 미국만 달러 병기, 비로그인 안내 in `frontend/src/features/wallet/__tests__/WalletCard.test.tsx`. CI가 `pnpm test`/`pnpm lint`를 돈다(`Jenkinsfile` test 스테이지)
+- [ ] T079 `OrderPanel` 마운트 — 🔓 **차단 해제(2026-09-02 `dev`)**: 002가 `components/stock/StockDetailShell.tsx`에 주문 패널 **자리를 비워 두고 "003이 이 자리에 `features/trade/OrderPanel`을 붙인다"**고 명시했다(로그인·장 개폐·수량 상태를 002가 들고 있지 않게 하려는 것). 라우트(`app/stocks/[companyId]/page.tsx`)는 이제 검증만 하고 `StockDetailShell`을 그린다. **이걸 붙이기 전까지 003 거래 플로우의 런타임은 검증되지 않는다**(T073 선행)
+- [ ] T080 [P] `DualCurrency` — 원화 크게 + 달러 작게 병기를 한 컴포넌트로. `frontend/AGENTS.md §5`가 "달러 병기가 필요한 자리는 003이 만들 `DualCurrency`가 맡는다"고 예고한 그것이다. 현재 `WalletCard` 보유 목록·`OrderPanel` 예상 금액이 각자 `usd()`로 병기 중 in `frontend/src/features/trade/DualCurrency.tsx` (FR-011 — 헤더·랭킹은 원화만, 병기는 003 화면에서만)
 
 ---
 
@@ -436,7 +490,7 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 - **User Stories (Phase 3~8)**: Foundational 후
   - US1(P1) → US2(P1)는 US1의 `TradingCost`·`OrderService`·`OrderController`·다이얼로그를 확장 → US1 다음
   - US3(P2)는 Foundational + US1 후 (US1의 `MarketHours.isOpen`·`OrderService.place` 재검사에 훅만 추가)
-  - US4(P2)는 US1(체결) + US2(환율) 권장. `AssetValuationService`·`WalletController` — **★ A1 승인 선행**
+  - US4(P2)는 US1(체결) + US2(환율) 권장. `AssetValuationService`·`WalletController`는 **001이 완료**(A1 종료)
   - US5(P2)는 US4(매도 비용) + US2(환율). `preview` 응답·확인 다이얼로그 확장
   - US6(P3)는 US1(결과 다이얼로그) + US4(`AssetValuationService` — ⑧ 판정). 연출 층
 - **Polish (Phase 9)**: 원하는 스토리 완료 후. T072는 US2(NF-01) 후
@@ -446,7 +500,7 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 - **US1 (P1)**: Foundational 후. 다른 스토리 의존 없음 🎯 MVP
 - **US2 (P1)**: US1 확장 (공유 파일: `TradingCost.java`·`OrderService.java`·`OrderController.java`·`TradeConfirmDialog.tsx`·`TradeResultDialog.tsx`). 순차
 - **US3 (P2)**: Foundational 후 대체로 독립. `MarketHours.java`(US1이 `isOpen`, US3이 `nextOpenAt`)·`OrderPanelService.java` 공유
-- **US4 (P2)**: US1 + US2 권장. `TradingCost.java`·`OrderService.java` 공유. `AssetValuationService.java`·`WalletController.java` (★ A1 — 001 오너 승인, 001 T051·T054와 조율)
+- **US4 (P2)**: US1 + US2 권장. `TradingCost.java`·`OrderService.java` 공유. `AssetValuationService.java`·`WalletController.java`는 001 산출물(A1 종료) — 003은 `AssetValuationTest`에 검산만 얹는다(★ 001 소유 파일)
 - **US5 (P2)**: US4 + US2. `OrderService.preview()`·`TradeConfirmDialog.tsx` 확장
 - **US6 (P3)**: US1 + US4. `OrderService.place()` 공유. 완전 분리된 연출 층
 
@@ -517,7 +571,7 @@ Task: "TradeResultDialog in frontend/src/features/trade/TradeResultDialog.tsx"
 - 관련 MR은 **리뷰어 2명**.
 - `NfConsistencyIT`·`TradingCostTest` 실패는 머지 차단.
 - 요율은 `TradingCostRates` → `spec/plan.md §14` 한 곳 (T069 정적 검사).
-- ★ 001 소유 파일 변경(T005·T009~T015·T050·T054·T055)은 001 오너 리뷰. **`AssetValuationService`/`WalletController` 인수(A1)는 001 오너 승인 선행.**
+- ★ 001 소유 파일 변경(T005·T009~T015·T050·T068의 `application.yml`·T057의 `app/wallet/page.tsx`)은 001 오너 리뷰. **A1(인수)은 종료 — 001이 직접 구현했다.**
 
 ---
 
@@ -525,8 +579,8 @@ Task: "TradeResultDialog in frontend/src/features/trade/TradeResultDialog.tsx"
 
 - `[P]` = 다른 파일, 미완 태스크 의존 없음
 - `[Story]` 라벨은 추적용 — Setup·Foundational·Polish는 라벨 없음
-- **★** = 001 소유 파일 additive 변경 — 001 오너 리뷰 (`research.md` R-16). **A1** = `AssetValuationService`/`WalletController` 인수 미해결 — 001 오너 결정 대기 (T054·T055)
-- 프론트 태스크(⚠️)는 001 셸(Vite→Next.js 15, `layout.tsx`·`Header`·`client.ts`·`useRequireLogin`·`LoginDialog`, `/wallet` 라우트) 확정 후. 그 전엔 목 서버(`prism mock specs/001-foundation/contracts/openapi.yaml`)로 컴포넌트만
+- **★** = 001 소유 파일 additive 변경 — 001 오너 리뷰 (`research.md` R-16). **A1은 2026-09-01 종료** — 001이 `AssetValuationService`·`WalletController`를 직접 냈다
+- 001 셸 도착분: `layout.tsx`·`client.ts`·`Header`·`lib/{format,session,fx,queryKeys,perf}`·`StaleFxBadge`·`RetryCard`·`/wallet` 라우트. **아직 없는 것: `useRequireLogin`·`LoginDialog`** — `OrderPanel`은 `client.ts`가 정의한 `AUTH_REQUIRED_EVENT`를 직접 쏜다(001이 훅을 내놓으면 `submit()` 한 줄 교체)
 - 스키마·seed 파일 생성 없음 — `V1__baseline.sql`·`seed/R__*` 재사용 (`data-model.md §0·§5`)
 - 에러 코드는 `backend.common.error.ErrorCode` 재사용 (`MARKET_CLOSED`·`INSUFFICIENT_CASH`·`INSUFFICIENT_QTY` = 409, `FX_UNAVAILABLE`·`QUOTE_UNAVAILABLE` = 503) — 새 코드 없음 (R-17)
 - `order.placed` 프로듀서 게이트는 **`penguin.events.enabled` 프로퍼티 단일** (U1). `NoOpOrderPlacedProducer` = 없음/false, `KafkaOrderPlacedProducer` = true. `@Profile` 안 씀

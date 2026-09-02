@@ -1,10 +1,11 @@
 "use client";
 
 import type { components } from "@/api/schema";
+import { StaleFxBadge } from "@/components/shell/StaleFxBadge";
 import { CutInLayer } from "./CutInLayer";
 import { DialogShell } from "./DialogShell";
 import { FeeBreakdown } from "./FeeBreakdown";
-import { price, won } from "./format";
+import { price, rate } from "./format";
 
 type OrderResult = components["schemas"]["OrderResult"];
 type Saw = components["schemas"]["Saw"];
@@ -56,11 +57,9 @@ export function TradeResultDialog({
         <FeeBreakdown costs={result} side={result.side} currency={currency} />
 
         {result.fx && (
-          <p className="text-sm text-ink-faint">
-            적용 환율 {won(result.fx.rate)}
-            {result.fx.stale && (
-              <span className="ml-2 text-neon-pink">⚠ 환율 정보가 지연되고 있습니다</span>
-            )}
+          <p className="flex flex-wrap items-center gap-2 text-sm text-ink-faint">
+            <span>적용 환율 {rate(result.fx.rate)}</span>
+            {result.fx.stale && <StaleFxBadge />}
           </p>
         )}
 

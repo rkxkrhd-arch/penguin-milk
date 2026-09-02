@@ -17,21 +17,20 @@ const assetSrc = (key: string) => `/cutin/${key}.png`;
  * </ul>
  */
 export function CutInLayer({ cutInKey }: { cutInKey: string | null }) {
-  const [gone, setGone] = useState(false);
-
-  // 새 컷인이 오면 gone을 되돌린다. effect가 아니라 렌더 중에 하는 것이 React 공식 패턴이다
-  // ("Adjusting state when a prop changes") — effect에서 setState 하면 한 프레임 늦게 반영돼
-  // 이전 컷인이 사라진 자리가 잠깐 비어 보인다.
-  const [seenKey, setSeenKey] = useState(cutInKey);
-  if (seenKey !== cutInKey) {
-    setSeenKey(cutInKey);
-    setGone(false);
-  }
+  // "끝났다"(boolean)가 아니라 **어느 컷인을 끝냈는지**를 들고 있는다.
+  //
+  // dev의 먼저 머지된 판은 `gone` + `seenKey` 두 상태로 렌더 중에 리셋했다("Adjusting state
+  // when a prop changes"). 여기서는 상태 하나로 합쳤다 — 끝낸 키를 기억하면 새 컷인이 왔을 때
+  // **되돌릴 것 자체가 없어서** 리셋 코드가 사라진다. 동작은 같다(같은 키가 연달아 오는 경우도
+  // 결과 다이얼로그가 그 사이 언마운트돼 초기화된다). 두 판 중 하나를 골라야 해서 고른 것이니,
+  // 리뷰에서 먼저 것이 낫다고 보면 되돌려도 된다.
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const gone = dismissedKey === cutInKey;
 
   useEffect(() => {
     if (!cutInKey) return;
-    const timer = window.setTimeout(() => setGone(true), 1200);
-    const dismiss = () => setGone(true);
+    const dismiss = () => setDismissedKey(cutInKey);
+    const timer = window.setTimeout(dismiss, 1200);
     window.addEventListener("click", dismiss, { once: true });
     return () => {
       window.clearTimeout(timer);
@@ -59,7 +58,7 @@ export function CutInLayer({ cutInKey }: { cutInKey: string | null }) {
         width={280}
         className="w-[280px] select-none"
         style={{ animation: "penguin-cut-in 1.2s ease-out 1 forwards" }}
-        onError={() => setGone(true)}
+        onError={() => setDismissedKey(cutInKey)}
       />
     </div>
   );

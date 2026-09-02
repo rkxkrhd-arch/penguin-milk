@@ -2,9 +2,10 @@
 
 import type { ApiError } from "@/api/client";
 import type { components } from "@/api/schema";
+import { StaleFxBadge } from "@/components/shell/StaleFxBadge";
 import { DialogShell } from "./DialogShell";
 import { FeeBreakdown } from "./FeeBreakdown";
-import { price, won } from "./format";
+import { price, rate, won } from "./format";
 
 type OrderPreview = components["schemas"]["OrderPreview"];
 
@@ -72,11 +73,10 @@ export function TradeConfirmDialog({
       <FeeBreakdown costs={preview} side={preview.side} currency={currency} />
 
       {preview.fx && (
-        <p className="text-sm text-ink-faint">
-          적용 환율 {won(preview.fx.rate)}
-          {preview.fx.stale && (
-            <span className="ml-2 text-neon-pink">⚠ 환율 정보가 지연되고 있습니다</span>
-          )}
+        // ⚠ 문구는 001 셸의 배지를 그대로 쓴다 — 헤더·환율 라벨과 같은 경고여야 한다(FR-021)
+        <p className="flex flex-wrap items-center gap-2 text-sm text-ink-faint">
+          <span>적용 환율 {rate(preview.fx.rate)}</span>
+          {preview.fx.stale && <StaleFxBadge />}
         </p>
       )}
 

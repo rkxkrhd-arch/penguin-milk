@@ -3,9 +3,11 @@ package com.penguinmilk.backend.order;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.penguinmilk.backend.auth.PenguinPrincipal;
 import com.penguinmilk.backend.company.Company;
@@ -140,7 +142,7 @@ class NfConsistencyIT extends PostgresRedisContainers {
     void total_asset_moves_with_fx_rate_for_the_us_position() {
         long before = assetValuationService.valuate(penguin1WalletId).totalAssetKrw();
 
-        // 더 최신 고시 1행 — DbOnlyFxGate가 이 값을 본다
+        // 더 최신 고시 1행 — RedisFxGate가 캐시 미스 후 fx_rate 최신 행으로 이 값을 본다
         em.createNativeQuery("INSERT INTO fx_rate (as_of, rate, source) VALUES (:asOf, :rate, 'test')")
                 .setParameter("asOf", OffsetDateTime.now().plusDays(1))
                 .setParameter("rate", new BigDecimal("1400.0000"))
@@ -156,6 +158,28 @@ class NfConsistencyIT extends PostgresRedisContainers {
                 .setScale(0, RoundingMode.HALF_UP).longValueExact();
 
         assertThat(after - before).isEqualTo(expectedDelta);
+    }
+
+    /**
+     * 엔드포인트와 함수가 같은 수를 낸다(T055, F6) — 헤더·지갑 화면이 부르는 {@code GET /api/wallet}과
+     * 004 랭킹이 부르는 {@code valuate()}가 갈라지면 "내 자산"이 보는 곳마다 달라진다.
+     * 004가 랭킹을 다시 계산할 때 대조할 기준도 이 항등식이다(FR-028).
+     */
+    @Test
+    void wallet_endpoint_reports_the_same_numbers_as_the_valuation_function() throws Exception {
+        var v = assetValuationService.valuate(penguin1WalletId);
+
+        JsonNode body = objectMapper.readTree(mvc.perform(get("/api/wallet").with(penguin1()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+
+        assertThat(body.get("totalAssetKrw").asLong()).isEqualTo(v.totalAssetKrw());
+        assertThat(body.get("cashKrw").asLong()).isEqualTo(v.cashKrw());
+        assertThat(body.get("stockKrw").asLong()).isEqualTo(v.stockKrw());
+        assertThat(body.get("pnlKrw").asLong()).isEqualTo(v.pnlKrw());
+        // 화면 덧셈도 응답 안에서 성립한다 — 손익 분해는 표시용이 아니라 같은 수의 쪼갬이다(FR-013)
+        assertThat(body.get("priceEffectKrw").asLong() + body.get("fxEffectKrw").asLong())
+                .isEqualTo(body.get("pnlKrw").asLong());
     }
 
     private RequestPostProcessor penguin1() {

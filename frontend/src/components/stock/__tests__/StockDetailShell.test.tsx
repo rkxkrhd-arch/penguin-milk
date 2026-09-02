@@ -26,6 +26,8 @@ vi.mock("@/api/client", () => {
     }
   }
   return {
+    // 003 `OrderPanel`이 이 상수를 import한다(T079 마운트). 목에 없으면 import 단계에서 터진다.
+    AUTH_REQUIRED_EVENT: "auth:required",
     ApiError,
     api: {
       get: async (path: string) => {
@@ -74,6 +76,23 @@ const CHART = {
   ],
 };
 
+/**
+ * 003 주문 패널의 자체 조회 응답(T079). 패널은 `GET /api/companies/{id}/order-panel` 하나로
+ * 자기가 필요한 것을 전부 가져온다 — 002가 넘기는 props가 없다.
+ *
+ * **현재가를 헤더(205.8345)와 일부러 다르게 둔다.** 같게 두면 헤더의 `₩284,916`·`$205.83`이
+ * 패널의 예상 금액과 글자까지 같아져서 002의 `getByText` 단언이 "요소가 둘"로 터진다.
+ * 실제로도 두 응답은 서로 다른 시점의 시세일 수 있다.
+ */
+const ORDER_PANEL = {
+  market: { open: true, nextOpenAt: null, closesAt: "2026-09-02T20:00:00Z" },
+  quote: { companyId: 5, price: 200, currency: "USD", asOf: "2026-09-02T07:00:00Z" },
+  fx: FX,
+  cashKrw: 10_000_000,
+  holdingQty: 0,
+  maxBuyQty: 36,
+};
+
 function renderShell() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
@@ -87,6 +106,7 @@ beforeEach(() => {
   routes.map.clear();
   routes.called.length = 0;
   routes.map.set("/api/fx/usdkrw", FX);
+  routes.map.set("/api/companies/5/order-panel", ORDER_PANEL);
 });
 
 describe("StockDetailShell — T027 조립", () => {
@@ -160,17 +180,40 @@ describe("StockDetailShell — T027 조립", () => {
     expect(firstX).toBeGreaterThan(0);
   });
 
-  /** 002는 주문 패널을 호출하지 않는다 (FR-025 · contracts/README.md §1). */
-  it("003 소유 경로를 부르지 않는다", async () => {
+  /**
+   * 002의 영역들은 자기 것만 부른다 (FR-025 · contracts/README.md §1 · 헌법 III).
+   *
+   * ⚠️ **2026-09-02 T079로 바뀐 단언이 하나 있다.** 원래 이 테스트는 `order-panel`이
+   * **호출되지 않는 것**을 단언했다. 003 `OrderPanel`이 이 화면에 붙으면서 호출 자체는
+   * 생겼는데, 부르는 주체는 002 코드가 아니라 **패널 자신**이다(002는 props를 넘기지 않는다).
+   * 원래 의도인 소유 분리는 그대로이므로, 호출 주체를 아래 T079 describe가 이어서 지킨다.
+   * 환율 단일 통과·시세 직접 조회 금지는 002 몫 그대로다.
+   */
+  it("환율은 useFx() 하나만 지나고 시세를 직접 부르지 않는다", async () => {
     routes.map.set("/api/companies/5", DETAIL);
     routes.map.set("/api/companies/5/chart?range=3M", CHART);
 
     renderShell();
     await screen.findByText("₩284,916");
 
-    expect(routes.called.some((p) => p.includes("order-panel"))).toBe(false);
     // 헌법 III — 환율 원천을 직접 부르지 않는다. `useFx()` 하나만 지난다.
     expect(routes.called.filter((p) => p.startsWith("/api/fx/"))).toEqual(["/api/fx/usdkrw"]);
     expect(routes.called.some((p) => p.startsWith("/api/quotes"))).toBe(false);
+  });
+});
+
+/**
+ * T079 — 002가 비워 둔 자리에 003 주문 패널이 실제로 붙어 있는지.
+ *
+ * 렌더된 글자가 아니라 **패널이 자기 데이터를 가져갔다는 사실**을 단언한다(AGENTS.md §9).
+ * `<OrderPanel/>`을 지우면 이 호출이 사라져 빨개진다 — 마운트가 조용히 빠지는 것이
+ * 이 화면에서 가장 일어나기 쉬운 회귀다(8회차 내내 빠져 있었다).
+ */
+describe("StockDetailShell — 주문 패널 마운트 (T079)", () => {
+  it("경로 파라미터의 종목으로 주문 패널을 조회한다", async () => {
+    renderShell();
+
+    expect(await screen.findByText("가용현금")).toBeInTheDocument();
+    expect(routes.called).toContain("/api/companies/5/order-panel");
   });
 });

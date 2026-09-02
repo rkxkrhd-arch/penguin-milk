@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { OrderPanel } from "@/features/trade/OrderPanel";
 import { ChartSection } from "./ChartSection";
 import { PriceHeader } from "./PriceHeader";
 import { Skeleton } from "./Skeleton";
@@ -21,7 +22,7 @@ import { Skeleton } from "./Skeleton";
  * | 토픽 핀 · 겹침 캡션 | T034 `TopicPin` · T036 `OverlapCaption` | US2 |
  * | 관련 뉴스 | T035 `RelatedNewsList` | US2 |
  * | 참고 지표 | T054 `MetricStrip` | US4 |
- * | 주문 패널 | **003** — 002는 자리만 비워 둔다(FR-025) | — |
+ * | 주문 패널 | 003 T079 `OrderPanel` | ✅ `lg:` 우측 열. 모바일 CTA 바는 003 T081 |
  */
 export function StockDetailShell({ companyId }: { companyId: number }) {
   return (
@@ -83,15 +84,20 @@ export function StockDetailShell({ companyId }: { companyId: number }) {
         </div>
 
         {/*
-         * 주문 패널 자리 — **002는 영역만 확보하고 비워 둔다**(FR-025).
-         * 003이 이 자리에 `features/trade/OrderPanel`을 붙인다. 002가 미리 붙이면
-         * 로그인·장 개폐·수량 상태를 002가 들고 있게 되고, 소유가 뒤섞인다.
+         * 주문 패널 — 002가 비워 둔 자리에 003이 붙였다(T079, 2026-09-02).
+         * 패널이 필요한 값(`market`·`quote`·`fx`·`cashKrw`·`holdingQty`·`maxBuyQty`)은
+         * **자기가 `GET /api/companies/{id}/order-panel`로 가져온다** — 002가 넘길 props가 없다.
+         * 로그인·장 개폐·수량 상태도 패널이 소유한다(002가 들고 있으면 소유가 뒤섞인다).
          *
-         * ⚠️ `aria-hidden`을 걸지 않는다 — 003이 여기에 수량 입력과 매수/매도 버튼을
-         * 넣는데, 숨긴 조상 안의 버튼은 **스크린리더에는 안 보이면서 Tab으로는 잡힌다**
-         * (WCAG 4.1.2). 비어 있는 `<aside>`는 숨길 필요가 없다.
+         * ⚠️ `aria-hidden`을 걸지 않는다 — 여기 수량 입력과 매수/매도 버튼이 들어 있고,
+         * 숨긴 조상 안의 버튼은 **스크린리더에는 안 보이면서 Tab으로는 잡힌다**(WCAG 4.1.2).
+         *
+         * 📌 `lg:` 미만은 아직 비어 있다 — screens.md S5·§8이 정한 하단 고정 CTA 바(72px)
+         * → 바텀시트가 T081이다. 위 `pb-[72px]`이 그 자리를 이미 비워 두고 있다.
          */}
-        <aside className="hidden lg:block lg:w-[320px] lg:shrink-0" data-company-id={companyId} />
+        <aside className="hidden lg:block lg:w-[320px] lg:shrink-0" data-company-id={companyId}>
+          <OrderPanel companyId={companyId} />
+        </aside>
       </div>
     </div>
   );

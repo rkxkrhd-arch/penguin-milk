@@ -44,7 +44,8 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 ## 진행 상태 (2026-09-02, /speckit-implement)
 
 **백엔드 US1~US6 · 프론트 거래 플로우 · Polish 1·2차 — 완료. ★ A1 해제됨(아래).
-남은 것: T056(성적표, T074 대기) · T071 · T072(사실상 충족, 형식 확인) · T073(런타임) · T074(계약) · T075(docs) · T079(002 마운트 조율).**
+주문 패널도 종목 상세에 붙었다(T079).
+남은 것: T056(성적표, T074 대기) · T071 · T072(사실상 충족, 형식 확인) · T073(런타임 — 이제 가능) · T074(계약) · T075(docs) · T081(모바일 CTA 바).**
 
 ### ★ A1 종료 (2026-09-01 `dev`, 001 global-shell 머지)
 
@@ -56,6 +57,18 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 | `WalletController GET /api/wallet` (T055) | **001 완료** — `WalletService`가 live 지갑을 찾아 `valuate()`에 넘긴다 |
 | `AssetValuationTest` (T050) | **001이 대부분 작성** — 국내 환율 1·분해 항등식·잔차 반례·`cashRatioPct`. 003이 `weightPct`와 국내 `fxEffectKrw = 0`을 더했다 |
 | 프론트 셸 | `Header`·`useAuth`·`useWallet`·`invalidateAfterTrade`·`lib/format`·`StaleFxBadge` 도착. `useRequireLogin`·`LoginDialog`는 여전히 없음(`AUTH_REQUIRED_EVENT` 우회 유지) |
+
+### 2026-09-02 11회차 — 주문 패널 마운트 + 달러 병기 (T079·T080)
+
+- **T079 — 8회차부터 미마운트였던 주문 패널이 화면에 붙었다.** 002가 `StockDetailShell`의 `lg:` 우측 열(`aside` 320px)을 비워 두고 "003이 붙인다"고 명시해 둔 자리다. 패널은 `GET /api/companies/{id}/order-panel`을 스스로 부르므로 002가 넘길 props가 없다.
+  - `StockDetailShell.test.tsx` 2건 신규 — **패널이 실제로 조회했는지**(`routes.called`)로 마운트를 고정한다. 렌더 글자만 보면 `<OrderPanel/>`이 빠져도 통과할 수 있다(AGENTS.md §9).
+  - ⚠️ **모바일은 아직 진입점이 없다** — `aside`가 `hidden lg:block`이다. 하단 CTA 바 → 바텀시트는 T081로 등록. 002가 `pb-[72px]`로 자리는 이미 비워 뒀다.
+- **T080 `DualCurrency`** — `AGENTS.md §5`가 003 몫으로 예고한 병기 컴포넌트. `OrderPanel` 예상 금액(원화 `text-2xl` + 달러 `text-sm`)이 쓴다. 숫자에 `num` 유틸이 빠져 있던 것도 여기서 함께 고쳐졌다(§2).
+  - **지갑 보유 목록에는 일부러 안 썼다** — 그 행의 달러는 평가액이 아니라 현재가다. 같은 금액의 두 표기가 아닌 것을 병기 컴포넌트로 묶으면 `₩1,608,588 = $412.30`으로 읽힌다. `현재가` 라벨을 붙이는 쪽을 골랐다.
+- ⚠️ **002와 정면으로 부딪힌 단언 하나**(rebase 중 발견) — 002가 `StockDetailShell.test.tsx`(같은 회차에 신규 작성)에 `expect(routes.called.some(p => p.includes("order-panel"))).toBe(false)`를 넣어 뒀다(FR-025 "002는 주문 패널을 호출하지 않는다"). **T079 마운트로 이 단언이 거짓이 됐다** — 호출은 생겼지만 부르는 주체는 002 코드가 아니라 패널 자신이다. 002의 나머지 단언(환율 단일 통과·시세 직접 조회 금지)은 그대로 두고 그 한 줄만 바꾸면서 이유를 주석으로 남겼다. **002 오너 리뷰 대상.**
+  - 테스트 픽스처에서 패널 현재가를 헤더($205.8345)와 **일부러 다르게**($200) 뒀다. 같게 두면 헤더의 `₩284,916`·`$205.83`이 패널 예상 금액과 글자까지 같아져 002의 `getByText`가 "요소가 둘"로 터진다.
+- ✅ **프론트 3종 통과** (2026-09-02, 사용자 실행) — `next build`·`eslint` 통과, **vitest 32건(5파일)**. 백엔드 변경 없음. ⏳ 002 작업 rebase 후 재검증 필요.
+  - 📌 **`/stocks/[companyId]` 814 B → 6.03 kB**(First Load 120 kB). 마운트 전 133 B → 002 셸 814 B → 주문 패널까지 6.03 kB. 번들 크기가 마운트 여부를 그대로 드러낸다.
 
 ### 2026-09-02 10회차 — A1 해제분 회수 + 지갑 화면 (T050·T055·T057 · T038·T051 잔여 · T076~T078)
 
@@ -79,6 +92,7 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 - 📌 **AGENTS.md §5 미준수 2건 — 오너 판단 요청**(고치기 전에 알린다는 그 문서 규칙대로 보고만 한다):
   - 퍼센트 포맷 `pct()`가 003 `features/trade/format.ts`에 있다. §5는 "화면 숫자는 전부 `@/lib/format`을 지난다"인데 그 표에 퍼센트가 없다 → `formatPct`를 001 `lib/format`으로 올릴지 결정 필요.
   - §5가 "달러 병기는 003이 만들 `DualCurrency`가 맡는다"고 예고하는데 아직 없다. `WalletCard` 보유 목록과 `OrderPanel` 예상 금액이 각자 병기 중 → T080.
+- ✅ **머지 후 재검증 통과** (2026-09-02) — `./gradlew check` `BUILD SUCCESSFUL in 50s`(dev의 `SecurityConfig`·`application.yml`·`AuthController`·`WithdrawalService` 변경과 003 테스트가 부딪히지 않는다), 프론트 `next build`·`eslint` 통과 + **vitest 30건**(dev가 들여온 `client.test`·`AreaState.test` 포함 4파일).
 - ✅ **프론트 3종 통과** (2026-09-02, 사용자 실행, 머지 전 시점) — `next build` `✓ Compiled successfully` + 린트 통과, `vitest run` **17건 전부 통과**(`Header` 13 + `WalletCard` 4), `eslint .` 무출력.
   - 📌 **`/wallet`이 3.64 kB / First Load 115 kB로 잡혔다** — 8회차에 `/stocks/[companyId]`가 135 B였던 것과 대비된다. 번들에 들어갔다는 건 **실제로 마운트됐다**는 뜻이고, 003 프론트에서 처음으로 화면이 붙은 라우트다. `/stocks/[companyId]`는 여전히 133 B — T079(002 조율) 전까지 주문 패널은 아무도 import하지 않는다.
 
@@ -471,13 +485,16 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 - [ ] T071 [P] 주문 폭주 시 조회 지연 없음 — 체결 응답 동기 반환, `order.placed` 발행이 응답을 막지 않음(커밋 후 비동기 or no-op) 검증 in `backend/src/test/java/com/penguinmilk/backend/order/OrderThroughputIT.java` (FR-009, SC-009)
 - [ ] T072 `NfConsistencyIT`를 CI 필수 잡으로 등록 — 실패 시 머지 차단 in `.gitlab-ci.yml` 또는 Jenkins 파이프라인 정의 (헌법 IX, `runbook/ci-cd-status.md`, 008 FR-016). 📌 2026-09-02 확인: `Jenkinsfile` test 스테이지가 backend 변경 시 `gradlew check`를 돌리므로 **`NfConsistencyIT` 실패 = 파이프라인 실패**는 이미 성립한다. 남은 것은 **GitLab 쪽 "파이프라인 성공해야 머지" 설정**(레포 설정이라 코드로 못 박는다) 확인 한 번
 - [ ] T073 [P] [quickstart.md](./quickstart.md) 전체 수동 시나리오 검증 (US1~US6 + 검산식 표 + `./gradlew check` 녹색) in `specs/003-trading/quickstart.md`
+  - ✅ **2026-09-02 1차 — 비로그인 경로까지 확인**(`docker compose --profile core up -d` → http://localhost, 프론트 이미지는 T079 마운트 포함). `/stocks/34`(KT)에서 **주문 패널이 실제로 렌더링**됐다: 매수/매도 토글·수량 스테퍼·`₩169,434`(국내라 달러 병기 없음)·현재가 행이 서버 값으로 채워지고, 장중이라 버튼 활성(KR 09:00–15:30). **비로그인 `매수` 클릭 시 확인 다이얼로그가 열리지 않았다**(C2·FR-020 — `AUTH_REQUIRED_EVENT`만 나가고 001 `LoginDialog`가 아직 없어 화면 변화 없음). `/wallet`은 `로그인하면 내 지갑을 볼 수 있어요` 안내.
+  - ⏳ **남은 것은 로그인 이후 전 구간** — 체결 검산(213,600 / 32 / 213,632), 확인·결과 다이얼로그, 컷인, 지갑 손익 분해. Google OAuth 로컬 자격증명이 필요하다.
 - [ ] T074 001 계약 정합 docs MR — `specs/001-foundation/contracts/openapi.yaml` 주문 엔드포인트 응답 `422` → `409`/`503`(`ErrorCode` 정렬, R-17), `Costs`에 `fees[]` 추가 여부 결정 (`contracts/README.md` 정합 2건 — 001 오너 승인, 코드 MR과 분리)
 - [ ] T075 docs MR 트래킹 — `arch/api.md`·`arch/data-model.md`에 003 엔드포인트 반영, 001 `spec.md` Key Entities 산문에 `fee_krw`·`tax_krw` 한 줄 추가(스키마는 이미 반영됨 — `data-model.md §0`) (헌법 I·워크플로 — 코드 MR과 분리). ⚠️ 2026-09-02 확인: Cushion `arch/api.md`에 003 주문 엔드포인트가 아직 없다
 - [X] T076 [P] 프론트 체결 후 무효화 배선 — `useOrderFlow.confirm()` 성공 직후 001 `invalidateAfterTrade(queryClient, companyId, userId)` 호출(`lib/queryKeys.ts`가 지갑·주문패널·시세·성적표·랭킹 키를 한 곳에서 관리한다), `OrderPanel`의 수동 `fetch`+`setInterval`을 `useQuery(qk.companyOrderPanel)`로 교체해 같은 무효화에 딸려 오게 in `frontend/src/features/trade/{useOrderFlow.ts,OrderPanel.tsx}` (FR-009·012). **이게 없으면 체결해도 헤더 총 평가자산이 옛 잔고로 남는다** — 001 셸이 003용으로 만들어 둔 함수를 아무도 부르지 않던 상태였다
 - [X] T077 [P] 표기 단일화 — `features/trade/format.ts`의 원화·시각 포맷을 001 `lib/format`(`formatKrw`·`formatHhmm`)에 위임, 환율은 `formatRate`(`₩1,384.20`), 손으로 쓴 `⚠ 환율 정보가 지연되고 있습니다`를 001 `StaleFxBadge`로 교체 in `frontend/src/features/trade/{format.ts,TradeConfirmDialog.tsx,TradeResultDialog.tsx}` (헌법 II — 같은 숫자·같은 경고는 화면마다 같은 모양이어야 한다)
 - [X] T078 [P] `WalletCard` 컴포넌트 테스트 4건 — 총자산·손익·환율 효과 행, 비율 바(`cashRatioPct`에서 오고 프론트가 다시 계산하지 않는다), 미국만 달러 병기, 비로그인 안내 in `frontend/src/features/wallet/__tests__/WalletCard.test.tsx`. CI가 `pnpm test`/`pnpm lint`를 돈다(`Jenkinsfile` test 스테이지)
-- [ ] T079 `OrderPanel` 마운트 — 🔓 **차단 해제(2026-09-02 `dev`)**: 002가 `components/stock/StockDetailShell.tsx`에 주문 패널 **자리를 비워 두고 "003이 이 자리에 `features/trade/OrderPanel`을 붙인다"**고 명시했다(로그인·장 개폐·수량 상태를 002가 들고 있지 않게 하려는 것). 라우트(`app/stocks/[companyId]/page.tsx`)는 이제 검증만 하고 `StockDetailShell`을 그린다. **이걸 붙이기 전까지 003 거래 플로우의 런타임은 검증되지 않는다**(T073 선행)
-- [ ] T080 [P] `DualCurrency` — 원화 크게 + 달러 작게 병기를 한 컴포넌트로. `frontend/AGENTS.md §5`가 "달러 병기가 필요한 자리는 003이 만들 `DualCurrency`가 맡는다"고 예고한 그것이다. 현재 `WalletCard` 보유 목록·`OrderPanel` 예상 금액이 각자 `usd()`로 병기 중 in `frontend/src/features/trade/DualCurrency.tsx` (FR-011 — 헤더·랭킹은 원화만, 병기는 003 화면에서만)
+- [X] T079 `OrderPanel` 마운트 — 002가 `StockDetailShell`에 비워 둔 `lg:` 우측 열(`aside`, 320px)에 `<OrderPanel companyId={companyId} />`. 패널이 자기 데이터를 직접 가져오므로 002가 넘길 props는 없다. `StockDetailShell.test.tsx` 2건이 **마운트를 고정한다** — 패널이 `/api/companies/42/order-panel`을 실제로 부르는지 + 002의 영역 배치(현재가·차트·뉴스·지표)가 그대로인지. 📌 `lg:` 미만(모바일)은 T081
+- [X] T080 [P] `DualCurrency` — 원화 크게 + 달러 작게 병기 (`frontend/AGENTS.md §5`가 003 몫으로 예고). `OrderPanel` 예상 금액이 이걸 쓴다 in `frontend/src/features/trade/DualCurrency.tsx` (FR-011). ⚠️ **`WalletCard` 보유 목록에는 쓰지 않았다** — 그 행의 `$412.30`은 평가액이 아니라 **현재가**라 "같은 금액의 두 표기"가 아니다. 붙여 두면 `₩1,608,588 = $412.30`으로 읽힌다. 대신 `현재가` 라벨을 붙였다
+- [ ] T081 모바일 주문 진입 — `lg:` 미만에서 하단 고정 CTA 바(72px) → 바텀시트(`screens.md S5·§8`, S5b). 002가 `StockDetailShell`에 `pb-[72px]`로 자리를 이미 비워 뒀고 "바 자체는 003이 붙인다"고 적어 뒀다. **지금 모바일에는 주문 진입점이 없다** — 데스크톱만 거래 가능
 
 ---
 

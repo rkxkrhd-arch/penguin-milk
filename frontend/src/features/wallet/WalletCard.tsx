@@ -136,7 +136,14 @@ export function WalletCard() {
   );
 }
 
-/** 미국 종목만 달러를 병기한다 — 국내는 원화 한 줄이다(`screens.md` S10·§2-7). */
+/**
+ * 미국 종목만 달러를 덧붙인다 — 국내는 원화 한 줄이다(`screens.md` S10).
+ *
+ * <p>여기서는 `DualCurrency`(AGENTS.md §5)를 쓰지 않는다. 그 컴포넌트는 **같은 금액**을 두 통화로
+ * 적는 자리(주문 패널 예상 금액)의 것이고, 이 행의 `$412.30`은 평가액이 아니라 **현재가**다.
+ * 두 숫자가 같은 것의 두 표기인 양 붙으면 사용자는 `₩1,608,588 = $412.30`으로 읽는다.
+ * 그래서 화면에도 `현재가` 라벨을 붙인다(스크린리더에는 항상, 눈으로는 값 앞에).
+ */
 function PositionRow({ position }: { position: Position }) {
   const us = position.company.currency === "USD";
   return (
@@ -150,7 +157,11 @@ function PositionRow({ position }: { position: Position }) {
       <span className={`num w-20 text-right text-sm ${tone(position.pnlKrw)}`}>
         {pct(position.pnlPct)}
       </span>
-      {us && <span className="num w-full text-right text-xs text-ink-faint">{usd(position.priceLocal)}</span>}
+      {us && (
+        <span className="num w-full text-right text-xs text-ink-faint">
+          현재가 {usd(position.priceLocal)}
+        </span>
+      )}
     </li>
   );
 }

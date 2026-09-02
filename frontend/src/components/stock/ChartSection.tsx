@@ -1,37 +1,45 @@
 "use client";
 
-import { useState } from "react";
-import { DEFAULT_RANGE, type ChartRange } from "@/api/stocks";
-import { useCompanyChart } from "@/lib/stocks";
+import type { ChartRange } from "@/api/stocks";
+import { useCompanyChart, useCompanyTopics } from "@/lib/stocks";
 import { AreaState } from "./AreaState";
 import { ChartGridOnly, PRICE_GRID_LINES, VOLUME_GRID_LINES } from "./ChartGrid";
 import { PRICE_H, PRICE_PAD, VOLUME_H } from "./chartScale";
 import { PriceChart } from "./PriceChart";
 import { RangeTabs } from "./RangeTabs";
 import { Skeleton } from "./Skeleton";
+import { groupTopicsByBar, TopicPinLane } from "./TopicPin";
 import { VolumeChart } from "./VolumeChart";
 
 /**
- * 차트 영역 — 기간 탭 + 가격 + 거래량 (T027 조립 · 002 FR-009·FR-028).
+ * 차트 영역 — 기간 탭 + 가격(+토픽 핀) + 거래량 (T027·T037 · 002 FR-009·FR-014·FR-028).
  *
- * ### 기간 상태를 여기가 갖는 이유
+ * ### 기간 상태는 위가 갖는다 (T037, US2에서 바뀐 것)
  *
- * 탭·가격·거래량 셋이 같은 `range`를 봐야 하고, 셋 다 한 번의 `/chart` 응답을 나눠 쓴다.
- * 상태를 위(서버 컴포넌트)로 올릴 수는 없고 아래로 내리면 셋이 각자 기간을 갖는다.
+ * US1에서는 이 컴포넌트가 `range`를 직접 들고 있었다. **US2가 그걸 위로 올렸다** —
+ * FR-015가 *"기간 탭에 연동된다"*를 관련 뉴스에도 요구하는데 그 목록은 이 섹션 밖(아래 행)에
+ * 있기 때문이다. 이제 `StockDetailBody`가 소유하고 여기는 받아 쓴다.
  *
- * ⚠️ **US2에서 이 상태는 위로 올라간다.** T037이 *"기간 탭 변경 시 차트·핀·뉴스가 함께
- * 갱신"*을 요구하는데, 관련 뉴스는 이 섹션 밖(아래 행)에 있다. 그때 `range`의 소유자는
- * 상세 화면 전체를 감싸는 클라이언트 경계가 된다. **지금 미리 올리지 않는 이유**는 US2 전에는
- * 이 섹션 밖에 `range`를 읽는 것이 없어서다 — 쓰지 않는 경계를 먼저 만들면 그 아래가 전부
- * 클라이언트 렌더로 내려간다(AGENTS.md §8).
+ * ### 핀은 차트와 같은 조회를 보지 않는다
  *
- * `useCompanyChart`는 `range`를 쿼리 키에 넣는다(`qk.companyChart`). 그래서 `3M`을 봤다가
- * `1Y`로 갔다 돌아오면 캐시가 살아 있고, **`3M` 캐시가 `1Y` 탭에 그려지는 일이 없다**.
- * 이 규칙은 `__tests__/ChartSection.test.tsx`가 잠근다.
+ * 봉은 `/chart`, 토픽은 `/topics`에서 온다. **일부러 나눠 둔 것**이다(FR-028) — 토픽 조회가
+ * 실패해도 가격 라인은 그대로 있어야 한다. 핀만 사라진다.
+ *
+ * 반대로 핀과 아래 관련 뉴스 목록은 **같은 키**(`qk.companyTopics(id, range)`)를 쓴다.
+ * TanStack Query가 요청을 한 번만 보내므로 둘이 다른 집합을 볼 수 없다(FR-015: *"핀과 같은
+ * 토픽 집합"*).
  */
-export function ChartSection({ companyId }: { companyId: number }) {
-  const [range, setRange] = useState<ChartRange>(DEFAULT_RANGE);
+export function ChartSection({
+  companyId,
+  range,
+  onRangeChange,
+}: {
+  companyId: number;
+  range: ChartRange;
+  onRangeChange: (range: ChartRange) => void;
+}) {
   const { data, isPending, error, refetch } = useCompanyChart(companyId, range);
+  const { data: topics } = useCompanyTopics(companyId, range);
 
   /*
    * 봉이 0개인 응답 — 거래 정지·신규 상장이면 계약상 가능하다(`bars: []`).
@@ -42,12 +50,14 @@ export function ChartSection({ companyId }: { companyId: number }) {
    * 만들면 헌법 I 위반이라(스크리너 T010에서 같은 판단을 했다) 라벨만 감추고 격자를 남긴다 —
    * 축이 서 있으면 "고장"이 아니라 "그릴 것이 없음"으로 읽힌다. §7에 문구 추가를 요청했다.
    */
-  const hasBars = (data?.bars.length ?? 0) > 0;
+  const bars = data?.bars ?? [];
+  const hasBars = bars.length > 0;
+  const pinGroups = groupTopicsByBar(topics?.items ?? [], bars);
 
   return (
     <section aria-label="차트" className="glass mt-6 rounded-3xl p-6">
       <div className="flex items-center justify-end">
-        <RangeTabs value={range} onChange={setRange} />
+        <RangeTabs value={range} onChange={onRangeChange} />
       </div>
 
       <div className="mt-2">
@@ -61,7 +71,14 @@ export function ChartSection({ companyId }: { companyId: number }) {
           {data && (
             <>
               {hasBars ? (
-                <PriceChart bars={data.bars} />
+                /*
+                 * 핀 레인이 가격 차트 위에 겹친다 — 그래서 `relative`가 필요하다.
+                 * 레인 자체는 `pointer-events-none`이고 핀만 클릭을 받는다(AGENTS.md §7).
+                 */
+                <div className="relative">
+                  <PriceChart bars={bars} />
+                  <TopicPinLane groups={pinGroups} />
+                </div>
               ) : (
                 <ChartGridOnly
                   lines={PRICE_GRID_LINES}
@@ -75,7 +92,7 @@ export function ChartSection({ companyId }: { companyId: number }) {
               {hasBars && <p className="mt-4 text-xs text-ink-faint">거래량</p>}
 
               {hasBars ? (
-                <VolumeChart bars={data.bars} />
+                <VolumeChart bars={bars} />
               ) : (
                 <ChartGridOnly
                   lines={VOLUME_GRID_LINES}

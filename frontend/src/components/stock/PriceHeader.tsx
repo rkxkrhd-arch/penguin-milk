@@ -3,6 +3,7 @@
 import { DelayedBadge } from "@/components/shell/DelayedBadge";
 import { FxRateLabel } from "@/components/shell/FxRateLabel";
 import { useCompanyDetail } from "@/lib/stocks";
+import { formatSignedPct, roundedPct } from "@/lib/format";
 import { industryLabel } from "@/lib/industry";
 import { AreaState } from "./AreaState";
 import { DualCurrency } from "./DualCurrency";
@@ -114,17 +115,15 @@ function HeaderBody({ detail }: { detail: NonNullable<ReturnType<typeof useCompa
  * "0%인데 왜 손실 색이지"를 보게 되고, 그건 이 함수 설명이 하지 않겠다고 말한 바로 그것이다
  * (§2-2 · AGENTS.md §1 — 모르는 값·중립에 의미색을 칠하지 않는다).
  * 표시와 색과 부호가 **같은 숫자 하나**에서 나와야 어긋나지 않는다.
+ *
+ * 그래서 `lib/format`의 `roundedPct`·`formatSignedPct`를 쓴다 — 겹침 캡션의 주가(FR-016,
+ * 소수 1자리)도 같은 함수를 지난다. 각자 구현하면 한쪽만 반올림 처리를 놓친다.
  */
 function ChangePct({ changePct }: { changePct: number }) {
-  const shown = Number(changePct.toFixed(2));
+  const shown = roundedPct(changePct);
   const tone = shown > 0 ? "text-neon-emerald" : shown < 0 ? "text-neon-pink" : "text-ink-dim";
 
-  return (
-    <span className={`num text-lg font-bold ${tone}`}>
-      {shown > 0 ? "+" : ""}
-      {shown.toFixed(2)}%
-    </span>
-  );
+  return <span className={`num text-lg font-bold ${tone}`}>{formatSignedPct(changePct)}</span>;
 }
 
 /** 도착 후 배치와 같은 높이·순서. 자리가 어긋나면 값이 들어올 때 화면이 튄다. */

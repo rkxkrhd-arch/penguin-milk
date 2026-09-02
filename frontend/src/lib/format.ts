@@ -39,6 +39,42 @@ export function formatUsd(amount: number): string {
 }
 
 /**
+ * 표시용으로 반올림한 퍼센트.
+ *
+ * **색·부호·글자가 같은 숫자 하나에서 나와야 한다.** 원본값으로 색을 정하면 `-0.004`가
+ * `-0.00%`라고 쓰인 채 분홍으로 칠해진다 — 0%인데 손실 색이다(§2-2 · AGENTS.md §1).
+ * 그래서 색을 고르는 쪽도 이 값을 쓴다.
+ */
+export function roundedPct(value: number, digits = 2): number {
+  return Number(value.toFixed(digits));
+}
+
+/**
+ * 부호를 붙인 퍼센트 — `+2.40%` / `-2.08%` / `0.00%`.
+ *
+ * 등락률(002 FR-008, 소수 2자리)과 겹침 캡션의 주가(FR-016, 소수 1자리)가 같은 규칙을 쓴다.
+ * 각자 만들면 한쪽만 반올림 처리를 놓쳐 위와 같은 거짓말이 생긴다.
+ */
+export function formatSignedPct(value: number, digits = 2): string {
+  const shown = roundedPct(value, digits);
+  return `${shown > 0 ? "+" : ""}${shown.toFixed(digits)}%`;
+}
+
+/**
+ * `2026-08-31` → `8/31`.
+ *
+ * 토픽 핀·관련 뉴스 행·겹침 캡션이 **같은 형식이어야 한다**(FR-016) — 같은 토픽이 화면 세
+ * 군데에 나오므로 하나만 `08/31`이 되면 다른 날처럼 읽힌다.
+ *
+ * `Date`를 지나지 않는다 — `new Date("2026-08-31")`은 UTC 자정으로 파싱돼 한국 시간으로는
+ * 9/1이 되고, 서버가 준 거래일이 하루 밀린다.
+ */
+export function formatMonthDay(isoDate: string): string {
+  const [, month, day] = isoDate.split("-");
+  return `${Number(month)}/${Number(day)}`;
+}
+
+/**
  * 고시 시각 `HH:MM`. 서버는 UTC ISO로 주고 사용자는 한국 시간으로 읽는다.
  * timeZone을 고정하지 않으면 해외 로케일 브라우저에서 다른 시각이 뜬다.
  */

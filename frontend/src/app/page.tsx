@@ -13,6 +13,7 @@ import { TodaySummaryRow } from "@/components/news/TodaySummaryRow";
 import { TrendingKeywordCard } from "@/components/news/TrendingKeywordCard";
 import { getEngine } from "@/lib/globe/engine";
 import { useGlobeStore } from "@/lib/globe/store";
+import { markPanelClick } from "@/lib/perf";
 import { useNewsGlobe, useNewsOverlaps, useTrendingKeywords } from "@/lib/news";
 
 /**
@@ -62,7 +63,7 @@ export default function NewsPage() {
 
         <div className="flex flex-col items-center gap-6">
           <div className="relative w-[min(78vmin,620px)]">
-            <GlobeStage onPick={select} onHoverChange={setTooltip} />
+            <GlobeStage onPick={pickFromGlobe} onHoverChange={setTooltip} />
             {tooltip && hoveredCountry && (
               <CountryTooltip
                 code={hoveredCountry.code}
@@ -108,6 +109,12 @@ export default function NewsPage() {
    */
   function pickFromList(code: CountryCode) {
     const found = getEngine()?.geo?.countries.find((c) => c.code === code);
-    select(code, found?.centroid ?? null);
+    pickFromGlobe(code, found?.centroid ?? null);
+  }
+
+  /** 지구본·목록 어느 쪽으로 골라도 같은 지점에서 계측이 시작된다(SC-001). */
+  function pickFromGlobe(code: CountryCode, centroid: [number, number] | null) {
+    markPanelClick();
+    select(code, centroid);
   }
 }

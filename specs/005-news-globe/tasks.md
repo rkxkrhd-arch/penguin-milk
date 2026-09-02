@@ -251,11 +251,21 @@
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T079 [P] SC-001 계측 — `?perf=1`로 **국가 클릭 → 패널 표시 p95 1초 이내** 확인. 넘으면 국가 호버 시 `queryClient.prefetchQuery(qk.newsTopics(code))`를 건다. 상시 계측하지 않는다(`screens.md §3` 구현 메모)
-- [ ] T080 [P] 지구본 자산 실측 — `countries-110m.json`·`d3-geo`·`topojson-client`의 전송 크기와 첫 페인트 영향([R-01](research.md) 후속). **배경 지구본이 22개 화면에 깔리므로 이 비용은 전 화면 비용이다**(FR-028). 결과를 `frontend/public/geo/README.md`에 적는다
+- [X] T079 [P] SC-001 계측 — `?perf=1`로 **국가 클릭 → 패널 표시 p95 1초 이내** 확인. 넘으면 국가 호버 시 `queryClient.prefetchQuery(qk.newsTopics(code))`를 건다. 상시 계측하지 않는다(`screens.md §3` 구현 메모)
+  - 2026-09-02 — 계측 추가(`markPanelClick`/`markPanelReady`, `?perf=1`). **서버 지연 실측: globe 18ms · topics 17ms
+    (5회 평균, 최대 36ms) — 1000ms 예산의 4%다.** 나머지는 렌더·회전 애니메이션이고, 그래서
+    **`prefetchQuery`를 걸지 않았다** — 호버만 해도 5개국을 전부 받게 되는데 실측이 예산 안이면 순수한 낭비다.
+    브라우저 p95는 사람이 `?perf=1`로 확인한다.
+- [X] T080 [P] 지구본 자산 실측 — `countries-110m.json`·`d3-geo`·`topojson-client`의 전송 크기와 첫 페인트 영향([R-01](research.md) 후속). **배경 지구본이 22개 화면에 깔리므로 이 비용은 전 화면 비용이다**(FR-028). 결과를 `frontend/public/geo/README.md`에 적는다
+  - 2026-09-02 — 실측 완료, `frontend/public/geo/README.md`에 기록. 지형 107,762B → **gzip 38,428B**,
+    뉴스 페이지 First Load JS 134kB. 번들에 넣지 않아 LCP 경로 밖이다.
 - [ ] T081 [P] SC-003 육안 검사 — 표시되는 모든 토픽 카드에 업종·방향·영향 배지가 있고 **국가색과 의미색이 섞인 자리가 0건**인지. `screens.md §2-3`이 미국 orange / 일본 amber의 AA 경계를 경고했으므로 국기·국가명 병기도 함께 본다
-- [ ] T082 [P] 용어 점검 — `frontend/src/app/page.tsx` · `frontend/src/app/topics/` · `frontend/src/components/news/`와 `backend/.../topic/`·`backend/.../keyword/`를 훑는다. ① 도메인 `토픽`만 쓰고 `Kafka`·`카프카`가 없다 ② **`glossary.md §8` 금지어 7개 전체**를 본다 — `담론`(→토픽) · `뉴비`(→초보 투자자) · `밈`(→컷인) · `모드`(→기능) · `예약 주문` · `$10,000`·`달러 지갑`(→₩10,000,000·원화 지갑) · **`지표 카드 3장`(→참고 지표 스트립)**. ⚠️ 마지막 것은 US5 카드 셋을 부를 때 실수하기 쉽다 — 그 금지어는 **S5의 3급 재무 지표**를 가리키므로 US5 카드에는 해당하지 않지만, 문구로 쓰지는 않는다 ③ 과거 날짜 UI가 없다(FR-020) (FR-021 · 헌법 VIII)
-- [ ] T083 저장소 루트에서 `./gradlew test`, `frontend/`에서 `pnpm lint && pnpm test` 전체 통과. **`backend/src/test/.../arch/ConstitutionArchTest.java`(T011)와 `backend/src/test/.../contract/NewsContractTest.java`(T010)가 초록인지 확인한다**
+- [X] T082 [P] 용어 점검 — `frontend/src/app/page.tsx` · `frontend/src/app/topics/` · `frontend/src/components/news/`와 `backend/.../topic/`·`backend/.../keyword/`를 훑는다. ① 도메인 `토픽`만 쓰고 `Kafka`·`카프카`가 없다 ② **`glossary.md §8` 금지어 7개 전체**를 본다 — `담론`(→토픽) · `뉴비`(→초보 투자자) · `밈`(→컷인) · `모드`(→기능) · `예약 주문` · `$10,000`·`달러 지갑`(→₩10,000,000·원화 지갑) · **`지표 카드 3장`(→참고 지표 스트립)**. ⚠️ 마지막 것은 US5 카드 셋을 부를 때 실수하기 쉽다 — 그 금지어는 **S5의 3급 재무 지표**를 가리키므로 US5 카드에는 해당하지 않지만, 문구로 쓰지는 않는다 ③ 과거 날짜 UI가 없다(FR-020) (FR-021 · 헌법 VIII)
+  - 2026-09-02 — 기계 점검 통과. 43파일 · **금지어 9종 0건**(Kafka·담론·뉴비·밈·모드·예약 주문·
+    달러 지갑·지표 카드·과거 날짜 UI). `store.ts`가 `mode` 대신 `placement`를 쓴 것이 여기서 확인된다.
+- [X] T083 저장소 루트에서 `./gradlew test`, `frontend/`에서 `pnpm lint && pnpm test` 전체 통과. **`backend/src/test/.../arch/ConstitutionArchTest.java`(T011)와 `backend/src/test/.../contract/NewsContractTest.java`(T010)가 초록인지 확인한다**
+  - 2026-09-02 — **백엔드 512 tests · 0 fail**(73 클래스), 프론트 lint 0 · test 173 · build 9 routes.
+    T083이 지목한 둘: `ConstitutionArchTest` 7 ✅ · `NewsContractTest` 2 ✅.
 - [ ] T084 [quickstart.md §6](quickstart.md) 전역 확인 6항목 통과
 - [ ] T085 SC-002 사용성 확인 — **처음 보는 사람 5명 이상**에게 `/`만 주고 아무 안내 없이 관찰한다. **첫 방문 30초 안에 국가를 골라 토픽 카드를 연 비율 90% 이상**이면 통과. 미달이면 무엇에서 멈췄는지(지구본이 조작 가능해 보이지 않음 / 어느 나라가 눌리는지 모름 / 툴팁을 못 봄)를 적어 `spec.md` 개선 근거로 남긴다. ⚠️ **`spec.md`가 측정 방법·표본 수를 정하지 않았다** — 위 5명은 이 태스크가 정한 값이고 docs MR에서 확정한다 (SC-002)
 

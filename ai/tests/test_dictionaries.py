@@ -4,6 +4,8 @@
 (배치는 이 예외를 잡아 이전 버전 사전으로 돈다.)
 """
 
+from pathlib import Path
+
 import pytest
 
 from common.dictionaries import DictionaryError, load_dictionaries
@@ -105,3 +107,49 @@ def test_unknown_industry_slug_rejected(valid_dir):
     _write(valid_dir, "foreign_industry.csv", ["name,industry", "tsmc,반도체"])
     with pytest.raises(DictionaryError, match="industry"):
         load_dictionaries(valid_dir)
+
+
+# ── 실제 사전 파일 (T059 완료 기준) ─────────────────────────────
+# 위 테스트들은 로더 로직을 픽스처로 검증한다. 아래는 **레포에 커밋된 실물**을 읽는다 —
+# 누가 잘못된 별칭 행을 추가하면 여기서 잡힌다.
+
+REAL_DICT_DIR = Path(__file__).parents[1] / "dictionaries"
+
+
+@pytest.fixture(scope="module")
+def real():
+    return load_dictionaries(REAL_DICT_DIR)
+
+
+def test_real_dictionaries_load(real):
+    """검증 로더가 실제 사전을 거절하지 않는다 — T059 완료 기준."""
+    assert real.alias and real.foreign_industry and real.sensitivity
+
+
+def test_real_alias_covers_all_48_stocks(real):
+    """48종목 전부에 별칭이 하나 이상 있어야 한다. 없으면 그 종목 뉴스는 영영 안 잡힌다."""
+    covered = set(real.alias.values())
+    missing = sorted(set(real.ticker_industry) - covered)
+    assert not missing, f"별칭 없는 종목: {missing}"
+    assert len(real.ticker_industry) == 48
+
+
+def test_real_foreign_industry_covers_six_industries(real):
+    """열람 전용국 기업이 6업종에 고루 있어야 지구본이 한쪽만 차지 않는다."""
+    from common.dictionaries import INDUSTRIES
+
+    got = {industry for industry in real.foreign_industry.values()}
+    assert got == INDUSTRIES, f"빠진 업종: {sorted(INDUSTRIES - got)}"
+
+
+def test_real_sensitivity_within_bounds(real):
+    """민감도 계수가 확신의 상한이다(conf = |coef| × 변동항). 범위를 벗어나면 확신이 깨진다."""
+    for (variable, industry), coef in real.sensitivity.items():
+        assert -1.0 <= coef <= 1.0 and coef != 0.0, f"{variable}/{industry} = {coef}"
+    assert len(real.sensitivity) <= 24  # 6업종 × 4매크로
+
+
+def test_real_aliases_are_lowercase_normalized(real):
+    """소문자 정규화 저장 규약 — 원문 매칭이 소문자 텍스트에 대고 도는 전제다."""
+    assert all(a == a.lower() for a in real.alias)
+    assert all(n == n.lower() for n in real.foreign_industry)

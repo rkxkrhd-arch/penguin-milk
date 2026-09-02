@@ -108,6 +108,14 @@ public class RankingService {
                 toRows(slice.around(), viewerUserId, rivalIds));
     }
 
+    /**
+     * 전체 순위 — 스냅샷 잡(FR-009)과 포트폴리오(US4)가 쓴다. 화면 창을 자르지 않은 원본이다.
+     */
+    @Transactional(readOnly = true)
+    public List<RankingOrder.Ranked> rankAll() {
+        return rankedAll();
+    }
+
     /** 포트폴리오 열람(US4)이 쓰는 순위. 목록에 없으면 0 — 화면은 순위를 못 보여 줄 뿐이다. */
     @Transactional(readOnly = true)
     public int rankOf(long userId) {
@@ -128,6 +136,10 @@ public class RankingService {
      */
     private List<RankingOrder.Ranked> rankedAll() {
         List<RankingBoard.Entry> entries = rankingBoard.all();
+        if (entries.isEmpty() && userRepository.count() > 0) {
+            restoreFromLatestSnapshot();
+            entries = rankingBoard.all();
+        }
         if (entries.isEmpty()) {
             return List.of();
         }
@@ -157,6 +169,29 @@ public class RankingService {
 
     private static boolean missingMe(List<RankingOrder.Ranked> ranked, long viewerUserId) {
         return ranked.stream().noneMatch(r -> r.userId() == viewerUserId);
+    }
+
+    /**
+     * 랭킹 저장소가 비었을 때 마지막 스냅샷으로 되살린다 (FR-009, SC-008).
+     *
+     * <p><b>재계산이 아니라 스냅샷인 이유</b>: Redis가 비었다는 것은 {@code price:*}(TTL 60s)도
+     * 함께 사라졌다는 뜻이고, 그 상태에서 {@code valuate()}는 현재가를 못 읽어 던진다.
+     * 스냅샷은 DB에만 의존해 그 상황에서 유일하게 동작한다.
+     *
+     * <p>복원은 <b>읽기 시점</b>에 한다. 기동 시에만 하면 런타임에 Redis가 날아간 경우를
+     * 다음 재시작까지 방치한다. 최신화는 그다음 갱신(체결·매시·007 스트림)이 맡는다.
+     */
+    private void restoreFromLatestSnapshot() {
+        Optional<OffsetDateTime> latest = snapshotRepository.findMaxCapturedAt();
+        if (latest.isEmpty()) {
+            log.warn("순위표가 비었는데 복원할 스냅샷도 없다 — 다음 갱신을 기다린다");
+            return;
+        }
+        Map<Long, Long> scores = new HashMap<>();
+        for (RankingSnapshot snapshot : snapshotRepository.findByCapturedAt(latest.get())) {
+            scores.put(snapshot.getUserId(), snapshot.getTotalAssetKrw());
+        }
+        rankingBoard.restore(scores, latest.get().toInstant());
     }
 
     /** 나 + 등록한 라이벌만 남기고 1위부터 다시 매긴다. 전체 점수를 그대로 쓴다(FR-012). */

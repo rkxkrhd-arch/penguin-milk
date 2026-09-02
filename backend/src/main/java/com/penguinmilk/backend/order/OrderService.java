@@ -20,6 +20,7 @@ import com.penguinmilk.backend.order.dto.OrderResultResponse;
 import com.penguinmilk.backend.order.dto.PreviewRequest;
 import com.penguinmilk.backend.order.dto.Saw;
 import com.penguinmilk.backend.quote.QuoteService;
+import com.penguinmilk.backend.ranking.RankingRefresher;
 import com.penguinmilk.backend.wallet.AssetValuationService;
 import com.penguinmilk.backend.wallet.Order;
 import com.penguinmilk.backend.wallet.OrderRepository;
@@ -70,12 +71,13 @@ public class OrderService {
     private final Idempotency idempotency;
     private final OrderPlacement orderPlacement;
     private final OrderPlacedProducer orderPlacedProducer;
+    private final RankingRefresher rankingRefresher;
 
     public OrderService(CompanyRepository companyRepository, QuoteService quoteService, FxGate fxGate,
             MarketHours marketHours, WalletRepository walletRepository, PositionRepository positionRepository,
             OrderRepository orderRepository, DailyPriceRepository dailyPriceRepository,
             AssetValuationService assetValuationService, Idempotency idempotency, OrderPlacement orderPlacement,
-            OrderPlacedProducer orderPlacedProducer) {
+            OrderPlacedProducer orderPlacedProducer, RankingRefresher rankingRefresher) {
         this.companyRepository = companyRepository;
         this.quoteService = quoteService;
         this.fxGate = fxGate;
@@ -88,6 +90,7 @@ public class OrderService {
         this.idempotency = idempotency;
         this.orderPlacement = orderPlacement;
         this.orderPlacedProducer = orderPlacedProducer;
+        this.rankingRefresher = rankingRefresher;
     }
 
     /** 체결 결과 + HTTP 상태 구분(신규 201 / 재도착 200). */
@@ -175,6 +178,13 @@ public class OrderService {
                 o.getId(), principal.userId(), o.getWalletId(), o.getCompanyId(), o.getSide(), o.getQty(),
                 o.getPriceLocal(), o.getFxRate(), o.getAmountKrw(), o.getFeeKrw(), o.getTaxKrw(),
                 o.getExecutedAt()));
+
+        // 004: 체결 직후 내 랭킹 점수를 다시 올린다(FR-008 = NF-01). 007 스트림은 *내 종목 현재가가
+        // 움직일 때* 나를 재계산하므로, 그 사이 랭킹 점수가 지갑과 어긋난다 — 매수하면 지갑은 즉시
+        // 위탁수수료만큼 줄어드는데 순위표는 그대로다. 한 번 올려 그 창을 닫는다.
+        // core 프로파일(Kafka·Spark 없음)에서 랭킹이 살아 움직이는 유일한 경로이기도 하다.
+        // 실패는 RankingRefresher가 삼킨다 — 체결은 이미 끝났고 랭킹 때문에 응답을 망칠 이유가 없다.
+        rankingRefresher.refresh(principal.userId());
 
         return new PlacedResult(built(placed, decideCutIn(placed, principal.userId())), true);
     }

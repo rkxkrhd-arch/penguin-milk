@@ -73,6 +73,25 @@ public class RankingBoard {
         touch();
     }
 
+    /**
+     * 스냅샷으로 되살린다 — 갱신 시각을 <b>지금이 아니라 그 스냅샷 시각으로</b> 쓴다(FR-009).
+     *
+     * <p>{@link #putAll}을 쓰면 갱신 시각이 "지금"이 되어, 몇 시간 전 값을 방금 계산한 것처럼
+     * 보이게 한다. 복원된 순위는 그 시각의 진실이므로 화면도 그렇게 읽어야 한다 —
+     * 그래야 사용자가 "언제 기준인지"를 보고 판단할 수 있다.
+     */
+    public void restore(Map<Long, Long> scoreByUserId, Instant asOf) {
+        if (scoreByUserId.isEmpty()) {
+            return;
+        }
+        Set<ZSetOperations.TypedTuple<String>> tuples = new LinkedHashSet<>();
+        scoreByUserId.forEach((userId, score) ->
+                tuples.add(ZSetOperations.TypedTuple.of(member(userId), (double) score)));
+        redis.opsForZSet().add(KEY, tuples);
+        redis.opsForValue().set(KEY_UPDATED_AT, String.valueOf(asOf.getEpochSecond()));
+        log.info("스냅샷으로 순위표 복원: {}명, 기준 {}", scoreByUserId.size(), asOf);
+    }
+
     /** 탈퇴·삭제 시 순위표에서 지운다. 없던 사람이어도 조용히 지나간다. */
     public void remove(long userId) {
         redis.opsForZSet().remove(KEY, member(userId));

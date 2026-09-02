@@ -34,9 +34,50 @@ description: "Task list for 004-ranking implementation (origin/dev 69897a8 basel
 
 ## 진행 상태 (2026-09-02, `/speckit-implement`)
 
-**Setup · Foundational · US1 완료 (T001~T028 + T036·T039). 남은 것: US2~US5 + Polish 40건.**
+**Setup · Foundational · US1 · US2 완료 (T001~T033 + T036·T039). 남은 것: US3~US5 + Polish 35건.**
 
 브랜치 `feat-S15P21E103-12-004-skeleton` (from `origin/dev` `b84d984`) · Jira S15P21E103-12(골격) · S15P21E103-31(RK-01).
+
+### 3회차 — US2 NF-01 게이트 · 스냅샷 · 복원 (T029~T033)
+
+- **백엔드** — `RankingSnapshotJob`(매시 정각 + 한국·미국 마감 직후, 어드바이저리 락으로 blue/green
+  중복 차단), `RankingService.rankAll()`·`restoreFromLatestSnapshot()`, `RankingBoard.restore()`,
+  ★ `OrderService.place()`에 재계산 한 줄.
+- **테스트** — `RankingConsistencyIT` 8건(**NF-01 머지 게이트**), `RankingSnapshotJobIT` 9건.
+- **T029의 포트폴리오 응답 단언은 US4로 미뤘다.** `GET /api/users/{userId}/portfolio`가 아직 없다.
+  네 값 중 세 값(지갑 · 랭킹 응답 · ZSET)은 이번에 굳혔고, 포트폴리오는 T044에서 같은 단언에 더한다.
+
+### 3회차에 판단한 것
+
+- 🐛 **거짓 초록을 하나 잡았다.** 락 테스트가 `JdbcTemplate`으로 `pg_try_advisory_lock`을 잡고
+  잡을 불렀는데, 커넥션이 곧 풀로 돌아가고 잡이 **같은 커넥션**을 받았다. 어드바이저리 락은
+  세션 안에서 재진입이라 `pg_try_advisory_xact_lock`이 통과해 버렸다. 다른 인스턴스를 흉내 내려면
+  `DataSource.getConnection()`으로 커넥션을 붙잡고 있어야 한다 — 풀이 있는 곳에서 세션 락을
+  테스트할 때 반복될 함정이다.
+- 🐛 **공유 Redis를 다시 오염시켰다.** 복원 테스트가 `price:*`를 전부 지우고 되돌리지 않아
+  `SeedSmokeIT` 5건이 깨졌다(`405 tests, 5 failed`). `PostgresRedisContainers`에
+  `capturePrices`/`restorePrices`를 두고 시세를 흔드는 두 클래스가 부른다. 1회차의
+  사용자 오염과 같은 뿌리 — 싱글턴 컨테이너에서 지운 것은 반드시 되돌린다.
+- **NF-01 게이트가 실제로 게이트인지 확인했다.** `OrderService`의 재계산 한 줄을 잠시 지우고
+  돌려 빨간불(`7 tests, 1 failed`)을 본 뒤 되돌렸다. 통과만 보고 넘기면 아무것도 막지 않는
+  테스트를 게이트라고 부르게 된다.
+- **체결 테스트는 롤백한다.** 실제 주문을 커밋하면 seed 지갑 절대값을 단언하는 003
+  `NfConsistencyIT`가 실행 순서에 따라 깨진다. 메서드 하나에만 `@Transactional`을 걸고,
+  트랜잭션 밖인 ZSET은 `@AfterTransaction`에서 되돌아온 DB 기준으로 다시 계산한다.
+- **복원은 재계산이 아니라 스냅샷이다.** `price:*`까지 사라진 상태를 테스트가 재현한다 —
+  그 상황에서 `valuate()`는 던지므로 재계산으로는 순위가 살아나지 않는다. 복원된 갱신 시각도
+  현재가 아니라 그 스냅샷 시각으로 내려 "방금 계산한 것처럼" 보이지 않게 했다.
+- **잡은 트리거와 하는 일이 분리돼 있다.** `@Scheduled` 세 개가 모두 `run()` 하나를 부르고,
+  테스트는 `run()`을 직접 부른다(헌법 VI). 서머타임은 `zone`이 흡수하므로 UTC cron 하나로
+  뭉치지 않았다.
+
+### 검증 (3회차, 2026-09-02 실행)
+
+```
+backend:  sh gradlew check  →  BUILD SUCCESSFUL (406 tests, 0 failed)
+frontend: pnpm lint         →  0 issues
+          pnpm test         →  14 files, 113 tests passed
+```
 
 ### 2회차 — US1 전체 랭킹 (T019~T028) + 라이벌 탭 조회 선반영
 
@@ -76,8 +117,6 @@ frontend: pnpm lint         →  0 issues
           pnpm test         →  14 files, 113 tests passed
           pnpm build        →  ✓ 8/8 · /ranking 2.5 kB
 ```
-
-### 1회차 — 골격: ZSET 소유·리포지토리·확인율·가입 등재
 
 ### 1회차 — 골격: ZSET 소유·리포지토리·확인율·가입 등재
 
@@ -215,14 +254,14 @@ US4에서 포트폴리오를 그 단언에 더한다.
 
 ### Tests for User Story 2 (테스트 선행) ⚠️
 
-- [ ] T029 [P] [US2] **`RankingConsistencyIT`** (Testcontainers, `seed`) — ① `fx_rate` 1,400 고정·캐시 삭제 → `RankingRefresher.refreshAll()` → `penguin1`의 `GET /api/wallet`.totalAssetKrw == `GET /api/ranking`.me.totalAssetKrw == `GET /api/users/me/portfolio`.totalAssetKrw == `rankingBoard.score(penguin1)` **원 단위** ② Redis `price:US:NVDA` 변경 → `refreshAll()` → `penguin1` 변동, `penguin2`·`penguin3` 불변 ③ `fx_rate` 1,500 → `penguin1`만 변동, 다시 네 값 일치 ④ `penguin1` 삼성전자 1주 매수(`OrderService.place`) → 커밋 후 `rankingBoard.score == GET /api/wallet` (위탁수수료만큼 감소) — 001 `Nf01FxConsistencyIT`와 같은 `fx_rate` 스냅샷·복구 패턴 in `backend/src/test/java/com/penguinmilk/backend/ranking/RankingConsistencyIT.java` (**FR-008 · NF-01 · SC-002 — 실패 시 머지 금지**, 헌법 IX, R-01·R-14)
-- [ ] T030 [P] [US2] `RankingSnapshotJobIT` — `job.run()` → `ranking_snapshot`에 live 지갑 수만큼 행, 전부 같은 `captured_at`, `penguin1.check_rate = 0.6667`, `penguin2.check_rate IS NULL`, `rank`는 `RankingOrder` 결과 · 같은 트랜잭션에서 락 선점 후 `run()` → 행 추가 0 · `DEL ranking:live` → `GET /api/ranking` → seed 스냅샷 목대로 1위 `penguin1` 10,250,000 · 2위 `penguin3` 10,150,000 · 3위 `penguin2` 10,000,000, `updatedAt == 스냅샷 captured_at` → `run()` 후 실제 값으로 최신화 · `price:*` 전부 삭제된 상태에서도 복원 성공(재계산 불가 상황) in `backend/src/test/java/com/penguinmilk/backend/ranking/RankingSnapshotJobIT.java` (FR-009, SC-008, R-06)
+- [X] T029 [P] [US2] **`RankingConsistencyIT`** (Testcontainers, `seed`) — ① `fx_rate` 1,400 고정·캐시 삭제 → `RankingRefresher.refreshAll()` → `penguin1`의 `GET /api/wallet`.totalAssetKrw == `GET /api/ranking`.me.totalAssetKrw == `GET /api/users/me/portfolio`.totalAssetKrw == `rankingBoard.score(penguin1)` **원 단위** ② Redis `price:US:NVDA` 변경 → `refreshAll()` → `penguin1` 변동, `penguin2`·`penguin3` 불변 ③ `fx_rate` 1,500 → `penguin1`만 변동, 다시 네 값 일치 ④ `penguin1` 삼성전자 1주 매수(`OrderService.place`) → 커밋 후 `rankingBoard.score == GET /api/wallet` (위탁수수료만큼 감소) — 001 `Nf01FxConsistencyIT`와 같은 `fx_rate` 스냅샷·복구 패턴 in `backend/src/test/java/com/penguinmilk/backend/ranking/RankingConsistencyIT.java` (**FR-008 · NF-01 · SC-002 — 실패 시 머지 금지**, 헌법 IX, R-01·R-14)
+- [X] T030 [P] [US2] `RankingSnapshotJobIT` — `job.run()` → `ranking_snapshot`에 live 지갑 수만큼 행, 전부 같은 `captured_at`, `penguin1.check_rate = 0.6667`, `penguin2.check_rate IS NULL`, `rank`는 `RankingOrder` 결과 · 같은 트랜잭션에서 락 선점 후 `run()` → 행 추가 0 · `DEL ranking:live` → `GET /api/ranking` → seed 스냅샷 목대로 1위 `penguin1` 10,250,000 · 2위 `penguin3` 10,150,000 · 3위 `penguin2` 10,000,000, `updatedAt == 스냅샷 captured_at` → `run()` 후 실제 값으로 최신화 · `price:*` 전부 삭제된 상태에서도 복원 성공(재계산 불가 상황) in `backend/src/test/java/com/penguinmilk/backend/ranking/RankingSnapshotJobIT.java` (FR-009, SC-008, R-06)
 
 ### Implementation for User Story 2
 
-- [ ] T031 [US2] `RankingSnapshotJob` — `@Scheduled(cron = "0 0 * * * *")` + `@Scheduled(cron = "0 31 15 * * MON-FRI", zone = "Asia/Seoul")` + `@Scheduled(cron = "0 1 16 * * MON-FRI", zone = "America/New_York")` 모두 `run()` → `@Transactional`: `snapshotRepository.tryLockSnapshotJob()` false면 debug 로그 후 종료 → `rankingRefresher.refreshAll()` → `rankingService.rankAll()`(전체 `Ranked` + 확인율) → 같은 `capturedAt = OffsetDateTime.now(clock)`으로 `saveAll` in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingSnapshotJob.java` (FR-009, R-06, `contracts/internal.md §2` — blue/green 중복은 락으로)
-- [ ] T032 [US2] `RankingService` 복원 + `rankAll()` — `board()`/`rankOf()` 진입 시 `rankingBoard.size() == 0 && userRepository.count() > 0`이면 `restoreFromLatestSnapshot()`: `findMaxCapturedAt` → `findByCapturedAt` → `putAll(userId → totalAssetKrw)` 후 계속 · `rankAll()`은 T031·US4가 공유 in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingService.java` (FR-009 복원 — T022 같은 파일, 순차)
-- [ ] T033 [US2] ★ `OrderService.place()` — 커밋 후 `orderPlacedProducer.publish(...)` 옆에 `rankingRefresher.refresh(principal.userId())` **1줄**(생성자 주입 추가). 실패는 `RankingRefresher`가 흡수해 체결·응답 무영향 in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (R-01, `data-model.md §1-5` — 003 오너 리뷰)
+- [X] T031 [US2] `RankingSnapshotJob` — `@Scheduled(cron = "0 0 * * * *")` + `@Scheduled(cron = "0 31 15 * * MON-FRI", zone = "Asia/Seoul")` + `@Scheduled(cron = "0 1 16 * * MON-FRI", zone = "America/New_York")` 모두 `run()` → `@Transactional`: `snapshotRepository.tryLockSnapshotJob()` false면 debug 로그 후 종료 → `rankingRefresher.refreshAll()` → `rankingService.rankAll()`(전체 `Ranked` + 확인율) → 같은 `capturedAt = OffsetDateTime.now(clock)`으로 `saveAll` in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingSnapshotJob.java` (FR-009, R-06, `contracts/internal.md §2` — blue/green 중복은 락으로)
+- [X] T032 [US2] `RankingService` 복원 + `rankAll()` — `board()`/`rankOf()` 진입 시 `rankingBoard.size() == 0 && userRepository.count() > 0`이면 `restoreFromLatestSnapshot()`: `findMaxCapturedAt` → `findByCapturedAt` → `putAll(userId → totalAssetKrw)` 후 계속 · `rankAll()`은 T031·US4가 공유 in `backend/src/main/java/com/penguinmilk/backend/ranking/RankingService.java` (FR-009 복원 — T022 같은 파일, 순차)
+- [X] T033 [US2] ★ `OrderService.place()` — 커밋 후 `orderPlacedProducer.publish(...)` 옆에 `rankingRefresher.refresh(principal.userId())` **1줄**(생성자 주입 추가). 실패는 `RankingRefresher`가 흡수해 체결·응답 무영향 in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (R-01, `data-model.md §1-5` — 003 오너 리뷰)
   - ⚠️ **평가 함수를 재사용하지 않는다**(analyze 2차 U1·U2). 컷인 ⑧ 판정이 같은 요청에서 `valuate()`를 이미 부르지만, 그 값은 `holdingWeightPct` 안에 갇혀 있고 **전량 매도면 그 경로 자체가 건너뛴다** — 포지션이 닫혀 순위가 가장 크게 움직이는 경우다. 값을 빼내려면 003 돈 경로 메서드의 구조를 바꿔야 하는데, 지갑 하나 평가는 Redis 몇 번이라 2초 예산에 무의미하다. 아끼는 값보다 결합이 비싸다
 
 **Checkpoint**: `RankingConsistencyIT` 초록 = NF-01 성립. 체결하면 내 순위가 즉시 맞고, 매시 전체가 따라잡고, Redis가 비어도 스냅샷으로 살아난다. `data` 프로파일에서는 007 스트림이 5초마다 같은 값을 쓴다.

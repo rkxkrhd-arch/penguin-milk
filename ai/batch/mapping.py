@@ -9,7 +9,9 @@
 
 import re
 import statistics
+from collections.abc import Callable
 from datetime import date
+from functools import lru_cache
 
 from common import config
 from common.dictionaries import Dictionaries
@@ -25,6 +27,24 @@ _EPS = 1e-9
 def normalize_entity(name: str) -> str:
     """대소문자 통일 + 법인격 접미사 제거."""
     return _SUFFIX_RE.sub("", name.strip()).strip().lower()
+
+
+@lru_cache(maxsize=4096)
+def _text_matcher(name: str) -> Callable[[str], bool]:
+    """원문에서 별칭을 찾는 판정기. 문자 체계에 따라 규칙이 다르다.
+
+    **라틴 문자 별칭은 단어 경계를 지켜야 한다.** 부분 문자열로 찾으면 `ford`가
+    `Stanford`·`Oxford`·`Fordham`에, `intel`이 `intelligence`에 걸려 오매핑이 된다
+    (2026-09-02 GDELT 실데이터에서 전부 실제로 등장하는 표기다). 헌법의 "오매핑 0"은
+    이 한 줄에 달려 있다.
+
+    반대로 **한국어·CJK는 부분 문자열이 맞다** — 조사가 붙어(`엔비디아의`) 경계가
+    생기지 않고, 애초에 공백으로 단어를 나누지 않는다.
+    """
+    if any("가" <= ch <= "힣" or "一" <= ch <= "鿿" for ch in name):
+        return lambda text: name in text
+    pattern = re.compile(rf"(?<![0-9a-z]){re.escape(name)}(?![0-9a-z])")
+    return lambda text: pattern.search(text) is not None
 
 
 def _to_industry(name: str, dicts: Dictionaries) -> tuple[str, tuple[str, str] | None] | None:
@@ -56,8 +76,8 @@ def map_direct(
     if total == 0:
         return {}, set()
 
-    # 원문 스캔 대상: 별칭 + 해외기업명. 긴 이름부터 봐야 부분 문자열에 먹히지 않는다.
     names = sorted(set(dicts.alias) | set(dicts.foreign_industry), key=len, reverse=True)
+    matchers = [(name, _text_matcher(name)) for name in names]
 
     hits: dict[str, int] = {}
     companies: set[tuple[str, str]] = set()
@@ -67,7 +87,7 @@ def map_direct(
 
         text = f"{art.get('title', '')} {art.get('summary', '')}".lower()
         if text.strip():
-            found.update(name for name in names if name in text)
+            found.update(name for name, matches in matchers if matches(text))
 
         for entity in art.get("entities") or []:
             name = normalize_entity(entity)

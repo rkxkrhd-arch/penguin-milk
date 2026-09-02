@@ -2,8 +2,79 @@ surface,lang,canonical
 semiconductor,en,반도체
 chip,en,반도체
 半導体,ja,반도체
+半导体,zh,반도체
+halbleiter,de,반도체
 fed,en,금리
+federal reserve,en,금리
+interest rate,en,금리
 연방준비제도,ko,금리
+연준,ko,금리
+기준금리,ko,금리
 이자율,ko,금리
+金利,ja,금리
+利率,zh,금리
+加息,zh,금리
+zinsen,de,금리
+leitzins,de,금리
+ecb,en,금리
+boj,en,금리
 exchange rate,en,환율
+為替,ja,환율
+汇率,zh,환율
+wechselkurs,de,환율
+dollar,en,달러
+ドル,ja,달러
+美元,zh,달러
 crude oil,en,원유
+原油,ja,원유
+petroleum,en,석유
+石油,ja,석유
+gold price,en,금값
+金価格,ja,금값
+goldpreis,de,금값
+automaker,en,자동차
+automobile,en,자동차
+自動車,ja,자동차
+汽车,zh,자동차
+electric vehicle,en,전기차
+電気自動車,ja,전기차
+电动车,zh,전기차
+elektroauto,de,전기차
+bank,en,은행
+銀行,ja,은행
+银行,zh,은행
+金融,ja,금융
+insurance,en,보험
+保険,ja,보험
+保险,zh,보험
+telecom,en,통신
+telecommunications,en,통신
+通信,ja,통신
+电信,zh,통신
+renewable energy,en,재생에너지
+renewables,en,재생에너지
+再生可能エネルギー,ja,재생에너지
+可再生能源,zh,재생에너지
+erneuerbare energien,de,재생에너지
+solar,en,태양광
+太陽光,ja,태양광
+wind power,en,풍력
+風力,ja,풍력
+hydrogen,en,수소
+水素,ja,수소
+battery,en,배터리
+電池,ja,배터리
+tariff,en,관세
+関税,ja,관세
+关税,zh,관세
+zoll,de,관세
+inflation,en,인플레이션
+インフレ,ja,인플레이션
+通胀,zh,인플레이션
+recession,en,경기침체
+景気後退,ja,경기침체
+supply chain,en,공급망
+サプライチェーン,ja,공급망
+供应链,zh,공급망
+data center,en,데이터센터
+datacenter,en,데이터센터

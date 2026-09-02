@@ -66,6 +66,40 @@ public interface TopicQueryRepository extends Repository<Company, Long> {
         int getTopicCount();
     }
 
+    /** 업종별 토픽 건수 + 그 업종 토픽이 있는 국가 (US5 T068 · FR-022·023). */
+    interface IndustryTopicCount {
+        String getIndustry();
+
+        int getTopicCount();
+
+        /** 쉼표로 이은 국가 코드 — 배열 projection이 드라이버마다 달라 문자열로 받는다. */
+        String getCountryCodes();
+    }
+
+    /**
+     * 업종 × 국가 집계 (US5 T068 · FR-022의 `K업종` · FR-023의 호버 강조).
+     *
+     * <p><b>업종 합계만으로는 FR-023을 만들 수 없다.</b> "그 업종 토픽이 있는 국가 마커만 밝게"
+     * 하려면 업종당 어느 국가에 있는지가 필요하다 — 그래서 {@code string_agg}으로 국가를 함께 담는다.
+     *
+     * <p><b>0건 업종은 행이 없다.</b> 화면이 그리지 않으므로 담을 이유가 없고,
+     * 계약도 {@code count: minimum 1}이다.
+     *
+     * <p>건수는 국가별 집계와 같은 규칙이다 — {@code industry is not null}로 미노출분을 빼되,
+     * 여기서는 업종이 이미 그룹 키라 {@code distinct}가 필요 없다.
+     */
+    @Query(value = """
+            select industry,
+                   count(*)                                as topicCount,
+                   string_agg(distinct country_code, ',')  as countryCodes
+              from topic
+             where occurred_on = :date
+               and industry is not null
+             group by industry
+             order by count(*) desc, industry
+            """, nativeQuery = true)
+    List<IndustryTopicCount> countByIndustry(@Param("date") LocalDate date);
+
     /** 브리핑 패널 카드 한 장의 원본 행 (US2 T039). */
     interface TopicCardRow {
         Long getId();

@@ -533,6 +533,71 @@ paths:
                     minItems: 5
                     maxItems: 5
                     items: { $ref: '#/components/schemas/CountryCount' }
+                  industries:
+                    type: array
+                    maxItems: 6
+                    description: 건수 내림차순(005 FR-023). 0건 업종은 담지 않는다 — 화면이 그리지 않으므로
+                    items:
+                      type: object
+                      required: [industry, count, countries]
+                      properties:
+                        industry: { $ref: '#/components/schemas/Industry' }
+                        count: { type: integer, minimum: 1 }
+                        countries:
+                          type: array
+                          description: 이 업종 토픽이 있는 국가 — FR-023 호버 강조 대상
+                          items: { $ref: '#/components/schemas/CountryCode' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /api/news/overlaps:
+    get:
+      tags: [news]
+      summary: 오늘의 겹침 — 뉴스와 거래량이 같이 튄 종목
+      description: 002 겹침 캡션과 **같은 판정**이다(005 SC-010). 없으면 빈 배열 → 화면이 카드를 숨긴다.
+      x-fr: 005 FR-024
+      security: []
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [date, items]
+                properties:
+                  date: { type: string, format: date }
+                  items:
+                    type: array
+                    maxItems: 3
+                    items:
+                      type: object
+                      required: [company, changePct, volumeRatio, topicCount]
+                      properties:
+                        company: { $ref: '#/components/schemas/CompanyRef' }
+                        changePct: { type: number }
+                        volumeRatio: { type: number, description: 거래량 배수 — 002와 같은 계산 }
+                        topicCount: { type: integer, minimum: 1 }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /api/keywords/trending:
+    get:
+      tags: [search]
+      summary: 최근 7일 급증 키워드
+      description: 90일 평균 대비 증가율 상위. 006 `/api/search`의 `suggestions`와 **같은 산출**이다(005 SC-010).
+      x-fr: 005 FR-025 · 006 FR-009
+      security: []
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, default: 5, minimum: 1, maximum: 10 }
+      responses:
+        '200':
+          description: 성공. 급증 키워드가 없으면 빈 배열 → 화면이 카드를 숨긴다
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/KeywordChip' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /api/news/topics:

@@ -33,10 +33,13 @@ docker compose exec report-generate env | grep ANTHROPIC_API_KEY   # 존재해�
 ## US3 — 배포 무중단·검사 자동 (FR-014, FR-016, SC-002, SC-003)
 
 1. NF-01(환율 일관성) 테스트를 고의로 깨는 커밋을 `dev` 대상 MR로 올린다 → Jenkins `test` 스테이지 실패 → 머지 버튼 비활성 확인.
-2. `dev`에 정상 머지 → Jenkins `verify`(`core:boot-check`) 자동 실행 → 성공 로그 확인.
-3. `main`에서 `deploy` 스테이지 수동 승인 → green에 새 버전 → `/health` 통과 확인 후 전환 → 전환 중 500회 요청에 5xx 0건(부하 스크립트로 측정).
+2. `dev`에 정상 머지 → Jenkins `verify`(`core:boot-check`) 자동 실행 → `deploy pm`이 이어서 pm에 배포 → `https://j15e103.p.ssafy.io/health` 200, 빌드 로그에 `전환 완료: 활성 backend-<색>`과 `pm 배포 완료: <sha>` 확인. (2026-09-02 dev #60에서 통과)
+3. `dev`→`main` MR 머지 → Jenkins가 `main` 잡을 만들고 `deploy` 스테이지에서 승인 대기 → **배포** 클릭 → pma에 릴리스 전송·기동 → `https://j15e103a.p.ssafy.io/health` 200, 화면 진입, 구글 로그인 1회.
+4. 두 번째 `main` 배포에서 green에 새 버전 → `/health` 통과 확인 후 전환 → 전환 중 500회 요청에 5xx 0건(부하 스크립트로 측정, T038).
 
 ## US4 — 대시보드·백업 (FR-018~020, SC-008, SC-006)
+
+`full`은 `pm`에서만 띄운다(Clarifications 2026-09-02). pma 백엔드 지표가 pm Grafana의 서비스·통화 대시보드에 서버 라벨로 보이는지도 확인한다.
 
 ```bash
 docker compose --profile full up -d
@@ -54,4 +57,5 @@ redis-cli CONFIG GET maxmemory-policy   # noeviction 확인
 
 - Docker Desktop 실행 중, `docker compose` v2 이상.
 - `.env.example`을 `.env`로 복사(값 없어도 core는 뜬다 — 키 필요한 컨테이너만 실패 안내, FR-005 Edge Case).
-- Jenkins 에이전트가 로컬 PC에 등록되어 있어야 US3 검증 가능(research.md R4).
+- US3는 `pm`의 Jenkins(`https://j15e103.p.ssafy.io/jenkins/`)에서 검증한다(research.md R4). `main` 잡은 main에 Jenkinsfile이 있어야 생긴다.
+- pma 첫 배포 전제: Docker·배포 루트·`shared/.env`·배포키·ufw 80/443·Google redirect URI(전부 2026-09-02 완료), Jenkins Credentials 4개(완료). TLS는 첫 core 기동 뒤 발급.

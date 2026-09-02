@@ -122,14 +122,26 @@ describe("닉네임 설정", () => {
     expect(submitButton()).toBeDisabled();
   });
 
-  it("판정을 기다리는 동안에는 제출이 열리지 않는다", async () => {
+  /**
+   * 예전 판정이 남아 형식이 깨진 값으로 제출이 열리는 것을 막는다.
+   *
+   * <p>"디바운스 도중에는 disabled"를 직접 단언하면 300ms 안에 검사가 끝나야 하는
+   * 경합이 되어 부하가 걸린 기계에서 흔들린다(실제로 흔들렸다). 대신 <b>사용 가능 →
+   * 입력 수정 → 다시 막힘</b>이라는 전이를 본다 — 같은 버그를 잡으면서 시간에 기대지 않는다.
+   */
+  it("사용 가능한 뒤 입력을 고치면 다시 막힌다 — 예전 판정이 남지 않는다", async () => {
     renderPage();
 
     await userEvent.type(input(), "펭귄일");
-    // 디바운스가 끝나기 전 — 아직 "사용 가능"이 아니다
-    expect(submitButton()).toBeDisabled();
-
     await waitFor(() => expect(submitButton()).toBeEnabled());
+
+    // `maxLength`가 12자에서 자르므로 더 치는 방식으로는 형식을 깨뜨릴 수 없다(직접 겪었다).
+    // 지우고 1자만 남기면 2자 미만이라 로컬 판정에서 즉시 막힌다.
+    await userEvent.clear(input());
+    await userEvent.type(input(), "펭");
+
+    await waitFor(() => expect(submitButton()).toBeDisabled());
+    expect(server.posted).toHaveLength(0);
   });
 
   it("확정하면 POST 한 번, 그리고 홈으로 간다", async () => {

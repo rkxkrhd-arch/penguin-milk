@@ -1,24 +1,5 @@
+import { FxUnavailable } from "@/components/shell/FxUnavailable";
 import { formatKrw, formatUsd } from "@/lib/format";
-
-/**
- * FR-019 — 환율 성공값이 **한 번도 없을 때** 원화 자리에 들어가는 문구.
- *
- * ⚠️ **임시 소유다.** 이 문구의 주인은 001 `T056`의 `components/shell/FxUnavailable.tsx`이고
- * 그건 **아직 없다**(001 `-18`이 `T055`만 하고 `T056`은 손대지 않았다). 지금은 001
- * `FxRateLabel.tsx`가 같은 문자열을 인라인으로 갖고 있어 **두 벌이다.**
- *
- * 001 파일에서 상수로 뽑는 편집을 했다가 되돌렸다 — 002 작업에서 남의 스펙 파일을 고치지
- * 않기로 했고(오너 결정), `tasks.md` T028도 *"`-18` 전에는 임시 스텁"*을 허용한다.
- * **`T056`이 생기면 이 상수를 지우고 그 컴포넌트를 쓴다.** 001에 요청 기록은 002
- * `contracts/README.md §3`에 있다.
- *
- * 그리고 001 파일에서 import하지 않는 것이 **구조적으로도 맞다** — `FxRateLabel`은
- * `"use client"`라 상수 하나만 가져와도 `useFx` → `@tanstack/react-query` → `lucide-react`가
- * 전부 이 모듈의 그래프에 붙는다. 이 레포가 같은 함정을 두 곳에 주석으로 남겨 뒀다
- * (`AreaState.tsx` 끝 · `Skeleton.tsx` 머리). `DualCurrency`는 T045 카드까지 공유하므로
- * 지시자 없는 상태를 유지해야 한다.
- */
-export const FX_UNAVAILABLE_MESSAGE = "환율 정보 없음";
 
 /**
  * 통화 병기 — **원화가 주, 달러가 보조다** (`screens.md §2-5` · 002 FR-008·FR-026).
@@ -71,15 +52,19 @@ export function DualCurrency({
         /*
          * 환율 성공값이 한 번도 없는 상태 (T028 · research.md R-05).
          *
-         * **의미색을 칠하지 않는다** — 모르는 값이지 손실이 아니다(§2-2 · AGENTS.md §1).
-         * 그리고 `text-4xl`을 그대로 쓰지 않는다: 열두 글자짜리 문구를 36px로 그리면
-         * 헤더가 두 줄로 터지고, 화면에서 가장 큰 것이 숫자가 아니라 오류 문구가 된다.
+         * 문구와 "의미색을 칠하지 않는다"는 규칙은 001 `FxUnavailable`이 갖는다(T056이
+         * 생기면서 여기 있던 임시 상수를 지웠다). 여기서 정하는 것은 **크기**뿐이다:
+         * `text-4xl`을 그대로 쓰면 열두 글자짜리 문구가 36px로 그려져 헤더가 두 줄로 터지고,
+         * 화면에서 가장 큰 것이 숫자가 아니라 오류 문구가 된다.
          *
          * ⚠️ `research.md R-05`는 이 상태에서 *"달러 현재가는 정상 표시"*까지만 정했고
          * **달러를 주 크기로 올릴지는 정하지 않았다.** 스펙에 없는 승격을 여기서 만들지 않고
-         * 보조 크기 그대로 두었다(헌법 I). 실물을 보고 어색하면 스펙 정정을 먼저 요청한다.
+         * 보조 크기 그대로 두었다(헌법 I). 달러 줄은 위에서 이미 그리므로 여기서는
+         * `usdAmount`를 넘기지 않는다 — 넘기면 같은 값이 두 번 나온다.
          */
-        <p className={`${usdClass} text-ink-dim`}>{FX_UNAVAILABLE_MESSAGE}</p>
+        <p className={usdClass}>
+          <FxUnavailable className={usdClass} />
+        </p>
       ) : (
         <p className={`num ${krwClass} font-bold text-ink`}>{formatKrw(priceKrw)}</p>
       )}

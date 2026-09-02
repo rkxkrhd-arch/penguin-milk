@@ -15,7 +15,7 @@ vi.mock("@/api/client", () => ({
   },
 }));
 
-import { FX_UNAVAILABLE_MESSAGE } from "../DualCurrency";
+import { FX_UNAVAILABLE_MESSAGE } from "@/components/shell/FxUnavailable";
 import { PriceHeader } from "../PriceHeader";
 
 const FX = { rate: 1384.2, asOf: "2026-09-02T02:00:00Z", stale: false };

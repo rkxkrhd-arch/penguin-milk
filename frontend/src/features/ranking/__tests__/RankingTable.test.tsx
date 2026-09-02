@@ -142,6 +142,39 @@ describe("RankingTable", () => {
   });
 });
 
+/**
+ * 모바일 2줄 배치 (`screens.md §8` S8).
+ *
+ * <p>레이아웃은 CSS라 jsdom에서 실제 폭을 재지 못한다. 대신 <b>두 배치가 함께 선언돼 있는지</b>를
+ * 본다 — 한쪽만 남으면 390px에서 가로 스크롤이 생기거나 데스크톱에서 표가 무너진다.
+ * 머리글이 모바일에서 숨는 대신 각 셀이 `sr-only` 라벨을 갖는 것도 함께 지킨다.
+ */
+describe("RankingTable — 모바일 2줄", () => {
+  it("행이 모바일 그리드와 데스크톱 표 행을 함께 갖는다", () => {
+    renderTable(board({ top: [row(1)] }));
+
+    const tr = screen.getByTestId("ranking-row");
+    expect(tr.className).toContain("grid");
+    expect(tr.className).toContain("sm:table-row");
+  });
+
+  it("머리글은 모바일에서 숨는다 — 2줄 배치에 6칸 머리글이 맞지 않는다", () => {
+    const { container } = renderTable(board({ top: [row(1)] }));
+
+    const thead = container.querySelector("thead")!;
+    expect(thead.className).toContain("hidden");
+    expect(thead.className).toContain("sm:table-header-group");
+  });
+
+  it("머리글이 없는 동안에도 무엇의 숫자인지 읽어 준다", () => {
+    renderTable(board({ top: [row(1, { checkRatePct: 66.67 })] }));
+
+    // 머리글 셀(`수익률`)과 sr-only 라벨이 함께 있으므로 둘 이상이 잡힌다
+    expect(screen.getAllByText(/수익률/).length).toBeGreaterThan(1);
+    expect(screen.getAllByText(/확인율/).length).toBeGreaterThan(1);
+  });
+});
+
 describe("RankingPage 로그인 가드", () => {
   function renderPage() {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });

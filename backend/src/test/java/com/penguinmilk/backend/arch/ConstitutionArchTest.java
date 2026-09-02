@@ -7,10 +7,14 @@ import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition;
 
 /**
- * 헌법 검사(T031, ArchUnit) — 위반 시 빌드 실패.
+ * 헌법 검사(T031·T076, ArchUnit) — 위반 시 빌드 실패.
  * III 환율 단일 통과: fx_rate 테이블(FxRate·FxRateRepository) 접근은 fx 패키지만. 다른 코드는 FxGate 인터페이스만 본다.
  * VI 리포지토리 계층: EntityManager·JdbcTemplate·RedisTemplate 직접 사용은 fx·quote·리포지토리·SeedRunner만.
  * 컨트롤러는 리포지토리를 직접 주입받지 않는다(서비스 경유).
+ * SC-004 원화 환산 지점: 환율 숫자를 꺼내는 패키지를 넷으로 고정한다.
+ *
+ * <p>여기서 못 잡는 우회(환율 리터럴·fx 캐시 키 문자열·fx_rate 생 SQL)는 {@link FxSourceScanTest}가 본다 —
+ * 전부 리터럴이라 컴파일 후 클래스 참조가 남지 않아 ArchUnit의 사정권 밖이다.
  */
 @AnalyzeClasses(packages = "com.penguinmilk.backend", importOptions = ImportOption.DoNotIncludeTests.class)
 class ConstitutionArchTest {
@@ -43,4 +47,52 @@ class ConstitutionArchTest {
             .that().implement("com.penguinmilk.backend.fx.FxGate")
             .should().resideInAPackage("com.penguinmilk.backend.fx")
             .because("헌법 III — 게이트 구현(캐시·폴백)은 fx 패키지 하나에 모인다");
+
+    /**
+     * SC-004 — 환율 숫자는 게이트가 준 것이어야 한다. {@code FxQuote}를 <b>직접 만드는</b> 것을 막는다.
+     *
+     * <p>아래 규칙이 "{@code FxQuote.rate()}는 이 패키지들에서만"이라고 해도, 그 {@code FxQuote}를
+     * 아무나 만들 수 있으면 소용이 없다 — {@code new FxQuote(어디선가_읽은_값, …).rate()} 한 줄이면
+     * 게이트를 통째로 건너뛴다. 만드는 쪽을 fx 하나로 묶어야 "게이트가 준 값"이라는 말이 성립한다.
+     *
+     * <p><b>예외 하나 — {@code OrderService}.</b> 지난 주문을 다시 보여줄 때 응답에 싣는 환율은
+     * <i>지금</i> 환율이 아니라 <b>그 주문이 체결된 순간의 환율</b>이다({@code orders.fx_rate}에 박제돼
+     * 있다). 게이트에 물어보면 오히려 틀린 값이 나온다 — 그 주문의 손익은 체결 환율로 계산됐기
+     * 때문이다. 게이트 우회가 아니라 성격이 다른 값이라 예외로 둔다.
+     *
+     * <p>다만 같은 {@code FxQuote} 타입이 "현재 환율"과 "체결 당시 환율" 두 뜻으로 쓰이는 것은
+     * 모델링상 아쉽다. 계약({@code openapi.yaml})이 정한 응답 형태라 여기서 바꾸지 않는다.
+     */
+    @ArchTest
+    static final ArchRule onlyTheGateMintsFxQuotes = ArchRuleDefinition.noClasses()
+            .that().resideOutsideOfPackage("com.penguinmilk.backend.fx")
+            .and().doNotHaveFullyQualifiedName("com.penguinmilk.backend.order.OrderService")
+            .should().callConstructor("com.penguinmilk.backend.fx.FxQuote",
+                    "java.math.BigDecimal", "java.time.OffsetDateTime", "boolean")
+            .because("SC-004 — 환율 값을 만들어 내는 곳은 게이트 하나다. 밖에서는 받아서 쓰기만 한다");
+
+    /**
+     * SC-004 — 원화 환산이 일어나는 <b>패키지</b>를 고정한다.
+     *
+     * <p>{@code FxGate}를 부르는 것 자체는 자유다. 다만 게이트가 돌려준 {@link
+     * com.penguinmilk.backend.fx.FxQuote}에서 <b>환율 숫자를 꺼내는</b> 순간이 곧 환산 지점이고,
+     * 그 지점이 어디인지는 셀 수 있어야 한다("검사로 확인", SC-004). 지금은 넷이다 —
+     * 평가(wallet)·주문(order)·종목 화면(company), 그리고 게이트 자신(fx).
+     *
+     * <p><b>패키지 단위인 것은 의식적인 선택이다.</b> 클래스 단위로 좁히면 002·004가 화면을 붙일
+     * 때마다 깨지고, 고치는 방법이 "내 클래스를 목록에 추가"뿐이라 아무 생각 없이 목록만 길어진다 —
+     * 그러면 검사가 형식만 남는다. 패키지 경계는 잘 안 바뀌므로 규칙이 깨질 때가 실제로 드물고,
+     * 드물게 깨질 때 그 질문("왜 auth에서 환산하지?")이 의미를 가진다.
+     * 대신 위 {@link #onlyTheGateMintsFxQuotes}가 "그 숫자가 게이트에서 왔는가"를 따로 지킨다.
+     *
+     * <p>이 규칙이 깨졌다면 둘 중 하나다. 화면에 환율을 <i>보여주기만</i> 한다면 {@code FxQuote}를
+     * 그대로 응답에 실어 보내면 된다(숫자를 꺼낼 이유가 없다). 정말로 그 패키지에서 환산해야
+     * 한다면 여기 패키지를 추가하되, 왜 새 환산 지점이 필요한지를 리뷰에서 답해야 한다.
+     */
+    @ArchTest
+    static final ArchRule krwConversionHappensOnlyInKnownPlaces = ArchRuleDefinition.noClasses()
+            .that().resideOutsideOfPackages("com.penguinmilk.backend.fx", "com.penguinmilk.backend.wallet",
+                    "com.penguinmilk.backend.order", "com.penguinmilk.backend.company")
+            .should().callMethod("com.penguinmilk.backend.fx.FxQuote", "rate")
+            .because("SC-004 — 환율 숫자를 꺼내는 곳 = 원화 환산 지점. 목록은 fx·wallet·order·company 넷으로 고정한다");
 }

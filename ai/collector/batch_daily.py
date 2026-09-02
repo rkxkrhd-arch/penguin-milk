@@ -41,11 +41,11 @@ MOCK_MACRO_BASE = {"rate": 3.5, "oil": 78.0, "fx": 1390.0, "gold": 2650.0}
 ECOS_API_URL = "https://ecos.bok.or.kr/api/StatisticSearch"
 FX_CALL_SLEEP = 0.1  # 수출입은행 일 1,000회 한도 — 550콜이면 여유지만 호출 간 예의
 # ECOS 통계코드·항목코드 후보 — 무료 키 미발급으로 전부 미검증.
-# 키 발급 후 실호출로 확정 필요 (S15P21E103-129)
-ECOS_SERIES = {  # variable: (통계코드, 주기, 항목코드)
-    "rate": ("722Y001", "D", "0101000"),  # 한국은행 기준금리 — 키 발급 후 실호출로 확정 필요 (S15P21E103-129)
-    "oil": ("902Y003", "D", "A0011"),     # 국제유가(두바이유) — 키 발급 후 실호출로 확정 필요 (S15P21E103-129)
-    "gold": ("902Y003", "D", "A0021"),    # 국제 금 가격 — 키 발급 후 실호출로 확정 필요 (S15P21E103-129)
+# variable: (통계코드, 주기, 항목코드). 키 발급 후 실호출로 확정 필요 (S15P21E103-129)
+ECOS_SERIES = {
+    "rate": ("722Y001", "D", "0101000"),  # 한국은행 기준금리
+    "oil": ("902Y003", "D", "A0011"),     # 국제유가(두바이유)
+    "gold": ("902Y003", "D", "A0021"),    # 국제 금 가격
 }
 
 UPSERT_CALENDAR = """
@@ -147,7 +147,9 @@ def parse_ecos_rows(payload: dict) -> list[tuple[date, float]]:
     return points
 
 
-def fetch_ecos_series(api_key: str, variable: str, start: date, end: date) -> list[tuple[date, float]]:
+def fetch_ecos_series(
+    api_key: str, variable: str, start: date, end: date
+) -> list[tuple[date, float]]:
     stat_code, cycle, item_code = ECOS_SERIES[variable]
     url = "/".join([
         ECOS_API_URL, api_key, "json", "kr", "1", str((end - start).days + 1),
@@ -239,7 +241,11 @@ def main() -> None:
             log.info("daily_price upsert %d행", len(rows))
 
         if "macro" in only:
-            rows = mock_macro_rows(today, args.days) if args.mock else real_macro_rows(today, args.days)
+            rows = (
+                mock_macro_rows(today, args.days)
+                if args.mock
+                else real_macro_rows(today, args.days)
+            )
             cur.executemany(UPSERT_MACRO, rows)
             log.info("macro_daily upsert %d행", len(rows))
 

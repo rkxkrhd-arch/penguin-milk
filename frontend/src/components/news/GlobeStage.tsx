@@ -23,7 +23,7 @@ export function GlobeStage({
   onPick,
   onHoverChange,
 }: {
-  onPick: (code: CountryCode) => void;
+  onPick: (code: CountryCode, centroid: [number, number]) => void;
   onHoverChange?: (hover: { code: CountryCode; x: number; y: number } | null) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -99,7 +99,7 @@ export function GlobeStage({
     // 거리만 보면 지구본을 잡아 세워 뒀다 놓을 때 나라가 선택된다.
     if (isTap({ movedPx: drag.current.moved, heldMs })) {
       const found = engine.geo ? hitCountry(engine.projection, engine.geo.countries, x, y) : null;
-      if (found) onPick(found.code);
+      if (found) onPick(found.code, found.centroid);
       return;
     }
     engine.inertia.release(drag.current.velocity);

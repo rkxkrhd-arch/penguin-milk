@@ -2,6 +2,7 @@
 
 import { geoOrthographic, type GeoProjection } from "d3-geo";
 import { loadGlobeGeo, type GlobeGeo } from "./geo";
+import { createFocus, type Focus } from "./focus";
 import { createInertia, type Inertia } from "./inertia";
 import { useGlobeStore, type GlobePlacement } from "./store";
 import { renderGlobe } from "./render";
@@ -21,6 +22,7 @@ interface Engine {
   canvas: HTMLCanvasElement;
   projection: GeoProjection;
   inertia: Inertia;
+  focus: Focus;
   geo: GlobeGeo | null;
   frame: number | null;
   lastTs: number;
@@ -54,6 +56,7 @@ export function initGlobeEngine(): void {
     canvas,
     projection: geoOrthographic(),
     inertia: createInertia(),
+    focus: createFocus([0, 0]),
     geo: null,
     frame: null,
     lastTs: 0,
@@ -74,7 +77,20 @@ export function initGlobeEngine(): void {
     });
 
   attach(useGlobeStore.getState().hostEl, useGlobeStore.getState().placement);
-  engine.unsubscribe = useGlobeStore.subscribe((s) => attach(s.hostEl, s.placement));
+  let lastFocus: [number, number] | null = null;
+  engine.unsubscribe = useGlobeStore.subscribe((s) => {
+    attach(s.hostEl, s.placement);
+    if (!engine) return;
+    // 목표가 바뀐 순간에만 회전을 건다 — 매 구독 호출마다 걸면 애니메이션이 다시 시작한다.
+    if (s.focusLonLat !== lastFocus) {
+      lastFocus = s.focusLonLat;
+      if (s.focusLonLat) {
+        engine.focus.to(s.focusLonLat);
+      } else {
+        engine.focus.restore();
+      }
+    }
+  });
 
   start();
 }
@@ -110,16 +126,39 @@ function start(): void {
 
 function step(dtMs: number): void {
   if (!engine || dtMs <= 0) return;
-  const { placement, hoveredCountry } = useGlobeStore.getState();
+  const { placement, hoveredCountry, selectedCountry } = useGlobeStore.getState();
 
-  engine.inertia.advance(dtMs);
-  const dragDelta = engine.inertia.takeDelta();
-  // 배경은 자동으로, 무대는 사용자가 돌린다. 무대에서 자동 자전을 겹치면
-  // 손을 뗀 지구본이 제멋대로 계속 돌아 커서와 국가가 어긋난다.
-  const autoDelta = placement === "backdrop" ? (engine.autoSpinDegPerSec * dtMs) / 1000 : 0;
+  /*
+   * **정면 회전이 돌 때는 드래그·자전을 겹치지 않는다.** 겹치면 목표에 도착해도
+   * 자전이 이어서 밀어내 클릭한 나라가 정면에서 벗어난다(FR-006).
+   */
+  engine.focus.advance(dtMs);
+  if (engine.focus.isAnimating()) {
+    engine.projection.rotate(engine.focus.rotation());
+  } else {
+    engine.inertia.advance(dtMs);
+    const dragDelta = engine.inertia.takeDelta();
+    // 배경은 자동으로, 무대는 사용자가 돌린다. 무대에서 자동 자전을 겹치면
+    // 손을 뗀 지구본이 제멋대로 계속 돌아 커서와 국가가 어긋난다.
+    // 패널이 열려 있는 동안에도 멈춘다 — 고른 나라가 화면 밖으로 흘러가면 안 된다.
+    const idle = placement === "backdrop" && selectedCountry === null;
+    const autoDelta = idle ? (engine.autoSpinDegPerSec * dtMs) / 1000 : 0;
 
-  const [lambda, phi] = engine.projection.rotate();
-  engine.projection.rotate([lambda + dragDelta + autoDelta, phi]);
+    const [lambda, phi] = engine.projection.rotate();
+    engine.projection.rotate([lambda + dragDelta + autoDelta, phi]);
+  }
+
+  /*
+   * 패널이 열리면 지구본이 좌측으로 크게 걸친다 (`screens.md §3` 예외 2 — S2).
+   * **같은 캔버스에 CSS transform만 건다 — 다시 그리지 않는다.** 재렌더하면
+   * 60fps로 도는 루프에 프레임마다 레이아웃 계산이 붙는다.
+   */
+  const panelOpen = selectedCountry !== null;
+  const transform = panelOpen ? "scale(1.35) translate(-26%, 4%)" : "none";
+  if (engine.canvas.style.transform !== transform) {
+    engine.canvas.style.transform = transform;
+    engine.canvas.style.transition = "transform 0.6s var(--ease-out-expo, ease-out)";
+  }
 
   resizeToHost();
   renderGlobe(engine.canvas, engine.projection, engine.geo, hoveredCountry);
@@ -155,6 +194,7 @@ export function getEngine(): {
   canvas: HTMLCanvasElement;
   projection: GeoProjection;
   inertia: Inertia;
+  focus: Focus;
   geo: GlobeGeo | null;
 } | null {
   return engine;

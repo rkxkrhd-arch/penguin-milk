@@ -1,6 +1,7 @@
 package com.penguinmilk.backend.topic;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Query;
@@ -64,4 +65,214 @@ public interface TopicQueryRepository extends Repository<Company, Long> {
 
         int getTopicCount();
     }
+
+    /** 브리핑 패널 카드 한 장의 원본 행 (US2 T039). */
+    interface TopicCardRow {
+        Long getId();
+
+        String getIndustry();
+
+        String getDirection();
+
+        String getImpact();
+
+        /** {@code null}이면 폴백 — 서비스가 대표 키워드로 제목을 만든다(FR-015). */
+        String getTitle();
+
+        String getSummary();
+    }
+
+    /**
+     * 한 국가의 그 날 토픽 카드 (US2 · FR-008·009 · data-model.md §1-2).
+     *
+     * <p><b>{@code distinct on (industry)}으로 업종당 1건을 한 번에 뽑는다.</b> 애플리케이션에서
+     * 전부 읽어 접으면 업종 6개짜리 화면을 위해 그 날 토픽 전부를 끌어오게 된다.
+     *
+     * <p>정렬이 <b>결정적</b>이어야 한다({@code confidence} 내림차순, 동점이면 {@code id}
+     * 내림차순) — 안 그러면 새로고침마다 카드 순서가 바뀐다(research.md R-07).
+     * {@code distinct on}의 내부 정렬과 바깥 정렬이 달라야 해서 서브쿼리로 감쌌다.
+     *
+     * <p><b>저확신 토픽 가드를 따로 두지 않는다.</b> 007이 확신 임계(0.4) 미만이면 업종 라벨을
+     * 붙이지 않으므로({@code ai/batch/mapping.py} · {@code persist.py}) {@code industry is not null}이
+     * 이미 그 가드다. 여기에 임계값을 또 쓰면 상수가 Python과 Java 두 곳에 생기고,
+     * 007이 튜닝할 때 한쪽만 바뀐다.
+     */
+    @Query(value = """
+            select id, industry, direction, impact, title, summary
+              from (
+                select distinct on (industry)
+                       id, industry, direction, impact, title, summary, confidence
+                  from topic
+                 where occurred_on = :date
+                   and country_code = :country
+                   and industry is not null
+                 order by industry, confidence desc, id desc
+              ) picked
+             order by confidence desc, id desc
+             limit :maxCards
+            """, nativeQuery = true)
+    List<TopicCardRow> findCards(@Param("date") LocalDate date,
+                                 @Param("country") String country,
+                                 @Param("maxCards") int maxCards);
+
+    /** 토픽별 대표 키워드 — 001 계약 {@code KeywordChip}. */
+    interface TopicKeyword {
+        Long getTopicId();
+
+        Long getKeywordId();
+
+        String getTerm();
+    }
+
+    /**
+     * 여러 토픽의 대표 키워드를 <b>한 번에</b> (N+1 금지). 토픽당 상위 8개까지 저장돼 있다(007 FR-008).
+     * 002 {@code CompanyTopicRepository.findKeywords}와 같은 형태다 — 같은 테이블을 같은 방식으로 읽는다.
+     */
+    @Query(value = """
+            select tk.topic_id as topicId, k.id as keywordId, k.term as term
+            from topic_keyword tk
+            join keyword k on k.id = tk.keyword_id
+            where tk.topic_id in (:topicIds)
+            order by tk.topic_id, tk.weight desc
+            """, nativeQuery = true)
+    List<TopicKeyword> findKeywords(@Param("topicIds") Collection<Long> topicIds);
+
+    /** {@link com.penguinmilk.backend.topic.calc.IndustryChange}에 넘길 종가 한 행. */
+    interface IndustryClose {
+        String getTicker();
+
+        LocalDate getTradeDate();
+
+        java.math.BigDecimal getCloseLocal();
+    }
+
+    /**
+     * 업종 평균 등락률·스파크라인의 원본 (data-model.md §2).
+     *
+     * <p><b>시장 범위는 호출자가 정한다</b> — 미국 토픽은 {@code US}, 국내는 {@code KR},
+     * 열람 전용국(cn·jp·de)은 <b>둘 다</b>. 등락률은 비율이라 통화가 섞여도 평균이 성립한다.
+     *
+     * <p>스파크라인이 5거래일이라 전일 종가까지 6일이 필요하고, 휴장이 끼면 더 거슬러 올라가야
+     * 한다. 넉넉히 {@code from}부터 훑고 거래일 판정은 <b>행이 있는 날</b>로 대신한다 —
+     * {@code market_calendar}를 보지 않는 이유다(data-model.md §0).
+     */
+    /** 레포트 머리 — 토픽 1건. 업종 라벨이 없으면 <b>행이 오지 않는다</b>(404). */
+    interface TopicHead {
+        Long getId();
+
+        java.time.LocalDate getOccurredOn();
+
+        String getCountryCode();
+
+        String getIndustry();
+
+        String getDirection();
+
+        String getImpact();
+
+        String getTitle();
+
+        String getSummary();
+    }
+
+    /**
+     * 레포트 한 건 (US3 T052 · FR-012).
+     *
+     * <p><b>{@code industry is not null}이 404의 근거다.</b> 업종 라벨 없는 토픽은 저장돼 있지만
+     * 열 수 없다(007 FR-014) — 화면이 업종 배지를 첫 칸에 그리므로 라벨 없이는 레포트가 성립하지 않는다.
+     * 확신 임계 미달분도 같은 경로로 걸러진다({@code ai/common/config.py INDIRECT_MIN_CONF}).
+     */
+    @Query(value = """
+            select id, occurred_on as occurredOn, country_code as countryCode,
+                   industry, direction, impact, title, summary
+              from topic
+             where id = :topicId
+               and industry is not null
+            """, nativeQuery = true)
+    Optional<TopicHead> findReportHead(@Param("topicId") Long topicId);
+
+    /** 근거 기사 한 행. <b>본문 컬럼이 없다</b> — 스키마에 아예 없다(FR-013 · SC-004). */
+    interface ArticleRow {
+        String getTitle();
+
+        String getSource();
+
+        String getSourceCountry();
+
+        /**
+         * ⚠️ {@code Instant}다. {@code TIMESTAMPTZ}를 JDBC가 {@code Instant}로 주는데
+         * projection을 {@code OffsetDateTime}으로 선언하면 Spring Data가 변환기를 못 찾아
+         * <b>런타임 500</b>이 난다(컴파일은 통과한다).
+         */
+        java.time.Instant getPublishedAt();
+
+        java.math.BigDecimal getTone();
+
+        String getUrl();
+    }
+
+    /**
+     * 토픽의 근거 기사. 발행국 그룹핑은 서비스가 한다 — SQL에서 묶으면 톤 평균을 두 번 계산하게 된다.
+     * 최신순이라 그룹 안에서도 최신 기사가 먼저 보인다.
+     */
+    @Query(value = """
+            select title, source, source_country as sourceCountry,
+                   published_at as publishedAt, tone, url
+              from topic_article
+             where topic_id = :topicId
+             order by published_at desc
+            """, nativeQuery = true)
+    List<ArticleRow> findArticles(@Param("topicId") Long topicId);
+
+    /** 영향 종목 후보 한 행. {@code direct}는 {@code topic_company}로 직접 연결됐는가. */
+    interface CompanyCandidate {
+        Long getId();
+
+        String getMarket();
+
+        String getCode();
+
+        String getName();
+
+        String getIndustry();
+
+        String getCurrency();
+
+        boolean getDirect();
+    }
+
+    /**
+     * 영향 종목 후보 (FR-016 · data-model.md §3).
+     *
+     * <p><b>직접 연결과 같은 업종 후보를 한 번에 가져와 애플리케이션이 고른다.</b>
+     * SQL에서 "직접이 있으면 직접, 없으면 업종"을 쓰면 {@code case}와 {@code exists}가 겹쳐
+     * 읽기 어려워지고, 그 선택 규칙은 {@link com.penguinmilk.backend.topic.calc.ImpactedCompanies}가
+     * 테스트와 함께 소유하는 편이 낫다.
+     */
+    @Query(value = """
+            select c.id, c.market, c.code, c.name, c.industry, c.currency,
+                   (tc.topic_id is not null) as direct
+              from company c
+              left join topic_company tc on tc.company_id = c.id and tc.topic_id = :topicId
+             where tc.topic_id is not null
+                or c.industry = :industry
+            """, nativeQuery = true)
+    List<CompanyCandidate> findCompanyCandidates(@Param("topicId") Long topicId,
+                                                 @Param("industry") String industry);
+
+    @Query(value = """
+            select c.market || ':' || c.code as ticker,
+                   p.trade_date              as tradeDate,
+                   p.close_local             as closeLocal
+              from daily_price p
+              join company c on c.id = p.company_id
+             where c.industry = :industry
+               and c.market in (:markets)
+               and p.trade_date between :from and :date
+             order by c.id, p.trade_date
+            """, nativeQuery = true)
+    List<IndustryClose> findIndustryCloses(@Param("industry") String industry,
+                                           @Param("markets") Collection<String> markets,
+                                           @Param("from") LocalDate from,
+                                           @Param("date") LocalDate date);
 }

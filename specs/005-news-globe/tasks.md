@@ -31,7 +31,7 @@
 | 2 | **002 프론트 기반** (`S15P21E103-10`, `5ed0d2c`) | ✅ 머지됨. **`components/stock/AreaState.tsx`·`Skeleton.tsx`·`api/stocks.ts`·`lib/stocks.ts`가 005가 베낄 패턴이다** |
 | 3 | **`qk`에 뉴스 키가 이미 있다** | ✅ `lib/queryKeys.ts`에 `newsGlobe`·`newsTopics`·`topic(id)`. ⚠️ **`newsTopics`가 국가 인자를 안 받는다** → `T006` |
 | 4 | **뉴스 라우트는 루트 `/`다** | ✅ `app/page.tsx`가 이미 `NewsPage`("005가 채운다. 지금은 라우트 자리만"). `Header` 탭이 `{ href: "/", label: "뉴스" }`. **`/news`를 새로 만들지 않는다** |
-| 5 | **계약 정정 ①** (`/api/topics/{topicId}`의 `503`) | ❌ **미반영** — [contracts/README.md §2](contracts/README.md). **`T060`을 막는다.** 나머지는 진행 가능 |
+| 5 | **계약 정정 ①** (`/api/topics/{topicId}`의 `503`) | ✅ **2026-09-02 반영**(005가 직접) — ~~미반영~~ — [contracts/README.md §2](contracts/README.md). **`T060`을 막는다.** 나머지는 진행 가능 |
 | 6 | **계약 추가 ②③④** (globe `industries[]` · `/api/news/overlaps` · `/api/keywords/trending`) | ❌ **미반영** — [contracts/README.md §3](contracts/README.md). **US5 전체(`T066`~`T078`)를 막는다.** US1~US4는 막지 않는다 |
 | 7 | **시드에 `current_date` 토픽이 없다** | ⚠️ 최신이 `current_date - 2`짜리 미국 1건. **`T035`·`T048`·`T078` 수동 확인을 막는다** — [quickstart.md §0](quickstart.md)의 ⓐ 또는 ⓑ |
 | 8 | **드리프트 docs MR** | ✅ **2026-09-02 반영** — `spec.md`에 US5·FR-022~FR-028이 들어왔다. 남은 것은 Cushion 문서(D-7·D-8)·Jira(D-9)·오너 승인(D-11)이고 **코드를 막지 않는다** |
@@ -131,22 +131,26 @@
 
 ### Tests for User Story 2 ⚠️ 먼저 쓰고 실패시킨다
 
-- [ ] T036 [P] [US2] `backend/src/test/java/com/penguinmilk/backend/topic/calc/IndustryChangeTest.java` — 순수 함수. ① 미국 토픽은 US 종목만, 국내는 KR만, **열람 전용국은 US+KR 합산**([data-model.md §2](data-model.md)) ② `daily_price`에 `change_pct`가 없으므로 종가 두 행에서 계산한다 ③ 그날 행이 없는 종목은 평균에서 뺀다 ④ **표본 0이면 `null`** — `0`이나 `-`가 아니다 ⑤ 스파크라인은 최근 5거래일, 오래된 것 → 최신 순
-- [ ] T037 [P] [US2] `backend/src/test/java/com/penguinmilk/backend/topic/NewsTopicControllerTest.java` — Testcontainers. ① **업종이 겹치는 카드가 없다** ② 최대 6장 ③ `confidence` 내림차순, 동점이면 `id` 내림차순(**결정적** — 새로고침마다 순서가 바뀌면 안 된다, [R-07](research.md)) ④ `date`가 globe와 같다 ⑤ 토픽 0건 국가는 `items: []` ⑥ **`title`이 NULL인 토픽은 `fallback: true`이고 `title`이 대표 키워드 나열**(FR-015)
+- [X] T036 [P] [US2] `backend/src/test/java/com/penguinmilk/backend/topic/calc/IndustryChangeTest.java` — 순수 함수. ① 미국 토픽은 US 종목만, 국내는 KR만, **열람 전용국은 US+KR 합산**([data-model.md §2](data-model.md)) ② `daily_price`에 `change_pct`가 없으므로 종가 두 행에서 계산한다 ③ 그날 행이 없는 종목은 평균에서 뺀다 ④ **표본 0이면 `null`** — `0`이나 `-`가 아니다 ⑤ 스파크라인은 최근 5거래일, 오래된 것 → 최신 순
+- [X] T037 [P] [US2] `backend/src/test/java/com/penguinmilk/backend/topic/NewsTopicControllerTest.java` — Testcontainers. ① **업종이 겹치는 카드가 없다** ② 최대 6장 ③ `confidence` 내림차순, 동점이면 `id` 내림차순(**결정적** — 새로고침마다 순서가 바뀌면 안 된다, [R-07](research.md)) ④ `date`가 globe와 같다 ⑤ 토픽 0건 국가는 `items: []` ⑥ **`title`이 NULL인 토픽은 `fallback: true`이고 `title`이 대표 키워드 나열**(FR-015)
 
 ### Implementation for User Story 2
 
-- [ ] T038 [US2] `backend/src/main/java/com/penguinmilk/backend/topic/calc/IndustryChange.java` — T036을 통과시킨다. **환율을 부르지 않는다** — 등락률은 비율이라 통화가 약분되고, 그래서 열람 전용국의 US+KR 합산이 환산 없이 성립한다(헌법 III · [R-05](research.md)). ⚠️ **002 스크리너의 `Screener.industryAvgChangePct`와 같은 수치다** — 002가 그 부분을 구현할 때 이 함수를 부르도록 맞춘다. 두 벌이 되면 첫 화면과 스크리너가 같은 날 다른 숫자를 말한다
-- [ ] T039 [US2] `TopicQueryRepository`에 국가별 토픽 카드 쿼리 추가 — `distinct on (industry)`으로 업종당 `confidence` 최상위 1건을 한 번에 뽑는다. 대표 키워드는 002 `findKeywords` 형태로 **토픽 id 묶음에 대해 한 번에** 조회한다(N+1 금지). ⚠️ **T022·T052와 같은 파일이라 셋은 직렬이다.** 저확신 토픽 제외는 007이 이미 걸러 준다는 전제다(spec.md Edge Case) — **007 `tasks.md`에서 그 필터가 실제로 있는지 확인하고, 없으면 여기 임계 가드를 한 줄 넣는다**
-- [ ] T040 [US2] `backend/src/main/java/com/penguinmilk/backend/topic/TopicCardService.java` — 카드 조립. **폴백 제목은 대표 키워드 상위 3개를 ` · `로 잇는다**(FR-015 예시 `반도체 · 수출규제 · 상무부`). **생성하지 않는다** — 배치 산출물을 읽고 없으면 키워드를 잇는 것뿐이다(헌법 IV)
-- [ ] T041 [US2] `backend/src/main/java/com/penguinmilk/backend/topic/NewsTopicController.java` — `GET /api/news/topics?country=`. **`security: []` — 비로그인 열람(FR-018)**
-- [ ] T042 [P] [US2] `frontend/src/components/news/Sparkline.tsx` — SVG polyline (`screens.md §6` 공통 컴포넌트). **006 키워드 급증 그래프도 같은 구조**이므로 뉴스 전용으로 좁히지 않는다. `sparkline`이 `null`이면 **렌더하지 않는다**
-- [ ] T043 [P] [US2] `frontend/src/components/news/KeywordChip.tsx` — 클릭 시 그 키워드로 006 검색으로 이동(FR-009). ⚠️ **006 라우트가 아직 없다** — 목적지 경로를 상수 한 곳(`components/news/routes.ts`)에 두고 006이 확정되면 한 줄만 고친다
-- [ ] T044 [P] [US2] `frontend/src/components/news/TopicCard.tsx` — 업종·방향·영향 배지 + 제목(`text-base`, 카드에서 가장 크다) + 변동률·스파크라인 + 요약 첫 줄 + 키워드 칩. **방향 배지는 의미색, 국가 배지는 국가색 — 두 축을 섞지 않는다**(FR-009 · SC-003 · `AGENTS.md §1`). `changePct`가 `null`이면 그 요소만 생략
-- [ ] T045 [US2] `frontend/src/components/news/BriefingPanel.tsx` — 우측 `max-w-[460px]` `glass rounded-3xl`, `animate-slide-in`(T005). 헤더 = 국기·국가명·`ViewOnlyBadge`·`뉴스 N건 · YYYY-MM-DD`(FR-008). **패널 안에서 스크롤**한다(spec.md Edge Case). 빈 상태는 `이 국가·업종에는 오늘 확인된 뉴스가 없습니다` — `AreaState`의 `empty`에 문구를 함께 넘긴다(FR-010 · `screens.md §7`)
-- [ ] T046 [US2] `frontend/src/lib/globe/__tests__/focus.test.ts`를 **먼저 쓰고 실패시킨 뒤** `frontend/src/lib/globe/focus.ts`로 통과시킨다 — [data-model.md §4](data-model.md)가 `hit`·`inertia`와 함께 검증 대상으로 지목한 순수 함수다. **600ms와 "짧은 쪽으로 감기"는 눈으로 판정이 안 된다.** 테스트 항목: ① 클릭한 국가가 정면(`[-lon, -lat]`)에 온다 ② **경도를 짧은 쪽으로 감는다**(±180° 정규화 — 안 하면 지구본이 반대로 한 바퀴 돈다) ③ 약 600ms에 끝난다 ④ **진행 중 새 목표가 오면 마지막 것만 반영**하고 현재 각도에서 새로 시작한다 ⑤ 패널을 닫으면 클릭 전 회전으로 되돌아간다. 커브는 `cubic-bezier(0.22, 1, 0.36, 1)`을 함수로 옮긴 것(캔버스라 CSS를 못 쓴다) (FR-006 · [R-03](research.md))
-- [ ] T047 [US2] 패널 열림 시 지구본에 `scale(1.35) translate(-26%, 4%)` CSS transform 적용 (`screens.md §3` 예외 2 — S2). **같은 캔버스 엘리먼트에 거는 transform이고 다시 그리지 않는다**
+- [X] T038 [US2] `backend/src/main/java/com/penguinmilk/backend/topic/calc/IndustryChange.java` — T036을 통과시킨다. **환율을 부르지 않는다** — 등락률은 비율이라 통화가 약분되고, 그래서 열람 전용국의 US+KR 합산이 환산 없이 성립한다(헌법 III · [R-05](research.md)). ⚠️ **002 스크리너의 `Screener.industryAvgChangePct`와 같은 수치다** — 002가 그 부분을 구현할 때 이 함수를 부르도록 맞춘다. 두 벌이 되면 첫 화면과 스크리너가 같은 날 다른 숫자를 말한다
+- [X] T039 [US2] `TopicQueryRepository`에 국가별 토픽 카드 쿼리 추가 — `distinct on (industry)`으로 업종당 `confidence` 최상위 1건을 한 번에 뽑는다. 대표 키워드는 002 `findKeywords` 형태로 **토픽 id 묶음에 대해 한 번에** 조회한다(N+1 금지). ⚠️ **T022·T052와 같은 파일이라 셋은 직렬이다.** 저확신 토픽 제외는 007이 이미 걸러 준다는 전제다(spec.md Edge Case) — **007 `tasks.md`에서 그 필터가 실제로 있는지 확인하고, 없으면 여기 임계 가드를 한 줄 넣는다**
+- [X] T040 [US2] `backend/src/main/java/com/penguinmilk/backend/topic/TopicCardService.java` — 카드 조립. **폴백 제목은 대표 키워드 상위 3개를 ` · `로 잇는다**(FR-015 예시 `반도체 · 수출규제 · 상무부`). **생성하지 않는다** — 배치 산출물을 읽고 없으면 키워드를 잇는 것뿐이다(헌법 IV)
+- [X] T041 [US2] `backend/src/main/java/com/penguinmilk/backend/topic/NewsTopicController.java` — `GET /api/news/topics?country=`. **`security: []` — 비로그인 열람(FR-018)**
+- [X] T042 [P] [US2] `frontend/src/components/news/Sparkline.tsx` — SVG polyline (`screens.md §6` 공통 컴포넌트). **006 키워드 급증 그래프도 같은 구조**이므로 뉴스 전용으로 좁히지 않는다. `sparkline`이 `null`이면 **렌더하지 않는다**
+- [X] T043 [P] [US2] `frontend/src/components/news/KeywordChip.tsx` — 클릭 시 그 키워드로 006 검색으로 이동(FR-009). ⚠️ **006 라우트가 아직 없다** — 목적지 경로를 상수 한 곳(`components/news/routes.ts`)에 두고 006이 확정되면 한 줄만 고친다
+- [X] T044 [P] [US2] `frontend/src/components/news/TopicCard.tsx` — 업종·방향·영향 배지 + 제목(`text-base`, 카드에서 가장 크다) + 변동률·스파크라인 + 요약 첫 줄 + 키워드 칩. **방향 배지는 의미색, 국가 배지는 국가색 — 두 축을 섞지 않는다**(FR-009 · SC-003 · `AGENTS.md §1`). `changePct`가 `null`이면 그 요소만 생략
+- [X] T045 [US2] `frontend/src/components/news/BriefingPanel.tsx` — 우측 `max-w-[460px]` `glass rounded-3xl`, `animate-slide-in`(T005). 헤더 = 국기·국가명·`ViewOnlyBadge`·`뉴스 N건 · YYYY-MM-DD`(FR-008). **패널 안에서 스크롤**한다(spec.md Edge Case). 빈 상태는 `이 국가·업종에는 오늘 확인된 뉴스가 없습니다` — `AreaState`의 `empty`에 문구를 함께 넘긴다(FR-010 · `screens.md §7`)
+- [X] T046 [US2] `frontend/src/lib/globe/__tests__/focus.test.ts`를 **먼저 쓰고 실패시킨 뒤** `frontend/src/lib/globe/focus.ts`로 통과시킨다 — [data-model.md §4](data-model.md)가 `hit`·`inertia`와 함께 검증 대상으로 지목한 순수 함수다. **600ms와 "짧은 쪽으로 감기"는 눈으로 판정이 안 된다.** 테스트 항목: ① 클릭한 국가가 정면(`[-lon, -lat]`)에 온다 ② **경도를 짧은 쪽으로 감는다**(±180° 정규화 — 안 하면 지구본이 반대로 한 바퀴 돈다) ③ 약 600ms에 끝난다 ④ **진행 중 새 목표가 오면 마지막 것만 반영**하고 현재 각도에서 새로 시작한다 ⑤ 패널을 닫으면 클릭 전 회전으로 되돌아간다. 커브는 `cubic-bezier(0.22, 1, 0.36, 1)`을 함수로 옮긴 것(캔버스라 CSS를 못 쓴다) (FR-006 · [R-03](research.md))
+- [X] T047 [US2] 패널 열림 시 지구본에 `scale(1.35) translate(-26%, 4%)` CSS transform 적용 (`screens.md §3` 예외 2 — S2). **같은 캔버스 엘리먼트에 거는 transform이고 다시 그리지 않는다**
 - [ ] T048 [US2] 모바일 — 패널을 **하단 시트**로 (`screens.md §8`). 그 뒤 [quickstart.md §2](quickstart.md) 13항목 수동 통과
+  - 2026-09-02 — 모바일 하단 시트 구현 완료(`sm:` 분기). **quickstart §2 13항목 수동 확인은 사람이 해야 한다.**
+    자동 검증: `/api/news/topics` us 1장·kr 0장·de 0장(viewOnly true)·date 2026-08-31 동일, 백엔드 16 테스트,
+    프론트 lint 0·test 120·build 통과. 시드에 토픽이 미국 1건뿐이라 6장 패널·업종 중복 없음은
+    실데이터에서 다시 봐야 한다(착수 전 확인 7).
 
 **Checkpoint**: US1 + US2 = 지구본에서 오늘의 토픽까지 도달한다
 
@@ -162,23 +166,26 @@
 
 ### Tests for User Story 3 ⚠️ 먼저 쓰고 실패시킨다
 
-- [ ] T049 [P] [US3] `backend/src/test/java/com/penguinmilk/backend/topic/calc/ImpactedCompaniesTest.java` — 순수 함수. ① `topic_company`가 있으면 `representative: false` ② **비었으면 같은 업종의 거래 가능 종목이 `representative: true`**(FR-016) ③ `|changePct|` 내림차순, 동점이면 `company.id` ④ **결과에 거래 불가 종목이 섞이지 않는다**(SC-006)
-- [ ] T050 [P] [US3] `backend/src/test/java/com/penguinmilk/backend/topic/TopicReportControllerTest.java` — Testcontainers. ① 발행국별 그룹과 **톤 평균이 숫자로** 온다 ② `source_country`가 NULL인 기사는 `country: null` 그룹 ③ 그룹의 모든 `tone`이 NULL이면 `toneAvg: null` ④ **응답 어디에도 기사 본문이 없다**(SC-004 — 스키마에 컬럼조차 없다) ⑤ **업종 라벨 없는 토픽은 `404`** — 저장돼 있지만 열 수 없다(007 FR-014) ⑥ 시드의 `mock-jp-semi-1`(폴백 경로)과 `mock-de-auto-1`(직접 매핑) 둘 다 검증
+- [X] T049 [P] [US3] `backend/src/test/java/com/penguinmilk/backend/topic/calc/ImpactedCompaniesTest.java` — 순수 함수. ① `topic_company`가 있으면 `representative: false` ② **비었으면 같은 업종의 거래 가능 종목이 `representative: true`**(FR-016) ③ `|changePct|` 내림차순, 동점이면 `company.id` ④ **결과에 거래 불가 종목이 섞이지 않는다**(SC-006)
+- [X] T050 [P] [US3] `backend/src/test/java/com/penguinmilk/backend/topic/TopicReportControllerTest.java` — Testcontainers. ① 발행국별 그룹과 **톤 평균이 숫자로** 온다 ② `source_country`가 NULL인 기사는 `country: null` 그룹 ③ 그룹의 모든 `tone`이 NULL이면 `toneAvg: null` ④ **응답 어디에도 기사 본문이 없다**(SC-004 — 스키마에 컬럼조차 없다) ⑤ **업종 라벨 없는 토픽은 `404`** — 저장돼 있지만 열 수 없다(007 FR-014) ⑥ 시드의 `mock-jp-semi-1`(폴백 경로)과 `mock-de-auto-1`(직접 매핑) 둘 다 검증
 
 ### Implementation for User Story 3
 
-- [ ] T051 [US3] `backend/src/main/java/com/penguinmilk/backend/topic/calc/ImpactedCompanies.java` — T049를 통과시킨다 ([data-model.md §3](data-model.md)). 거래 가능 = `market in {KR, US}`이고 `company` 테이블에 그 둘뿐이라 **열람 전용국 토픽의 대체 종목이 자동으로 거래 가능하다**
-- [ ] T052 [US3] `TopicQueryRepository`에 레포트 쿼리 추가 — 토픽 1건 + `topic_article`(발행국 포함) + `topic_keyword` + `topic_company`. 기사·키워드·종목을 **각각 한 번씩** 조회하고 서비스에서 조립한다(N+1 금지). ⚠️ **T022·T039와 같은 파일이라 셋은 직렬이다**
-- [ ] T053 [US3] `backend/src/main/java/com/penguinmilk/backend/topic/TopicReportService.java` — `articleGroups`는 `source_country`로 묶고 `tone` **산술 평균**만 낸다. **"국내는 낙관적" 같은 문장을 만들지 않는다** — 그룹핑과 평균은 데이터이지 서술이 아니다(FR-014 · US3 Acceptance 3). 제목·요약은 `topic.title`·`topic.summary`를 **읽기만** 한다(SC-005)
-- [ ] T054 [US3] `backend/src/main/java/com/penguinmilk/backend/topic/TopicReportController.java` — `GET /api/topics/{topicId}`. **`security: []` — 비로그인 열람(FR-018)**. 없는 토픽·라벨 없는 토픽은 `404`
-- [ ] T055 [P] [US3] `frontend/src/components/news/NewsArticleCard.tsx` — 제목·매체·발행시각·톤 + 원문 링크. **`target="_blank" rel="noopener noreferrer"`** 로 외부 새 탭. 카드 아래 `기사 전문은 원문 매체에서 확인하세요` 안내(FR-013). **본문을 펼치는 UI를 만들지 않는다** — 데이터가 없다
-- [ ] T056 [P] [US3] `frontend/src/components/news/ArticleGroup.tsx` — 발행국별 묶음 + 톤 평균. `country`가 `null`인 그룹의 라벨을 정한다(예: `발행국 미상`)
-- [ ] T057 [P] [US3] `frontend/src/components/news/AffectedStockChip.tsx` — 종목명 + 등락률, 클릭 시 `/stocks/{companyId}`(002)로. `representative: true`인 칩은 업종 대표임이 드러나야 한다 — **사용자가 직접 영향으로 오해하면 안 된다**(FR-016)
-- [ ] T058 [US3] `frontend/src/app/topics/[topicId]/page.tsx` 신설 — S3 레포트. **`/news/...`가 아니라 `/topics/...`다**(착수 전 확인 4). **주소만으로 열리는 것이 FR-017의 요구**다 — 002 차트 핀·관련 뉴스와 006 검색 결과가 이 경로로 들어온다. 배지·요약·기사 그룹·키워드·영향 종목을 **페이지가 직접 조립한다**(별도 `TopicReportView`를 두지 않는다 — `AGENTS.md §10`) (FR-012 · FR-017)
-- [ ] T059 [US3] 폴백 토픽 표시 — `fallback: true`이면 **요약 영역을 통째로 생략**하고 기사 카드만 보인다. `요약 없음` 같은 자리표시를 두지 않는다 — **오류처럼 보이면 안 된다**(FR-015)
-- [ ] T060 [US3] ⚠️ **[contracts/README.md §2](contracts/README.md) 정정 ① 반영 후 착수.** 레포트 조회 실패에 `AreaState` + `RetryCard`를 붙이고 **`404`(없는 토픽)와 화면을 다르게** 한다. 계약에 `503`이 없으면 `schema.d.ts`에 분기 타입이 없어 둘을 뭉개게 되고, 그러면 사용자가 다시 시도할 이유를 잃는다(001 FR-029)
-- [ ] T061 [US3] `frontend/src/components/shell/Header.tsx`의 `isActive`에 `/topics` 예외 추가 — 지금은 `href === "/" ? pathname === "/" : …`라 레포트에서 `뉴스` 탭의 **`aria-current="page"`가 사라진다.** ⚠️ **FR 근거가 없다** — FR-017(레포트 직접 진입)이 만든 부작용이고 요구는 `AGENTS.md §6`("활성 상태는 `aria-current`로도 알린다")에서 온다. 색이 아니라 접근성 표시가 빠지는 것이라 고친다. ⚠️ **001 셸 소유 파일이므로 고치기 전에 알린다**(`AGENTS.md` "AI 에게") — 거절되면 001 이슈로 넘긴다. `Header.test.tsx`에 회귀 테스트를 같이 넣는다
+- [X] T051 [US3] `backend/src/main/java/com/penguinmilk/backend/topic/calc/ImpactedCompanies.java` — T049를 통과시킨다 ([data-model.md §3](data-model.md)). 거래 가능 = `market in {KR, US}`이고 `company` 테이블에 그 둘뿐이라 **열람 전용국 토픽의 대체 종목이 자동으로 거래 가능하다**
+- [X] T052 [US3] `TopicQueryRepository`에 레포트 쿼리 추가 — 토픽 1건 + `topic_article`(발행국 포함) + `topic_keyword` + `topic_company`. 기사·키워드·종목을 **각각 한 번씩** 조회하고 서비스에서 조립한다(N+1 금지). ⚠️ **T022·T039와 같은 파일이라 셋은 직렬이다**
+- [X] T053 [US3] `backend/src/main/java/com/penguinmilk/backend/topic/TopicReportService.java` — `articleGroups`는 `source_country`로 묶고 `tone` **산술 평균**만 낸다. **"국내는 낙관적" 같은 문장을 만들지 않는다** — 그룹핑과 평균은 데이터이지 서술이 아니다(FR-014 · US3 Acceptance 3). 제목·요약은 `topic.title`·`topic.summary`를 **읽기만** 한다(SC-005)
+- [X] T054 [US3] `backend/src/main/java/com/penguinmilk/backend/topic/TopicReportController.java` — `GET /api/topics/{topicId}`. **`security: []` — 비로그인 열람(FR-018)**. 없는 토픽·라벨 없는 토픽은 `404`
+- [X] T055 [P] [US3] `frontend/src/components/news/NewsArticleCard.tsx` — 제목·매체·발행시각·톤 + 원문 링크. **`target="_blank" rel="noopener noreferrer"`** 로 외부 새 탭. 카드 아래 `기사 전문은 원문 매체에서 확인하세요` 안내(FR-013). **본문을 펼치는 UI를 만들지 않는다** — 데이터가 없다
+- [X] T056 [P] [US3] `frontend/src/components/news/ArticleGroup.tsx` — 발행국별 묶음 + 톤 평균. `country`가 `null`인 그룹의 라벨을 정한다(예: `발행국 미상`)
+- [X] T057 [P] [US3] `frontend/src/components/news/AffectedStockChip.tsx` — 종목명 + 등락률, 클릭 시 `/stocks/{companyId}`(002)로. `representative: true`인 칩은 업종 대표임이 드러나야 한다 — **사용자가 직접 영향으로 오해하면 안 된다**(FR-016)
+- [X] T058 [US3] `frontend/src/app/topics/[topicId]/page.tsx` 신설 — S3 레포트. **`/news/...`가 아니라 `/topics/...`다**(착수 전 확인 4). **주소만으로 열리는 것이 FR-017의 요구**다 — 002 차트 핀·관련 뉴스와 006 검색 결과가 이 경로로 들어온다. 배지·요약·기사 그룹·키워드·영향 종목을 **페이지가 직접 조립한다**(별도 `TopicReportView`를 두지 않는다 — `AGENTS.md §10`) (FR-012 · FR-017)
+- [X] T059 [US3] 폴백 토픽 표시 — `fallback: true`이면 **요약 영역을 통째로 생략**하고 기사 카드만 보인다. `요약 없음` 같은 자리표시를 두지 않는다 — **오류처럼 보이면 안 된다**(FR-015)
+- [X] T060 [US3] ⚠️ **[contracts/README.md §2](contracts/README.md) 정정 ① 반영 후 착수.** 레포트 조회 실패에 `AreaState` + `RetryCard`를 붙이고 **`404`(없는 토픽)와 화면을 다르게** 한다. 계약에 `503`이 없으면 `schema.d.ts`에 분기 타입이 없어 둘을 뭉개게 되고, 그러면 사용자가 다시 시도할 이유를 잃는다(001 FR-029)
+- [X] T061 [US3] `frontend/src/components/shell/Header.tsx`의 `isActive`에 `/topics` 예외 추가 — 지금은 `href === "/" ? pathname === "/" : …`라 레포트에서 `뉴스` 탭의 **`aria-current="page"`가 사라진다.** ⚠️ **FR 근거가 없다** — FR-017(레포트 직접 진입)이 만든 부작용이고 요구는 `AGENTS.md §6`("활성 상태는 `aria-current`로도 알린다")에서 온다. 색이 아니라 접근성 표시가 빠지는 것이라 고친다. ⚠️ **001 셸 소유 파일이므로 고치기 전에 알린다**(`AGENTS.md` "AI 에게") — 거절되면 001 이슈로 넘긴다. `Header.test.tsx`에 회귀 테스트를 같이 넣는다
 - [ ] T062 [US3] [quickstart.md §3](quickstart.md) 12항목 수동 통과. **항목 9(언어 모델 호출 0건)는 백엔드 로그와 네트워크로 확인한다**(SC-005)
+  - 2026-09-02 — 자동 검증 통과: 백엔드 47 테스트, 프론트 lint 0·test 169·build(`/topics/[topicId]` 라우트).
+    실물 `/api/topics/7` → 발행국 2그룹(kr·us)·톤 평균·영향 종목 2개·**본문 필드 0개**, `/api/topics/999999999` → 404.
+    **브라우저 수동 12항목은 사람이 해야 한다.** 특히 항목 9(언어 모델 호출 0건)는 백엔드 로그·네트워크 확인이다.
 
 **Checkpoint**: 뉴스 → 토픽 → 종목의 다리가 이어졌다. 서비스 정의가 완성된다
 

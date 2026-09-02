@@ -3,10 +3,12 @@
 import { useState } from "react";
 import type { CountryCode } from "@/api/news";
 import { AreaState } from "@/components/stock/AreaState";
+import { BriefingPanel } from "@/components/news/BriefingPanel";
 import { CountryFallbackList } from "@/components/news/CountryFallbackList";
 import { CountryTooltip } from "@/components/news/CountryTooltip";
 import { GlobeStage } from "@/components/news/GlobeStage";
 import { useNewsGlobe } from "@/lib/news";
+import { getEngine } from "@/lib/globe/engine";
 import { useGlobeStore } from "@/lib/globe/store";
 
 /**
@@ -23,6 +25,17 @@ export default function NewsPage() {
 
   const countries = globe.data?.countries ?? [];
   const hoveredCountry = tooltip ? countries.find((c) => c.code === tooltip.code) : undefined;
+  const selectedCountry = countries.find((c) => c.code === selected) ?? null;
+
+  /**
+   * 폴백 목록에서 고를 때도 지구본이 그 나라로 돈다(FR-006·007).
+   * 중심 좌표는 지형에서 오므로 아직 로드 전이면 회전 없이 패널만 연다 —
+   * 목록으로 고르는 사람에게 지형 로딩을 기다리게 하지 않는다.
+   */
+  function pickFromList(code: CountryCode) {
+    const found = getEngine()?.geo?.countries.find((c) => c.code === code);
+    select(code, found?.centroid ?? null);
+  }
 
   return (
     <div className="starfield -mx-4 -my-6 flex min-h-[70vh] flex-col items-center gap-6 px-4 py-6">
@@ -58,12 +71,10 @@ export default function NewsPage() {
         onRetry={() => void globe.refetch()}
         skeleton={<div className="h-8 w-64 animate-pulse rounded-full bg-line-faint/30" />}
       >
-        <CountryFallbackList
-          countries={countries}
-          selected={selected}
-          onSelect={select}
-        />
+        <CountryFallbackList countries={countries} selected={selected} onSelect={pickFromList} />
       </AreaState>
+
+      <BriefingPanel country={selectedCountry} onClose={() => select(null, null)} />
     </div>
   );
 }

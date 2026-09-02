@@ -18,7 +18,20 @@ const TABS = [
 
 const NO_SUBSCRIBE = () => () => {};
 
+/**
+ * 그 탭이 담당하는 경로들. **탭의 href만으로는 부족하다** —
+ * 뉴스 탭은 `/`이지만 토픽 레포트(`/topics/42`)도 뉴스 섹션이다(005 FR-017).
+ *
+ * 레포트는 주소만으로 열리는 것이 요구사항이라(002 차트 핀·006 검색이 그리로 들어온다)
+ * 탭 밖 경로가 생긴다. 여기 없으면 레포트에서 **`aria-current="page"`가 통째로 사라져**
+ * 스크린리더 사용자가 자기 섹션을 잃는다(`AGENTS.md §6`).
+ */
+const TAB_SECTIONS: Record<string, readonly string[]> = {
+  "/": ["/topics"],
+};
+
 function isActive(pathname: string, href: string): boolean {
+  if (TAB_SECTIONS[href]?.some((prefix) => pathname.startsWith(prefix))) return true;
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
 

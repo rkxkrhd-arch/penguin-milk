@@ -27,9 +27,10 @@ const projection = geoOrthographic()
  *
  * TopoJSON에서 나온 실제 데이터는 d3 규약대로 감겨 있으므로 이 문제가 없다.
  */
-function box(code: CountryCode, lon: number, lat: number, half = 8): { code: CountryCode; feature: Feature<Geometry> } {
+function box(code: CountryCode, lon: number, lat: number, half = 8): { code: CountryCode; feature: Feature<Geometry>; centroid: [number, number] } {
   return {
     code,
+    centroid: [lon, lat],
     feature: {
       type: "Feature",
       properties: {},

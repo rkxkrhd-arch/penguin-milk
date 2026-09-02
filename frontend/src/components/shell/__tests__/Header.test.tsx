@@ -91,6 +91,17 @@ describe("Header — 로그인 상태 (FR-010·011·012)", () => {
     expect(within(nav).queryByRole("link", { name: "포트폴리오" })).toBeNull();
   });
 
+  it("토픽 레포트에서도 뉴스 탭이 활성이다 — 레포트는 뉴스 섹션이다 (005 FR-017)", async () => {
+    // 레포트는 주소만으로 열리므로(002 차트 핀·006 검색이 그리로 들어온다) 탭 밖 경로가 생긴다.
+    // 처리하지 않으면 aria-current가 통째로 사라져 스크린리더 사용자가 섹션을 잃는다.
+    pathname.current = "/topics/42";
+    renderHeader();
+
+    const nav = screen.getByRole("navigation", { name: "전역" });
+    expect(within(nav).getByRole("link", { name: "뉴스" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "주식" })).not.toHaveAttribute("aria-current");
+  });
+
   it("총 평가자산을 원화로 보여주고 클릭하면 지갑으로 간다", async () => {
     renderHeader();
     const asset = await findLoadedAsset();

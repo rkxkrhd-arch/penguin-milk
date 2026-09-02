@@ -36,7 +36,10 @@ interface GlobeState {
 
   mount(hostEl: HTMLElement): void;
   unmount(): void;
-  select(country: CountryCode | null): void;
+  /** 클릭한 국가의 위경도 — 엔진이 정면 회전에 쓴다. 패널을 닫으면 null. */
+  focusLonLat: [number, number] | null;
+
+  select(country: CountryCode | null, lonLat?: [number, number] | null): void;
   hover(country: CountryCode | null): void;
 }
 
@@ -45,6 +48,7 @@ export const useGlobeStore = create<GlobeState>((set) => ({
   hostEl: null,
   selectedCountry: null,
   hoveredCountry: null,
+  focusLonLat: null,
 
   /** 뉴스 페이지가 마운트되며 지구본을 자기 무대로 데려온다. */
   mount: (hostEl) => set({ hostEl, placement: "stage" }),
@@ -53,8 +57,9 @@ export const useGlobeStore = create<GlobeState>((set) => ({
    * 무대를 떠난다. **선택·호버를 함께 비운다** — 다시 들어왔을 때 이전 나라가 골라진 채
    * 패널만 없는 상태로 남으면, 클릭해도 같은 나라라 아무 일도 안 일어난 것처럼 보인다.
    */
-  unmount: () => set({ hostEl: null, placement: "backdrop", selectedCountry: null, hoveredCountry: null }),
+  unmount: () =>
+    set({ hostEl: null, placement: "backdrop", selectedCountry: null, hoveredCountry: null, focusLonLat: null }),
 
-  select: (selectedCountry) => set({ selectedCountry }),
+  select: (selectedCountry, lonLat = null) => set({ selectedCountry, focusLonLat: lonLat }),
   hover: (hoveredCountry) => set({ hoveredCountry }),
 }));

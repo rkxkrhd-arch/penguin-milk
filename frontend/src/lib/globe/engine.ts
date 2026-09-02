@@ -176,8 +176,14 @@ function step(dtMs: number): void {
 
 /**
  * 캔버스 백킹 스토어를 DPR 배율로 맞춘다.
- * ⚠️ **히트 테스트에는 CSS 픽셀을 넘긴다** — 여기서 곱한 배율을 그대로 `hit.ts`에 주면
- * 고DPI 화면에서 커서와 판정이 어긋난다.
+ *
+ * ⚠️ **투영은 CSS 픽셀 좌표계다.** 백킹 스토어(= CSS × DPR)에 맞추면 히트 테스트가
+ * 어긋난다 — 포인터 이벤트는 CSS 픽셀로 오는데 `projection.invert`는 백킹 좌표를 기대하게 되어,
+ * **DPR 1.5에서 클릭 판정이 구 반지름의 47%만큼 좌상단으로 밀린다**(2026-09-02 실측).
+ * 눈에 보이는 나라와 눌리는 나라가 달라지는데 화면은 멀쩡해 보여 알아채기 어렵다.
+ *
+ * 해상도는 렌더 쪽에서 컨텍스트를 `scale(dpr)` 해서 얻는다 — 그리는 좌표는 CSS 픽셀 그대로이고
+ * 백킹 스토어만 커진다.
  */
 function resizeToHost(): void {
   if (!engine) return;
@@ -188,15 +194,30 @@ function resizeToHost(): void {
   const cssH = parent.clientHeight;
   if (cssW === 0 || cssH === 0) return;
 
-  const w = Math.round(cssW * dpr);
-  const h = Math.round(cssH * dpr);
-  if (engine.canvas.width !== w || engine.canvas.height !== h) {
-    engine.canvas.width = w;
-    engine.canvas.height = h;
+  const backing = backingSize(cssW, cssH, dpr);
+  if (engine.canvas.width !== backing.w || engine.canvas.height !== backing.h) {
+    engine.canvas.width = backing.w;
+    engine.canvas.height = backing.h;
   }
-  engine.projection
-    .scale((Math.min(cssW, cssH) / 2 - 2) * dpr)
-    .translate([w / 2, h / 2]);
+  fitProjection(engine.projection, cssW, cssH);
+}
+
+/** 백킹 스토어 크기 — 해상도만 담당한다. 투영은 이 값을 보지 않는다. */
+export function backingSize(cssW: number, cssH: number, dpr: number): { w: number; h: number } {
+  return { w: Math.round(cssW * dpr), h: Math.round(cssH * dpr) };
+}
+
+/**
+ * 투영을 컨테이너에 맞춘다 — **CSS 픽셀 기준이고 DPR을 곱하지 않는다**.
+ *
+ * 포인터 이벤트가 CSS 픽셀로 오므로 투영도 같은 좌표계여야 클릭 판정이 그림과 맞는다.
+ * 순수 함수로 빼 둔 이유: 이 한 줄이 틀려서 히트 영역이 밀렸는데, 배선 안에 있어서
+ * 어떤 테스트도 잡지 못했다.
+ */
+export function fitProjection(projection: GeoProjection, cssW: number, cssH: number): GeoProjection {
+  return projection
+    .scale(Math.min(cssW, cssH) / 2 - 2)
+    .translate([cssW / 2, cssH / 2]);
 }
 
 /** 무대 컴포넌트가 포인터 이벤트를 넘길 때 쓴다. */

@@ -5,6 +5,7 @@ import type { CountryCode } from "@/api/news";
 import { getEngine } from "@/lib/globe/engine";
 import { hitCountry } from "@/lib/globe/hit";
 import { isTap } from "@/lib/globe/inertia";
+import { toProjectionPoint, type CanvasBox } from "@/lib/globe/point";
 import { useGlobeStore } from "@/lib/globe/store";
 
 /**
@@ -45,18 +46,38 @@ export function GlobeStage({
    */
   const drag = useRef({ active: false, lastX: 0, startX: 0, startY: 0, startTs: 0, moved: 0, lastTs: 0, velocity: 0 });
 
-  /** 이벤트 좌표를 **CSS 픽셀**로 바꾼다 — DPR 배율을 곱하면 고DPI에서 판정이 어긋난다. */
-  function localPoint(e: React.PointerEvent): [number, number] {
-    const rect = e.currentTarget.getBoundingClientRect();
-    return [e.clientX - rect.left, e.clientY - rect.top];
+  /**
+   * 좌표 되돌리기의 기준은 **컨테이너가 아니라 캔버스**다.
+   *
+   * 패널이 열리면 캔버스에 `scale(1.35) translate(...)`가 걸리는데(`screens.md §3` 예외 2),
+   * 컨테이너에는 안 걸린다. 컨테이너 기준으로 재면 **화면에 보이는 자리와 판정이 어긋난다**.
+   * `getBoundingClientRect()`는 변환을 반영하고 `clientWidth`는 변환 전 레이아웃 크기라,
+   * 둘의 비로 투영 좌표계(CSS 픽셀)로 되돌린다.
+   */
+  function canvasBox(): CanvasBox | null {
+    const canvas = getEngine()?.canvas;
+    if (!canvas) return null;
+    return {
+      rect: canvas.getBoundingClientRect(),
+      layoutWidth: canvas.clientWidth,
+      layoutHeight: canvas.clientHeight,
+    };
+  }
+
+  /** 이벤트 좌표를 투영 좌표계로. 캔버스가 아직 없으면 `null`. */
+  function localPoint(e: React.PointerEvent): [number, number] | null {
+    const box = canvasBox();
+    return box ? toProjectionPoint(box, e.clientX, e.clientY) : null;
   }
 
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     const engine = getEngine();
     if (!engine) return;
+    const point = localPoint(e);
+    if (!point) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     engine.inertia.grab(); // 돌던 관성을 즉시 세운다
-    const [x] = localPoint(e);
+    const [x] = point;
     drag.current = { active: true, lastX: x, startX: x, startY: e.clientY, startTs: performance.now(), moved: 0, lastTs: performance.now(), velocity: 0 };
     setGrabbing(true);
   }
@@ -64,9 +85,12 @@ export function GlobeStage({
   function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
     const engine = getEngine();
     if (!engine) return;
-    const [x, y] = localPoint(e);
+    const point = localPoint(e);
+    if (!point) return;
+    const [x, y] = point;
 
     if (drag.current.active) {
+      // x가 이미 투영 좌표계라 dx도 그렇다 — 확대된 상태에서 1.35배 빨리 도는 문제가 여기서 사라진다.
       const dx = x - drag.current.lastX;
       const now = performance.now();
       const dt = now - drag.current.lastTs;
@@ -90,7 +114,9 @@ export function GlobeStage({
   function onPointerUp(e: React.PointerEvent<HTMLDivElement>) {
     const engine = getEngine();
     if (!engine || !drag.current.active) return;
-    const [x, y] = localPoint(e);
+    const point = localPoint(e);
+    if (!point) return;
+    const [x, y] = point;
     const heldMs = performance.now() - drag.current.startTs;
     drag.current.active = false;
     setGrabbing(false);

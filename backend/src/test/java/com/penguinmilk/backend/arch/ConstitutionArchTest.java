@@ -36,6 +36,24 @@ class ConstitutionArchTest {
             .because("헌법 VI — DB·Redis 저수준 접근은 리포지토리 계층과 fx·quote·ranking·SeedRunner에만 둔다. "
                     + "Redis 키마다 소유자가 하나다: fx:*는 fx, price:*는 quote, ranking:live는 ranking");
 
+    /**
+     * 헌법 IV — <b>서빙 요청 경로에 LLM 호출이 없다</b>(005 T011 · SC-005).
+     *
+     * <p>토픽 제목·요약은 배치가 미리 만들어 DB에 넣는다. 지금은 {@code topic} 패키지에서
+     * 부를 대상이 아예 없지만, <b>"레포트에 한 줄만 더 붙이자"가 온디맨드 생성이 들어오는
+     * 지점이다</b>(005 NW-15 NON-GOAL). 그때 리뷰가 아니라 빌드가 막는다.
+     *
+     * <p>HTTP 클라이언트 자체를 금지한다 — LLM 라이브러리 이름을 나열하면 새 라이브러리가
+     * 그물을 빠져나간다. 005는 DB만 읽으므로 밖으로 나갈 일이 없다.
+     */
+    @ArchTest
+    static final ArchRule topicPackageMakesNoOutboundCalls = ArchRuleDefinition.noClasses()
+            .that().resideInAPackage("com.penguinmilk.backend.topic..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                    "org.springframework.web.client..", "java.net.http..")
+            .because("헌법 IV — 서빙 요청 경로에서 LLM(또는 어떤 외부 API도) 호출하지 않는다. "
+                    + "토픽 제목·요약은 배치가 미리 만들어 둔 것만 읽는다(005 FR-021·SC-005)");
+
     @ArchTest
     static final ArchRule controllersDoNotInjectRepositories = ArchRuleDefinition.noClasses()
             .that().haveSimpleNameEndingWith("Controller")

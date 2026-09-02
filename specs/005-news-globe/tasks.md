@@ -46,12 +46,12 @@
 
 **Purpose**: 005가 쓸 자리를 만든다. `-9`·`-10`이 만든 구조 위에 얹는다.
 
-- [ ] T001 `backend/src/main/java/com/penguinmilk/backend/topic/`과 하위 `calc/` 디렉터리 생성 ([plan.md](plan.md) Structure Decision). **`topic`이라는 이름이 도메인 토픽임을 자명하게 한다** — Kafka는 005에 없다(헌법 VIII · FR-021)
-- [ ] T002 [P] `frontend/src/components/news/`와 `frontend/src/lib/globe/` 디렉터리 생성
-- [ ] T003 [P] `frontend/package.json`에 런타임 `d3-geo`·`topojson-client`·**`zustand`**, dev `@types/d3-geo`·`@types/topojson-client` 추가 후 `pnpm install`. ⚠️ **zustand는 아직 설치돼 있지 않다** — `frontend/AGENTS.md §0`이 클라이언트 전역 상태로 정해 뒀는데 003 주문 흐름이 아직 안 쓴 것이다. **three.js·globe.gl·d3 전체 번들을 넣지 않는다**([research.md R-01](research.md))
-- [ ] T004 [P] `frontend/public/geo/countries-110m.json`(world-atlas v2 · Natural Earth 110m) 커밋 + `frontend/public/geo/README.md`에 출처·버전·갱신 방법과 **ISO 3166-1 숫자 코드 5개**(kr 410 · us 840 · cn 156 · jp 392 · de 276) 기록. JSON에 주석을 못 다니 provenance는 README가 갖는다 ([R-01](research.md))
-- [ ] T005 [P] `frontend/src/app/globals.css`에 `@keyframes slide-in`(브리핑 패널)·`pulse-ring`(국가 마커)·**`slow-spin`**(배경 지구본 1회전 약 90초, FR-028)과 전환 커브 `cubic-bezier(0.22, 1, 0.36, 1)` 추가 (`screens.md §2-8`)
-- [ ] T006 [P] `frontend/src/lib/queryKeys.ts`의 `qk.newsTopics`를 상수에서 `(country: string) => ["news", "topics", country] as const`로 바꾼다. **지금은 5개국이 캐시 한 칸을 공유한다** — 독일을 열고 미국을 누르면 미국 응답이 오기 전까지 독일 카드가 그대로 보인다. `qk.newsGlobe`·`qk.topic(id)`는 그대로 쓴다
+- [X] T001 `backend/src/main/java/com/penguinmilk/backend/topic/`과 하위 `calc/` 디렉터리 생성 ([plan.md](plan.md) Structure Decision). **`topic`이라는 이름이 도메인 토픽임을 자명하게 한다** — Kafka는 005에 없다(헌법 VIII · FR-021)
+- [X] T002 [P] `frontend/src/components/news/`와 `frontend/src/lib/globe/` 디렉터리 생성
+- [X] T003 [P] `frontend/package.json`에 런타임 `d3-geo`·`topojson-client`·**`zustand`**, dev `@types/d3-geo`·`@types/topojson-client` 추가 후 `pnpm install`. ⚠️ **zustand는 아직 설치돼 있지 않다** — `frontend/AGENTS.md §0`이 클라이언트 전역 상태로 정해 뒀는데 003 주문 흐름이 아직 안 쓴 것이다. **three.js·globe.gl·d3 전체 번들을 넣지 않는다**([research.md R-01](research.md))
+- [X] T004 [P] `frontend/public/geo/countries-110m.json`(world-atlas v2 · Natural Earth 110m) 커밋 + `frontend/public/geo/README.md`에 출처·버전·갱신 방법과 **ISO 3166-1 숫자 코드 5개**(kr 410 · us 840 · cn 156 · jp 392 · de 276) 기록. JSON에 주석을 못 다니 provenance는 README가 갖는다 ([R-01](research.md))
+- [X] T005 [P] `frontend/src/app/globals.css`에 `@keyframes slide-in`(브리핑 패널)·`pulse-ring`(국가 마커)·**`slow-spin`**(배경 지구본 1회전 약 90초, FR-028)과 전환 커브 `cubic-bezier(0.22, 1, 0.36, 1)` 추가 (`screens.md §2-8`)
+- [X] T006 [P] `frontend/src/lib/queryKeys.ts`의 `qk.newsTopics`를 상수에서 `(country: string) => ["news", "topics", country] as const`로 바꾼다. **지금은 5개국이 캐시 한 칸을 공유한다** — 독일을 열고 미국을 누르면 미국 응답이 오기 전까지 독일 카드가 그대로 보인다. `qk.newsGlobe`·`qk.topic(id)`는 그대로 쓴다
 
 ---
 
@@ -63,23 +63,23 @@
 
 ### 백엔드 기반
 
-- [ ] T007 [P] `backend/src/main/java/com/penguinmilk/backend/topic/TopicQueryRepository.java` 신설 — `Repository<Company, Long>` 위의 **네이티브 SQL 인터페이스**. `topic`·`topic_article`·`topic_company`·`topic_keyword`에 **JPA 엔티티를 만들지 않는다**(헌법 I · 001 FR-027) — 002 `company/CompanyTopicRepository.java`가 같은 이유로 같은 형태다. 이 태스크는 인터페이스와 projection 타입만 만들고 쿼리는 각 스토리가 더한다
-- [ ] T008 [P] `backend/src/test/java/com/penguinmilk/backend/topic/NewsDateResolverTest.java` — **먼저 쓰고 실패시킨다.** ① 오늘 배치가 끝났으면 오늘 ② 아니면 직전 거래일(FR-011) ③ **업종 라벨 없는 토픽이 `max`를 끌어올리지 않는다** — 그 행이 이기면 전 국가 0건인 날짜가 뽑힌다 ④ 토픽이 하나도 없으면 `null`
-- [ ] T009 `backend/src/main/java/com/penguinmilk/backend/topic/NewsDateResolver.java` — T008을 통과시킨다. `select max(occurred_on) from topic where industry is not null` 하나 ([R-06](research.md)). **세 엔드포인트의 유일한 날짜 원천이다** — 국가별로 나누면 툴팁 건수와 패널 헤더가 다른 날을 센다(SC-007). 2차 as-of(NW-16)가 붙을 때 고칠 곳도 여기 하나다(헌법 VI)
-- [ ] T010 [P] `backend/src/test/java/com/penguinmilk/backend/contract/NewsContractTest.java` 신설 — 005 소유 3경로를 springdoc `/v3/api-docs`와 `openapi.yaml`로 대조. **비교 규칙은 기존 `contract/ContractDocs.java`를 그대로 쓰고 소유 목록만 이 파일이 갖는다**(002 `CompanyContractTest`·003 `OrderContractTest`와 같은 방식). 001 `OpenApiDiffTest`를 건드리지 않는다
-- [ ] T011 [P] `backend/src/test/java/com/penguinmilk/backend/arch/ConstitutionArchTest.java`에 규칙 추가 — `com.penguinmilk.backend.topic`은 `org.springframework.web.client.*`·`java.net.http.*`에 의존하지 않는다. **헌법 IV "서빙 요청 경로에 LLM 호출 없음"을 기계로 옮긴다**(SC-005). 지금은 부를 대상이 없지만 "레포트에 한 줄만 더 붙이자"가 온디맨드 생성이 들어오는 지점이다(NW-15 NON-GOAL)
+- [X] T007 [P] `backend/src/main/java/com/penguinmilk/backend/topic/TopicQueryRepository.java` 신설 — `Repository<Company, Long>` 위의 **네이티브 SQL 인터페이스**. `topic`·`topic_article`·`topic_company`·`topic_keyword`에 **JPA 엔티티를 만들지 않는다**(헌법 I · 001 FR-027) — 002 `company/CompanyTopicRepository.java`가 같은 이유로 같은 형태다. 이 태스크는 인터페이스와 projection 타입만 만들고 쿼리는 각 스토리가 더한다
+- [X] T008 [P] `backend/src/test/java/com/penguinmilk/backend/topic/NewsDateResolverTest.java` — **먼저 쓰고 실패시킨다.** ① 오늘 배치가 끝났으면 오늘 ② 아니면 직전 거래일(FR-011) ③ **업종 라벨 없는 토픽이 `max`를 끌어올리지 않는다** — 그 행이 이기면 전 국가 0건인 날짜가 뽑힌다 ④ 토픽이 하나도 없으면 `null`
+- [X] T009 `backend/src/main/java/com/penguinmilk/backend/topic/NewsDateResolver.java` — T008을 통과시킨다. `select max(occurred_on) from topic where industry is not null` 하나 ([R-06](research.md)). **세 엔드포인트의 유일한 날짜 원천이다** — 국가별로 나누면 툴팁 건수와 패널 헤더가 다른 날을 센다(SC-007). 2차 as-of(NW-16)가 붙을 때 고칠 곳도 여기 하나다(헌법 VI)
+- [X] T010 [P] `backend/src/test/java/com/penguinmilk/backend/contract/NewsContractTest.java` 신설 — 005 소유 3경로를 springdoc `/v3/api-docs`와 `openapi.yaml`로 대조. **비교 규칙은 기존 `contract/ContractDocs.java`를 그대로 쓰고 소유 목록만 이 파일이 갖는다**(002 `CompanyContractTest`·003 `OrderContractTest`와 같은 방식). 001 `OpenApiDiffTest`를 건드리지 않는다
+- [X] T011 [P] `backend/src/test/java/com/penguinmilk/backend/arch/ConstitutionArchTest.java`에 규칙 추가 — `com.penguinmilk.backend.topic`은 `org.springframework.web.client.*`·`java.net.http.*`에 의존하지 않는다. **헌법 IV "서빙 요청 경로에 LLM 호출 없음"을 기계로 옮긴다**(SC-005). 지금은 부를 대상이 없지만 "레포트에 한 줄만 더 붙이자"가 온디맨드 생성이 들어오는 지점이다(NW-15 NON-GOAL)
 
 ### 프론트 기반
 
-- [ ] T012 [P] `frontend/src/api/news.ts` — 005 경로 3개 타입 바인딩. 응답 타입은 전부 `paths[...]`에서 뽑는다(손으로 쓴 인터페이스 금지, `AGENTS.md §0`). **`api/stocks.ts`를 형태 그대로 따른다.** ⚠️ `/api/fx/usdkrw`·`/api/search`를 여기 넣지 않는다 — 005는 환율을 쓰지 않고(헌법 III) 검색은 006 소유다
-- [ ] T013 [P] `frontend/src/lib/news.ts` — `useNewsGlobe()` · `useCountryTopics(country)` · `useTopicReport(topicId)`. 키는 `qk`에서만 가져오고 인라인 배열을 쓰지 않는다(`AGENTS.md §4`). **훅을 셋으로 나누는 것이 의도다** — 하나로 묶으면 레포트 실패가 지구본까지 죽인다(001 FR-029). `staleTime`을 올리지 않는다
-- [ ] T014 [P] `frontend/src/lib/globe/geo.ts` — `public/geo/countries-110m.json`을 `topojson-client`로 디코드하고 ① 전체 177개 feature(육지·윤곽선) ② 5개국 feature를 **ISO 숫자 코드로** 뽑는다. 이름 문자열로 찾지 않는다 — 데이터셋 버전마다 흔들린다([R-01](research.md)). 로드는 **첫 페인트 이후 idle에** 건다
-- [ ] T015 [P] `frontend/src/lib/globe/__tests__/hit.test.ts` — **먼저 쓰고 실패시킨다.** ① 구 밖 좌표 → `null` ② **뒷면(지구 반대편) 좌표는 잡히지 않는다** — `invert`가 구 안이면 뒷면 점도 앞면 좌표로 돌려주므로 `geoDistance < π/2` 검사가 없으면 반대편 국가가 호버된다 ③ 5개국 안/밖 경계 ④ **입력은 CSS 픽셀** — DPR 배율이 곱해진 백킹 스토어 좌표를 넣으면 고DPI에서 커서가 어긋난다
-- [ ] T016 `frontend/src/lib/globe/hit.ts` — T015를 통과시킨다. `projection.invert` → 가시 반구 검사 → `geoContains` 5회 ([R-04](research.md))
-- [ ] T017 [P] `frontend/src/lib/globe/__tests__/inertia.test.ts` — **먼저 쓰고 실패시킨다** (FR-002). ① 관성이 **약 800ms 안에** 멈춘다 ② 감속이 **경과 시간 기반**이라 120Hz에서도 같은 시간이 걸린다(프레임 수로 상수를 박으면 절반에 멈춘다) ③ 드래그/클릭 판별 — **총 이동 ≤ 5px 그리고 눌림 ≤ 300ms면 클릭**, 관성이 도는 중에도 클릭이 산다(spec.md Edge Case)
-- [ ] T018 `frontend/src/lib/globe/inertia.ts` — T017을 통과시킨다 (FR-002 · [R-03](research.md))
-- [ ] T019 `frontend/src/lib/globe/store.ts` — Zustand. **UI 상태만 담는다**(`AGENTS.md §4`): `selectedCountry` · `placement: "backdrop" | "stage"` · `hostEl`. ⚠️ **필드 이름은 `mode`가 아니라 `placement`다** — `glossary.md §8`이 `모드`를 금지어로 두었고 헌법 VIII은 코드에도 적용된다([R-02](research.md)). **서버 응답을 여기 복사하지 않는다** — 토픽 카드는 `useCountryTopics`가 소유한다. 국가 선택을 URL에 두지 않는 이유는 `useSearchParams`의 Suspense 경계 때문이다([R-08](research.md))
-- [ ] T020 `frontend/src/lib/globe/engine.ts` + `frontend/src/app/providers.tsx` — 캔버스 **엘리먼트 하나**를 모듈 전역에 만들고 rAF 루프 하나를 돌린다. `hostEl ?? #globe-backdrop`에 `appendChild`로 **옮겨 붙인다**(재생성이 아니다 — 컨텍스트와 비트맵이 유지된다, [R-02](research.md)). DPR 배율 처리도 여기서. **`providers.tsx`가 엔진을 한 번 초기화해 22개 화면 전부에 배경 지구본이 깔린다**(FR-028) — `placement="backdrop"`이면 `blur(5px)` + 16%(정보 밀도 높은 화면 10%) + `pointer-events-none` + `animate-slow-spin`. **React 상태를 쓰지 않는다** — 60fps × `setState`가 된다
+- [X] T012 [P] `frontend/src/api/news.ts` — 005 경로 3개 타입 바인딩. 응답 타입은 전부 `paths[...]`에서 뽑는다(손으로 쓴 인터페이스 금지, `AGENTS.md §0`). **`api/stocks.ts`를 형태 그대로 따른다.** ⚠️ `/api/fx/usdkrw`·`/api/search`를 여기 넣지 않는다 — 005는 환율을 쓰지 않고(헌법 III) 검색은 006 소유다
+- [X] T013 [P] `frontend/src/lib/news.ts` — `useNewsGlobe()` · `useCountryTopics(country)` · `useTopicReport(topicId)`. 키는 `qk`에서만 가져오고 인라인 배열을 쓰지 않는다(`AGENTS.md §4`). **훅을 셋으로 나누는 것이 의도다** — 하나로 묶으면 레포트 실패가 지구본까지 죽인다(001 FR-029). `staleTime`을 올리지 않는다
+- [X] T014 [P] `frontend/src/lib/globe/geo.ts` — `public/geo/countries-110m.json`을 `topojson-client`로 디코드하고 ① 전체 177개 feature(육지·윤곽선) ② 5개국 feature를 **ISO 숫자 코드로** 뽑는다. 이름 문자열로 찾지 않는다 — 데이터셋 버전마다 흔들린다([R-01](research.md)). 로드는 **첫 페인트 이후 idle에** 건다
+- [X] T015 [P] `frontend/src/lib/globe/__tests__/hit.test.ts` — **먼저 쓰고 실패시킨다.** ① 구 밖 좌표 → `null` ② **뒷면(지구 반대편) 좌표는 잡히지 않는다** — `invert`가 구 안이면 뒷면 점도 앞면 좌표로 돌려주므로 `geoDistance < π/2` 검사가 없으면 반대편 국가가 호버된다 ③ 5개국 안/밖 경계 ④ **입력은 CSS 픽셀** — DPR 배율이 곱해진 백킹 스토어 좌표를 넣으면 고DPI에서 커서가 어긋난다
+- [X] T016 `frontend/src/lib/globe/hit.ts` — T015를 통과시킨다. `projection.invert` → 가시 반구 검사 → `geoContains` 5회 ([R-04](research.md))
+- [X] T017 [P] `frontend/src/lib/globe/__tests__/inertia.test.ts` — **먼저 쓰고 실패시킨다** (FR-002). ① 관성이 **약 800ms 안에** 멈춘다 ② 감속이 **경과 시간 기반**이라 120Hz에서도 같은 시간이 걸린다(프레임 수로 상수를 박으면 절반에 멈춘다) ③ 드래그/클릭 판별 — **총 이동 ≤ 5px 그리고 눌림 ≤ 300ms면 클릭**, 관성이 도는 중에도 클릭이 산다(spec.md Edge Case)
+- [X] T018 `frontend/src/lib/globe/inertia.ts` — T017을 통과시킨다 (FR-002 · [R-03](research.md))
+- [X] T019 `frontend/src/lib/globe/store.ts` — Zustand. **UI 상태만 담는다**(`AGENTS.md §4`): `selectedCountry` · `placement: "backdrop" | "stage"` · `hostEl`. ⚠️ **필드 이름은 `mode`가 아니라 `placement`다** — `glossary.md §8`이 `모드`를 금지어로 두었고 헌법 VIII은 코드에도 적용된다([R-02](research.md)). **서버 응답을 여기 복사하지 않는다** — 토픽 카드는 `useCountryTopics`가 소유한다. 국가 선택을 URL에 두지 않는 이유는 `useSearchParams`의 Suspense 경계 때문이다([R-08](research.md))
+- [X] T020 `frontend/src/lib/globe/engine.ts` + `frontend/src/app/providers.tsx` — 캔버스 **엘리먼트 하나**를 모듈 전역에 만들고 rAF 루프 하나를 돌린다. `hostEl ?? #globe-backdrop`에 `appendChild`로 **옮겨 붙인다**(재생성이 아니다 — 컨텍스트와 비트맵이 유지된다, [R-02](research.md)). DPR 배율 처리도 여기서. **`providers.tsx`가 엔진을 한 번 초기화해 22개 화면 전부에 배경 지구본이 깔린다**(FR-028) — `placement="backdrop"`이면 `blur(5px)` + 16%(정보 밀도 높은 화면 10%) + `pointer-events-none` + `animate-slow-spin`. **React 상태를 쓰지 않는다** — 60fps × `setState`가 된다
 
 **Checkpoint**: 날짜 결정·계약 대조·지구본 순수 로직이 섰다 — US1을 시작할 수 있다
 
@@ -95,24 +95,27 @@
 
 ### Tests for User Story 1 ⚠️ 먼저 쓰고 실패시킨다
 
-- [ ] T021 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/topic/NewsGlobeControllerTest.java` — Testcontainers 통합. ① **항상 5행**(토픽 0건 국가도 `topicCount: 0`으로 온다 — 계약이 `minItems/maxItems: 5`) ② `viewOnly`가 `cn`·`jp`·`de` **셋**(FR-005·SC-007) ③ `date`가 `NewsDateResolver`와 같다 ④ **업종 라벨 없는 토픽이 건수에 안 들어간다** ⑤ 비로그인 200(`security: []`)
+- [X] T021 [P] [US1] `backend/src/test/java/com/penguinmilk/backend/topic/NewsGlobeControllerTest.java` — Testcontainers 통합. ① **항상 5행**(토픽 0건 국가도 `topicCount: 0`으로 온다 — 계약이 `minItems/maxItems: 5`) ② `viewOnly`가 `cn`·`jp`·`de` **셋**(FR-005·SC-007) ③ `date`가 `NewsDateResolver`와 같다 ④ **업종 라벨 없는 토픽이 건수에 안 들어간다** ⑤ 비로그인 200(`security: []`)
 
 ### Implementation for User Story 1
 
-- [ ] T022 [US1] `backend/src/main/java/com/penguinmilk/backend/topic/TopicQueryRepository.java`에 국가별 건수 쿼리 추가 — `date` 귀속 + `industry is not null`을 `country_code`로 집계. **업종당 1건으로 접은 뒤의 수**여야 한다([data-model.md §1-1](data-model.md)) — 패널에 실제로 그려지는 카드 수와 같아야 SC-007이 성립한다
-- [ ] T023 [US1] `backend/src/main/java/com/penguinmilk/backend/topic/NewsGlobeService.java` — 5개국을 `company.Countries.of(code)`로 채우고 건수를 붙인다. **자기 `Country` record를 새로 만들지 않는다** — springdoc이 `Country_1`을 생성해 계약이 갈린다([R-09](research.md))
-- [ ] T024 [US1] `backend/src/main/java/com/penguinmilk/backend/topic/NewsGlobeController.java` — `GET /api/news/globe`. **`security: []` — 비로그인 열람(FR-018 · AU-06)**. 조회 실패는 `503` + `retryable: true`(001 FR-029)
-- [ ] T025 [P] [US1] `frontend/src/app/globals.css`에 별 배경 유틸 추가 — ⚠️ **FR 근거가 없다.** US1 **서술**("별이 흐르는 배경 위에 지구본이 있다")과 `screens.md §6`(*"`Starfield`는 컴포넌트로 만들지 않는다 — 배경 CSS 효과"*)에만 있고 FR-001은 지구본만 말한다. FR-001의 배경으로 읽어 만들되 **docs MR에서 한 줄 확인한다**([plan.md §드리프트](plan.md)). **이번엔 뉴스 페이지에만 건다** — 전 화면 적용은 배경 지구본(D-5)과 함께 간다
-- [ ] T026 [US1] `frontend/src/app/page.tsx` — 자리만 있던 `NewsPage`를 채운다. **`width: min(78vmin, 620px)` 지구본 무대**(`screens.md §5 S1`). 지구본은 **카드로 감싸지 않는다** — 감싸는 순간 4번째 위젯이 되고 1급이 지구본 하나라는 규칙이 깨진다
-- [ ] T027 [US1] `frontend/src/components/news/GlobeStage.tsx` — 마운트 시 자기 컨테이너를 `store.hostEl`로 등록하고 언마운트 시 되돌린다. 포인터 이벤트(down/move/up)를 `inertia.ts`에 넘기고(FR-002), `hit.ts`가 돌려준 국가를 `store.hoveredCountry`에 넣는다. **`"use client"`** 이고 `window`·`document`는 이 안에서만 만진다(`AGENTS.md §8`)
-- [ ] T028 [US1] `frontend/src/lib/globe/render.ts` — 177개 feature를 육지 채움 + 윤곽선으로 그리고(FR-001), 5개국을 `--color-country-*` 솔리드로 덧그린다(FR-003). 구체는 `--color-globe` + 구형 음영 + `neon-blue` 70% rim(`screens.md §2-8`). **색은 `globals.css` 토큰에서만 읽는다** — 인라인 hex 금지(`AGENTS.md §1`). **호버 어포던스도 여기서 끝낸다**(FR-004): `store.hoveredCountry`인 국가만 **밝게** 그리고, T027이 호버 중일 때만 캔버스에 `cursor: pointer`를 건다. **5개국 밖에서는 커서가 바뀌지 않는다** — 반응 없음이 "선택 불가"의 유일한 신호다(US1 Acceptance 4)
-- [ ] T029 [P] [US1] `frontend/src/components/news/CountryTooltip.tsx` — 국기 · 국가명 · `뉴스 N건`(FR-004). `topicCount === null`이면 `—`(조회 실패). **`0`과 `null`을 다르게 그린다** — `0`은 "오늘 뉴스가 없다", `null`은 "모른다"이고 모르는 값에 숫자를 쓰지 않는다(`screens.md §2-2`)
-- [ ] T030 [P] [US1] `frontend/src/components/news/ViewOnlyBadge.tsx` — `열람 전용`. `cn`·`jp`·`de` 툴팁과 US2 패널 헤더가 **같은 컴포넌트**를 쓴다(FR-005 · SC-007)
-- [ ] T031 [P] [US1] `frontend/src/components/news/CountryFallbackList.tsx` — 지구본 아래 국가 5개 **진짜 `<button>`**. **조건 없이 항상 렌더한다** — 캔버스 실패 시에만 띄우면 키보드 사용자는 영영 못 쓴다(FR-007 · [R-10](research.md)). 국기 + 국가명을 항상 병기해 색만으로 구분하지 않는다. `aria-pressed`로 선택 상태를 알린다
-- [ ] T032 [US1] `frontend/src/app/page.tsx`에 조회 실패·로딩 처리 연결 — **`@/components/stock/AreaState`를 import해서 쓴다.** 오류 문구를 005가 다시 쓰지 않는다(`RETRY_MESSAGE` 하나가 소유). **지구본은 실패해도 그대로 있고 툴팁 건수만 `—`** 가 된다(spec.md Edge Case). toast·alert 금지(`AGENTS.md §3`)
-- [ ] T033 [P] [US1] `frontend/src/lib/globe/engine.ts`에 `prefers-reduced-motion: reduce` 처리 — 자동 자전을 멈춘다. **배경을 없애지 않고 드래그는 계속 된다**(`screens.md §3`). 캔버스에 `role="img"` + `aria-label`을 주되 **보이는 값을 덮지 않는다**(`AGENTS.md §6`)
-- [ ] T034 [US1] 모바일(390px) — 지구본 크기 축소 (`screens.md §8`). Tailwind 기본 스케일만 쓰고 임의 px를 넣지 않는다(`AGENTS.md §2`)
+- [X] T022 [US1] `backend/src/main/java/com/penguinmilk/backend/topic/TopicQueryRepository.java`에 국가별 건수 쿼리 추가 — `date` 귀속 + `industry is not null`을 `country_code`로 집계. **업종당 1건으로 접은 뒤의 수**여야 한다([data-model.md §1-1](data-model.md)) — 패널에 실제로 그려지는 카드 수와 같아야 SC-007이 성립한다
+- [X] T023 [US1] `backend/src/main/java/com/penguinmilk/backend/topic/NewsGlobeService.java` — 5개국을 `company.Countries.of(code)`로 채우고 건수를 붙인다. **자기 `Country` record를 새로 만들지 않는다** — springdoc이 `Country_1`을 생성해 계약이 갈린다([R-09](research.md))
+- [X] T024 [US1] `backend/src/main/java/com/penguinmilk/backend/topic/NewsGlobeController.java` — `GET /api/news/globe`. **`security: []` — 비로그인 열람(FR-018 · AU-06)**. 조회 실패는 `503` + `retryable: true`(001 FR-029)
+- [X] T025 [P] [US1] `frontend/src/app/globals.css`에 별 배경 유틸 추가 — ⚠️ **FR 근거가 없다.** US1 **서술**("별이 흐르는 배경 위에 지구본이 있다")과 `screens.md §6`(*"`Starfield`는 컴포넌트로 만들지 않는다 — 배경 CSS 효과"*)에만 있고 FR-001은 지구본만 말한다. FR-001의 배경으로 읽어 만들되 **docs MR에서 한 줄 확인한다**([plan.md §드리프트](plan.md)). **이번엔 뉴스 페이지에만 건다** — 전 화면 적용은 배경 지구본(D-5)과 함께 간다
+- [X] T026 [US1] `frontend/src/app/page.tsx` — 자리만 있던 `NewsPage`를 채운다. **`width: min(78vmin, 620px)` 지구본 무대**(`screens.md §5 S1`). 지구본은 **카드로 감싸지 않는다** — 감싸는 순간 4번째 위젯이 되고 1급이 지구본 하나라는 규칙이 깨진다
+- [X] T027 [US1] `frontend/src/components/news/GlobeStage.tsx` — 마운트 시 자기 컨테이너를 `store.hostEl`로 등록하고 언마운트 시 되돌린다. 포인터 이벤트(down/move/up)를 `inertia.ts`에 넘기고(FR-002), `hit.ts`가 돌려준 국가를 `store.hoveredCountry`에 넣는다. **`"use client"`** 이고 `window`·`document`는 이 안에서만 만진다(`AGENTS.md §8`)
+- [X] T028 [US1] `frontend/src/lib/globe/render.ts` — 177개 feature를 육지 채움 + 윤곽선으로 그리고(FR-001), 5개국을 `--color-country-*` 솔리드로 덧그린다(FR-003). 구체는 `--color-globe` + 구형 음영 + `neon-blue` 70% rim(`screens.md §2-8`). **색은 `globals.css` 토큰에서만 읽는다** — 인라인 hex 금지(`AGENTS.md §1`). **호버 어포던스도 여기서 끝낸다**(FR-004): `store.hoveredCountry`인 국가만 **밝게** 그리고, T027이 호버 중일 때만 캔버스에 `cursor: pointer`를 건다. **5개국 밖에서는 커서가 바뀌지 않는다** — 반응 없음이 "선택 불가"의 유일한 신호다(US1 Acceptance 4)
+- [X] T029 [P] [US1] `frontend/src/components/news/CountryTooltip.tsx` — 국기 · 국가명 · `뉴스 N건`(FR-004). `topicCount === null`이면 `—`(조회 실패). **`0`과 `null`을 다르게 그린다** — `0`은 "오늘 뉴스가 없다", `null`은 "모른다"이고 모르는 값에 숫자를 쓰지 않는다(`screens.md §2-2`)
+- [X] T030 [P] [US1] `frontend/src/components/news/ViewOnlyBadge.tsx` — `열람 전용`. `cn`·`jp`·`de` 툴팁과 US2 패널 헤더가 **같은 컴포넌트**를 쓴다(FR-005 · SC-007)
+- [X] T031 [P] [US1] `frontend/src/components/news/CountryFallbackList.tsx` — 지구본 아래 국가 5개 **진짜 `<button>`**. **조건 없이 항상 렌더한다** — 캔버스 실패 시에만 띄우면 키보드 사용자는 영영 못 쓴다(FR-007 · [R-10](research.md)). 국기 + 국가명을 항상 병기해 색만으로 구분하지 않는다. `aria-pressed`로 선택 상태를 알린다
+- [X] T032 [US1] `frontend/src/app/page.tsx`에 조회 실패·로딩 처리 연결 — **`@/components/stock/AreaState`를 import해서 쓴다.** 오류 문구를 005가 다시 쓰지 않는다(`RETRY_MESSAGE` 하나가 소유). **지구본은 실패해도 그대로 있고 툴팁 건수만 `—`** 가 된다(spec.md Edge Case). toast·alert 금지(`AGENTS.md §3`)
+- [X] T033 [P] [US1] `frontend/src/lib/globe/engine.ts`에 `prefers-reduced-motion: reduce` 처리 — 자동 자전을 멈춘다. **배경을 없애지 않고 드래그는 계속 된다**(`screens.md §3`). 캔버스에 `role="img"` + `aria-label`을 주되 **보이는 값을 덮지 않는다**(`AGENTS.md §6`)
+- [X] T034 [US1] 모바일(390px) — 지구본 크기 축소 (`screens.md §8`). Tailwind 기본 스케일만 쓰고 임의 px를 넣지 않는다(`AGENTS.md §2`)
 - [ ] T035 [US1] [quickstart.md §1](quickstart.md) 12항목 수동 통과. ⚠️ **항목 3(툴팁 건수)은 시드 보강 뒤에만 의미가 있다** — 지금 시드로는 미국 1건·나머지 0건이다(착수 전 확인 6)
+  - 2026-09-02 — 자동 검증은 통과: `/api/news/globe` 5행(us 1건·나머지 0건)·viewOnly 3개·date 2026-08-30,
+    지형 105KB 서빙, 프론트 lint 0·test 117·build 통과. **브라우저 수동 12항목은 사람이 해야 한다.**
+    항목 3(툴팁 건수)은 시드에 `current_date` 토픽이 없어 지금은 us 1건만 보인다(착수 전 확인 7).
 
 **Checkpoint**: US1이 독립적으로 완결됐다 — 지구본을 돌려 나라를 고를 수 있다
 

@@ -2,6 +2,8 @@ package com.penguinmilk.backend.search;
 
 import com.penguinmilk.backend.common.error.CustomError;
 import com.penguinmilk.backend.common.error.ErrorCode;
+import com.penguinmilk.backend.fx.FxStaleRule;
+import java.time.LocalDate;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -37,10 +39,22 @@ public class SearchController {
      *     <b>공백을 포함한 길이</b>로 잰다 — 단어 하나가 1자인 것은 막지 않는다
      *     ({@code contracts/search-matching.md} §1, `칩 수출 통제` 시나리오)
      * @param page 0부터. 페이지 크기 20 고정(FR-010)
+     * @param period 기간 필터(FR-005). 기본 {@code all}
+     * @param country 국가 필터(FR-005). 없으면 전체
+     * @param industry 업종 필터(FR-005). 없으면 전체
+     * @param companyId 002에서 진입한 <b>종목 스코프</b>(FR-014). 검색어가 종목 별칭이라 붙는
+     *     바로가기(FR-016)와 <b>다른 것이다</b> — 이건 좁히고 그건 넓힌다({@link SearchFilters})
+     * @param date 그 하루로 좁힌다(FR-007 막대 클릭). <b>{@code period}보다 우선</b>. 날짜 형식이
+     *     아니면 전역 핸들러가 {@code VALIDATION}으로 낸다
      */
     @GetMapping("/api/search")
     public SearchResponse search(@RequestParam String q,
-            @RequestParam(defaultValue = "0") int page) {
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(required = false) String period,
+            @RequestParam(required = false) String country,
+            @RequestParam(required = false) String industry,
+            @RequestParam(required = false) Long companyId,
+            @RequestParam(required = false) LocalDate date) {
         if (KeywordMatcher.normalize(q).isEmpty()) {
             throw new CustomError(ErrorCode.VALIDATION, "2자 이상 입력하세요",
                     Map.of("q", "%d~%d자, 공백만은 불가"
@@ -52,6 +66,10 @@ public class SearchController {
             throw new CustomError(ErrorCode.VALIDATION, "잘못된 페이지입니다",
                     Map.of("page", "0~" + MAX_PAGE));
         }
-        return searchService.search(q, page);
+        // 존을 고정한다 — UTC 컨테이너에서 `LocalDate.now()`는 KST 00~09시에 하루가 밀려
+        // `1주` 창이 매일 두 번 흔들린다. 002 ScreenerService가 이미 같은 이유로 이렇게 한다.
+        SearchFilters filters = SearchFilters.of(period, country, industry, companyId, date,
+                LocalDate.now(FxStaleRule.KST));
+        return searchService.search(q, page, filters);
     }
 }

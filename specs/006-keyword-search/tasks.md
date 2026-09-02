@@ -115,10 +115,10 @@ description: "Task list for 006-keyword-search implementation"
 
 **Independent Test**: `금리` 검색 → 국가 `미국` → 업종 `금융` → 기간 `1개월` 순으로 좁히며 건수가 **단조 감소**하는지.
 
-- [ ] T023 [US2] `B/search/SearchRepository` — 필터 조건(`contracts/search-matching.md` §7). `period`(`all`은 조건 없음, `1w`·`1m`·`3m`은 `occurred_on >= 오늘 - N`) · **`date`가 `period`보다 우선**(그 하루로 고정, FR-007 막대 클릭) · `country` · `industry` · `companyId`. 전부 조합 가능, 기본 전체
-- [ ] T024 [US2] `B/search/SearchController`·`SearchService` — 파라미터 배선 + 종목 스코프(FR-014). `companyId`는 002 FR-017 관련 토픽 집합(직접 영향 ∪ 업종 매핑)으로 제한한다 — **002 `CompanyTopicRepository.findRelated`의 조건을 재사용한다**(두 곳에서 구현하면 갈린다). 잘못된 enum 값은 400 `VALIDATION`
-- [ ] T025 [P] [US2] `BT/search/SearchFilterIT.java` — 국가·업종·기간 조합 시 건수 단조 감소, 기본값 전체, `date`가 `period`를 이김, 종목 스코프로 좁혀짐, **종목 스코프인데 그 키워드 토픽이 무관하면 0건**(Edge Case), 잘못된 enum 400
-- [ ] T026 [P] [US2] 프론트 — `F/features/search/`에 필터 UI(기간 4·국가 6·업종 7 선택), 건수 갱신, (`더 보기`는 US1이 이미 구현 — T022). 0건이면 필터 해제 안내. **⚠️ 담당 미정**
+- [x] T023 [US2] `B/search/SearchRepository` — 필터 조건(`contracts/search-matching.md` §7). `period`(`all`은 조건 없음, `1w`·`1m`·`3m`은 `occurred_on >= 오늘 - N`) · **`date`가 `period`보다 우선**(그 하루로 고정, FR-007 막대 클릭) · `country` · `industry` · `companyId`. 전부 조합 가능, 기본 전체
+- [x] T024 [US2] `B/search/SearchController`·`SearchService` — 파라미터 배선 + 종목 스코프(FR-014). `companyId`는 002 FR-017 관련 토픽 집합(직접 영향 ∪ 업종 매핑)으로 제한한다 — **002 `CompanyTopicRepository.findRelated`의 조건을 재사용한다**(두 곳에서 구현하면 갈린다). 잘못된 enum 값은 400 `VALIDATION`
+- [x] T025 [P] [US2] `BT/search/SearchFilterIT.java` — 국가·업종·기간 조합 시 건수 단조 감소, 기본값 전체, `date`가 `period`를 이김, 종목 스코프로 좁혀짐, **종목 스코프인데 그 키워드 토픽이 무관하면 0건**(Edge Case), 잘못된 enum 400
+- [x] T026 [P] [US2] 프론트 — `F/features/search/`에 필터 UI(기간 4·국가 6·업종 7 선택), 건수 갱신, (`더 보기`는 US1이 이미 구현 — T022). 0건이면 필터 해제 안내. **⚠️ 담당 미정**
 
 **Checkpoint**: `quickstart.md` §2 US2 항목 12~14 + 엣지 24 통과. 필터 반영 1초 이내(SC-001).
 

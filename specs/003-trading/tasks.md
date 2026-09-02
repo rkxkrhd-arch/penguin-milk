@@ -46,7 +46,8 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 **백엔드 US1~US6 · 프론트 거래 플로우 · Polish 1·2차 — 완료. ★ A1 해제됨(아래).
 주문 패널도 종목 상세에 붙었다(T079).
 데스크톱·모바일 모두 주문 진입점이 섰다(T079·T081).
-남은 것: T056(성적표, T074 대기) · T071 · T072(사실상 충족, 형식 확인) · T073(로그인 이후 런타임) · T074(계약) · T075(docs).**
+**남은 003 코드 작업은 없다** — T056(성적표)만 T074 계약 정합 뒤로 남고, 나머지는 승인·자격증명·설정·문서다:
+T056(T074 대기) · T072(Jenkins는 이미 게이트, GitLab 머지 설정 확인만) · T073(로그인 이후 런타임 — OAuth 자격증명) · T074(001 오너 승인) · T075(Cushion docs).**
 
 ### ★ A1 종료 (2026-09-01 `dev`, 001 global-shell 머지)
 
@@ -58,6 +59,17 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 | `WalletController GET /api/wallet` (T055) | **001 완료** — `WalletService`가 live 지갑을 찾아 `valuate()`에 넘긴다 |
 | `AssetValuationTest` (T050) | **001이 대부분 작성** — 국내 환율 1·분해 항등식·잔차 반례·`cashRatioPct`. 003이 `weightPct`와 국내 `fxEffectKrw = 0`을 더했다 |
 | 프론트 셸 | `Header`·`useAuth`·`useWallet`·`invalidateAfterTrade`·`lib/format`·`StaleFxBadge` 도착. `useRequireLogin`·`LoginDialog`는 여전히 없음(`AUTH_REQUIRED_EVENT` 우회 유지) |
+
+### 2026-09-02 13회차 — 처리량·이벤트 계약 (T071)
+
+- **시간 단언을 쓰지 않았다.** "N초 안에"는 CI 머신 사정에 따라 흔들리고 정작 회귀(발행이 응답 안으로 들어오거나 체결이 비동기로 바뀌는 것)는 못 잡는다. 대신 구조를 고정했다.
+- `OrderThroughputIT` 4건 — ① 체결 결과가 **같은 응답**에 담긴다(202+폴링이 아님, FR-009) ② 이벤트가 **이미 쓰인 주문**의 id·금액·체결시각을 들고 있다(= 발행이 INSERT 뒤다, T032) ③ **재도착(멱등 200)은 재발행하지 않는다** — 004 컨슈머가 같은 체결을 두 번 세면 랭킹이 틀어진다 ④ 20건 연속 체결 뒤 지갑·포지션·패널이 마지막 응답과 일치(SC-009).
+  - 발행 관찰은 `@TestConfiguration` + `@Primary`로 **기록용 프로듀서**를 끼워 한다(core 기본은 no-op이라 아무것도 안 남는다).
+- `OrderPlacedProducerTest` 3건(신규, 컨테이너 불필요) — Kafka `send` 실패를 **삼킨다**(체결은 이미 커밋됐으므로 예외를 올리면 성사된 거래에 실패 응답을 준다) · 파티션 키가 `userId`다(유저별 순서가 뒤집히면 잔고 재계산이 틀어진다) · no-op은 조용히 통과.
+- 🐛 **테스트 인프라의 지뢰 하나를 밟고 고쳤다** — 첫 실행에서 `WithdrawCascadeIT` 7건이 `FlywaySqlException → PSQLException`으로 죽었다. 제 테스트가 아니라 **커넥션 고갈**이었다: 컨테이너 postgres는 하나(`max_connections` 100)인데 Spring 컨텍스트는 여럿이고(`@SpyBean`·`@TestConfiguration`·프로퍼티가 하나만 달라도 갈린다) 컨텍스트마다 Hikari가 **10커넥션**을 잡는다. 로그의 `HikariPool-10`이 이미 한계선이었고 이번 회차가 11번째 컨텍스트를 만들며 넘겼다.
+  - `PostgresRedisContainers`(003이 T032에서 만든 공용 베이스)에 풀 상한 4·최소 유휴 1을 걸었다. 테스트는 컨텍스트 안에서 순차로 도니 10이 필요 없다. 재실행에서 `HikariPool-11`이 정상으로 찍혔다 — 11 × 4 = 44.
+  - ⚠️ **모든 팀의 테스트가 지나는 파일**이다. 동시 경합을 스레드로 태우는 테스트가 생기면 이 수를 올려야 한다.
+- ✅ **`./gradlew check` 통과** (2026-09-02, 사용자 실행) — `BUILD SUCCESSFUL in 52s`. 프론트 변경 없음.
 
 ### 2026-09-02 12회차 — 모바일 주문 진입 (T081·T082)
 
@@ -492,7 +504,7 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 - [X] T069 [P] 요율 단일 출처 정적 검사 — `src/main/java`·`src/main/resources`(`.java`·`.yml`·`.sql` 등)를 훑어 `TradingCostRates` 밖에 §14 요율 리터럴이 없는지. 앞뒤 숫자·점 lookaround로 `10.001`·`0.0015` 같은 부분 매칭 제외. 가드가 헛돌지 않게 "지키는 리터럴이 실제로 상수 파일에 있는지"도 함께 검사 in `backend/src/test/java/com/penguinmilk/backend/order/TradingCostRatesGuardTest.java` (FR-027, 헌법 추가 제약)
 - [X] T070 [P] `ConstitutionArchTest` + `OpenApiDiffTest` 통과 확인 — 매 `./gradlew check`에서 초록. `backend.order`는 `fx.FxRate`·`RedisTemplate`·`EntityManager` 직접 접근이 없고, 컨트롤러 3종은 리포지토리를 주입받지 않는다(헌법 III·VI). 구현된 주문 경로 3개는 계약에 존재(`implementedPathsMustExistInContract`)
   - ⚠️ **잔여**: 주문 엔드포인트는 `OpenApiDiffTest.OWNED`에 없어 **200 응답 스키마 딥 대조가 안 걸린다**. springdoc이 `order.dto.CompanyRef`와 001 `CompanyService.CompanyRef`를 `CompanyRef`/`CompanyRef_1`로 쪼개는 문제도 그대로다. 둘 다 **T074 계약 정합**과 함께 처리(계약에 `fees[]`·`409`가 들어가야 `OWNED` 승격이 의미가 있다)
-- [ ] T071 [P] 주문 폭주 시 조회 지연 없음 — 체결 응답 동기 반환, `order.placed` 발행이 응답을 막지 않음(커밋 후 비동기 or no-op) 검증 in `backend/src/test/java/com/penguinmilk/backend/order/OrderThroughputIT.java` (FR-009, SC-009)
+- [X] T071 [P] 주문 폭주 시 조회 지연 없음 — 체결 응답 동기 반환, `order.placed` 발행이 응답을 막지 않음(커밋 후 비동기 or no-op) 검증 in `backend/src/test/java/com/penguinmilk/backend/order/OrderThroughputIT.java` (FR-009, SC-009). **시간을 재지 않고 구조를 고정한다** — 결과가 같은 응답에 담기는지(202+폴링이 아님) · 발행이 주문 행 생성 뒤인지 · 재도착은 재발행하지 않는지 · 20건 연속 체결 후에도 지갑·패널이 마지막 응답과 일치하는지. 발행 실패가 체결을 되돌리지 않는다는 계약은 `OrderPlacedProducerTest`(신규, 컨테이너 불필요)가 맡는다
 - [ ] T072 `NfConsistencyIT`를 CI 필수 잡으로 등록 — 실패 시 머지 차단 in `.gitlab-ci.yml` 또는 Jenkins 파이프라인 정의 (헌법 IX, `runbook/ci-cd-status.md`, 008 FR-016). 📌 2026-09-02 확인: `Jenkinsfile` test 스테이지가 backend 변경 시 `gradlew check`를 돌리므로 **`NfConsistencyIT` 실패 = 파이프라인 실패**는 이미 성립한다. 남은 것은 **GitLab 쪽 "파이프라인 성공해야 머지" 설정**(레포 설정이라 코드로 못 박는다) 확인 한 번
 - [ ] T073 [P] [quickstart.md](./quickstart.md) 전체 수동 시나리오 검증 (US1~US6 + 검산식 표 + `./gradlew check` 녹색) in `specs/003-trading/quickstart.md`
   - ✅ **2026-09-02 1차 — 비로그인 경로까지 확인**(`docker compose --profile core up -d` → http://localhost, 프론트 이미지는 T079 마운트 포함). `/stocks/34`(KT)에서 **주문 패널이 실제로 렌더링**됐다: 매수/매도 토글·수량 스테퍼·`₩169,434`(국내라 달러 병기 없음)·현재가 행이 서버 값으로 채워지고, 장중이라 버튼 활성(KR 09:00–15:30). **비로그인 `매수` 클릭 시 확인 다이얼로그가 열리지 않았다**(C2·FR-020 — `AUTH_REQUIRED_EVENT`만 나가고 001 `LoginDialog`가 아직 없어 화면 변화 없음). `/wallet`은 `로그인하면 내 지갑을 볼 수 있어요` 안내.

@@ -4,7 +4,14 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { useEffect, useState } from "react";
 import { makeQueryClient } from "@/lib/queryClient";
+import { useSessionSync } from "@/lib/auth";
 import { initGlobeEngine } from "@/lib/globe/engine";
+
+/** 훅 하나를 위한 컴포넌트 — `useQueryClient`는 Provider **안**에서만 쓸 수 있다. */
+function SessionSync() {
+  useSessionSync();
+  return null;
+}
 
 export function Providers({ children }: { children: React.ReactNode }) {
   // useState로 한 번만 만든다. 모듈 최상단에서 만들면 서버에서 요청 간에 공유되어
@@ -25,6 +32,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
+      {/* 다른 탭의 로그아웃·탈퇴를 따라간다(T074) — QueryClientProvider 안이어야 한다. */}
+      <SessionSync />
       {children}
       {process.env.NODE_ENV !== "production" && <ReactQueryDevtools initialIsOpen={false} />}
     </QueryClientProvider>

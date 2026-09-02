@@ -8,6 +8,7 @@ import { useFx } from "@/lib/fx";
 import { useAuth, useWallet } from "@/lib/session";
 import { formatKrw } from "@/lib/format";
 import { markShellReady } from "@/lib/perf";
+import { AccountMenu } from "./AccountMenu";
 import { StaleFxBadge } from "./StaleFxBadge";
 
 /** `screens.md §3` — 페이지 탭은 둘뿐이다. 모드 토글은 없다(2차에서도 `⋮` 안으로 들어간다). */
@@ -132,6 +133,8 @@ export function Header() {
               <ChevronDown aria-hidden className="size-3.5" />
             </Link>
             {stale && <StaleFxBadge compact />}
+            {/* 로그아웃·탈퇴 — 로그인한 사람에게만 있다(T073). */}
+            <AccountMenu />
           </>
         ) : (
           <a

@@ -122,7 +122,7 @@ description: "Task list for 001-foundation implementation"
 - [X] T042 [US1] `B/user/UserController.java` — `GET /api/users/nickname-available?nickname=`(`security: []`, 200 `{available, reason?}`) · `POST /api/users/me/nickname`(구글 인증 세션 필요, 201 `AuthStatus`, 400 `VALIDATION`) — `openapi.yaml` `/api/users/**`
 - [X] T043 [US1] `B/common/config/SecurityConfig.java` 보강 — 닉네임 미확정 principal(`userId == null`)이 `permitAll`·`/api/users/me/nickname`·`/api/auth/**` 밖의 경로에 접근하면 `AccessDeniedHandler` → 403 `NICKNAME_REQUIRED` (FR-003 "확정 전 진입 불가")
 - [X] T044 [US1] `B/wallet/WalletController.java` `GET /api/wallet` — `AssetValuationService.valuate(walletId)` 결과(`totalAssetKrw, cashKrw, stockKrw, pnlKrw, pnlPct, priceEffectKrw, fxEffectKrw, cashRatioPct, fx, asOf, positions[]`). 이 Phase에서는 `B/wallet/AssetValuationService.java`를 **현금 + Σ(수량 × 현재가 × FxGate 환율)** 골격으로 만들고(환율 1회 조회, 합산 후 1회 반올림), 손익 분해·NF-01 확정은 US2 (FR-011·026)
-- [ ] T045 [P] [US1] `F/app/onboarding/nickname/page.tsx` — 입력 300ms 디바운스 → `GET /api/users/nickname-available`, 형식/`사용 중` 안내, 응답 전·불가 시 제출 비활성, 제출 → `POST /api/users/me/nickname` → 성공 시 `returnTo` 또는 `/`; 409면 재입력 안내 (FR-004, US1-2)
+- [X] T045 [P] [US1] `F/app/onboarding/nickname/page.tsx` — 입력 300ms 디바운스 → `GET /api/users/nickname-available`, 형식/`사용 중` 안내, 응답 전·불가 시 제출 비활성, 제출 → `POST /api/users/me/nickname` → 성공 시 `returnTo` 또는 `/`; 409면 재입력 안내 (FR-004, US1-2)
 - [x] T046 [P] [US1] `F/components/shell/Header.tsx` 1차 — `GET /api/auth/me` + `GET /api/wallet`로 총 평가자산·현금(원화) 표시, 비로그인은 `로그인` 버튼(US3에서 탭·랭킹·색 완성) · `F/lib/money.ts`(`₩10,000,000` 포맷)
   - 2026-09-01 — US3 T059가 헤더를 통째로 완성하면서 함께 끝났다. 별도 작업 없음.
 - [X] T047 [US1] `B/auth/OAuth2SuccessHandler.java` — 로그인 성공 시 `users` 조회: 없으면 `/onboarding/nickname?returnTo=`, 있으면 `returnTo`(기본 `/`). `returnTo`는 같은 오리진 상대 경로만 허용 (FR-003; US4가 `returnTo` 보존 완성)
@@ -228,8 +228,8 @@ description: "Task list for 001-foundation implementation"
   커밋 후로 미루지 말 것 — 그때 Redis가 죽으면 계정은 사라졌는데 다른 기기는 로그인 상태로 남는다(SC-006 위반, 되돌릴 방법이 없다).
   커밋 전이면 실패가 롤백으로 이어져 "세션이 끊긴 멀쩡한 계정"만 남는다(다시 로그인하면 된다). `WithdrawCascadeIT`가 이 순서를 지킨다
 - [x] T072 [US5] `B/auth/AuthController.java` — `POST /api/auth/logout`(현재 세션 무효화, 204) · `B/user/UserController.java`에 `DELETE /api/users/me`(204) 추가 (FR-008·009)
-- [ ] T073 [P] [US5] `F/components/shell/AccountMenu.tsx`(헤더 `⋮` — 로그아웃 · 탈퇴) + `F/components/shell/WithdrawDialog.tsx`("되돌릴 수 없습니다" 확인 단계 → `DELETE /api/users/me` → `/`로) (US5-1·3)
-- [ ] T074 [US5] `F/lib/auth.ts` — 로그아웃 후 `auth/me` 재조회로 헤더가 `로그인` 버튼으로 바뀌는 흐름, 탭 간 상태 동기(`storage` 이벤트)
+- [X] T073 [P] [US5] `F/components/shell/AccountMenu.tsx`(헤더 `⋮` — 로그아웃 · 탈퇴) + `F/components/shell/WithdrawDialog.tsx`("되돌릴 수 없습니다" 확인 단계 → `DELETE /api/users/me` → `/`로) (US5-1·3)
+- [X] T074 [US5] `F/lib/auth.ts` — 로그아웃 후 `auth/me` 재조회로 헤더가 `로그인` 버튼으로 바뀌는 흐름, 탭 간 상태 동기(`storage` 이벤트)
 
 **Checkpoint**: quickstart US5 1~4 통과. SC-006.
 
@@ -400,6 +400,78 @@ frontend: pnpm lint   →  0 issues
 
 T045(닉네임 화면) · T056(`FxUnavailable`) · T073·T074(로그아웃·탈퇴 UI) ·
 T075·T077·T078·T079(문서·접근성·quickstart).
+
+---
+
+## 진행 상태 — US1 닉네임 · US5 로그아웃·탈퇴 (2026-09-02)
+
+**T045·T073·T074 완료.** US4(T066~T068)에 이어 붙인 것으로, 004 오너가 001 파일을
+건드렸으므로 001 오너 리뷰가 필요하다.
+
+### T045 — 닉네임 설정 화면이 막다른 길이었다
+
+US4에서 만든 `RequireAuth`가 닉네임 미확정 사용자를 `/onboarding/nickname`으로 보내는데
+**그 목적지가 4줄 스텁**이었다. 구글 인증은 끝났는데 계정을 만들 방법이 없어, 어떤 보호
+화면에도 못 들어가는 상태에 갇혔다 — 내가 만든 리다이렉트가 만든 함정이라 먼저 메웠다.
+
+- `lib/nickname.ts` — 300ms 디바운스 + 중복 검사(`useNicknameCheck`), 확정 mutation,
+  `safeReturnTo`.
+- `app/onboarding/nickname/page.tsx` — 입력·안내·제출.
+
+**판단**
+
+- **형식은 로컬에서 먼저 끊는다.** 계약이 형식 위반도 200 + `reason: FORMAT`으로 주기로 한 것은
+  "입력 중 매 글자가 400이 되지 않게" 하려는 것이고, 그 목적은 아예 부르지 않으면 더 잘
+  달성된다. 최종 판정이 서버라는 사실은 그대로다(제출 시 `POST`가 다시 검사).
+- **"아직 모르는 상태"를 사용 가능과 구분했다.** 디바운스가 따라오지 못한 동안이나 응답
+  전에는 `checking`이다. 이 구분이 없으면 마지막 글자를 지운 직후 예전 판정이 남아 형식이
+  깨진 값으로 제출이 열린다 — 테스트로 굳혔다.
+- **검사 API가 죽어도 가입은 막지 않는다.** `error` 상태에서는 제출을 열어 둔다. 서버가
+  최종 판정이니 눌러 볼 수 있어야 한다 — 안내 API 장애가 가입 자체를 막는 것이 더 나쁘다.
+- **`?returnTo=`를 그대로 믿지 않는다.** URL에서 오는 값이라 `//evil.example`을 넣으면 열린
+  리다이렉트가 된다. 같은 출처의 절대 경로만 통과시킨다(`//`를 따로 막는 이유는 브라우저가
+  프로토콜 상대 URL로 읽기 때문).
+- **가드를 두지 않았다.** 이 화면은 닉네임 미확정 세션이 부르는 유일한 경로라
+  (`SecurityConfig`가 `ROLE_PENDING`에 열어 둔 자리) `RequireAuth`로 감싸면 자기 자신을
+  무한히 되돌린다.
+
+### T073·T074 — 로그아웃할 방법이 화면에 없었다
+
+`POST /api/auth/logout`과 `DELETE /api/users/me`가 구현돼 있고 004 탈퇴 연쇄 테스트까지
+통과하는데, 사용자가 부를 수 있는 버튼이 어디에도 없었다.
+
+- `components/shell/AccountMenu.tsx` — 헤더 `⋮`(로그인한 사람에게만).
+- `components/shell/WithdrawDialog.tsx` — 확인 문구 `탈퇴` 입력 후에만 열린다.
+- `lib/auth.ts` — `useLogout`·`useWithdraw`·`useSessionSync`.
+
+**판단**
+
+- **세션이 끝나면 캐시를 통째로 버린다.** `qk.auth`만 무효화하면 지갑·주문·랭킹·포트폴리오가
+  남아 로그아웃 후에도 내 총자산이 한 프레임 더 보이고, 같은 브라우저의 다음 사람이 남의
+  잔고를 본다. 세션이 바뀌면 그 세션으로 받은 것은 전부 남의 것이다.
+- **탭 간 동기를 `storage` 이벤트로 한다.** 그 이벤트는 **쓴 탭에는 오지 않고 다른 탭에만**
+  오므로 자기 자신을 다시 갱신하지 않는다. 값은 의미가 없고 발생 자체가 신호다.
+  무엇으로 바뀌었는지는 추측하지 않고 서버에 다시 묻는다.
+- **탈퇴는 "정말요?" 한 번으로 부족하다.** 복구 경로가 없어 확인 문구를 직접 입력받는다.
+  무엇이 사라지는지도 목록으로 적었다 — "데이터가 삭제됩니다"는 무엇이 사라지는지 알려 주지
+  않는다. 특히 **남이 나를 등록한 라이벌 관계**가 사라지는 것은 예상하기 어렵다.
+- **`<details>`를 쓰지 않았다.** 바깥 클릭으로 닫히지 않아 메뉴를 열어 둔 채 다른 곳을 눌러도
+  남는다. `aria-expanded`를 직접 관리하는 쪽이 스크린리더에도 정확하다.
+
+### 검증
+
+```
+frontend: pnpm lint   →  0 issues
+          pnpm test   →  32 files, 322 tests passed (신규 21: 닉네임 10 · 계정 메뉴·탈퇴 11)
+          pnpm build  →  11/11
+```
+
+`Header.test.tsx`에 `useRouter` 목을 더했다 — `AccountMenu`가 로그아웃 후 이동에 쓴다.
+
+### 남은 것 (001)
+
+T056(`FxUnavailable`) · T075(README) · T077(모바일 접근성·반응형) ·
+T078(quickstart 실행) · T079(문서 대조).
 
 ---
 

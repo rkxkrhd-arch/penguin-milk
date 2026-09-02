@@ -4,7 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // next/navigation은 라우터 컨텍스트를 요구한다. 헤더가 쓰는 것은 경로 하나뿐이라 그것만 준다.
 const pathname = vi.hoisted(() => ({ current: "/" }));
-vi.mock("next/navigation", () => ({ usePathname: () => pathname.current }));
+// AccountMenu(T073)가 로그아웃 후 이동에 useRouter를 쓴다.
+vi.mock("next/navigation", () => ({
+  usePathname: () => pathname.current,
+  useRouter: () => ({ replace: () => {}, push: () => {} }),
+}));
 
 // SWR fetcher를 통째로 갈아끼운다 — fetch를 흉내 내는 것보다 경로별 응답이 분명하다.
 const routes = vi.hoisted(() => ({ map: new Map<string, unknown>(), called: [] as string[] }));

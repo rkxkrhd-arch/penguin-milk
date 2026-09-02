@@ -689,8 +689,8 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["NicknameRequired"];
-                /** @description `MARKET_CLOSED` · `INSUFFICIENT_CASH` · `INSUFFICIENT_QTY` · `FX_UNAVAILABLE`(환율 성공값 없음, 미국만) */
-                422: {
+                /** @description `MARKET_CLOSED` · `INSUFFICIENT_CASH` · `INSUFFICIENT_QTY` — 요청 형식은 옳고 **지금 상태에서 할 수 없는** 주문이다. `FX_UNAVAILABLE`은 여기가 아니라 503이다 (환율 성공값 부재는 서버 사정이고 `retryable: true`다). */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -754,8 +754,8 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["NicknameRequired"];
-                /** @description `MARKET_CLOSED`(확인 중 마감) · `INSUFFICIENT_CASH`(확정 시점 재검사) · `INSUFFICIENT_QTY` · `FX_UNAVAILABLE` */
-                422: {
+                /** @description `MARKET_CLOSED`(확인 중 마감) · `INSUFFICIENT_CASH`(확정 시점 재검사) · `INSUFFICIENT_QTY` — 확인 다이얼로그를 지난 뒤에도 확정 시점에 다시 검사한다. `FX_UNAVAILABLE`·`QUOTE_UNAVAILABLE`은 503이다. */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1648,6 +1648,17 @@ export interface components {
             /** @description 매수 총 출금액 | 매도 총 입금액 */
             settleKrw: components["schemas"]["Money"];
             cashAfterKrw: components["schemas"]["Money"];
+            /** @description 화면에 그대로 쓰는 비용 줄. `label`이 **요율까지 포함**한다(예: `위탁수수료 0.015%`) — 요율의 주인은 서버 `TradingCostRates` 하나이므로 화면이 숫자를 다시 적지 않는다. 줄 수는 국내 매수 1 · 국내 매도 2 · 미국 매수 1 · 미국 매도 2. `feeKrw`·`taxKrw`와 **같은 값의 다른 표현**이다 — 합계는 그 둘이고 여기는 표시용 분해다. */
+            fees: {
+                /**
+                 * @description 화면이 순서·강조를 정할 때 쓴다. 라벨 문자열로 분기하지 않기 위해 있다
+                 * @enum {string}
+                 */
+                key: "commission" | "transferTax" | "secFee";
+                /** @description 요율 포함 표기 — `위탁수수료 0.015%` */
+                label: string;
+                amountKrw: components["schemas"]["Money"];
+            }[];
         };
         OrderPreview: components["schemas"]["Costs"] & {
             /** Format: uuid */

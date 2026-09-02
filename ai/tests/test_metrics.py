@@ -9,7 +9,10 @@ from common import metrics
 
 def test_metric_names_match_datamodel():
     # data-model.md §4의 이름이 전부 상수로 존재하고 중복이 없다
-    assert len(metrics.ALL_METRICS) == 14  # §4 표 13행 — 소요·비용 행이 메트릭 2개라 상수는 14
+    # §4 표 14행 — 소요·비용 행이 메트릭 2개라 상수는 15
+    # (수집 관련성 통과율은 T048 결정 A에서 추가)
+    assert len(metrics.ALL_METRICS) == 15
+    assert metrics.INGEST_RELEVANCE_RATIO in metrics.ALL_METRICS
     assert len(set(metrics.ALL_METRICS)) == len(metrics.ALL_METRICS)
     assert all(n.startswith("pipeline_") for n in metrics.ALL_METRICS)
 

@@ -12,9 +12,12 @@ import csv
 import json
 import time
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
+from batch.relevance import REJECT, relevance
 from common import metrics
+from common.dictionaries import load_dictionaries
 from common.kafka import INGEST_NEWS, make_producer, produce_json
 
 POLL_INTERVAL_SECONDS = 15 * 60
@@ -61,7 +64,20 @@ def parse_entry(entry: dict, source: str) -> dict | None:
     }
 
 
-def poll_feed(state_dir: Path, name: str, url: str, dry_run: bool = False) -> int:
+def poll_feed(
+    state_dir: Path,
+    name: str,
+    url: str,
+    dry_run: bool = False,
+    dicts=None,
+    reasons: Counter | None = None,
+) -> int:
+    """피드 하나 폴링 — 발행한 레코드 수.
+
+    `dicts`가 있으면 관련성 게이트(T048 결정 A)를 적용한다. GDELT에만 걸고 RSS는
+    빼면 KR과 US의 유입 기준이 달라져 국가 간 비교가 깨진다. RSS는 요약문까지
+    주므로 게이트가 볼 텍스트가 GDELT(제목 한 줄)보다 넓다.
+    """
     import feedparser  # 지연 임포트 — selfcheck·단위 테스트는 feedparser 없이 돈다
 
     cache = _load_cache(state_dir, name)
@@ -85,8 +101,15 @@ def poll_feed(state_dir: Path, name: str, url: str, dry_run: bool = False) -> in
     payloads = []
     for entry in parsed.entries:
         record = parse_entry(entry, name)
-        if record is not None:
-            payloads.append(json.dumps(record, ensure_ascii=False).encode("utf-8"))
+        if record is None:
+            continue
+        if dicts is not None:
+            reason = relevance(record, dicts)
+            if reasons is not None:
+                reasons[reason] += 1
+            if reason == REJECT:
+                continue
+        payloads.append(json.dumps(record, ensure_ascii=False).encode("utf-8"))
     if payloads and producer is not None:
         produce_json(producer, INGEST_NEWS, payloads)
 
@@ -97,14 +120,29 @@ def poll_feed(state_dir: Path, name: str, url: str, dry_run: bool = False) -> in
     return len(payloads)
 
 
-def poll_once(feeds_path: Path, state_dir: Path, dry_run: bool = False) -> int:
+def poll_once(
+    feeds_path: Path,
+    state_dir: Path,
+    dry_run: bool = False,
+    dictionaries_dir: str = "dictionaries",
+) -> int:
+    # 사전은 폴링마다 다시 읽는다 — 별칭 추가가 다음 주기에 반영되게(GDELT와 동일).
+    dicts = load_dictionaries(dictionaries_dir)
+    reasons: Counter = Counter()
     total = 0
     for name, url in load_feeds(feeds_path):
         try:
-            total += poll_feed(state_dir, name, url, dry_run)
+            total += poll_feed(state_dir, name, url, dry_run, dicts, reasons)
         except Exception:
             LOG.exception(f"RSS 피드 실패, 다음 주기 재시도: {name}")
-    metrics.emit("collector-rss", {}, {"published": str(total)})
+    seen = sum(reasons.values())
+    metrics.emit(
+        "collector-rss",
+        {metrics.INGEST_RELEVANCE_RATIO: total / seen if seen else 0.0},
+        {"source": "rss", "published": str(total),
+         **{k: str(v) for k, v in reasons.items()}},
+    )
+    LOG.info(f"수집 거름 — 관측 {seen} · 발행 {total} · 분해 {dict(reasons)}")
     return total
 
 
@@ -122,6 +160,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--feeds", default="filters/rss_feeds.csv")
     ap.add_argument("--state-dir", default="state/rss")
+    ap.add_argument("--dictionaries", default="dictionaries", help="관련성 게이트 사전")
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--selfcheck", action="store_true")
     args = ap.parse_args()
@@ -132,7 +171,9 @@ def main() -> int:
         return 0
 
     while True:
-        n = poll_once(Path(args.feeds), Path(args.state_dir))
+        n = poll_once(
+            Path(args.feeds), Path(args.state_dir), dictionaries_dir=args.dictionaries
+        )
         LOG.info(f"published={n}")
         if args.once:
             return 0

@@ -12,7 +12,9 @@ from datetime import UTC, date
 import pytest
 
 psycopg = pytest.importorskip("psycopg")
+pytest.importorskip("pyarrow")  # batch.persist가 모듈 수준에서 import
 
+from batch import persist  # noqa: E402
 from common import pg  # noqa: E402
 
 pytestmark = pytest.mark.integration
@@ -83,6 +85,65 @@ def test_multi_industry_same_cluster(conn):
     a = pg.upsert_topic(conn, _topic_row())
     b = pg.upsert_topic(conn, _topic_row(industry="auto", direction="up", impact="indirect"))
     assert a != b  # 다중 업종 = 같은 cluster_id로 행 복수 (007 엣지, 001 결정)
+
+
+def _seed_topic_with_children(cur, cluster_id, **over):
+    """topic 한 행 + topic_article·topic_keyword 자식 각 1건. 반환: topic.id."""
+    tid = pg.upsert_topic(cur, _topic_row(cluster_id=cluster_id, **over))
+    cur.execute(
+        "INSERT INTO topic_article (topic_id, article_key, title, source, published_at, url) "
+        "VALUES (%s, %s, '기사', 'src', now(), %s) ON CONFLICT DO NOTHING",
+        (tid, f"https://x.test/{cluster_id}", f"https://x.test/{cluster_id}"),
+    )
+    kid = pg.upsert_keyword(cur, {"term": f"kw-{cluster_id}", "lang": "en", "term_jamo": None,
+                                  "first_seen_on": date(2026, 8, 28), "doc_freq": 1})
+    cur.execute(
+        "INSERT INTO topic_keyword (topic_id, keyword_id, weight) VALUES (%s, %s, 1.0) "
+        "ON CONFLICT DO NOTHING",
+        (tid, kid),
+    )
+    return tid
+
+
+def test_orphan_delete_zero_on_same_set(conn):
+    # 같은 집합 재적재 = 삭제 0건 (SC-008 멱등 불변, S15P21E103-130)
+    _seed_topic_with_children(conn, "c1")
+    _seed_topic_with_children(conn, "c2", industry="auto")
+    deleted = persist.delete_orphan_topics(conn, "us", date(2026, 8, 28), ["c1", "c2"])
+    assert deleted == 0
+    conn.execute("SELECT count(*) FROM topic")
+    assert conn.fetchone()[0] == 2
+
+
+def test_orphan_delete_removes_missing_cluster_and_children(conn):
+    from datetime import datetime
+
+    keep = _seed_topic_with_children(conn, "c1")
+    # 남는 군집엔 정식 제목 — 삭제가 FR-018 보존을 건드리지 않는지 확인
+    pg.upsert_topic(conn, _topic_row(cluster_id="c1", title="정식 제목", summary="s",
+                                     prompt_version="v1+aaaa",
+                                     generated_at=datetime.now(UTC)))
+    gone = _seed_topic_with_children(conn, "c2", industry="auto")
+
+    deleted = persist.delete_orphan_topics(conn, "us", date(2026, 8, 28), ["c1"])
+    assert deleted == 1
+    for table in ("topic_article", "topic_keyword"):
+        conn.execute(f"SELECT count(*) FROM {table} WHERE topic_id = %s", (gone,))
+        assert conn.fetchone()[0] == 0  # FK ON DELETE CASCADE
+    conn.execute("SELECT count(*) FROM topic WHERE id = %s", (gone,))
+    assert conn.fetchone()[0] == 0
+    conn.execute("SELECT title FROM topic WHERE id = %s", (keep,))
+    assert conn.fetchone()[0] == "정식 제목"
+
+
+def test_orphan_delete_applies_to_unlabeled_rows(conn):
+    # 라벨 NULL(미노출) 행도 같은 규칙으로 정리
+    gone = _seed_topic_with_children(conn, "c3", industry=None, direction=None,
+                                     impact=None, confidence=None)
+    deleted = persist.delete_orphan_topics(conn, "us", date(2026, 8, 28), ["other"])
+    assert deleted == 1
+    conn.execute("SELECT count(*) FROM topic_keyword WHERE topic_id = %s", (gone,))
+    assert conn.fetchone()[0] == 0
 
 
 def test_keyword_doc_freq_accumulates(conn):

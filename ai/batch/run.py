@@ -246,6 +246,13 @@ def process_partition(
                     ],
                     companies=set(map(tuple, t["companies"])),
                 )
+            deleted = persist.delete_orphan_topics(
+                cur, country, occurred_on, [t["cluster_id"] for t in topics]
+            )
+            LOG.info(
+                "고아 topic 정리: %d건 삭제 — 0건이 정상(동일 구성 재실행, S15P21E103-130)",
+                deleted,
+            )
             persist.persist_aliases(cur, aliases)
             persist.persist_keyword_daily(cur, occurred_on, dict(doc_counts))
             conn.commit()

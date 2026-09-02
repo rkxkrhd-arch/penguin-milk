@@ -21,7 +21,7 @@
 
 ## 2. PostgreSQL 쓰기 규약 (001 스키마 위에서)
 
-- **`topic`** — upsert 키 `(cluster_id, industry)` — 001 스키마의 실제 유니크 제약 `UNIQUE NULLS NOT DISTINCT (cluster_id, industry)`와 일치(cluster_id가 국가·날짜를 함축하므로 4컬럼 키 불필요, NULLS NOT DISTINCT라 라벨 없는 행도 중복 불가). 다중 업종 = 같은 `cluster_id` 행 복수(001 결정). 라벨 4필드(`industry`·`direction`·`impact`·`confidence`)는 전부 NULL(라벨 없음, 미노출) 또는 전부 NOT NULL. `impact` = `직접`/`간접`. `title NULL` = 폴백 표시(화면 파생). 정식 제목이 있으면 재실행이 건드리지 않는다(SC-012).
+- **`topic`** — upsert 키 `(cluster_id, industry)` — 001 스키마의 실제 유니크 제약 `UNIQUE NULLS NOT DISTINCT (cluster_id, industry)`와 일치(cluster_id가 국가·날짜를 함축하므로 4컬럼 키 불필요, NULLS NOT DISTINCT라 라벨 없는 행도 중복 불가). 다중 업종 = 같은 `cluster_id` 행 복수(001 결정). 라벨 4필드(`industry`·`direction`·`impact`·`confidence`)는 전부 NULL(라벨 없음, 미노출) 또는 전부 NOT NULL. `impact` = `직접`/`간접`. `title NULL` = 폴백 표시(화면 파생). 정식 제목이 있으면 재실행이 건드리지 않는다(SC-012). 재적재 시 같은 `(country_code, occurred_on)`에서 이번 실행의 `cluster_id` 집합에 없는 행은 적재 트랜잭션 안에서 삭제(자식은 FK CASCADE) — 동일 입력 재실행은 집합이 같아 삭제 0건(S15P21E103-130).
 - **`topic_article`** — `article_key` = 정규화 URL(FR-005). `tone`은 GDELT 톤(RSS 기사는 NULL — 섞지 않는다, FR-001). `source_country` = 발행국.
 - **`keyword`** — `(term, lang)` 유니크 upsert. `term_jamo`는 001 자모 계약(R10)으로 채움. `doc_freq` 누적.
 - **`keyword_alias`** — 정규화 사전·별칭 사전에서 적재. `alias` PK(하나의 별칭 → 하나의 대상, FR-011). `company_id`는 종목 별칭만.

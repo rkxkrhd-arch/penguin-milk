@@ -9,6 +9,7 @@ fx_rate 적재는 스트림 잡, fx:* 캐시는 001 FxGate/FxCacheWarmer 소관.
 """
 
 import argparse
+import http.cookiejar
 import json
 import logging
 import os
@@ -42,10 +43,23 @@ def build_message(rate: str, announced_at: datetime) -> dict:
     return {"rate": rate, "asOf": int(announced_at.timestamp()), "source": "koreaexim"}
 
 
+# oapi.koreaexim.go.kr는 302 리다이렉트 + 세션 쿠키를 요구한다 — 쿠키 없이 따라가면
+# 빈 응답이 온다 (2026-09-02 실측, S15P21E103-122). 쿠키 유지 opener로 호출한다.
+_opener = urllib.request.build_opener(
+    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
+)
+
+
 def fetch_rate(auth_key: str, search_date: str) -> str | None:
     query = urllib.parse.urlencode({"authkey": auth_key, "searchdate": search_date, "data": "AP01"})
-    with urllib.request.urlopen(f"{API_URL}?{query}", timeout=10) as response:
-        return parse_usd_rate(json.loads(response.read()))
+    request = urllib.request.Request(
+        f"{API_URL}?{query}", headers={"User-Agent": "penguin-milk-collector"}
+    )
+    with _opener.open(request, timeout=10) as response:
+        body = response.read()
+    if not body:  # 쿠키 미인식 등으로 빈 응답 — 재시도 루프가 처리
+        return None
+    return parse_usd_rate(json.loads(body))
 
 
 def publish(producer, message: dict) -> None:

@@ -38,6 +38,27 @@ Next의 `public/`이 그 자리다.
 이 5개는 `spec/plan.md §14`의 열람 국가다. 국가가 늘면 여기와 `lib/globe/geo.ts`,
 그리고 백엔드 `company/Countries.java`를 함께 고친다.
 
+## 비용 실측 (2026-09-02 · T080)
+
+**배경 지구본이 22개 화면에 깔리므로 이 비용은 전 화면 비용이다**(005 FR-028).
+
+| 항목 | 값 |
+| --- | --- |
+| `countries-110m.json` 원본 | 107,762 B |
+| **nginx gzip 후** | **38,428 B** (64% 압축) |
+| 뉴스 페이지 First Load JS | 134 kB (공통 102 kB + 페이지 6.4 kB) |
+
+**번들에 넣지 않은 것이 이 수치의 핵심이다.** 38KB를 JS 번들에 섞으면 First Load JS가
+그만큼 늘고 파싱까지 첫 페인트를 막는다. `public/`에 두고 **첫 페인트 이후 idle에** 받으므로
+(`lib/globe/geo.ts`) LCP 경로 밖이다 — 지형이 늦게 와도 구체는 이미 돌고 있다.
+
+라이브러리는 `d3-geo`에서 쓰는 것만 가져온다(`geoOrthographic`·`geoPath`·`geoContains`·
+`geoDistance`·`geoCentroid`). **`d3` 전체 번들을 넣지 않은 이유**가 이것이다
+([research.md R-01](../../../specs/005-news-globe/research.md)).
+
+> ⚠️ 지형 파일이 커지면 **모든 화면**이 느려진다. 50m 해상도(약 4배)로 올리고 싶어지면
+> 배경 지구본에는 110m을 쓰고 S1에서만 50m을 받는 식으로 나눠야 한다.
+
 ## 갱신하는 법
 
 ```bash

@@ -2,7 +2,9 @@
 
 import type { CountryCode } from "@/api/news";
 import { AreaState } from "@/components/stock/AreaState";
+import { useEffect } from "react";
 import { useCountryTopics } from "@/lib/news";
+import { markPanelReady } from "@/lib/perf";
 import { TopicCard } from "./TopicCard";
 import { ViewOnlyBadge } from "./ViewOnlyBadge";
 
@@ -31,6 +33,12 @@ export function BriefingPanel({
   onClose: () => void;
 }) {
   const topics = useCountryTopics(country?.code ?? null);
+  const drawn = country !== null && !topics.isPending;
+
+  // 카드를 실제로 그린 순간에 잰다 — 패널이 열린 순간이 아니다(스켈레톤은 아직 답이 아니다).
+  useEffect(() => {
+    if (drawn) markPanelReady();
+  }, [drawn, country?.code]);
 
   if (!country) return null;
 

@@ -1,9 +1,11 @@
 alias,market,code
 삼성전자,KR,005930
+삼성반도체,KR,005930
 samsung electronics,KR,005930
 samsung elec,KR,005930
 sk하이닉스,KR,000660
 에스케이하이닉스,KR,000660
+하이닉스,KR,000660
 sk hynix,KR,000660
 hynix,KR,000660
 db하이텍,KR,000990
@@ -28,6 +30,7 @@ micron technology,US,MU
 hyundai motor,KR,005380
 기아,KR,000270
 기아차,KR,000270
+기아자동차,KR,000270
 kia,KR,000270
 kia motors,KR,000270
 현대모비스,KR,012330
@@ -60,6 +63,8 @@ gs caltex,KR,078930
 한국석유,KR,004090
 korea petroleum,KR,004090
 엑슨모빌,US,XOM
+엑손모빌,US,XOM
+엑손,US,XOM
 exxon,US,XOM
 exxonmobil,US,XOM
 exxon mobil,US,XOM
@@ -75,10 +80,12 @@ oxy,US,OXY
 kb금융,KR,105560
 케이비금융,KR,105560
 국민은행,KR,105560
+kb국민은행,KR,105560
 kb financial,KR,105560
 kookmin bank,KR,105560
 신한지주,KR,055550
 신한금융,KR,055550
+신한금융지주,KR,055550
 신한은행,KR,055550
 shinhan financial,KR,055550
 shinhan bank,KR,055550
@@ -93,13 +100,16 @@ hana bank,KR,086790
 woori financial,KR,316140
 woori bank,KR,316140
 jp모건,US,JPM
+jp모간,US,JPM
 제이피모건,US,JPM
 jpmorgan,US,JPM
 jp morgan,US,JPM
 jpmorgan chase,US,JPM
 뱅크오브아메리카,US,BAC
 bank of america,US,BAC
+bofa,US,BAC
 골드만삭스,US,GS
+골드만,US,GS
 goldman sachs,US,GS
 모건스탠리,US,MS
 morgan stanley,US,MS
@@ -115,6 +125,7 @@ lg유플러스,KR,032640
 엘지유플러스,KR,032640
 유플러스,KR,032640
 lg uplus,KR,032640
+lg u+,KR,032640
 sk스퀘어,KR,402340
 에스케이스퀘어,KR,402340
 sk square,KR,402340
@@ -129,7 +140,9 @@ tmobile,US,TMUS
 컴캐스트,US,CMCSA
 comcast,US,CMCSA
 한화솔루션,KR,009830
+한화큐셀,KR,009830
 hanwha solutions,KR,009830
+qcells,KR,009830
 씨에스윈드,KR,112610
 cs윈드,KR,112610
 cs wind,KR,112610

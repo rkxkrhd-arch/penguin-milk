@@ -15,9 +15,10 @@ import java.util.List;
  * 여기서는 값만 본다. 동시 충족 시 우선순위 ①→⑧ 순서로 1개만. 판정 데이터가 없으면(해당 필드
  * {@code null}) 그 조건은 불충족으로 본다 → 컷인 생략, 체결은 정상(Edge Case).
  *
- * <p><b>미구현</b>: "같은 조건 하루 1회"(R-11) — 표시 이력을 어디에 둘지 미정이다. 컷인 전용
- * 테이블·이벤트는 헌법 V로 기각됐고 {@code backend.order}는 Redis 직접 접근이 막혀 있다(헌법 VI).
- * 저장 위치 결정 후 이 클래스 밖(호출부)에서 걸러야 한다.
+ * <p><b>"같은 조건 하루 1회"는 서버가 아니라 화면이 기억한다</b>(004 R-10). 컷인 전용 테이블·이벤트는
+ * 헌법 V로 기각됐고 {@code backend.order}는 Redis 직접 접근이 막혀 있다(헌법 VI). 남은 자리는
+ * 클라이언트였다 — 프론트 {@code useCutInOnce}가 {@code localStorage}에 `키:KST 날짜`를 적는다.
+ * 표시 이력은 잃어도 손해가 컷인 한 번 더 뜨는 것뿐이라 이 정도 보장이 맞다.
  */
 public enum CutInRule {
 
@@ -81,6 +82,12 @@ public enum CutInRule {
             .sorted((a, b) -> Integer.compare(a.priority, b.priority))
             .toList();
 
+    /** 004(포트폴리오 열람)가 판정하는 조건 ③⑤⑥⑦, 우선순위 오름차순. */
+    public static final List<CutInRule> AT_PORTFOLIO_VIEW = Arrays.stream(values())
+            .filter(r -> r.judgedAt == JudgedAt.PORTFOLIO_VIEW)
+            .sorted((a, b) -> Integer.compare(a.priority, b.priority))
+            .toList();
+
     // ── 판정 임계값 (constants.md §4) ──────────────────────────────
 
     /** ② 직전 5거래일 등락률이 이 값 이하인 종목을 매수. */
@@ -91,6 +98,24 @@ public enum CutInRule {
 
     /** ⑧ 체결 후 한 종목 비중이 이 값 이상. */
     private static final BigDecimal ALL_IN_WEIGHT_PCT = new BigDecimal("80");
+
+    /**
+     * ③ 매도한 종목이 매도가 대비 이 값 이상 급등.
+     *
+     * <p>④ {@code TAKE_PROFIT_PCT}와 숫자가 같지만 <b>다른 것을 재는 값</b>이다 — ④는 내가 실현한
+     * 익절률이고 ③은 팔고 난 뒤 시장이 더 간 폭이다. 하나로 합치면 한쪽 기준이 바뀔 때
+     * 다른 쪽이 조용히 따라간다.
+     */
+    private static final BigDecimal SOLD_TOO_EARLY_SURGE_PCT = new BigDecimal("10");
+
+    /** ⑤ 누적 수익률이 이 값 이상. */
+    private static final BigDecimal GENIUS_RETURN_PCT = new BigDecimal("20");
+
+    /** ⑥ 누적 수익률이 이 값 이하. */
+    private static final BigDecimal HODL_RETURN_PCT = new BigDecimal("-20");
+
+    /** ⑦ 전액 현금인데 그 시장 평균 등락률이 이 값 이상. */
+    private static final BigDecimal WATCHING_MARKET_PCT = new BigDecimal("3");
 
     /**
      * 체결 1건의 판정 입력. 조회·계산은 호출부(T065)가 하고 여기서는 값만 본다.
@@ -122,6 +147,54 @@ public enum CutInRule {
         return null;
     }
 
+    /**
+     * 포트폴리오 열람 1건의 판정 입력 (004 FR-016). 조회는 {@code PortfolioService}가 하고
+     * 여기서는 값만 본다. {@code null}은 "판정 데이터 없음" — 그 조건은 불충족으로 본다.
+     *
+     * @param cumulativeReturnPct ⑤⑥ 누적 수익률(%) = (총 평가자산 − 시드) ÷ 시드 × 100
+     * @param bestSoldSurgePct    ③ 최근 7일 매도 중 <b>매도가 대비 현재가 상승률이 가장 큰</b> 값(%).
+     *                            해당 매도가 없거나 시세를 못 읽으면 {@code null}
+     * @param holdsNothing        ⑦ 보유 종목이 하나도 없는가(전액 현금)
+     * @param marketAveragePct    ⑦ 그 시장 종목 평균 등락률(%). 못 읽으면 {@code null}
+     */
+    public record PortfolioContext(
+            BigDecimal cumulativeReturnPct,
+            BigDecimal bestSoldSurgePct,
+            boolean holdsNothing,
+            BigDecimal marketAveragePct) {
+    }
+
+    /**
+     * 포트폴리오 열람 시 판정 — 충족하는 조건 중 <b>우선순위 최상 1개</b>, 없으면 {@code null}
+     * (FR-016·017).
+     *
+     * <p>③이 ⑤⑥보다 먼저인 것은 우선순위 표 그대로다 — "너무 일찍 팔았다"는 그 종목 하나에
+     * 대한 구체적인 말이고, "천재/버티기"는 계정 전체에 대한 일반적인 말이다. 구체적인 쪽이 이긴다.
+     */
+    public static CutInRule decideAtPortfolioView(PortfolioContext ctx) {
+        for (CutInRule rule : AT_PORTFOLIO_VIEW) {
+            if (rule.matches(ctx)) {
+                return rule;
+            }
+        }
+        return null;
+    }
+
+    private boolean matches(PortfolioContext ctx) {
+        return switch (this) {
+            case SOLD_TOO_EARLY -> ctx.bestSoldSurgePct() != null
+                    && ctx.bestSoldSurgePct().compareTo(SOLD_TOO_EARLY_SURGE_PCT) >= 0;
+            case GENIUS -> ctx.cumulativeReturnPct() != null
+                    && ctx.cumulativeReturnPct().compareTo(GENIUS_RETURN_PCT) >= 0;
+            case HODL -> ctx.cumulativeReturnPct() != null
+                    && ctx.cumulativeReturnPct().compareTo(HODL_RETURN_PCT) <= 0;
+            case WATCHING -> ctx.holdsNothing()
+                    && ctx.marketAveragePct() != null
+                    && ctx.marketAveragePct().compareTo(WATCHING_MARKET_PCT) >= 0;
+            default -> false; // ①②④⑧ — 체결 시점(003 소관)
+        };
+    }
+
     private boolean matches(Context ctx) {
         return switch (this) {
             case FIRST_BUY -> !ctx.sell() && ctx.firstBuy();
@@ -133,7 +206,7 @@ public enum CutInRule {
                     && ctx.realizedGainPct().compareTo(TAKE_PROFIT_PCT) >= 0;
             case ALL_IN -> ctx.holdingWeightPct() != null
                     && ctx.holdingWeightPct().compareTo(ALL_IN_WEIGHT_PCT) >= 0;
-            default -> false; // ③⑤⑥⑦ — 포트폴리오 열람 시(004 소관)
+            default -> false; // ③⑤⑥⑦ — 포트폴리오 열람 시(decideAtPortfolioView)
         };
     }
 }

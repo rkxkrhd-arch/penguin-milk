@@ -1,8 +1,14 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiError } from "@/api/client";
-import { rankingApi, type Portfolio, type Ranking, type RankingTab } from "@/api/ranking";
+import {
+  rankingApi,
+  type MyOrders,
+  type Portfolio,
+  type Ranking,
+  type RankingTab,
+} from "@/api/ranking";
 import { qk } from "./queryKeys";
 import { useAuth } from "./session";
 
@@ -95,4 +101,31 @@ export function usePortfolio(userIdOrMe: string, enabled: boolean) {
   });
 
   return { ...query, isPending: enabled && query.isPending };
+}
+
+/**
+ * 내 주문 목록 (FR-019·020) — `더 보기` 누적.
+ *
+ * <p><b>페이지를 손으로 이어 붙이지 않는다.</b> `page` 상태와 배열을 직접 들면 같은 페이지를
+ * 재조회할 때(창 포커스 복귀·체결 후 무효화) 같은 주문이 두 번 쌓인다. `useInfiniteQuery`가
+ * 페이지별로 캐시를 들고 있어 그 버그가 애초에 없다.
+ *
+ * <p>키가 `[...qk.orders, "infinite"]`라 `invalidateAfterTrade`의 `qk.orders` 무효화가 <b>접두</b>로
+ * 걸린다 — 체결 직후 목록 전체가 함께 낡는다. 새 무효화 규칙을 만들지 않은 이유다.
+ */
+export function useMyOrders(enabled: boolean) {
+  const query = useInfiniteQuery<MyOrders>({
+    queryKey: [...qk.orders, "infinite"],
+    queryFn: ({ pageParam }) => rankingApi.myOrders(pageParam as number),
+    initialPageParam: 0,
+    // 서버가 `hasMore`만 준다 — 다음 페이지 번호는 방금 받은 페이지 + 1이다.
+    getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
+    enabled,
+  });
+
+  return {
+    ...query,
+    orders: query.data?.pages.flatMap((page) => page.items) ?? [],
+    isPending: enabled && query.isPending,
+  };
 }

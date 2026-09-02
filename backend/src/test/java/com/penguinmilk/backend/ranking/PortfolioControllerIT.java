@@ -16,8 +16,10 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -25,6 +27,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -57,9 +61,30 @@ class PortfolioControllerIT extends PostgresRedisContainers {
     @Autowired
     private RankingService rankingService;
 
+    @Autowired
+    private StringRedisTemplate redis;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private Map<String, String> originalPrices;
+
     @BeforeEach
     void refreshBoard() {
         // 순위는 ZSET에서 나온다. 다른 클래스가 점수를 흔들어 놓았을 수 있어 매번 맞춰 둔다.
+        originalPrices = capturePrices(redis);
+        rankingRefresher.refreshAll();
+    }
+
+    @AfterEach
+    void restoreFixtures() {
+        restorePrices(redis, originalPrices);
+        // 컷인 테스트가 현금을 흔든다. seed 값으로 되돌린다(NfConsistencyIT가 절대값을 단언한다).
+        jdbc.update("update wallet w set cash_krw = s.cash from (values ('penguin1', 4500000),"
+                + " ('penguin2', 10000000), ('penguin3', 8200000)) as s(nick, cash)"
+                + " join users u on u.nickname = s.nick where w.user_id = u.id and w.kind = 'live'");
+        jdbc.update("delete from ranking_snapshot where captured_at > now() - interval '400 day'"
+                + " and captured_at < now() - interval '1 day'");
         rankingRefresher.refreshAll();
     }
 
@@ -202,5 +227,194 @@ class PortfolioControllerIT extends PostgresRedisContainers {
     void anonymous_is_401() throws Exception {
         mvc.perform(get("/api/users/1/portfolio"))
                 .andExpect(status().isUnauthorized());
+    }
+    // ── 성적표 · 컷인 (FR-016·022, US5) ───────────────────────────
+
+    @Nested
+    @DisplayName("본인 열람")
+    class MineOnly {
+
+        @Test
+        @DisplayName("성적표는 본인에게만 온다 — 남의 성적표는 남의 것이다")
+        void scorecard_is_mine_only() throws Exception {
+            long penguin1 = userId("mock-sub-1");
+
+            assertThat(getJson("/api/users/me/portfolio", "mock-sub-1").get("scorecard").isNull())
+                    .as("본인 열람에는 성적표가 있다")
+                    .isFalse();
+            assertThat(getJson("/api/users/" + penguin1 + "/portfolio", "mock-sub-2").get("scorecard").isNull())
+                    .isTrue();
+        }
+
+        @Test
+        @DisplayName("누적 수익률은 헤더 수익률과 같은 값이다 — 한 화면에서 두 수가 다르면 안 된다")
+        void cumulative_matches_the_header() throws Exception {
+            JsonNode body = getJson("/api/users/me/portfolio", "mock-sub-1");
+
+            assertThat(body.get("scorecard").get("cumulativeReturnPct").decimalValue())
+                    .isEqualByComparingTo(body.get("returnPct").decimalValue());
+        }
+
+        @Test
+        @DisplayName("성적표 확인율도 헤더와 같은 값이다 — 집계를 두 번 하지 않는다")
+        void check_rate_matches_the_header() throws Exception {
+            JsonNode body = getJson("/api/users/me/portfolio", "mock-sub-1");
+
+            assertThat(body.get("scorecard").get("checkRatePct").decimalValue())
+                    .isEqualByComparingTo(new BigDecimal("66.67"))
+                    .isEqualByComparingTo(body.get("checkRatePct").decimalValue());
+        }
+
+        @Test
+        @DisplayName("스냅샷이 하루뿐이면 MDD는 0이다 — 낙폭을 말할 수 없는 상태다")
+        void mdd_is_zero_with_one_sample() throws Exception {
+            JsonNode body = getJson("/api/users/me/portfolio", "mock-sub-1");
+
+            assertThat(body.get("scorecard").get("mddPct").decimalValue())
+                    .isEqualByComparingTo(BigDecimal.ZERO);
+        }
+
+        @Test
+        @DisplayName("일별 스냅샷이 쌓이면 MDD가 계산된다 — 10.5M 고점 → 9.8M이면 6.67%")
+        void mdd_from_daily_snapshots() throws Exception {
+            long penguin1 = userId("mock-sub-1");
+            insertSnapshot(penguin1, 30, 10_000_000L);
+            insertSnapshot(penguin1, 29, 10_500_000L);
+            insertSnapshot(penguin1, 28, 9_800_000L);
+
+            JsonNode scorecard = getJson("/api/users/me/portfolio", "mock-sub-1").get("scorecard");
+
+            assertThat(scorecard.get("mddPct").decimalValue()).isEqualByComparingTo("6.67");
+        }
+
+        @Test
+        @DisplayName("기여도에 매매한 종목이 모두 들어온다 — 전량 매도한 것도 남는다")
+        void contributions_cover_traded_companies() throws Exception {
+            JsonNode contributions = getJson("/api/users/me/portfolio", "mock-sub-1")
+                    .get("scorecard").get("contributions");
+
+            // seed penguin1: NVDA 매수 · 삼성전자 매수·매도
+            assertThat(contributions).hasSize(2);
+            for (JsonNode row : contributions) {
+                assertThat(row.get("company").get("name").asText()).isNotBlank();
+                assertThat(row.get("pctPoints").isNumber()).isTrue();
+            }
+        }
+
+        @Test
+        @DisplayName("기여도는 내림차순이다 — 잘한 종목부터 보여 준다")
+        void contributions_are_sorted() throws Exception {
+            JsonNode rows = getJson("/api/users/me/portfolio", "mock-sub-1")
+                    .get("scorecard").get("contributions");
+
+            BigDecimal previous = null;
+            for (JsonNode row : rows) {
+                BigDecimal value = row.get("pctPoints").decimalValue();
+                if (previous != null) {
+                    assertThat(value).isLessThanOrEqualTo(previous);
+                }
+                previous = value;
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("컷인 판정 ③⑤⑥⑦")
+    class CutInDecision {
+
+        @Test
+        @DisplayName("누적 +20% 이상이면 genius다")
+        void genius_at_plus_twenty() throws Exception {
+            setCash("penguin2", 12_000_000L);
+
+            assertThat(cutInKey("mock-sub-2")).isEqualTo("genius");
+        }
+
+        @Test
+        @DisplayName("누적 −20% 이하면 hodl이다")
+        void hodl_at_minus_twenty() throws Exception {
+            setCash("penguin2", 8_000_000L);
+
+            assertThat(cutInKey("mock-sub-2")).isEqualTo("hodl");
+        }
+
+        @Test
+        @DisplayName("전액 현금인데 시장이 오르면 watching이다")
+        void watching_when_all_cash_and_market_up() throws Exception {
+            setCash("penguin2", 10_000_000L);   // 0% — 5·6에 걸리지 않게
+            setKrPricesChange(new BigDecimal("5"));
+
+            assertThat(cutInKey("mock-sub-2")).isEqualTo("watching");
+        }
+
+        @Test
+        @DisplayName("시장이 잠잠하면 아무 컷인도 없다 — 없을 때 null인 것이 정상이다")
+        void nothing_matches_is_null() throws Exception {
+            setCash("penguin2", 10_000_000L);
+            setKrPricesChange(BigDecimal.ZERO);
+
+            assertThat(getJson("/api/users/me/portfolio", "mock-sub-2").get("cutIn").isNull()).isTrue();
+        }
+
+        /**
+         * 3번이 5번보다 먼저다. 삼성전자를 73,500에 팔았는데 90,000이 되면 "너무 일찍 팔았다"가
+         * 그 사람에게 더 구체적인 말이고, 우선순위 표가 그렇게 정해져 있다.
+         */
+        @Test
+        @DisplayName("최근 매도가 급등하면 sold_too_early다 — 누적 수익률 조건보다 먼저다")
+        void sold_too_early_wins_over_return_conditions() throws Exception {
+            setKrPrice("005930", new BigDecimal("90000"), new BigDecimal("71000"));
+
+            assertThat(cutInKey("mock-sub-1"))
+                    .as("seed penguin1은 5일 전 삼성전자를 73,500에 팔았다")
+                    .isEqualTo("sold_too_early");
+        }
+
+        @Test
+        @DisplayName("시세를 못 읽으면 컷인만 빠지고 포트폴리오는 200이다")
+        void quote_failure_drops_only_the_cutin() throws Exception {
+            setCash("penguin2", 12_000_000L);   // genius 조건은 충족한 상태로 둔다
+            redis.keys("price:*").forEach(redis::delete);
+
+            JsonNode body = getJson("/api/users/me/portfolio", "mock-sub-2");
+
+            assertThat(body.get("cutIn").isNull()).as("판정 실패는 삼킨다").isTrue();
+            assertThat(body.get("totalAssetKrw").asLong())
+                    .as("보유가 없으면 시세 없이도 총자산을 말할 수 있다")
+                    .isEqualTo(12_000_000L);
+        }
+    }
+
+    // ── 도우미 ─────────────────────────────────────────────────────
+
+    private String cutInKey(String googleSub) throws Exception {
+        JsonNode cutIn = getJson("/api/users/me/portfolio", googleSub).get("cutIn");
+        return cutIn.isNull() ? null : cutIn.get("key").asText();
+    }
+
+    private void setCash(String nickname, long cashKrw) {
+        jdbc.update("update wallet w set cash_krw = ? from users u"
+                + " where u.id = w.user_id and u.nickname = ? and w.kind = 'live'", cashKrw, nickname);
+    }
+
+    /** KR 전 종목의 등락률을 못 박는다 — 7번은 시장 평균을 본다. */
+    private void setKrPricesChange(BigDecimal changePct) {
+        BigDecimal factor = BigDecimal.ONE.add(changePct.divide(new BigDecimal("100")));
+        for (Map<String, Object> row : jdbc.queryForList("select code from company where market = 'KR'")) {
+            BigDecimal prevClose = new BigDecimal("50000");
+            setKrPrice((String) row.get("code"), prevClose.multiply(factor), prevClose);
+        }
+    }
+
+    /** 값 형식은 SeedRunner와 같다: {@code price|prevClose|asOfEpochSeconds}. */
+    private void setKrPrice(String code, BigDecimal price, BigDecimal prevClose) {
+        redis.opsForValue().set("price:KR:" + code,
+                price.toPlainString() + "|" + prevClose.toPlainString() + "|"
+                        + Instant.now().getEpochSecond());
+    }
+
+    private void insertSnapshot(long userId, int daysAgo, long totalAssetKrw) {
+        jdbc.update("insert into ranking_snapshot (user_id, rank, total_asset_krw, check_rate, captured_at)"
+                + " values (?, 1, ?, null, now() - (? || ' day')::interval)", userId, totalAssetKrw, daysAgo);
     }
 }

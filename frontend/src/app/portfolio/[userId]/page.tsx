@@ -8,9 +8,12 @@ import { AreaState } from "@/components/stock/AreaState";
 import { Skeleton } from "@/components/stock/Skeleton";
 import { RankingDisclaimer } from "@/components/shell/RankingDisclaimer";
 import { HoldingsList } from "@/features/ranking/HoldingsList";
+import { MyOrdersList } from "@/features/ranking/MyOrdersList";
 import { RivalButton } from "@/features/ranking/RivalButton";
+import { Scorecard } from "@/features/ranking/Scorecard";
+import { CutInLayer } from "@/features/trade/CutInLayer";
 import { formatKrw, formatPct, formatSignedPct, roundedPct } from "@/lib/format";
-import { usePortfolio } from "@/lib/ranking";
+import { useMyOrders, usePortfolio } from "@/lib/ranking";
 import { useAuth } from "@/lib/session";
 
 /**
@@ -22,14 +25,19 @@ import { useAuth } from "@/lib/session";
  * <p>`userId`는 숫자이거나 `me`다. 별칭은 서버가 풀고(계약 `UserIdOrMe`) 훅이 캐시 키만
  * 내 id로 통일한다 — 같은 사람을 두 키로 캐시하면 한쪽이 낡는다.
  *
- * <p>성적표와 컷인 자리는 US5(T064)가 채운다. 지금 응답의 `scorecard`·`cutIn`은 항상 `null`이고,
- * 없는 값을 위해 빈 섹션을 그려 두지 않는다.
+ * <p><b>본인 섹션은 서버가 보내 줄 때만 그린다.</b> 성적표와 주문 목록은 타인 열람에서 응답에
+ * 아예 없다(`scorecard: null`) — 화면에서 숨기는 것이 아니라 그릴 것이 없다.
+ *
+ * <p>컷인은 `CutInLayer`가 받는다. 조건 판정은 서버가 하고 "하루 1회"는 그 안의
+ * `useCutInOnce`가 `localStorage`로 기억한다(R-10) — 003 체결 다이얼로그와 같은 층이다.
  */
 export default function PortfolioPage() {
   const params = useParams<{ userId: string }>();
   const userId = params.userId;
   const { authenticated, nicknameConfirmed, isLoading: authLoading } = useAuth();
   const { data, isPending, error, refetch } = usePortfolio(userId, nicknameConfirmed);
+  // 주문 목록은 본인 열람에서만 부른다 — 타인 화면에서 부르면 내 주문이 남의 화면에 붙는다.
+  const myOrders = useMyOrders(nicknameConfirmed && data?.isMe === true);
 
   // 포트폴리오도 로그인 전용이다(FR-005). URL로 바로 들어온 비로그인 방문자에게 다이얼로그를 띄운다.
   useEffect(() => {
@@ -109,6 +117,19 @@ export default function PortfolioPage() {
             </header>
 
             <HoldingsList holdings={data.holdings} cashRatioPct={data.cashRatioPct} />
+
+            {data.scorecard && <Scorecard scorecard={data.scorecard} />}
+
+            {data.isMe && (
+              <MyOrdersList
+                orders={myOrders.orders}
+                hasMore={myOrders.hasNextPage}
+                onMore={() => void myOrders.fetchNextPage()}
+                isLoadingMore={myOrders.isFetchingNextPage}
+              />
+            )}
+
+            <CutInLayer cutInKey={data.cutIn?.key ?? null} />
           </>
         )}
       </AreaState>

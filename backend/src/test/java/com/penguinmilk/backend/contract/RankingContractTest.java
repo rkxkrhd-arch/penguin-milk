@@ -11,8 +11,6 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -28,15 +26,16 @@ import org.springframework.test.web.servlet.MockMvc;
  * <p>{@code ContractDocs}가 패키지 전용이라 이 테스트도 {@code contract} 패키지에 산다
  * (002 {@code CompanyContractTest}와 같은 자리).
  *
- * <p><b>지금은 골격이다.</b> 미구현 경로는 경고만 남긴다 — 스토리를 하나씩 채우는 동안 빌드를
- * 빨갛게 두지 않기 위해서다(001 {@code OpenApiDiffTest}가 쓴 방식). US5까지 끝나면 전부
- * 구현 필수로 승격한다(004 tasks T069).
+ * <p><b>다섯 경로 모두 구현 필수다</b>(T069). 스토리를 채우는 동안에는 미구현을 경고로만 남겼지만
+ * (001 {@code OpenApiDiffTest}가 쓴 방식) US5로 마지막 경로까지 들어왔다. 이제 하나가 사라지거나
+ * 계약과 어긋나면 빌드가 빨갛게 된다 — 그것이 이 테스트가 존재하는 이유다.
+ *
+ * <p>경고로 두는 동안 이 테스트는 "있으면 검사, 없으면 넘어감"이었다. 그 상태로 남겨 두면
+ * 누가 컨트롤러를 지웠을 때 <b>계약 검사가 조용히 통과한다</b>.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 class RankingContractTest extends PostgresRedisContainers {
-
-    private static final Logger log = LoggerFactory.getLogger(RankingContractTest.class);
 
     /** 004가 구현하는 경로 5개. contracts/README.md §1 표와 1:1. */
     private static final Set<String> OWNED = Set.of(
@@ -78,15 +77,20 @@ class RankingContractTest extends PostgresRedisContainers {
     }
 
     @Test
+    @DisplayName("004 소유 경로 5개가 전부 구현돼 있다 — 하나가 사라지면 여기서 걸린다")
+    void allOwnedPathsAreImplemented() throws Exception {
+        Set<String> missing = new TreeSet<>(OWNED);
+        missing.removeAll(ContractDocs.operations(generated()));
+
+        assertThat(missing)
+                .as("계약에 선언된 경로가 서비스에 없다 — 계약과 구현이 갈라졌다(헌법 I)")
+                .isEmpty();
+    }
+
+    @Test
     @DisplayName("구현한 경로는 계약과 응답 상태·200 스키마 속성이 일치한다")
     void implementedOperationsMatchContract() throws Exception {
-        Set<String> implemented = ContractDocs.operations(generated());
-
         for (String op : OWNED) {
-            if (!implemented.contains(op)) {
-                log.warn("004 소유 경로 미구현 — 해당 스토리에서 구현 예정: {}", op);
-                continue;
-            }
             ContractDocs.assertMatchesContract(generated(), contract, op);
         }
     }

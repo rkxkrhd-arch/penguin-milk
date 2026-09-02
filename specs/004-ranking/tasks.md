@@ -34,9 +34,85 @@ description: "Task list for 004-ranking implementation (origin/dev 69897a8 basel
 
 ## 진행 상태 (2026-09-02, `/speckit-implement`)
 
-**Setup · Foundational · US1~US4 완료 (T001~T049). 남은 것: US5(T050~T064) + Polish 6건.**
+**Setup · Foundational · US1~US5 + T068·T069 완료. 남은 것: T065(007 요청)·T066(Cushion)·T067(스펙 정정)·T070(실행·측정).**
 
 브랜치 `feat-S15P21E103-12-004-skeleton` (from `origin/dev` `b84d984`) · Jira S15P21E103-12(골격) · S15P21E103-31(RK-01).
+
+### 7회차 — Polish 착수: ArchUnit 확인(T068) · 계약 검사 승격(T069)
+
+- **T068은 규칙 추가 없이 확인으로 끝났다.** 기존 `lowLevelDataAccessOnlyInAllowedPlaces`가
+  허용 패키지를 `fx`·`quote`·`ranking`으로 열거하므로 새 `scoring` 패키지는 자동으로 금지 대상이고,
+  실제로 리포지토리만 쓴다. 004 컨트롤러 4개는 서비스만 주입하고, `fx_rate`·`FxQuote.rate()`를
+  꺼내는 곳도 없다(주석에 이름이 나오는 것뿐). 규칙을 하나 더 두면 같은 것을 두 번 말하게 된다.
+- **T069 — 계약 검사를 필수로 올렸다.** 골격 시절에는 미구현 경로를 경고로 넘겼는데(스토리를
+  채우는 동안 빌드를 빨갛게 두지 않으려고) 그 상태로 남기면 **누가 컨트롤러를 지웠을 때 계약
+  검사가 조용히 통과한다**. 미구현 판정을 별도 테스트로 분리하고 `continue`를 없앴다.
+  승격이 실제로 작동하는지 `MyOrdersController`의 경로를 잠시 바꿔 두 테스트가 빨갛게 되는 것을
+  확인하고 되돌렸다.
+
+### 6회차 — US5 과정을 채점받는다 (T050~T064)
+
+브랜치 `feat-S15P21E103-35-004-scoring` (from `origin/dev` `5f3ae04`) · Jira S15P21E103-35(SC-01).
+
+- **백엔드** — `ScoringEngine`(T+1 채점), `T1ScoringTrigger`(10분 폴링), `Scorecard`(누적·MDD·기여도),
+  `MyOrdersService`/`Controller`, `PortfolioService` 성적표·컷인, ★ `CutInRule.decideAtPortfolioView`,
+  ★ `Order` 채점 게터 3개, ★ `order/dto/MyOrderResponse` 삭제.
+- **프론트** — `useMyOrders`(무한 스크롤), `Scorecard.tsx`, `MyOrdersList.tsx`,
+  ★ `CutInLayer`에 "하루 1회", 포트폴리오 본인 섹션 조립. `/portfolio/[userId]` 1.99 → 3.78 kB.
+- **테스트** — `ScoringEngineTest` 8건 · `ScoringEngineIT` 9건 · `ScorecardTest` 15건 ·
+  `MyOrdersControllerIT` 10건 · `PortfolioControllerIT` +13건(성적표 7·컷인 6) ·
+  `Scorecard.test.tsx` 10건 · `CutInLayer.test.tsx` 6건.
+- **계약 검사에 미구현 경고가 하나도 남지 않았다** — 004 소유 5경로 전부 구현·대조된다(T069 전제).
+
+### 6회차에 판단한 것
+
+- 🐛 **페이지 오프셋이 21씩 밀려 21번째 주문이 사라졌다.** `hasMore`를 판정하려고
+  `PageRequest.of(page, 21)`을 썼는데 오프셋이 `page × size`라 페이지 1이 21번째부터 시작했다.
+  테스트가 "25건 중 page=1이 4건"으로 잡아 줬다. `Slice`로 바꿨다 — 프레임워크가 한 건 더
+  읽어 `hasNext()`를 만들면서 오프셋은 20 단위로 유지한다. 손으로 페이징을 흉내 내지 말 것.
+- 🐛 **`@Min(0)`이 400이 아니라 500을 냈다.** 파라미터 제약 위반은 `ConstraintViolationException`인데
+  001 `GlobalExceptionHandler`가 그것을 매핑하지 않는다. 001에 매핑을 더하는 것은 이 MR의 범위를
+  넘어, `PortfolioController`가 `userId`를 푸는 방식대로 컨트롤러에서 직접 던졌다.
+  **`@Min`을 쓰는 다음 엔드포인트도 같은 함정에 빠진다** — Polish에 남길 후속 사항이다.
+- **채점은 종가로 한다.** 현재가(Redis)로 채점하면 재실행마다 값이 바뀌어 "채점"이 아니게 된다.
+  종가는 확정값이라 멱등할 수 있고, 그래서 10분 폴링이 안전하다.
+- **종가가 없으면 0%가 아니라 대기다.** 채워 버리면 나중에 일봉이 들어와도
+  `where scored_at is null` 때문에 못 고친다. 미채점으로 남기면 다음 폴링이 줍는다.
+- **시장의 날짜는 시장의 시간대로만 정의된다.** KST 9월 9일 05시 체결의 미국 주문은 뉴욕에서
+  9월 8일이고, T+1도 그 기준이어야 한다. 서버 시각으로 자르면 미국 주문 전부가 하루 밀린다.
+- **공휴일을 계산하지 않고 캘린더에 묻는다.** 추석 직전 9/23 체결의 T+1은 닷새 뒤 9/28이다.
+  이건 규칙으로 유도할 수 없고, 007이 실데이터로 채우는 표가 이미 있다.
+- **MDD는 일별로 접는다.** 스냅샷은 매시간 쌓이는데 그대로 세면 장중 흔들림까지 낙폭이 되어
+  부풀려진다. 하루의 마지막 값만 남긴다("일별 스냅샷 기준", FR-022).
+- **기여도에 전량 매도한 종목도 남긴다.** 평가액이 0이어도 매도가 매수보다 크면 벌었고,
+  그 사실이 사라지면 "판 것은 없던 일"이 된다. 합이 총 손익과 다른 것은 각주로 밝힌다 —
+  비용을 종목에 배분해 숫자를 맞추면 "그 종목이 얼마를 벌어 줬나"의 답이 흐려진다.
+- **컷인 조건 표를 `CutInRule` 한 곳에 모았다.** 003이 ①②④⑧만 판정하고 ③⑤⑥⑦ 자리에
+  `default -> false`를 남겨 뒀다. 임계값 넷을 `PortfolioService`에 쓰는 대신 그 구멍을 메웠다 —
+  클래스가 스스로 "조건 8개의 표"라고 선언해 둔 자리다. ③의 +10%는 ④와 숫자가 같지만
+  **다른 것을 재는 값**이라 상수를 합치지 않았다(하나가 바뀔 때 다른 쪽이 조용히 따라간다).
+- **컷인 "하루 1회"의 저장 위치를 정했다 — 003의 미결 사항 해소.** 전용 테이블은 헌법 V,
+  Redis는 `order` 패키지 접근 제한(헌법 VI)으로 막혀 있어 남은 자리가 브라우저였다.
+  잃어도 손해가 "한 번 더 뜬다"뿐이라 값에 맞는 보장이다.
+- **기록을 표시 순간이 아니라 퇴장 순간에 한다.** 띄우자마자 기록하면 이미지 파일이 없어
+  `onError`로 사라진 날까지 "봤다"로 세어 그날을 날린다. 겸사겸사 린터(효과 안의 `setState` 금지)도
+  이 모양에서 통과한다 — 판정은 순수한 읽기라 렌더 중에 하고 기록만 콜백에서 한다.
+- **`더 보기`를 손으로 이어 붙이지 않았다.** `page` 상태 + 배열이면 같은 페이지 재조회 때
+  같은 주문이 두 번 쌓인다. 이미 들어와 있는 `useInfiniteQuery`가 페이지별 캐시를 들고 있어
+  그 버그가 애초에 없다.
+- **채점 테스트가 seed를 되돌린다.** seed 주문 3건의 `채점 대기`는 다른 클래스의 픽스처다.
+  채점해 놓고 두면 `MyOrdersControllerIT`가 실행 순서를 탄다 — `@AfterEach`에서 채점 열 셋을
+  다시 `null`로 만든다. 시세·현금·스냅샷도 같은 이유로 복구한다.
+
+### 검증 (6회차, 2026-09-02 실행)
+
+```
+backend:  sh gradlew check  →  BUILD SUCCESSFUL (604 tests, 0 failed)
+                               RankingContractTest 미구현 경고 0건
+frontend: pnpm lint         →  0 issues
+          pnpm test         →  23 files, 196 tests passed
+          pnpm build        →  9/9 · /portfolio/[userId] 3.78 kB
+```
 
 ### 5회차 — US4 포트폴리오 열람 (T043~T049)
 
@@ -411,24 +487,24 @@ US4에서 포트폴리오를 그 단언에 더한다.
 
 ### Tests for User Story 5 (테스트 선행) ⚠️
 
-- [ ] T050 [P] [US5] `ScoringEngineTest`(순수) + `ScoringEngineIT`(Testcontainers, `seed` 캘린더) — 순수: `ScoringEngine.t1Return("buy", 71000, 72420) == 0.020000`, `t1Return("sell", 73500, 72420) == 0.014694`(6자리 HALF_UP), `nextTradingDay("KR", 2026-09-23) == 2026-09-28`(추석 9-24·25), `marketDate("US", 2026-09-08T23:00+09:00) == 2026-09-08`(ET) · IT: `penguin1` 미채점 3건 중 T+1 `daily_price` 행이 있는 것만 `scored_at`·`score_close_local`·`score_return` 채워짐, 없는 것은 NULL 유지 → 행 INSERT 후 재실행 시 채점 · 두 번 연속 `scoreT1()` → 값 불변(멱등) · `MyOrder.t1.status` `pending`→`scored`, `returnPct` 2.0 in `backend/src/test/java/com/penguinmilk/backend/scoring/ScoringEngineTest.java` · `backend/src/test/java/com/penguinmilk/backend/scoring/ScoringEngineIT.java` (FR-019, Edge "종가 없음"·"공휴일", R-05)
-- [ ] T051 [P] [US5] `ScorecardTest`(순수) — `cumulativeReturnPct(10_240_000, 10_000_000) == 2.40` · `mddPct` 일별 시계열 10.0M·10.5M·9.8M·10.2M → 6.67 / 표본 1일 → 0 / 같은 날 여러 스냅샷은 KST 마지막 값만 사용 / 단조 증가 → 0 · `contributions`: 삼성전자 매수 1,420,000·매도 367,500·현재 평가액 V → `(367_500 − 1_420_000 + V) ÷ 10_000_000 × 100`, 매도 후 보유 0인 종목도 포함(실현만), 같은 종목 여러 건 합산 in `backend/src/test/java/com/penguinmilk/backend/scoring/ScorecardTest.java` (FR-022, R-09, `quickstart.md` 검산식)
-- [ ] T052 [P] [US5] `MyOrdersControllerIT` — `penguin1` `GET /api/users/me/orders` → `items` 3건 최신순, `saw{news,chart,volume,fin}` seed 값, `t1.status pending`·`closeLocal null`·`returnPct null`, `page 0`, `hasMore false` · `ScoringEngine.scoreT1()` 후 → `scored`·`returnPct` 숫자 · 주문 25건 픽스처 → `page=0` 20건 `hasMore true`, `page=1` 5건 `hasMore false` · 응답 최상위 항목 키 == 계약 `MyOrder`(초과 필드 없음) · 비로그인 401 · `penguin2`는 `items []` in `backend/src/test/java/com/penguinmilk/backend/scoring/MyOrdersControllerIT.java` (FR-019·020, R-11)
-- [ ] T053 [P] [US5] `PortfolioControllerIT` 성적표·컷인 케이스 추가 — `penguin1` `me` → `scorecard.cumulativeReturnPct == (totalAssetKrw − 10,000,000)/10,000,000×100`, `scorecard.checkRatePct 66.67`, `scorecard.mddPct`(스냅샷 행 INSERT 후 검산), `contributions` 2종목 · 타인 열람 `scorecard null` · 컷인: 현금·시세 조정으로 누적 +20% → `cutIn.key genius`, −20% → `hodl`, `penguin2`(보유 0) + KR 전 종목 `price:*` `changePct` +3% → `watching`, 7일 내 매도가 대비 +10% 종목 → `sold_too_early`(③ 우선), 조건 없음 → `null`, `price:*` 삭제(조회 실패) → `cutIn null`·200 in `backend/src/test/java/com/penguinmilk/backend/ranking/PortfolioControllerIT.java` (FR-016·022, R-09·R-10 — T044 같은 파일, 순차)
+- [X] T050 [P] [US5] `ScoringEngineTest`(순수) + `ScoringEngineIT`(Testcontainers, `seed` 캘린더) — 순수: `ScoringEngine.t1Return("buy", 71000, 72420) == 0.020000`, `t1Return("sell", 73500, 72420) == 0.014694`(6자리 HALF_UP), `nextTradingDay("KR", 2026-09-23) == 2026-09-28`(추석 9-24·25), `marketDate("US", 2026-09-08T23:00+09:00) == 2026-09-08`(ET) · IT: `penguin1` 미채점 3건 중 T+1 `daily_price` 행이 있는 것만 `scored_at`·`score_close_local`·`score_return` 채워짐, 없는 것은 NULL 유지 → 행 INSERT 후 재실행 시 채점 · 두 번 연속 `scoreT1()` → 값 불변(멱등) · `MyOrder.t1.status` `pending`→`scored`, `returnPct` 2.0 in `backend/src/test/java/com/penguinmilk/backend/scoring/ScoringEngineTest.java` · `backend/src/test/java/com/penguinmilk/backend/scoring/ScoringEngineIT.java` (FR-019, Edge "종가 없음"·"공휴일", R-05)
+- [X] T051 [P] [US5] `ScorecardTest`(순수) — `cumulativeReturnPct(10_240_000, 10_000_000) == 2.40` · `mddPct` 일별 시계열 10.0M·10.5M·9.8M·10.2M → 6.67 / 표본 1일 → 0 / 같은 날 여러 스냅샷은 KST 마지막 값만 사용 / 단조 증가 → 0 · `contributions`: 삼성전자 매수 1,420,000·매도 367,500·현재 평가액 V → `(367_500 − 1_420_000 + V) ÷ 10_000_000 × 100`, 매도 후 보유 0인 종목도 포함(실현만), 같은 종목 여러 건 합산 in `backend/src/test/java/com/penguinmilk/backend/scoring/ScorecardTest.java` (FR-022, R-09, `quickstart.md` 검산식)
+- [X] T052 [P] [US5] `MyOrdersControllerIT` — `penguin1` `GET /api/users/me/orders` → `items` 3건 최신순, `saw{news,chart,volume,fin}` seed 값, `t1.status pending`·`closeLocal null`·`returnPct null`, `page 0`, `hasMore false` · `ScoringEngine.scoreT1()` 후 → `scored`·`returnPct` 숫자 · 주문 25건 픽스처 → `page=0` 20건 `hasMore true`, `page=1` 5건 `hasMore false` · 응답 최상위 항목 키 == 계약 `MyOrder`(초과 필드 없음) · 비로그인 401 · `penguin2`는 `items []` in `backend/src/test/java/com/penguinmilk/backend/scoring/MyOrdersControllerIT.java` (FR-019·020, R-11)
+- [X] T053 [P] [US5] `PortfolioControllerIT` 성적표·컷인 케이스 추가 — `penguin1` `me` → `scorecard.cumulativeReturnPct == (totalAssetKrw − 10,000,000)/10,000,000×100`, `scorecard.checkRatePct 66.67`, `scorecard.mddPct`(스냅샷 행 INSERT 후 검산), `contributions` 2종목 · 타인 열람 `scorecard null` · 컷인: 현금·시세 조정으로 누적 +20% → `cutIn.key genius`, −20% → `hodl`, `penguin2`(보유 0) + KR 전 종목 `price:*` `changePct` +3% → `watching`, 7일 내 매도가 대비 +10% 종목 → `sold_too_early`(③ 우선), 조건 없음 → `null`, `price:*` 삭제(조회 실패) → `cutIn null`·200 in `backend/src/test/java/com/penguinmilk/backend/ranking/PortfolioControllerIT.java` (FR-016·022, R-09·R-10 — T044 같은 파일, 순차)
 
 ### Implementation for User Story 5
 
-- [ ] T054 [P] [US5] `ScoringEngine` — `static BigDecimal t1Return(String side, BigDecimal price, BigDecimal close)`(6자리 HALF_UP, 매도 부호 반대) · `LocalDate marketDate(String market, OffsetDateTime executedAt)`(KR `Asia/Seoul`·US `America/New_York` — `MarketHours`와 같은 매핑, 주석으로 참조) · `Optional<LocalDate> nextTradingDay(market, execDate)`(`marketCalendarRepository.findFirstByMarketAndCalDateGreaterThanEqualAndTradingDayTrueOrderByCalDateAsc(market, execDate.plusDays(1))`) · `@Transactional int scoreT1()`: `orderRepository.findByScoredAtIsNullOrderByExecutedAtAsc()` → 주문마다 `company`·`market` → T+1 → `dailyPriceRepository.findById(new DailyPriceId(companyId, t1))` 있으면 `orderRepository.scoreT1(id, close, t1Return(...))`, 없으면 건너뜀 → 채점 건수 반환·info 로그 in `backend/src/main/java/com/penguinmilk/backend/scoring/ScoringEngine.java` (FR-018·019, R-05, `data-model.md §3-3` — Redis·트리거 의존 없음)
-- [ ] T055 [P] [US5] `T1ScoringTrigger` — `@Scheduled(fixedDelayString = "${penguin.scoring.interval:PT10M}")` → `scoringEngine.scoreT1()`, 예외는 error 로그(다음 폴링에서 재시도) in `backend/src/main/java/com/penguinmilk/backend/scoring/T1ScoringTrigger.java` (SC-01 트리거 분리, `contracts/internal.md §2`)
-- [ ] T056 [P] [US5] `Scorecard` 순수 함수 — `record Point(OffsetDateTime at, long value)` · `static BigDecimal cumulativeReturnPct(long totalAssetKrw, long seedKrw)` · `static BigDecimal mddPct(List<Point>)`(KST 날짜별 마지막 값으로 접기 → `max((peak − v) / peak)`, 표본 ≤ 1 → 0) · `static List<Contribution> contributions(Map<Long, long[]> tradedByCompany /*[buySum, sellSum]*/, Map<Long, Long> valueByCompany, long seedKrw)`(`(sell − buy + value) ÷ seed × 100`, 2자리 HALF_UP) in `backend/src/main/java/com/penguinmilk/backend/scoring/Scorecard.java` (FR-022, R-09, T051 통과 대상)
-- [ ] T057 [US5] `MyOrdersService` + `MyOrdersController` — `GET /api/users/me/orders?page=`(`@Min(0)`, 기본 0): `orderRepository.findByUserIdOrderByExecutedAtDesc(userId, PageRequest.of(page, 21))` → `hasMore = size > 20` → 20건 → `companyRepository.findAllById` → `MyOrder(orderId, executedAt, CompanyRef.of, side, qty, priceLocal, Saw.of(o), o.scoredAt == null ? T1.pending() : new T1("scored", scoreCloseLocal, scoreReturn×100))` in `backend/src/main/java/com/penguinmilk/backend/scoring/MyOrdersService.java` · `backend/src/main/java/com/penguinmilk/backend/scoring/MyOrdersController.java` (FR-019·020, R-11 — 본인만, 컨트롤러는 서비스만 주입)
-- [ ] T058 [US5] ★ `order/dto/MyOrderResponse.java` **삭제** — 003이 만들었으나 참조처 0(`git grep`으로 확인됨)·계약 불일치(003 tasks T056 보류분). `Order`에 `getScoredAt()`·`getScoreCloseLocal()`·`getScoreReturn()` 게터가 없으므로 ★ `backend/src/main/java/com/penguinmilk/backend/wallet/Order.java`에 additive 추가 in `backend/src/main/java/com/penguinmilk/backend/order/dto/MyOrderResponse.java` (R-11 — 003·001 오너 승인)
-- [ ] T059 [US5] `PortfolioService` 본인 성적표 + 컷인 ③⑤⑥⑦ — `isMe`일 때만: `scorecard = ScorecardDto(Scorecard.cumulativeReturnPct(...), checkRatePct, Scorecard.mddPct(snapshotRepository.findByUserIdOrderByCapturedAtAsc(me) → Point), Scorecard.contributions(orderRepository.tradedAmountByCompany(me), positions.valueKrw by companyId, SEED_KRW))` · `cutIn`: `try { ③ orderRepository.findByUserIdAndSideAndExecutedAtAfter(me, "sell", now−7d) 중 quoteService.getQuote(company).price ≥ priceLocal×1.10 → SOLD_TOO_EARLY; ⑤ cumulative ≥ 20 → GENIUS; ⑥ ≤ −20 → HODL; ⑦ positions 비어 있고 (마지막 체결 시장 또는 KR) **`companyRepository.findByMarket`**(T013) 전부 `quoteService.getQuote.changePct` 평균 ≥ 3 → WATCHING } catch (RuntimeException) → null` — 임계값은 003 `CutInRule`의 값을 상수로 참조(숫자 재기재 금지, 필요 시 ★ `CutInRule`에 `public static final` 노출) in `backend/src/main/java/com/penguinmilk/backend/ranking/PortfolioService.java` (FR-016·022, R-09·R-10, `contracts/internal.md §4` — T045 후 순차)
-- [ ] T060 [P] [US5] 프론트 훅 `useMyOrders(page)` — `queryKey: [...qk.orders, page]`(`invalidateAfterTrade`의 `qk.orders` 접두 무효화가 그대로 먹음), `api.get("/api/users/me/orders?page=…")`, `enabled: nicknameConfirmed` in `frontend/src/lib/ranking.ts` (T047 후 순차)
-- [ ] T061 [P] [US5] `Scorecard` 컴포넌트 — `누적 성적표` 헤더, 4칸: 누적 수익률(`formatSignedPct`, 부호 색)·확인율(`formatPct`, `—` 처리)·MDD(`−{formatPct(mddPct)}`)·종목별 기여도 표(`{name} {formatSignedPct(pctPoints)}p`, 내림차순) + 각주 `기여도 합과 총 손익은 매매 비용만큼 다릅니다`(`text-xs text-ink-faint`) in `frontend/src/features/ranking/Scorecard.tsx` (FR-022, `spec.md` Assumptions "내 포폴 하단")
-- [ ] T062 [P] [US5] `MyOrdersList` — 행: 날짜·종목·`매수/매도 {qty}주 @ {priceLocal}`·`확인한 정보 뉴스 ✓ 차트 ✓ 거래량 ✓ 재무 ✗`(`saw` 4항목, ✓/✗은 lucide `Check`/`X` + `sr-only` 텍스트)·T+1 `{formatSignedPct(returnPct)}`(부호 색) 또는 `채점 대기`(`text-ink-dim`) · `hasMore`면 `더 보기` 버튼(`page+1` 누적) in `frontend/src/features/ranking/MyOrdersList.tsx` (FR-020, `frontend/AGENTS.md §6` 아이콘 규칙)
-- [ ] T063 [P] [US5] ★ `useCutInOnce(cutInKey)` — `features/trade/CutInLayer.tsx`에 추가: `localStorage["cutin:{key}:{KST yyyy-MM-dd}"]` 존재 시 `false`, 없으면 기록 후 `true`; 같은 `key`의 다른 날짜 키는 지움; `localStorage` 접근은 try/catch(차단 시 항상 `true`) · 기존 `dismissedKey` 상태 옆에서 렌더 여부를 함께 결정한다 → 003 `TradeResultDialog`(①②④⑧)도 자동으로 하루 1회 in `frontend/src/features/trade/CutInLayer.tsx` (R-10, `contracts/internal.md §3` — 003 tasks T064 ⚠ "저장 위치 미정" 해소, 003 오너 리뷰)
-- [ ] T064 [US5] `app/portfolio/[userId]/page.tsx` 본인 섹션 조립 — `isMe && scorecard`면 `HoldingsList` 아래 `Scorecard` → `MyOrdersList`(`useMyOrders`) · 컷인은 `<CutInLayer cutInKey={cutIn?.key ?? null} />`(prop 이름은 003 현행 시그니처, 내부 `useCutInOnce`) in `frontend/src/app/portfolio/[userId]/page.tsx` (FR-016·020·022 — T049 후 순차)
+- [X] T054 [P] [US5] `ScoringEngine` — `static BigDecimal t1Return(String side, BigDecimal price, BigDecimal close)`(6자리 HALF_UP, 매도 부호 반대) · `LocalDate marketDate(String market, OffsetDateTime executedAt)`(KR `Asia/Seoul`·US `America/New_York` — `MarketHours`와 같은 매핑, 주석으로 참조) · `Optional<LocalDate> nextTradingDay(market, execDate)`(`marketCalendarRepository.findFirstByMarketAndCalDateGreaterThanEqualAndTradingDayTrueOrderByCalDateAsc(market, execDate.plusDays(1))`) · `@Transactional int scoreT1()`: `orderRepository.findByScoredAtIsNullOrderByExecutedAtAsc()` → 주문마다 `company`·`market` → T+1 → `dailyPriceRepository.findById(new DailyPriceId(companyId, t1))` 있으면 `orderRepository.scoreT1(id, close, t1Return(...))`, 없으면 건너뜀 → 채점 건수 반환·info 로그 in `backend/src/main/java/com/penguinmilk/backend/scoring/ScoringEngine.java` (FR-018·019, R-05, `data-model.md §3-3` — Redis·트리거 의존 없음)
+- [X] T055 [P] [US5] `T1ScoringTrigger` — `@Scheduled(fixedDelayString = "${penguin.scoring.interval:PT10M}")` → `scoringEngine.scoreT1()`, 예외는 error 로그(다음 폴링에서 재시도) in `backend/src/main/java/com/penguinmilk/backend/scoring/T1ScoringTrigger.java` (SC-01 트리거 분리, `contracts/internal.md §2`)
+- [X] T056 [P] [US5] `Scorecard` 순수 함수 — `record Point(OffsetDateTime at, long value)` · `static BigDecimal cumulativeReturnPct(long totalAssetKrw, long seedKrw)` · `static BigDecimal mddPct(List<Point>)`(KST 날짜별 마지막 값으로 접기 → `max((peak − v) / peak)`, 표본 ≤ 1 → 0) · `static List<Contribution> contributions(Map<Long, long[]> tradedByCompany /*[buySum, sellSum]*/, Map<Long, Long> valueByCompany, long seedKrw)`(`(sell − buy + value) ÷ seed × 100`, 2자리 HALF_UP) in `backend/src/main/java/com/penguinmilk/backend/scoring/Scorecard.java` (FR-022, R-09, T051 통과 대상)
+- [X] T057 [US5] `MyOrdersService` + `MyOrdersController` — `GET /api/users/me/orders?page=`(`@Min(0)`, 기본 0): `orderRepository.findByUserIdOrderByExecutedAtDesc(userId, PageRequest.of(page, 21))` → `hasMore = size > 20` → 20건 → `companyRepository.findAllById` → `MyOrder(orderId, executedAt, CompanyRef.of, side, qty, priceLocal, Saw.of(o), o.scoredAt == null ? T1.pending() : new T1("scored", scoreCloseLocal, scoreReturn×100))` in `backend/src/main/java/com/penguinmilk/backend/scoring/MyOrdersService.java` · `backend/src/main/java/com/penguinmilk/backend/scoring/MyOrdersController.java` (FR-019·020, R-11 — 본인만, 컨트롤러는 서비스만 주입)
+- [X] T058 [US5] ★ `order/dto/MyOrderResponse.java` **삭제** — 003이 만들었으나 참조처 0(`git grep`으로 확인됨)·계약 불일치(003 tasks T056 보류분). `Order`에 `getScoredAt()`·`getScoreCloseLocal()`·`getScoreReturn()` 게터가 없으므로 ★ `backend/src/main/java/com/penguinmilk/backend/wallet/Order.java`에 additive 추가 in `backend/src/main/java/com/penguinmilk/backend/order/dto/MyOrderResponse.java` (R-11 — 003·001 오너 승인)
+- [X] T059 [US5] `PortfolioService` 본인 성적표 + 컷인 ③⑤⑥⑦ — `isMe`일 때만: `scorecard = ScorecardDto(Scorecard.cumulativeReturnPct(...), checkRatePct, Scorecard.mddPct(snapshotRepository.findByUserIdOrderByCapturedAtAsc(me) → Point), Scorecard.contributions(orderRepository.tradedAmountByCompany(me), positions.valueKrw by companyId, SEED_KRW))` · `cutIn`: `try { ③ orderRepository.findByUserIdAndSideAndExecutedAtAfter(me, "sell", now−7d) 중 quoteService.getQuote(company).price ≥ priceLocal×1.10 → SOLD_TOO_EARLY; ⑤ cumulative ≥ 20 → GENIUS; ⑥ ≤ −20 → HODL; ⑦ positions 비어 있고 (마지막 체결 시장 또는 KR) **`companyRepository.findByMarket`**(T013) 전부 `quoteService.getQuote.changePct` 평균 ≥ 3 → WATCHING } catch (RuntimeException) → null` — 임계값은 003 `CutInRule`의 값을 상수로 참조(숫자 재기재 금지, 필요 시 ★ `CutInRule`에 `public static final` 노출) in `backend/src/main/java/com/penguinmilk/backend/ranking/PortfolioService.java` (FR-016·022, R-09·R-10, `contracts/internal.md §4` — T045 후 순차)
+- [X] T060 [P] [US5] 프론트 훅 `useMyOrders(page)` — `queryKey: [...qk.orders, page]`(`invalidateAfterTrade`의 `qk.orders` 접두 무효화가 그대로 먹음), `api.get("/api/users/me/orders?page=…")`, `enabled: nicknameConfirmed` in `frontend/src/lib/ranking.ts` (T047 후 순차)
+- [X] T061 [P] [US5] `Scorecard` 컴포넌트 — `누적 성적표` 헤더, 4칸: 누적 수익률(`formatSignedPct`, 부호 색)·확인율(`formatPct`, `—` 처리)·MDD(`−{formatPct(mddPct)}`)·종목별 기여도 표(`{name} {formatSignedPct(pctPoints)}p`, 내림차순) + 각주 `기여도 합과 총 손익은 매매 비용만큼 다릅니다`(`text-xs text-ink-faint`) in `frontend/src/features/ranking/Scorecard.tsx` (FR-022, `spec.md` Assumptions "내 포폴 하단")
+- [X] T062 [P] [US5] `MyOrdersList` — 행: 날짜·종목·`매수/매도 {qty}주 @ {priceLocal}`·`확인한 정보 뉴스 ✓ 차트 ✓ 거래량 ✓ 재무 ✗`(`saw` 4항목, ✓/✗은 lucide `Check`/`X` + `sr-only` 텍스트)·T+1 `{formatSignedPct(returnPct)}`(부호 색) 또는 `채점 대기`(`text-ink-dim`) · `hasMore`면 `더 보기` 버튼(`page+1` 누적) in `frontend/src/features/ranking/MyOrdersList.tsx` (FR-020, `frontend/AGENTS.md §6` 아이콘 규칙)
+- [X] T063 [P] [US5] ★ `useCutInOnce(cutInKey)` — `features/trade/CutInLayer.tsx`에 추가: `localStorage["cutin:{key}:{KST yyyy-MM-dd}"]` 존재 시 `false`, 없으면 기록 후 `true`; 같은 `key`의 다른 날짜 키는 지움; `localStorage` 접근은 try/catch(차단 시 항상 `true`) · 기존 `dismissedKey` 상태 옆에서 렌더 여부를 함께 결정한다 → 003 `TradeResultDialog`(①②④⑧)도 자동으로 하루 1회 in `frontend/src/features/trade/CutInLayer.tsx` (R-10, `contracts/internal.md §3` — 003 tasks T064 ⚠ "저장 위치 미정" 해소, 003 오너 리뷰)
+- [X] T064 [US5] `app/portfolio/[userId]/page.tsx` 본인 섹션 조립 — `isMe && scorecard`면 `HoldingsList` 아래 `Scorecard` → `MyOrdersList`(`useMyOrders`) · 컷인은 `<CutInLayer cutInKey={cutIn?.key ?? null} />`(prop 이름은 003 현행 시그니처, 내부 `useCutInOnce`) in `frontend/src/app/portfolio/[userId]/page.tsx` (FR-016·020·022 — T049 후 순차)
 
 **Checkpoint**: 미채점 주문이 10분 안에 채점되고, 내 포트폴리오 하단에 성적표·주문 목록이 보이며, 조건 충족 시 컷인이 하루 1회 뜬다. 확인율은 랭킹·포트폴리오·성적표 세 곳이 같은 값.
 
@@ -441,8 +517,8 @@ US4에서 포트폴리오를 그 단언에 더한다.
 - [ ] T065 [P] 007 요청 — `jobs/stream_realtime.py` `process_batch()`의 `r.zadd(RANKING_KEY, …)` 직후 `r.set("ranking:updated_at", int(time.time()))` 1줄 + `RANKING_UPDATED_AT_KEY` 상수 + `ai/tests/test_valuation.py`에 상수 assert 1건 — 007 오너 코드 MR. 요청 근거는 `specs/004-ranking/contracts/internal.md §1` (R-03 — 반영 전까지 `updatedAt`은 004 갱신만 반영)
 - [ ] T066 [P] Cushion 문서 3건 — ① `arch/infra.md` `## 5. Redis 키 네이밍` 표에 `ranking:updated_at | String | 없음 | 랭킹 마지막 갱신 시각(epochSeconds) — ZSET 쓰기 주체(004 RankingBoard·007 stream-realtime)가 함께 SET` 행 추가, "TTL을 걸지 않는 두 개" → 세 개 ② **`arch/architecture.md` `## 1. 1차의 구조적 특징 4개` §1-2 랭킹 연산 표를 전량 적재 + 애플리케이션 정렬로 갱신** — `ZREVRANK`/`ZREVRANGE` 창 방식과 `ZSCORE × 21` 라이벌 조회는 동점 규칙(FR-001) 때문에 채택하지 않았다(research R-02, analyze I2) ③ `arch/architecture.md` `## 8. 남은 결정` "랭킹 ZSET 갱신 주기" 체크(008 clarify 2026-08-28 5초 마이크로배치) — `doc_get`으로 sha 확보 후 `doc_put(heading, base_sha)` (`cushion` 스킬 규칙). 008 data-model.md §3 "Redis 키 10종" 갱신은 008 오너에게 알림
 - [ ] T067 [P] `spec.md` 정정 요청 docs MR — ① FR-006 "반영 지연 30초 이내"에 프로파일 조건 한 줄(현재가 트리거는 007 스트림이 도는 `data`·`full`에서 성립. `core`에는 시세 틱 원천이 없다 — research R-15, analyze U1) ② Key Entities의 "**랭킹 스냅샷(RankingSnap)** — 이 스펙이 생성"을 "001 `schema.sql`이 이미 보유, 004는 적재·복원"으로(analyze T1) in `specs/004-ranking/spec.md` (**스펙 오너 승인 필요, 코드 MR과 분리** — 헌법 개발 워크플로. 둘 다 구현 비차단)
-- [ ] T068 [P] `ConstitutionArchTest` 통과 확인 + 필요 시 규칙 1개 추가 — `scoring` 패키지가 `RedisTemplate|StringRedisTemplate`에 의존하지 않음(기존 `lowLevelDataAccessOnlyInAllowedPlaces`가 이미 잡는지 확인, 잡으면 추가 없음) · 004 컨트롤러 4개가 리포지토리 미주입 · `fx_rate` 미접근 in `backend/src/test/java/com/penguinmilk/backend/arch/ConstitutionArchTest.java` (헌법 III·VI — ★ 001 파일, 변경 없으면 확인만)
-- [ ] T069 [P] `RankingContractTest` 최종 — T009 골격의 5 operation을 전부 "구현 필수"로 승격(미구현 = 실패), `ContractDocs.assertMatchesContract` 통과 확인. T001 계약 정정이 머지된 상태를 전제로 한다 in `backend/src/test/java/com/penguinmilk/backend/ranking/RankingContractTest.java` (헌법 I)
+- [X] T068 [P] `ConstitutionArchTest` 통과 확인 + 필요 시 규칙 1개 추가 — `scoring` 패키지가 `RedisTemplate|StringRedisTemplate`에 의존하지 않음(기존 `lowLevelDataAccessOnlyInAllowedPlaces`가 이미 잡는지 확인, 잡으면 추가 없음) · 004 컨트롤러 4개가 리포지토리 미주입 · `fx_rate` 미접근 in `backend/src/test/java/com/penguinmilk/backend/arch/ConstitutionArchTest.java` (헌법 III·VI — ★ 001 파일, 변경 없으면 확인만)
+- [X] T069 [P] `RankingContractTest` 최종 — T009 골격의 5 operation을 전부 "구현 필수"로 승격(미구현 = 실패), `ContractDocs.assertMatchesContract` 통과 확인. T001 계약 정정이 머지된 상태를 전제로 한다 in `backend/src/test/java/com/penguinmilk/backend/contract/RankingContractTest.java` (헌법 I)
 - [ ] T070 `quickstart.md` 전체 실행 + **성능 측정 기록** — 시나리오 1~5(신규 가입자·자가 복구·stale 포함) + NF-01 + 복원 · `cd backend && sh gradlew check`(`RankingConsistencyIT`·`RankingSnapshotJobIT`·`PortfolioPiiTest`·`RankingContractTest`·`ConstitutionArchTest`·`verifySchemaSync` 전부 초록) · `cd frontend && pnpm lint && pnpm test && pnpm build` · `docker compose --profile core up` 후 `/ranking`·`/portfolio/me` 수동 확인(S8·S9 표) · **`quickstart.md` "성능 확인" 절의 4개 수치**(SC-009 진입 p95 `?perf=1`, SC-006 라이벌 반영, SC-007 채점 지연, SC-003은 007 quickstart와 함께) 실측해 아래 "진행 상태"에 기록 (SC-001~009 대조, analyze C1·E2)
 
 ---

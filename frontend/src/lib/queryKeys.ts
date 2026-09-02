@@ -37,6 +37,10 @@ export const qk = {
   portfolio: (userId: number) => ["portfolio", userId] as const,
 
   newsGlobe: ["news", "globe"] as const,
+  /** 오늘의 겹침 (005 FR-024). `["news"]` 무효화로 지구본과 함께 갱신된다. */
+  newsOverlaps: ["news", "overlaps"] as const,
+  /** 급증 키워드 (005 FR-025 · 006 소유 데이터). 뉴스가 아니라 키워드 아래 둔다. */
+  trendingKeywords: (limit: number) => ["keywords", "trending", limit] as const,
   /**
    * 국가별 오늘의 토픽. **국가가 키에 들어가야 한다** — 상수로 두면 5개국이 캐시 한 칸을
    * 공유해서, 독일을 열어 둔 채 미국을 누르면 미국 응답이 오기 전까지 독일 카드가 그대로 보인다.

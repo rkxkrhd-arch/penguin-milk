@@ -126,7 +126,7 @@ function start(): void {
 
 function step(dtMs: number): void {
   if (!engine || dtMs <= 0) return;
-  const { placement, hoveredCountry, selectedCountry } = useGlobeStore.getState();
+  const { placement, hoveredCountry, selectedCountry, highlightedCountries } = useGlobeStore.getState();
 
   /*
    * **정면 회전이 돌 때는 드래그·자전을 겹치지 않는다.** 겹치면 목표에 도착해도
@@ -161,7 +161,7 @@ function step(dtMs: number): void {
   }
 
   resizeToHost();
-  renderGlobe(engine.canvas, engine.projection, engine.geo, hoveredCountry);
+  renderGlobe(engine.canvas, engine.projection, engine.geo, hoveredCountry, highlightedCountries);
 }
 
 /**

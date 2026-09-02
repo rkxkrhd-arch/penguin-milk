@@ -44,6 +44,8 @@ export function renderGlobe(
   projection: GeoProjection,
   geo: GlobeGeo | null,
   hovered: CountryCode | null,
+  /** 업종 통계 호버 시 밝게 그릴 국가 (FR-023). 비어 있으면 강조 없음. */
+  highlighted: readonly CountryCode[] = [],
 ): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -89,9 +91,15 @@ export function renderGlobe(
       ctx.beginPath();
       path(country.feature);
       ctx.fillStyle = colors[`--color-country-${country.code}`];
-      // **호버 어포던스는 밝기 하나로 끝낸다**(FR-004). 테두리를 더하면 5개국이
-      // 서로 다른 두께로 보이고, 국가색이 이미 식별자라 색을 바꾸면 뜻이 갈린다.
-      ctx.globalAlpha = hovered === country.code ? 1 : 0.72;
+      /*
+       * **밝기 하나로 끝낸다**(FR-004·023). 테두리를 더하면 5개국이 서로 다른 두께로 보이고,
+       * 국가색이 이미 식별자라 색을 바꾸면 뜻이 갈린다.
+       *
+       * 업종 행에 호버 중이면(`highlighted`가 비어 있지 않으면) **그 목록의 국가만 밝고
+       * 나머지는 더 흐려진다** — 강조는 "밝게"가 아니라 "대비"로 만들어야 눈에 띈다.
+       */
+      const dimmed = highlighted.length > 0 && !highlighted.includes(country.code);
+      ctx.globalAlpha = dimmed ? 0.22 : hovered === country.code || highlighted.includes(country.code) ? 1 : 0.72;
       ctx.fill();
       ctx.restore();
     }

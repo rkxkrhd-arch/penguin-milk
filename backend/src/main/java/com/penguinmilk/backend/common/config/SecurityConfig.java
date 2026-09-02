@@ -60,6 +60,7 @@ public class SecurityConfig {
             "/api/news/**",
             "/api/topics/**",
             "/api/search",
+            "/api/keywords/**",
             "/health",
             "/prometheus",
             "/v3/api-docs/**",

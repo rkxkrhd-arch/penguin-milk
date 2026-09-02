@@ -33,6 +33,11 @@ interface GlobeState {
   selectedCountry: CountryCode | null;
   /** 커서 아래의 나라. 렌더러가 밝기를, 툴팁이 내용을 결정한다. */
   hoveredCountry: CountryCode | null;
+  /**
+   * 업종 통계 행에 호버 중일 때 그 업종 토픽이 있는 국가들 (FR-023).
+   * 렌더러가 이 목록에 든 국가만 밝게 그린다 — 업종명 자체는 지구본이 모른다.
+   */
+  highlightedCountries: readonly CountryCode[];
 
   mount(hostEl: HTMLElement): void;
   unmount(): void;
@@ -41,6 +46,7 @@ interface GlobeState {
 
   select(country: CountryCode | null, lonLat?: [number, number] | null): void;
   hover(country: CountryCode | null): void;
+  highlight(countries: readonly CountryCode[]): void;
 }
 
 export const useGlobeStore = create<GlobeState>((set) => ({
@@ -48,6 +54,7 @@ export const useGlobeStore = create<GlobeState>((set) => ({
   hostEl: null,
   selectedCountry: null,
   hoveredCountry: null,
+  highlightedCountries: [],
   focusLonLat: null,
 
   /** 뉴스 페이지가 마운트되며 지구본을 자기 무대로 데려온다. */
@@ -58,8 +65,9 @@ export const useGlobeStore = create<GlobeState>((set) => ({
    * 패널만 없는 상태로 남으면, 클릭해도 같은 나라라 아무 일도 안 일어난 것처럼 보인다.
    */
   unmount: () =>
-    set({ hostEl: null, placement: "backdrop", selectedCountry: null, hoveredCountry: null, focusLonLat: null }),
+    set({ hostEl: null, placement: "backdrop", selectedCountry: null, hoveredCountry: null, highlightedCountries: [], focusLonLat: null }),
 
   select: (selectedCountry, lonLat = null) => set({ selectedCountry, focusLonLat: lonLat }),
   hover: (hoveredCountry) => set({ hoveredCountry }),
+  highlight: (highlightedCountries) => set({ highlightedCountries }),
 }));

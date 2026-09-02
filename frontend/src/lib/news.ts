@@ -6,7 +6,9 @@ import {
   type CountryCode,
   type CountryTopics,
   type NewsGlobe,
+  type NewsOverlaps,
   type TopicReport,
+  type TrendingKeywords,
 } from "@/api/news";
 import { qk } from "./queryKeys";
 
@@ -53,5 +55,26 @@ export function useTopicReport(topicId: number | null) {
     queryKey: qk.topic(topicId ?? 0),
     queryFn: () => newsApi.report(topicId as number),
     enabled: topicId !== null,
+  });
+}
+
+/**
+ * 오늘의 겹침 (FR-024).
+ *
+ * **업종 통계는 여기 없다** — `useNewsGlobe()`가 이미 `industries[]`를 실어 온다.
+ * 따로 조회하면 같은 날 카드의 건수와 툴팁의 건수가 어긋난다(SC-007과 같은 이유).
+ */
+export function useNewsOverlaps() {
+  return useQuery<NewsOverlaps>({
+    queryKey: qk.newsOverlaps,
+    queryFn: () => newsApi.overlaps(),
+  });
+}
+
+/** 최근 7일 급증 키워드 (FR-025). 데이터·쿼리는 006 소유이고 005는 화면만 갖는다. */
+export function useTrendingKeywords(limit = 5) {
+  return useQuery<TrendingKeywords>({
+    queryKey: qk.trendingKeywords(limit),
+    queryFn: () => newsApi.trending(limit),
   });
 }

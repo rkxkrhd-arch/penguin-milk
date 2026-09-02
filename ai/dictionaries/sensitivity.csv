@@ -1,5 +1,15 @@
 variable,industry,coef
 rate,semiconductor,-0.6
+rate,auto,-0.5
 rate,finance,0.5
+rate,telecom,-0.3
+rate,renewable,-0.6
 oil,oil,0.8
 oil,auto,-0.4
+oil,renewable,0.3
+fx,semiconductor,0.5
+fx,auto,0.5
+fx,oil,-0.4
+fx,renewable,-0.3
+gold,finance,-0.3
+gold,oil,0.3

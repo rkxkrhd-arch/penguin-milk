@@ -29,7 +29,9 @@ export function RankingTable({
       <caption className="sr-only">
         총 평가자산 내림차순 순위. 상위 {board.top.length}명과 내 주변을 함께 보여 준다.
       </caption>
-      <thead>
+      {/* 모바일에서는 행이 2줄 그리드라 6칸 머리글이 맞지 않는다 — 대신 각 셀이 sr-only 라벨을
+          갖는다(RankingRow). 표 자체의 설명은 위 `caption`이 한다. */}
+      <thead className="hidden sm:table-header-group">
         <tr className="border-b border-line-faint text-xs text-ink-faint">
           <th scope="col" className="px-3 py-2 text-left font-normal">순위</th>
           <th scope="col" className="px-3 py-2 text-left font-normal">닉네임</th>
@@ -39,14 +41,14 @@ export function RankingTable({
           <th scope="col" className="px-3 py-2" />
         </tr>
       </thead>
-      <tbody>
+      <tbody className="block sm:table-row-group">
         {board.top.map((row) => (
           <RankingRow key={row.userId} row={row} rivalSlot={slotFor(row, rivalSlot)} />
         ))}
 
         {gap && (
-          <tr data-testid="ranking-gap">
-            <td colSpan={6} className="num px-3 py-1 text-center text-ink-faint">
+          <tr data-testid="ranking-gap" className="grid sm:table-row">
+            <td colSpan={6} className="num block px-3 py-1 text-center text-ink-faint sm:table-cell">
               ···
             </td>
           </tr>

@@ -152,7 +152,7 @@ description: "Task list for 001-foundation implementation"
 - [X] T055 [P] [US2] `F/components/shell/FxRateLabel.tsx`(`오늘의 기준환율 ₩1,3xx.xx · 고시 HH:MM`) + `F/components/shell/StaleFxBadge.tsx`(`⚠ 환율 정보가 지연되고 있습니다` — `stale`이면 라벨 옆 + 헤더 자산 옆) + `F/lib/fx.ts`(`GET /api/fx/usdkrw` 1분 폴링) — 미국 종목 화면·랭킹 화면에 배치(002·004가 그 화면에 삽입) (FR-015·FR-019, US2-2·3)
   - 2026-09-01 — 파일 3개(`lib/fx.ts`·`StaleFxBadge.tsx`·`FxRateLabel.tsx`)는 US3 T059가 먼저 만들었다.
     **남은 것은 002·004 화면에 배치하는 것뿐**이다.
-- [ ] T056 [P] [US2] `F/components/shell/FxUnavailable.tsx` — 503 `FX_UNAVAILABLE`이면 미국 종목 원화 금액 자리에 `환율 정보 없음`, 미국 매매 버튼 비활성 신호(`useFx().unavailable`), 국내는 영향 없음 (clarify Q4, Edge Case)
+- [X] T056 [P] [US2] `F/components/shell/FxUnavailable.tsx` — 503 `FX_UNAVAILABLE`이면 미국 종목 원화 금액 자리에 `환율 정보 없음`, 미국 매매 버튼 비활성 신호(`useFx().unavailable`), 국내는 영향 없음 (clarify Q4, Edge Case)
 - [X] T057 [US2] `BT/fx/FxGateCacheConsistencyIT.java` — 환율 갱신 후 1시간 안에 `/api/wallet`·`/api/fx/usdkrw`·`/api/ranking`(004 미구현이면 `AssetValuationService` 직접)이 같은 `rate`·`asOf` (FR-018, US2-5)
 
 **Checkpoint**: quickstart US2 1~6 통과. NF-01 녹색 = 머지 가능.
@@ -239,14 +239,14 @@ description: "Task list for 001-foundation implementation"
 
 **Purpose**: 스토리 전부 끝난 뒤 정합·성능·문서.
 
-- [ ] T075 [P] `README.md` — `seed` 프로파일, `gen:api`, Testcontainers(Docker 필요), NF-01 실행법, `/prometheus`는 내부 전용 갱신
+- [X] T075 [P] `README.md` — `seed` 프로파일, `gen:api`, Testcontainers(Docker 필요), NF-01 실행법, `/prometheus`는 내부 전용 갱신
 - [x] T076 [P] `BT/arch/ConstitutionArchTest.java` 보강 — SC-004: `BigDecimal`/`long` 곱셈에 환율 리터럴·`fx_rate` 조회가 `..fx..`·`AssetValuationService` 밖에 없음(정적 스캔 규칙 추가)
   — 구현 시 두 갈래로 나눴다. **ArchUnit**(`krwConversionHappensOnlyInKnownPlaces`)은 `FxQuote.rate()`를 읽는 패키지를 `fx`·`wallet`·`order`·`company` 넷으로 고정한다.
   태스크 원문의 "`..fx..`·`AssetValuationService`"는 002·003이 오기 전에 쓴 것이라 실제 환산 지점과 다르다 — 넷 다 게이트를 거치므로 SC-004 위반이 아니고, 목록이 **세는** 것이 검사의 목적이다.
   **소스 스캔**(`BT/arch/FxSourceScanTest.java`)이 나머지를 맡는다: 환율 리터럴·`fx:` 캐시 키·`FROM fx_rate` 생 SQL. 셋 다 리터럴이라 컴파일 후 클래스 참조가 없어 ArchUnit의 사정권 밖이다(특히 `FxCacheWarmer.KEY_*`는 `static final String`이라 자바가 인라인한다)
-- [ ] T077 [P] `frontend/` 접근성·반응형 — `screens.md §8` 모바일(헤더 축약, 푸터 2줄), 키보드로 LoginDialog 닫기
+- [X] T077 [P] `frontend/` 접근성·반응형 — `screens.md §8` 모바일(헤더 축약, 푸터 2줄), 키보드로 LoginDialog 닫기
 - [ ] T078 `specs/001-foundation/quickstart.md` 전체 실행 — §1 US1~US5 · §2 6항목 · §3 전 테스트, 결과를 Jira `-17`~`-21`·`-9` 코멘트에 기록
-- [ ] T079 `docs`: `arch/api.md`·`arch/data-model.md`와 구현 어긋남 0건 확인(OpenApiDiffTest 결과), 어긋나면 **계약 먼저** docs MR
+- [X] T079 `docs`: `arch/api.md`·`arch/data-model.md`와 구현 어긋남 0건 확인(OpenApiDiffTest 결과), 어긋나면 **계약 먼저** docs MR
 
 ---
 
@@ -472,6 +472,89 @@ frontend: pnpm lint   →  0 issues
 
 T056(`FxUnavailable`) · T075(README) · T077(모바일 접근성·반응형) ·
 T078(quickstart 실행) · T079(문서 대조).
+
+---
+
+## 진행 상태 — T056·T075·T077·T079 (2026-09-02)
+
+**001 잔여가 5건 → 1건이 됐다.** 남은 것은 T078(quickstart 전체 실행)뿐이고, 그것도
+구글 OAuth 자격증명이 있어야 끝난다.
+
+### T056 — 환율 없음 문구의 주인을 하나로
+
+`components/shell/FxUnavailable.tsx`를 만들고 **두 벌이던 문구를 모았다.**
+002 `components/stock/DualCurrency.tsx`가 상수를 임시로 들고 있었고("T056이 생기면 이 상수를
+지우고 그 컴포넌트를 쓴다"고 스스로 적어 뒀다), 001 `FxRateLabel.tsx`가 같은 문자열을
+인라인으로 갖고 있었다. 한쪽만 고치면 같은 장애에서 화면마다 다른 말이 나온다.
+
+- **`"use client"`를 붙이지 않았다.** 002가 남긴 경고 그대로다 — 지시자가 붙은 모듈에서
+  상수 하나만 가져와도 `useFx` → `@tanstack/react-query` → `lucide-react`가 전부 가져오는
+  쪽 그래프에 붙는다. `DualCurrency`는 서버 컴포넌트에서도 쓰이므로 훅도 상태도 두지 않았다.
+- **미국 매매 차단은 이미 되어 있었다.** 003 `OrderPanel`의
+  `tradable = … && (!us || panel.fx !== null)`이 서버 신호로 판정한다. `useFx().unavailable`로
+  같은 판정을 클라이언트에서 한 번 더 하면 두 판정이 갈릴 수 있어 더하지 않았다.
+- 국내 종목은 영향 없음을 테스트로 굳혔다(환율 장애가 국내 금액을 가리면 안 된다).
+
+### T075 — README
+
+`seed` 스프링 프로파일(compose 프로파일과 다르다) · 테스트 실행법 · Testcontainers가 Docker를
+요구한다는 사실과 **싱글턴 컨테이너에서 바꾼 것은 되돌려야 한다**는 규칙 · NF-01 실행 명령 ·
+`/prometheus`가 내부 전용이라는 것을 넣었다.
+
+### T077 — 접근성·반응형
+
+**헤더 축약은 이미 되어 있었다**(T059·T062). §3 '모바일 축약' 표의 다섯 항목(브랜드 마크만 ·
+탭 `px-3` · 자산 `text-xs` · stale `⚠`만 · 알약 `gap-2 px-4 py-2.5` + `max-w-[calc(100vw-1.5rem)]`)이
+모두 코드에 있다. 다이얼로그 ESC 닫기도 T066에서 끝났다.
+
+**대신 §8의 다른 항목이 빠져 있었다 — S8 랭킹 모바일 2줄.** 004가 만든 6열 표에 반응형
+처리가 없어 390px에서 가로 스크롤이 생긴다. 표에서 가로 스크롤은 "오른쪽에 무엇이 더 있는지
+모르는" 상태를 만든다. 004 tasks에도 001 T077에도 명시되지 않아 아무도 잡지 않고 있었다.
+
+- `tr`을 모바일에서 3열 그리드로 두면 셀 여섯 개가 **DOM 순서 그대로** 2줄에 채워진다
+  (① 순위·닉네임·자산 ② 수익률·확인율·라이벌 — §8 문구와 같은 순서다).
+  모바일용 목록을 따로 그리면 같은 데이터를 두 번 쓰게 되고 한쪽만 고쳐진다.
+- 머리글은 모바일에서 숨기고 각 셀에 `sr-only` 라벨을 붙였다 — 머리글 없이 숫자만 읽어 주면
+  무엇의 숫자인지 알 수 없다.
+
+### T079 — 문서 대조
+
+| 문서 | 결과 |
+| --- | --- |
+| `arch/data-model.md` | **0건** — §0의 테이블 23개가 `schema.sql`과 정확히 일치 |
+| `arch/api.md` | **2건** — 반영 완료 |
+
+`GET /api/news/overlaps`(005 FR-024)와 `GET /api/keywords/trending`(005 FR-025·006 FR-009)이
+구현·`openapi.yaml`에는 있는데 `arch/api.md §3`에 없었다. 계약이 이미 갖고 있으므로 계약 변경은
+필요 없고 문서만 밀린 경우였다 — §3-6·§3-7에 행을 더했다.
+
+처음에 `/api/auth/me`·`/api/fx/usdkrw`·`/api/quotes/{companyId}`까지 5건으로 셌는데, 그 셋은
+**§2 공유 계약 4종**에 이미 있었다(§3만 보고 오판). 다시 찾는 사람이 없도록 §3-1에
+"공유 계약은 §2에 있다"는 한 줄을 남겼다. `/prometheus`·`/v3/api-docs` 내부 전용도 §3-8에 적었다.
+
+계약 검사는 전부 초록이다 — `OpenApiDiffTest` 3 · `RankingContractTest` 3 ·
+`CompanyContractTest` 2 · `NewsContractTest` 2 · `PublicPathContractTest` 1.
+
+### 검증
+
+```
+backend:  sh gradlew test --tests 'com.penguinmilk.backend.contract.*'  →  BUILD SUCCESSFUL (11 tests)
+frontend: pnpm lint   →  0 issues
+          pnpm test   →  33 files, 331 tests passed
+          pnpm build  →  ✓ Compiled
+```
+
+> **테스트 스위트가 이 기계에서 흔들린다.** 전체 실행 시 5초 기본 타임아웃에 걸려 매번 다른
+> 3~5건이 실패한다. 제 변경을 stash한 **깨끗한 트리에서도 재현**되므로 부하 문제이고,
+> 개별 파일로 돌리면 전부 통과한다. 002·003·005·006 소유 테스트라 손대지 않았다 —
+> CI에서도 나온다면 `testTimeout`을 올리는 것이 첫 후보다.
+
+### 남은 것 (001)
+
+**T078 — `quickstart.md` 전체 실행.** `docker compose --profile core up` 후 §1 US1~US5를
+사람이 확인하고 결과를 Jira `-17`~`-21`·`-9`에 코멘트하는 일이다. `.env`가 없고 로그인이
+필요해 **구글 OAuth 자격증명이 있어야 한다** — 004 T070이 막힌 것과 같은 이유다.
+자동 검증(위 명령들)은 그 자리를 상당 부분 메운다.
 
 ---
 

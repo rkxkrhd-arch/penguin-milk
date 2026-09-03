@@ -1,0 +1,13 @@
+# 008 FR-019 — Grafana 데이터소스. UI에서 손으로 추가하지 않는다(컨테이너 재생성마다 사라진다).
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    # 대시보드 JSON이 이 uid로 데이터소스를 가리킨다 — 바꾸면 패널이 전부 끊긴다.
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      # Prometheus scrape_interval과 맞춘다 — 더 짧게 잡으면 빈 구간이 톱니로 보인다.
+      timeInterval: 15s

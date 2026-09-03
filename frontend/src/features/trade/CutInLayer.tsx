@@ -93,7 +93,10 @@ export function CutInLayer({ cutInKey }: { cutInKey: string | null }) {
   if (!cutInKey || gone || alreadySeen) return null;
 
   return (
-    <div className="pointer-events-none fixed inset-y-0 left-0 z-[45] flex items-center">
+    // `sm:left-16`은 좌측 내비(64px) 오른쪽에서 시작한다는 뜻이다(001 FR-033).
+    // 0으로 두면 컷인이 1.2초 동안 내비를 통째로 덮는다 — `pointer-events-none`이라 클릭은
+    // 통과하지만 보이지 않는 것은 별개 문제다. 컷인의 자리는 화면 좌측이 아니라 콘텐츠 좌측이다.
+    <div className="pointer-events-none fixed inset-y-0 left-0 z-[45] flex items-center sm:left-16">
       <style>{`
         @keyframes penguin-cut-in {
           0%   { opacity: 0; transform: translateX(-24%); }

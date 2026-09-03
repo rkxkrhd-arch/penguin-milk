@@ -1,13 +1,23 @@
 /**
  * 성능 예산 계측.
  *
- * - **`shell:ready`** — 화면 진입 → 헤더 자산·기준환율 p95 1초 (001 SC-009 · T063)
+ * - **`shell:ready`** — 화면 진입 → 내비가 인증·기준환율을 반영 (001 SC-009 ①)
+ * - **`asset:ready`** — 화면 진입 → 지갑 요약 카드가 금액 표시, p95 1초 (001 SC-009 ② · 001 SC-009)
  * - **`panel:ready`** — 국가 클릭 → 브리핑 패널 표시 p95 1초 (005 SC-001 · T079)
+ *
+ * **예산이 둘로 나뉜 이유**(001 SC-009): 001 SC-009는 원래 "헤더 자산·기준환율"을 한 덩어리로
+ * 재고 있었는데, 009가 헤더를 좌측 내비로 옮기면서 내비가 지갑을 부르지 않게 되었다.
+ * 그래서 셸이 자리를 잡는 시점과 금액이 그려지는 시점이 갈라졌다.
+ * **1초 예산은 `asset:ready`가 이어받고, 그것은 뉴스 화면에서만 측정된다** — 적용 범위가
+ * 전 화면에서 뉴스 화면으로 줄어든 것이며 009가 그 축소를 명시적으로 승인했다.
  *
  * 상시 켜 두는 계측이 아니다. `?perf=1`이나 `NEXT_PUBLIC_PERF=1`일 때만 기록한다 —
  * User Timing 엔트리는 지우지 않으면 계속 쌓여서, 재는 행위가 재려는 대상을 느리게 만든다.
  */
 const ENTRY = "shell:ready";
+
+/** 001 SC-009 ② — 지갑 요약 카드가 금액을 실제로 그린 순간. */
+const ASSET_ENTRY = "asset:ready";
 
 /** 005 SC-001 — 국가 클릭에서 패널이 카드를 그리기까지. */
 const PANEL_START = "panel:click";
@@ -20,25 +30,42 @@ function enabled(): boolean {
 }
 
 /**
- * 헤더가 자산·환율을 실제로 그린 순간 한 번 호출한다.
- * 기준점은 navigationStart(= performance.now()의 0)이라 별도 mark를 찍지 않아도 된다.
+ * 첫 도달만 재는 공통 처리. 기준점은 navigationStart(= `performance.now()`의 0)이라
+ * 별도 mark를 찍지 않아도 된다.
  */
-export function markShellReady(): void {
+function measureOnce(entry: string, note: string): void {
   if (!enabled()) return;
-  if (performance.getEntriesByName(ENTRY, "measure").length > 0) return; // 첫 도달만 잰다
+  if (performance.getEntriesByName(entry, "measure").length > 0) return; // 첫 도달만 잰다
   try {
-    performance.measure(ENTRY);
-    const ms = performance.getEntriesByName(ENTRY, "measure")[0]?.duration ?? 0;
+    performance.measure(entry);
+    const ms = performance.getEntriesByName(entry, "measure")[0]?.duration ?? 0;
     // 계측 플래그를 켠 사람에게 보여주는 것이 목적이다.
-    console.info(`[perf] ${ENTRY} ${ms.toFixed(0)}ms (예산 1000ms · SC-009)`);
+    console.info(`[perf] ${entry} ${ms.toFixed(0)}ms (${note})`);
   } catch {
     // User Timing이 없는 환경에서 화면을 깨뜨릴 이유가 없다.
   }
 }
 
+/** 내비가 인증·환율을 실제로 반영한 순간 한 번 호출한다(001 SC-009 ①). */
+export function markShellReady(): void {
+  measureOnce(ENTRY, "001 SC-009 ①");
+}
+
+/**
+ * 지갑 요약 카드가 금액을 실제로 그린 순간 한 번 호출한다(001 SC-009 ② · 001 SC-009).
+ *
+ * **뉴스 화면에서만 불린다.** 다른 화면에는 금액이 없으므로 잴 것도 없다.
+ */
+export function markAssetReady(): void {
+  measureOnce(ASSET_ENTRY, "예산 1000ms · SC-009");
+}
+
 /** 테스트·재측정용. */
 export function resetShellReady(): void {
-  if (typeof performance?.clearMeasures === "function") performance.clearMeasures(ENTRY);
+  if (typeof performance?.clearMeasures === "function") {
+    performance.clearMeasures(ENTRY);
+    performance.clearMeasures(ASSET_ENTRY);
+  }
 }
 
 /**

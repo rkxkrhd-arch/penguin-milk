@@ -351,6 +351,11 @@ services:
     volumes:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - promdata:/prometheus
+    # node-exporter는 network_mode: host라 compose 네트워크 밖에 있다 — 컨테이너 이름으로
+    # 부를 수 없고, 리눅스에서는 host.docker.internal도 기본으로 해석되지 않는다.
+    # 이 줄이 없으면 node 타깃이 "dial tcp: lookup host.docker.internal" 로 DOWN이 된다.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       # 서버에서는 127.0.0.1에만 묶는다 — 외부 진입점은 nginx 하나다.
       - "${PROMETHEUS_PUBLISHED_PORT:-9090}:9090"

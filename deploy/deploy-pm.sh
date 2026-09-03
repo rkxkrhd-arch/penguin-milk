@@ -59,8 +59,23 @@ export COMPOSE_FILE="$RELEASE_DIR/docker-compose.yml:$RELEASE_DIR/deploy/compose
 docker compose --profile core config --quiet
 docker compose --profile data config --quiet
 
+# 아래 서비스 존재 검사가 공유한다. 배포 중에 프로파일 정의가 바뀌지 않으므로 한 번 읽어 둔다.
+DATA_SERVICES="$(docker compose --profile data config --services)"
+FULL_SERVICES="$(docker compose --profile full config --services)"
+
+# 파이프 오른쪽의 `grep -q`는 첫 매치에서 즉시 끝나며 파이프를 닫는다. 그러면 왼쪽
+# `docker compose`가 SIGPIPE로 죽고, `set -o pipefail`이 그 실패를 파이프라인 결과로
+# 올려 조건이 조용히 거짓이 된다 — 2026-09-03 배포에서 redis-exporter가 실제로 이렇게
+# 누락됐다(같은 조건을 8회 돌려 3회 실패 재현). 목록을 먼저 변수에 담고 파이프 없이
+# heredoc으로 읽어, grep의 조기 종료가 상류에 영향을 주지 않게 한다.
+has_line() {
+  grep -Fxq -- "$1" <<EOF
+$2
+EOF
+}
+
 is_running() {
-  docker compose ps --status running --services | grep -qx "$1"
+  has_line "$1" "$(docker compose ps --status running --services)"
 }
 
 wait_http() {
@@ -112,27 +127,27 @@ fi
 # pm은 파이프라인 실행 서버라 Kafka가 상시 떠 있어야 한다(008 FR-024).
 # 아래 data 서비스들은 --no-deps로 올라오므로 브로커를 여기서 따로 보장한다 —
 # 그러지 않으면 collector·스트림 잡이 붙을 브로커가 영영 뜨지 않는다(T046).
-if docker compose --profile data config --services | grep -qx kafka; then
+if has_line kafka "$DATA_SERVICES"; then
   docker compose --profile data up -d kafka
   # 채널 5개 생성은 1회용 잡이다. --if-not-exists라 매 배포에 다시 돌려도 안전하다(FR-006).
-  if docker compose --profile data config --services | grep -qx kafka-init; then
+  if has_line kafka-init "$DATA_SERVICES"; then
     docker compose --profile data up -d kafka-init
   fi
 fi
 
 if [ "${DATA_CHANGED:-false}" = true ]; then
-  if docker compose --profile data config --services | grep -qx spark-client; then
+  if has_line spark-client "$DATA_SERVICES"; then
     docker compose --profile data up -d --no-deps --force-recreate spark-client
   fi
 fi
 
 if [ "${AI_CHANGED:-false}" = true ]; then
-  if docker compose --profile data config --services | grep -qx ai-batch; then
+  if has_line ai-batch "$DATA_SERVICES"; then
     ai_services="ai-batch report-generate collector-stream collector-batch"
     docker compose --profile data build $ai_services
     docker compose --profile data up -d --no-deps $ai_services
 
-    if docker compose --profile data config --services | grep -qx scheduler; then
+    if has_line scheduler "$DATA_SERVICES"; then
       docker compose --profile data build scheduler
       docker compose --profile data up -d --no-deps scheduler
     fi
@@ -145,7 +160,7 @@ fi
 # 상시 떠 있어야 한다(008 FR-012·FR-018). --no-deps를 쓰지 않아 의존 서비스도 함께 보장된다.
 # 서비스가 이 커밋에 없으면 조용히 건너뛴다 — 과거 릴리스 배포 시 실패하지 않게.
 for svc in prometheus pushgateway postgres-exporter redis-exporter kafka-exporter scheduler; do
-  if docker compose --profile full config --services | grep -qx "$svc"; then
+  if has_line "$svc" "$FULL_SERVICES"; then
     # scheduler는 자체 빌드라 --build가 필요하다. 이미지 기반 서비스에는 무해하다.
     docker compose --profile full up -d --build "$svc"
   fi

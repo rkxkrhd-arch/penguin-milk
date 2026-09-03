@@ -6,7 +6,7 @@
 
 **Organization**: 스펙의 US1~US5 우선순위(P1·P1·P2·P2·P2) 그대로. 전제 — 실행 자원(컨테이너·Kafka·스케줄러)은 008 tasks가 만든다. 여기의 모든 실행은 `data` 프로파일 위에서다.
 
-> **진행 상태** (2026-09-03): **59/66 완료.**
+> **진행 상태** (2026-09-03): **60/67 완료.**
 > 구현이 끝난 것 — Phase 1~5(US1·US2·US3) · US4 백필 · US5 품질 루프 · T059 사전 · T062 GDELT 아카이브 · T063 매크로 · **T048 커버리지 1차 실측 · T064 국가 판정 · T065 유가·금값 원천**.
 > dev 머지: `c9d5a20`(US1) · `9ad3408`(US2) · `61670fe`(US3) · !72(US4) · !73·!81(US5·사전·컨테이너) · !92·!93(T062·T063) · !95(고아 행 정리, S15P21E103-130) · !97(사전 검증) · !103(GDELT 실데이터 결함 4건 + T048) · !107(관련성 게이트).
 >
@@ -24,7 +24,7 @@
 > | T060 커버리지 2차·오픈 게이트 | `data` 프로파일 기동 + 실데이터 백필 |
 > | T053 US5 통합 검증 | 〃 (PostgreSQL만 연결돼도 부분 진행 가능) |
 > | T054 임베딩 모델 확정 · T057 성능 실측 | 〃 (실모델·실 Spark. `torch` 미설치) |
-> | T055 LLM 티어 A/B | `ANTHROPIC_API_KEY` (`.env` 비어 있음) |
+> | T055 LLM 티어 A/B | 실토픽 (GMS 전환 완료 — 키는 있다) |
 > | T066 국가 판정 표본 검수 | T060 표본 20건과 함께 |
 > | T058 SC 대조표 | 위가 끝난 뒤 |
 >
@@ -33,7 +33,7 @@
 > ticker_industry 48. T014 검증 통과로 마감(`pytest tests/test_dictionaries.py` 15 passed,
 > 실물 파일을 읽는 5건 포함).
 >
-> 검증 상태: `pytest` 287 passed · `ruff` 0 (2026-09-03, 로컬 uv 환경).
+> 검증 상태: `pytest` 298 passed · `ruff` 0 (2026-09-03, 로컬 uv 환경).
 > `data` 프로파일 컨테이너 4종은 정의만 머지됐고 **`pm`에서 첫 이미지 빌드는 미검증**이다.
 
 ## Format: `[ID] [P?] [Story] Description`
@@ -43,10 +43,10 @@
 
 ## Phase 1: Setup
 
-- [x] T001 plan 구조대로 디렉터리 생성 — `ai/{collector,batch,report,quality,backfill,common,dictionaries,filters,prompts,tests}`, `jobs/`, `seed/pipeline/`. requirements 분리: `ai/requirements.txt`(공통 — sentence-transformers·scikit-learn≥1.3·kiwipiepy·feedparser·pandas·pyarrow·kafka 클라이언트·prometheus-client)와 `ai/report/requirements.txt`(+`anthropic` — **여기에만**, 헌법 IV 빌드 강제)
+- [x] T001 plan 구조대로 디렉터리 생성 — `ai/{collector,batch,report,quality,backfill,common,dictionaries,filters,prompts,tests}`, `jobs/`, `seed/pipeline/`. requirements 분리: `ai/requirements.txt`(공통 — sentence-transformers·scikit-learn≥1.3·kiwipiepy·feedparser·pandas·pyarrow·kafka 클라이언트·prometheus-client)와 `ai/report/requirements.txt`(당시 +`anthropic` — 헌법 IV 빌드 강제. GMS 전환으로 SDK 불필요, T067)
 - [x] T002 [P] `ai/pyproject.toml` — pytest·ruff 설정, `cd ai && pytest`가 인프라 없이 도는 마커 구분(unit / integration)
 - [x] T003 [P] 설정 단일 지점 `ai/common/config.py` — 튜닝 파라미터 전부(직접 매핑 0.3 · min_conf 0.4 · 최소 군집 5 · 오염 70%/20건 · 확신식 k=2/N=20 · 후병합 임계 초기 0.95 · 대표 키워드 8) + 환경 변수 오버라이드. 코드 다른 곳에 리터럴 금지(헌법 추가 제약 준용)
-- [x] T004 [P] 구조화 로깅 + Prometheus 메트릭 상수 `ai/common/metrics.py` — data-model.md §4의 메트릭 13종 이름을 상수로 고정
+- [x] T004 [P] 구조화 로깅 + Prometheus 메트릭 상수 `ai/common/metrics.py` — data-model.md §4의 메트릭 이름을 상수로 고정(현재 14종)
 
 ---
 
@@ -177,7 +177,8 @@
 ## Phase 8: Polish & 확정 대기 항목
 
 - [ ] T054 [P] 임베딩 모델 확정 (2주차) — 실데이터 하루치로 e5-small vs MiniLM-L12-v2 군집 대조·검수, 결정을 `ai/common/config.py`와 Cushion `arch/ai-pipeline.md §3`·§11에 기록 (R1)
-- [ ] T055 [P] LLM 티어 A/B (3주차) — 주 20건 검수 절차 재사용, Opus 5 vs 하위 티어 제목 적절성 대조 → `arch/ai-pipeline.md §5-3`·§11 갱신 (R5)
+- [x] T067 [US1] **LLM 공급자 GMS 전환** ✅ 2026-09-03 — 팀에 Anthropic 직접 키가 없고 SSAFY GMS 키만 있다. GMS는 크레딧 정산을 위해 Body 최상위 `model`을 요구해 **Message Batches를 프록시하지 못하고**(Batch는 `model`을 `requests[].params`에 중첩 → "Model not found", 최상위에 넣으면 Anthropic이 "Extra inputs are not permitted") **프롬프트 캐싱도 통과하지 못한다**(같은 프리픽스 연속 호출에도 `cache_read_input_tokens` 0). → 동기 호출 + 스레드 동시성(기본 6)으로 재구성, `cache_control` 제거, 예산을 달러에서 **크레딧**으로 전환(`--budget-credits` 기본 60,000), `pipeline_llm_cost_usd`→`pipeline_llm_credits`, `pipeline_llm_cache_read_tokens` 삭제, `ANTHROPIC_API_KEY`→`GMS_KEY`. SDK를 안 쓰게 되어(표준 라이브러리 POST) 헌법 IV의 "패키지 부재" 장치가 사라진 자리는 `tests/test_llm_isolation.py`가 메운다. 실 GDELT 6건 군집으로 관통 검증 — 근거 ID 부분집합 통과
+- [ ] T055 [P] LLM 티어 A/B (3주차) — 주 20건 검수 절차 재사용, 제목 적절성 대조 → `arch/ai-pipeline.md §5-3`·§11 갱신 (R5). **전제가 바뀌었다**: 크레딧 실측(haiku 17 · sonnet 49 · opus 86 per 토픽)상 3개월 백필 2,700토픽이 예산(10만) 안에 드는 것은 **haiku뿐**이다. 따라서 A/B의 질문은 "더 좋은 걸 쓸까"가 아니라 **"haiku로 충분한가, 아니면 백필 범위를 줄여서라도 상위 티어를 쓸까"**다
 - [x] T056 [P] arch 문서 정정 — `arch/ai-pipeline.md §5-4` custom_id를 cluster_id 기준으로(R6 발견), 완료된 §11 항목 체크 (`doc_put`)
 - [ ] T057 성능 실측 — 일일 배치 총 소요(1시간 게이트)·임베딩 처리량·실제 토큰 수 측정 → `arch/ai-pipeline.md §6`·§7 갱신(§11 잔여 항목) (FR-026, SC-001)
 - [ ] T058 quickstart 전체 재실행 + SC-001~012 대조표를 MR 본문에 첨부

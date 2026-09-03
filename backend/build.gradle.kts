@@ -1,4 +1,3 @@
-import java.security.MessageDigest
 
 plugins {
     id("org.springframework.boot") version "3.3.4"
@@ -70,31 +69,15 @@ tasks.withType<Test> {
     systemProperty("api.version", "1.44")
 }
 
-// R-09: Flyway V1은 specs/001-foundation/schema.sql의 복사본이어야 한다(바이트 동일).
-// 컨테이너 빌드 컨텍스트에는 specs/가 없으므로 원본이 보일 때만 검사한다(로컬·CI는 저장소 루트에서 실행).
-val verifySchemaSync by tasks.registering {
-    group = "verification"
-    description = "V1__baseline.sql == specs/001-foundation/schema.sql (SHA-256)"
-    val spec = file("../specs/001-foundation/schema.sql")
-    val migration = file("src/main/resources/db/migration/V1__baseline.sql")
-    inputs.files(spec, migration).optional()
-    doLast {
-        if (!spec.exists()) {
-            logger.warn("verifySchemaSync: ${spec} 없음 — 저장소 밖 빌드로 보고 건너뜀")
-            return@doLast
-        }
-        require(migration.exists()) { "V1__baseline.sql 없음 — specs/001-foundation/schema.sql을 복사하세요" }
-        fun sha256(f: File) = MessageDigest.getInstance("SHA-256").digest(f.readBytes())
-            .joinToString("") { "%02x".format(it) }
-        val a = sha256(spec)
-        val b = sha256(migration)
-        require(a == b) {
-            "V1__baseline.sql이 schema.sql과 다릅니다(spec=$a, v1=$b). " +
-                "specs/001-foundation/schema.sql을 backend/src/main/resources/db/migration/V1__baseline.sql로 다시 복사하세요."
-        }
-    }
-}
-
-tasks.named("check") {
-    dependsOn(verifySchemaSync)
-}
+// R-09(schema.sql이 물리 스키마의 진실)는 SchemaSyncIT가 지킨다.
+//
+// 종전에는 이 자리에 verifySchemaSync가 있었고 schema.sql과 V1__baseline.sql의 SHA-256
+// 완전 일치를 요구했다. V1 하나만 있을 때는 정확한 규칙이었지만 V2를 받을 자리가 없었다 —
+// schema.sql을 고치면 SHA가 깨지고, V1을 고쳐 맞추면 이미 적용된 DB가 Flyway checksum
+// 오류로 기동에 실패한다(S15P21E103-123).
+//
+// 대신 SchemaSyncIT가 빈 DB 두 개에 마이그레이션 전부와 schema.sql을 각각 적용하고 결과
+// 스키마를 pg_dump로 비교한다. SHA 비교보다 강하다 — "V1이 복사본인가"가 아니라
+// "마이그레이션을 다 돌리면 진짜 그 스키마가 되는가"를 본다.
+//
+// 스키마 변경 절차는 src/main/resources/db/migration/README.md에 있다.

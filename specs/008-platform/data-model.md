@@ -2,7 +2,7 @@
 
 이 스펙의 "엔티티"는 애플리케이션 도메인 객체가 아니라 **실행 자원**이다(spec.md Key Entities). 아래는 `arch/infra.md`를 이 스펙의 FR에 맞게 정리한 참조 모델이며, 원본이 바뀌면 이 표도 따라 바뀐다.
 
-## 1. 서비스(컨테이너) — 17종, 프로파일 3종 (HDFS+YARN 4종은 네이티브, 아래 별도 절)
+## 1. 서비스(컨테이너) — 22종, 프로파일 3종 (HDFS+YARN 4종은 네이티브, 아래 별도 절)
 
 | 서비스 | 이미지 계열 | 포트(호스트) | 볼륨 | 프로파일 · 서버 |
 | --- | --- | --- | --- | --- |
@@ -21,7 +21,13 @@
 | `collector-batch` | 자체 빌드(Python, `./ai`) | — | `./ai`, `./data` | data·full · pm만 |
 | ~~`consumer`~~ | — | — | — | **1차 폐기**(Clarifications 2026-09-02) |
 | `scheduler` | 자체 빌드 | — | `./jobs` | data·full · pm만 — **미구현**(FR-012) |
-| `prometheus`/`grafana` | `prom/prometheus`, `grafana/grafana` | 9090, 3001 | `promdata`, `grafanadata` | full · **pm만**(pma는 원격 scrape, R10) |
+| `prometheus` | `prom/prometheus:v3.7.3` | 9090 | `promdata`, `./infra/prometheus/prometheus.yml`(RO) | full · **pm만**(pma는 원격 scrape, R10). 보존 15일 |
+| `grafana` | `grafana/grafana:12.3.1` | 3001 | `grafanadata`, `./infra/grafana/{provisioning,dashboards}`(RO) | full · pm만 — 대시보드 4장 파일 프로비저닝, UI 편집 차단 |
+| `pushgateway` | `prom/pushgateway:v1.11.1` | 9091 | — | full · pm만 — 단명 배치·수집 잡이 `PUSHGATEWAY_URL`로 push |
+| `node-exporter` | `prom/node-exporter:v1.9.1` | 9100 | `/:/host`(RO) | full · pm만 — 호스트 CPU·메모리·디스크. `pid`·`network_mode: host` |
+| `postgres-exporter` | `prometheuscommunity/postgres-exporter:v0.18.1` | 9187 | — | full · pm만 — 커넥션·슬로우 쿼리 |
+| `redis-exporter` | `oliver006/redis_exporter:v1.80.0` | 9121 | — | full · pm만 — 메모리·히트율 + `--check-keys`로 TTL 없는 3키 크기 |
+| `kafka-exporter` | `danielqsj/kafka-exporter:v1.9.0` | 9308 | — | full · pm만 — 컨슈머 랙(007 스트림 실행 후 값 생김) |
 
 **프로파일 관계**: `core` ⊂ `data` ⊂ `full`. `core` 밖 서비스에 대한 기동 의존은 금지(FR-002) — Jenkins `verify` 스테이지가 이를 검사한다.
 

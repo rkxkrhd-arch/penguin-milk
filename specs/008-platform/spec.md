@@ -148,7 +148,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 **Compose · 프로파일**
 
-- **FR-001** (NF-11): Docker Compose 단일 기동. 프로파일 3종 — `core`(postgres·redis·backend blue/green·frontend(Next.js + React + Tailwind CSS)·nginx, 약 3GB), `data`(+ kafka·spark-client·ai-batch·report-generate·수집기 2종·스케줄러 — HDFS+YARN은 제외, 아래 FR-007 참고. `consumer`는 1차 폐기, Clarifications 2026-09-02), `full`(전부 + prometheus·grafana).
+- **FR-001** (NF-11): Docker Compose 단일 기동. 프로파일 3종 — `core`(postgres·redis·backend blue/green·frontend(Next.js + React + Tailwind CSS)·nginx, 약 3GB), `data`(+ kafka·spark-client·ai-batch·report-generate·수집기 2종·스케줄러 — HDFS+YARN은 제외, 아래 FR-007 참고. `consumer`는 1차 폐기, Clarifications 2026-09-02), `full`(전부 + 관측 7종 — prometheus·grafana·pushgateway·node-exporter·postgres-exporter·redis-exporter·kafka-exporter, T033·T034).
 - **FR-002** (헌법 추가 제약): `core`만으로 프론트/백엔드 개발·기동이 된다. core 밖 서비스에 대한 기동 의존은 dev 머지 검사가 차단한다.
 - **FR-003**: 이미지는 패치 버전으로 고정. `latest` 금지. 1주차 말까지 고정 완료.
 - **FR-004**: 리소스 가이드(`arch/infra.md §2`)를 서비스별 메모리 제한으로 반영. 컨테이너 합계 약 9~11GB(HDFS+YARN은 네이티브라 별도, `pm`·`pma` 자체 자원 사용).
@@ -179,8 +179,8 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 **관측 · 백업**
 
-- **FR-018** (NF-07): Prometheus 수집 대상 — 백엔드(요청·p95·에러율·검색 지연·환율 캐시 히트율, **`pm`·`pma` 양쪽**), Kafka 컨슈머 랙, Spark/ai-batch 잡 성공·실패·소요(Pushgateway), PostgreSQL 커넥션·슬로우 쿼리, Redis 메모리·히트율·ZSET 크기. Prometheus·Grafana는 **`pm`에만** 두고 `pma` 백엔드는 사설망으로 원격 scrape한다(Clarifications 2026-09-02, `arch/infra.md §9`).
-- **FR-019**: Grafana 대시보드 4장 — 시스템 / 파이프라인 / 데이터 품질(null·중복·군집 노이즈 비율·블랙리스트 히트율·근거 ID 검증 통과율) / 서비스·통화(응답 지연·에러율·환율 stale 횟수·랭킹 갱신 주기).
+- **FR-018** (NF-07): Prometheus 수집 대상 — 백엔드(요청·p95·에러율·검색 지연·환율 캐시 히트율, **`pm`·`pma` 양쪽**), Kafka 컨슈머 랙, Spark/ai-batch 잡 성공·실패·소요(Pushgateway), PostgreSQL 커넥션·슬로우 쿼리, Redis 메모리·히트율·ZSET 크기. Prometheus·Grafana는 **`pm`에만** 두고 `pma` 백엔드는 사설망으로 원격 scrape한다(Clarifications 2026-09-02, `arch/infra.md §9`). 수집 방식 3종 — 백엔드·exporter는 **scrape**, 짧게 죽는 배치·수집 잡은 **Pushgateway**(`PUSHGATEWAY_URL`), 호스트 CPU·메모리·디스크는 **node-exporter**. 백엔드 지표로는 저장소 내부(슬로우 쿼리·Redis 히트율·ZSET 크기·컨슈머 랙)와 호스트 자원을 볼 수 없어 exporter가 필요하다. p95는 `management.metrics.distribution.percentiles-histogram`으로 히스토그램 버킷을 켜야 계산된다 — 기본값은 `_count`/`_sum`/`_max`뿐이다(T033에서 확인·적용).
+- **FR-019**: Grafana 대시보드 4장 — 시스템 / 파이프라인 / 데이터 품질(null·중복·군집 노이즈 비율·블랙리스트 히트율·근거 ID 검증 통과율) / 서비스·통화(응답 지연·에러율·환율 stale 횟수·랭킹 갱신 주기). **파일 프로비저닝**으로 등록하고 UI 편집은 막는다(`allowUiUpdates: false`) — 진실은 `infra/grafana/dashboards/*.json`이고, UI에서 고친 것은 컨테이너 재생성 시 사라진다. 데이터 품질 패널의 지표 이름은 007이 정의한 `pipeline_*` 14종을 그대로 쓴다(`ai/common/metrics.py` = 007 `data-model.md §4`). 임계값은 스펙 숫자에 맞춘다 — p95 200ms·300ms(FR-021), 에러율 1%(SC-003).
 - **FR-020**: 백업 — PostgreSQL `pg_dump` 일 1회 볼륨 외부(언어 모델 생성물 포함), **`pm`·`pma` 각각**. Redis는 AOF + 랭킹 스냅샷. HDFS raw·Spark 산출물은 백업하지 않는다(재수집·재계산). **`pm` → `pma` 스냅샷**(Clarifications 2026-09-02): 발표 전 수동 1회 필수, 매일 자동은 선택. 덤프는 파이프라인 산출 테이블만(`topic`·`topic_article`·`keyword*`·`financial_*`·`daily_price`·`market_calendar`·매크로) `-t`로 지정하고, **사용자·주문·지갑·랭킹 스냅샷 테이블은 금지**. 양쪽 Flyway 버전이 같을 때만 복원한다.
 
 **성능 · 검증**
@@ -193,7 +193,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 애플리케이션 엔티티를 만들지 않는다. 이 스펙의 대상은 **실행 자원**이다.
 
-- 서비스(컨테이너) 17종(`nginx-config-init`·`kafka-init` 포함, `consumer` 폐기)과 프로파일 3종 — `arch/infra.md §1`. 서버 오버레이 2종(`deploy/compose.pm.yml`·`deploy/compose.pma.yml`)과 nginx 설정 4종(`nginx/{pm,pma}/{http,https}.conf`) — FR-024. HDFS+YARN 4종은 컨테이너가 아니라 `pm`+`pma` 네이티브 2노드(Clarifications 2026-08-31, `data-model.md` 네이티브 인프라 절 참고). Spark는 `spark-client` 단일 컨테이너로 YARN에 제출(舊 `spark-master`/`spark-worker`/`spark-stream` 3종 폐기, research.md R7).
+- 서비스(컨테이너) 22종(`core` 7 + `data` 8 + `full` 관측 7. `nginx-config-init`·`kafka-init` 포함, `consumer` 폐기)과 프로파일 3종 — `arch/infra.md §1`. 서버 오버레이 2종(`deploy/compose.pm.yml`·`deploy/compose.pma.yml`)과 nginx 설정 4종(`nginx/{pm,pma}/{http,https}.conf`) — FR-024. HDFS+YARN 4종은 컨테이너가 아니라 `pm`+`pma` 네이티브 2노드(Clarifications 2026-08-31, `data-model.md` 네이티브 인프라 절 참고). Spark는 `spark-client` 단일 컨테이너로 YARN에 제출(舊 `spark-master`/`spark-worker`/`spark-stream` 3종 폐기, research.md R7).
 - Kafka 채널 5개, Redis 키 10종, PostgreSQL 인덱스 12개, Docker 볼륨(pgdata·redisdata·kafkadata·promdata·grafanadata). Structured Streaming 체크포인트는 Docker 볼륨이 아니라 HDFS 경로(`data-model.md §5`).
 - 환경 변수 목록(`arch/infra.md §7`), 대시보드 4장, 백업 아티팩트.
 

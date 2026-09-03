@@ -67,7 +67,44 @@ Phase 0. Technical Context의 항목 대부분은 헌법·`arch/infra.md`·`runb
 
 - **Decision**: Prometheus·Grafana는 `pm`에만(`full`). pma 백엔드는 pm Prometheus가 사설망(172.26.x)으로 원격 scrape. 배치·수집 컨테이너는 Pushgateway(`PUSHGATEWAY_URL`).
 - **Rationale**: 대시보드 4장 중 시스템·파이프라인·데이터 품질 3장이 pm 데이터다. pma에 관측을 두면 파이프라인 지표를 거꾸로 원격 수집해야 한다. ufw는 이미 상호 허용. 서비스·통화 대시보드만 서버 라벨로 pm/pma를 구분한다.
-- **남은 결정**: pma 백엔드 메트릭 경로 노출 방식(현재 18080/18081은 127.0.0.1 바인딩) — T033에서 nginx 내부 location 또는 사설 IP 바인딩 중 택일.
+- **pma 노출 방식 확정(T033)**: nginx에 정확 일치 `location = /prometheus`를 두고 `allow <pm 사설 IP>; deny all;`로 pm만 통과시킨다. 포트 바인딩을 사설 IP로 바꾸는 안은 컨테이너 재생성이 필요해 활성 백엔드를 건드리므로 기각했다. scrape 대상이 도메인이 아니라 사설 IP라 인증서 CN이 맞지 않아 `insecure_skip_verify`를 쓴다 — 공인 도메인으로 긁으면 pm의 출발지가 공인 IP가 되어 allow 목록이 무의미해진다.
+- **exporter 3종 + Pushgateway + node-exporter를 넣은 이유**: FR-018이 요구하는 "PostgreSQL 슬로우 쿼리", "Redis 메모리·히트율·ZSET 크기", "Kafka 컨슈머 랙"은 백엔드 지표로 나오지 않는다 — `hikaricp_*`는 커넥션 풀만, `lettuce_command_*`는 클라이언트 지연만 보여준다. FR-019 시스템 대시보드의 "CPU·메모리·디스크"도 호스트 지표라 JVM 지표로 대체할 수 없고, 특히 디스크는 볼 수단이 아예 없었다(HDFS raw와 Docker 이미지가 함께 먹는 값 — 배치 실패의 첫 원인이 대개 여기다). 단명 배치·수집 잡은 scrape 자체가 불가능해 Pushgateway가 유일한 경로다.
+- **p95를 측정할 수 없던 문제(T033에서 발견)**: 백엔드 `/prometheus` 136종을 조사해보니 `http_server_requests`에 `_count`·`_sum`·`_max`만 있고 히스토그램 버킷이 없었다. FR-021·SC-005의 성능 목표가 전부 p95 기준이라 이 상태로는 US5를 측정할 방법이 없었다. `management.metrics.distribution.percentiles-histogram` + SLO 버킷(100ms·200ms·300ms·500ms·1s)으로 켰다 — 버킷은 시계열을 늘리므로 FR-021이 재는 구간에만 두고 관측 범위를 5ms~5s로 좁혔다.
+
+## R11. 새벽 배치 스케줄러 — 컨테이너 vs 호스트 crontab (2026-09-03)
+
+- **Decision**: **compose `scheduler` 서비스**(cron 컨테이너). `infra/scheduler/`에 Dockerfile
+  (docker CLI + busybox crond + tzdata)·crontab(05:30 KST)·`pipeline-daily.sh`를 두고,
+  잡은 직접 실행하지 않고 Docker 소켓으로 `docker exec`한다(`arch/infra.md §1`이 지정한 방식).
+- **호스트 crontab 기각**: `/usr/local/bin/pipeline-daily.sh` + 호스트 cron이 더 빠르지만,
+  스크립트가 레포 밖에 남아 Jenkins 배포에 포함되지 않는다(plan Structure Decision — 실행 자원은
+  `infra/`·`deploy/`에 둔다). FR-001·data-model이 `scheduler`를 컨테이너로 명시한 것과도 어긋난다.
+  컨테이너로 두면 배포·리뷰·롤백이 코드와 같은 경로를 탄다.
+- **왜 파이썬·Spark 런타임을 품지 않는가**: 007의 의존성을 두 곳에서 관리하게 되고 이미지가 수 GB로
+  불어난다. 소켓으로 이미 떠 있는 컨테이너를 부르면 실행 환경이 한 벌로 유지되고 스케줄러는 256MB다.
+- **`docker compose exec`가 아니라 `docker exec`**: compose는 파일 경로와 프로젝트명이 맞아떨어져야
+  하는데, 릴리스 디렉터리가 커밋 SHA로 갈려 스케줄러 안에서 그 경로를 알 수 없다.
+  `<project>-<service>-1` 규칙으로 부르면 소켓 하나만 있으면 된다.
+- **FR-012 여섯 잡 중 둘은 넣지 않았다**: `quality-qa`는 `ai/batch/run.py`가 파티션마다 이미 부르고
+  (FR-012 "매 배치 후" 충족), `t1-scoring`은 백엔드 `T1ScoringTrigger`가 폴링한다 — 채점 조건이
+  "T+1 일봉이 들어왔는가"라 정각 cron이 아닌 폴링을 택했다고 코드가 밝힌다. cron으로 또 부르면
+  중복 채점 위험이 있다.
+
+## R12. 배포 스크립트의 서비스 존재 검사 (2026-09-03, 사고 후 정정)
+
+- **문제**: `docker compose config --services | grep -qx "$svc"`가 `set -o pipefail` 아래에서
+  **확률적으로 거짓**이 됐다. `grep -q`가 첫 매치에서 즉시 끝나며 파이프를 닫으면 왼쪽
+  `docker compose`가 SIGPIPE로 죽고, `pipefail`이 그 실패를 파이프라인 결과로 올린다.
+  pm에서 같은 조건을 8회 돌려 `pushgateway` 3회·`scheduler` 1회 실패를 재현했다.
+- **드러난 증상**: MR !143 머지 후 첫 배포에서 `redis-exporter`가 오류 없이 누락됐다.
+- **더 위험했던 곳**: `is_running()`도 같은 패턴이었다. 이쪽이 거짓이 되면 이미 떠 있는 스택을
+  최초 기동으로 오인해 `bootstrapped=true`가 되고, `BACKEND_CHANGED` 분기를 건너뛰어
+  **새 백엔드 코드가 배포되지 않은 채 빌드가 성공으로 끝난다.**
+- **Decision**: 목록을 변수에 담고 파이프 없이 heredoc으로 읽는 `has_line()` 헬퍼로 교체.
+  `printf | grep -q`도 파이프가 남아 원리상 같은 경합이 있어 택하지 않았다. `-F`·`-x`로 서비스
+  이름의 부분 일치 사고도 막는다. 부수 효과로 `docker compose config` 호출이 배포당 6회에서
+  2회로 줄었다.
+- **검증**: pm 실제 배포 환경에서 9개 검사 × 20회 = 180회 전부 결정적으로 통과.
 
 ## 해결됨 (참고용 — 상세는 spec.md·tasks.md)
 

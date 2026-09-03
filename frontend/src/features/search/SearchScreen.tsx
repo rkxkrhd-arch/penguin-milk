@@ -1,0 +1,213 @@
+"use client";
+
+import { useState } from "react";
+import { AreaState } from "@/components/stock/AreaState";
+import {
+  MAX_QUERY_LENGTH,
+  MIN_QUERY_LENGTH,
+  NO_FILTERS,
+  hasFilters,
+  useSearch,
+  type SearchFilterState,
+} from "@/lib/search";
+import { SearchFilterBar } from "./SearchFilterBar";
+import { SearchResults } from "./SearchResults";
+
+/**
+ * 키워드 검색 화면 — 006 US1·US2.
+ *
+ * <p><b>입력과 실행을 나눈다.</b> 타이핑하는 동안 검색하지 않고 엔터나 버튼으로 실행한다(FR-001).
+ * 매 글자마다 부르면 사전을 훑는 쿼리가 초당 수십 번 나가고, 0.3초 예산(FR-012)은 사용자가
+ * 검색을 <b>실행한 뒤</b>의 시간이지 타이핑 중의 시간이 아니다.
+ *
+ * <p><b>필터는 그 규칙의 예외다</b>(FR-005 — 변경 시 1초 이내 반영). 칩을 누르는 것은 이미 끝난
+ * 조작이고 되돌리기도 한 번이라, 확정 버튼을 두면 조작 수만 두 배가 된다. 쿼리 키에 필터가 들어
+ * 있어 누르는 즉시 다시 조회되고 페이지도 처음부터다(`lib/search.ts`).
+ *
+ * <p>범위 안내는 항상 보인다(FR-008) — 결과가 있든 없든. "왜 안 나오지"의 답이 대부분 이것이다.
+ */
+export function SearchScreen({
+  initialQuery = "",
+  initialCompanyId = null,
+}: {
+  initialQuery?: string;
+  initialCompanyId?: number | null;
+}) {
+  const [draft, setDraft] = useState(initialQuery);
+  const [submitted, setSubmitted] = useState(initialQuery);
+  // 종목 스코프는 **진입 시에만** 걸린다(FR-014) — 그래서 초기값으로만 들어오고 이후에는
+  // 해제만 된다. 필터 바에 종목 칩을 두지 않는 이유이기도 하다(고를 수 있는 값이 아니다).
+  const [filters, setFilters] = useState<SearchFilterState>({
+    ...NO_FILTERS,
+    companyId: initialCompanyId,
+  });
+
+  const { result, error, isLoading, canSearch, refetch, hasMore, isLoadingMore, loadMore } =
+    useSearch(submitted, filters);
+  const tooShort = draft.trim().length > 0 && draft.trim().length < MIN_QUERY_LENGTH;
+
+  function run(term: string) {
+    setDraft(term);
+    setSubmitted(term);
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
+      <form
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setSubmitted(draft.trim());
+        }}
+        className="flex gap-2"
+      >
+        <input
+          type="search"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="키워드로 뉴스 찾기"
+          aria-label="검색어"
+          maxLength={MAX_QUERY_LENGTH}
+          className="glass flex-1 rounded-full px-4 py-2.5 text-sm outline-none"
+        />
+        <button
+          type="submit"
+          className="rounded-full bg-neon-blue px-4 py-2.5 text-sm text-white disabled:opacity-40"
+          disabled={draft.trim().length < MIN_QUERY_LENGTH}
+        >
+          검색
+        </button>
+      </form>
+
+      {tooShort && <p className="text-xs text-ink-dim">{MIN_QUERY_LENGTH}자 이상 입력하세요</p>}
+
+      {/* 필터는 검색을 실행한 뒤에만 보인다 — 결과가 없는 화면에서 좁힐 것은 없다 */}
+      {canSearch && <SearchFilterBar filters={filters} onChange={setFilters} />}
+
+      {/*
+        종목 스코프 배너(FR-014). **해제할 수 있어야 진입이 안전하다** — 002 종목 상세에서
+        키워드 칩으로 들어오면 그 종목 관련 토픽만 보이는데, 푸는 방법이 없으면 사용자는
+        "이 키워드에 뉴스가 이것뿐"으로 잘못 읽는다.
+      */}
+      {canSearch && filters.companyId !== null && (
+        <div
+          className="glass flex items-center justify-between rounded-xl px-3 py-2 text-xs"
+          data-testid="company-scope"
+        >
+          <span className="text-ink-dim">이 종목과 관련된 뉴스만 보고 있습니다</span>
+          <button
+            type="button"
+            onClick={() => setFilters({ ...filters, companyId: null })}
+            className="rounded-full border border-line-faint px-2 py-0.5 text-ink-dim hover:text-ink"
+          >
+            전체 뉴스에서 보기
+          </button>
+        </div>
+      )}
+
+      {/*
+        조회 실패는 **결과 영역만** 바꾼다(001 FR-029 · spec Edge Case). 화면 전체를 에러로
+        덮으면 검색창까지 사라져 사용자가 다시 시도할 방법을 잃는다.
+
+        오류 문구를 여기서 새로 쓰지 않는다 — 001 `RetryCard`의 `RETRY_MESSAGE` 하나가 소유하고
+        `AreaState`가 그것을 감싼다. 화면마다 다른 말이 나오면 사용자는 다른 고장으로 읽는다
+        (AGENTS.md §3 · `AreaState` javadoc). 재시도 버튼도 그 컴포넌트가 준다.
+      */}
+      {canSearch && (
+        <AreaState
+          isPending={isLoading}
+          error={error as Error | null}
+          hasData={result !== undefined}
+          onRetry={refetch}
+        >
+          {/*
+            0건에는 **두 가지**가 있고 안내가 달라야 한다(FR-009).
+
+            필터 때문에 0건이면 걷어내면 결과가 있다 — 그때 다른 키워드를 제안하면 엉뚱한 곳을
+            가리키는 안내가 된다. 반대로 필터가 없는데 0건이면 그 말이 사전에 없는 것이므로
+            해제할 필터가 없다. US1에서는 `total === 0 && matchedKeywords 비어 있음`만 빈 화면으로
+            보내서, **필터로 0건이 된 경우 아무 안내 없이 빈 목록**이 남았다. 서버는 이미 두 경우를
+            갈라 `suggestions`를 비워 보내지만(계약 §8) 화면이 그것을 쓰지 않았다.
+          */}
+          {result &&
+            (result.total === 0 && hasFilters(filters) ? (
+              <NoResultForFilters onClear={() => setFilters({ ...NO_FILTERS })} />
+            ) : result.total === 0 ? (
+              <EmptyState suggestions={result.suggestions} onPick={run} />
+            ) : (
+              <SearchResults
+                result={result}
+                onPick={run}
+                hasMore={hasMore}
+                isLoadingMore={isLoadingMore}
+                onLoadMore={loadMore}
+              />
+            ))}
+        </AreaState>
+      )}
+
+      {/* FR-008 — 범위는 항상 알린다. 결과가 있든 없든 하단에 남는다 */}
+      {canSearch && (
+        <p className="text-xs text-ink-dim">최근 3개월 이후 뉴스에서 찾습니다</p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 필터 때문에 0건일 때 — 006 US2(FR-005·FR-009).
+ *
+ * <p><b>여기서 다른 키워드를 제안하지 않는다.</b> 걷어내면 결과가 있는데 다른 말을 권하면
+ * 사용자를 엉뚱한 곳으로 보낸다. 필요한 것은 하나뿐이다 — 방금 자기가 좁힌 것을 되돌리는 버튼.
+ *
+ * <p>서버도 같은 판단을 한다: 필터 때문에 0건이면 {@code suggestions}를 빈 배열로 보낸다
+ * (계약 §8). 두 쪽이 같은 규칙을 지켜야 안내가 하나로 보인다.
+ */
+function NoResultForFilters({ onClear }: { onClear: () => void }) {
+  return (
+    <div className="flex flex-col items-start gap-2" data-testid="no-result-filters">
+      <p className="text-sm">조건에 맞는 결과가 없습니다</p>
+      <p className="text-xs text-ink-dim">필터를 해제하면 더 많은 뉴스를 볼 수 있습니다</p>
+      <button
+        type="button"
+        onClick={onClear}
+        className="rounded-full border border-line-faint px-2.5 py-1 text-xs text-ink-dim hover:text-ink"
+      >
+        필터 모두 해제
+      </button>
+    </div>
+  );
+}
+
+/**
+ * 사전에 없는 검색어라 0건일 때 — 제안은 US4가 채운다(`S15P21E103-127`). 그때까지 서버가
+ * `suggestions`를 빈 배열로 보내므로 안내 문구만 보인다.
+ *
+ * <p>여기서 철자가 비슷한 키워드를 제안하지 않는다 — 사전에 없는 말에 문자열 유사 제안을 하면
+ * 엉뚱한 철자만 나온다(clarify 2026-08-28).
+ */
+function EmptyState({ suggestions, onPick }: {
+  suggestions: { id: number; term: string }[];
+  onPick: (term: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-sm">검색 결과가 없습니다</p>
+      {suggestions.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-ink-dim">요즘 많이 언급된:</span>
+          {suggestions.map((chip) => (
+            <button
+              key={chip.id}
+              type="button"
+              onClick={() => onPick(chip.term)}
+              className="rounded-full border border-line-faint px-2 py-0.5 text-ink-dim hover:text-ink"
+            >
+              {chip.term}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

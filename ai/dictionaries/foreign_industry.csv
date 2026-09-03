@@ -1,0 +1,129 @@
+name,industry
+tsmc,semiconductor
+taiwan semiconductor,semiconductor
+smic,semiconductor
+rapidus,semiconductor
+라피더스,semiconductor
+kioxia,semiconductor
+키오시아,semiconductor
+renesas,semiconductor
+르네사스,semiconductor
+tokyo electron,semiconductor
+도쿄일렉트론,semiconductor
+advantest,semiconductor
+sony semiconductor,semiconductor
+infineon,semiconductor
+인피니언,semiconductor
+asml,semiconductor
+hua hong,semiconductor
+byd,auto
+비야디,auto
+toyota,auto
+도요타,auto
+토요타,auto
+honda,auto
+혼다,auto
+nissan,auto
+닛산,auto
+suzuki,auto
+스즈키,auto
+subaru,auto
+스바루,auto
+mazda,auto
+마쓰다,auto
+volkswagen,auto
+폭스바겐,auto
+mercedes-benz,auto
+메르세데스,auto
+bmw,auto
+비엠더블유,auto
+porsche,auto
+포르쉐,auto
+audi,auto
+아우디,auto
+nio,auto
+니오,auto
+xpeng,auto
+샤오펑,auto
+li auto,auto
+geely,auto
+지리자동차,auto
+great wall motor,auto
+denso,auto
+덴소,auto
+continental ag,auto
+petrochina,oil
+페트로차이나,oil
+sinopec,oil
+시노펙,oil
+cnooc,oil
+eneos,oil
+idemitsu,oil
+inpex,oil
+wintershall,oil
+siemens,telecom
+지멘스,telecom
+huawei,telecom
+화웨이,telecom
+zte,telecom
+zte corporation,telecom
+china mobile,telecom
+차이나모바일,telecom
+china telecom,telecom
+china unicom,telecom
+ntt docomo,telecom
+도코모,telecom
+softbank,telecom
+소프트뱅크,telecom
+kddi,telecom
+deutsche telekom,telecom
+도이체텔레콤,telecom
+nokia,telecom
+노키아,telecom
+ericsson,telecom
+에릭슨,telecom
+icbc,finance
+industrial and commercial bank of china,finance
+china construction bank,finance
+bank of china,finance
+agricultural bank of china,finance
+mitsubishi ufj,finance
+미쓰비시ufj,finance
+sumitomo mitsui,finance
+스미토모미쓰이,finance
+mizuho,finance
+미즈호,finance
+nomura,finance
+노무라,finance
+deutsche bank,finance
+도이체방크,finance
+commerzbank,finance
+allianz,finance
+알리안츠,finance
+ping an insurance,finance
+catl,renewable
+닝더스다이,renewable
+byd energy,renewable
+longi,renewable
+롱기,renewable
+jinko solar,renewable
+징코솔라,renewable
+trina solar,renewable
+ja solar,renewable
+goldwind,renewable
+golden wind,renewable
+envision energy,renewable
+sungrow,renewable
+sunwoda,renewable
+panasonic energy,renewable
+파나소닉에너지,renewable
+sharp solar,renewable
+kyocera,renewable
+교세라,renewable
+siemens energy,renewable
+지멘스에너지,renewable
+siemens gamesa,renewable
+nordex,renewable
+enercon,renewable
+rwe,renewable
+eon,renewable

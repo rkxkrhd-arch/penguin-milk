@@ -1,0 +1,235 @@
+"""GDELT GKG 2.1 아카이브 다운로더 — 백필 선행 수집 (T062, FR-025, S15P21E103-129 결정 1).
+
+3개월 백필의 원료를 소급 수집한다. `--from`~`--to` 기간의 15분 단위 GKG 파일
+(원문 + 번역 스트림, 하루 96슬롯 × 2파일)을 내려받아 T024 수집기와 **동일한
+필터·파싱·발행 코드**(collector.news_gdelt 임포트)로 `ingest.news`에 흘린다.
+KR 백필은 GDELT-only가 팀 결정이다 — RSS는 피드 보관량이 일 발행량보다 적어
+소급이 불가하다(S15P21E103-129 결정 1).
+
+masterfilelist(수백 MB)를 받지 않는다 — GDELT 파일명은 15분 격자 타임스탬프라
+직접 생성이 더 단순하다. 격자에 없는 파일(장애 구간)은 404로 떨어지고 스킵한다.
+
+90일 ≈ 170GB라 보관 금지: 파일당 임시 파일로 받고 파싱 직후 삭제한다.
+
+재개: 마지막으로 **완료한 슬롯**의 타임스탬프를 상태 파일에 기록(T024 오프셋
+패턴 재사용). Ctrl+C 후 재실행하면 그 다음 슬롯부터 — 중단된 슬롯은 통째로
+재처리될 수 있지만 중복은 하류 멱등이 흡수한다(common/kafka.py 계약).
+
+실행:
+  python -m backfill.gdelt_archive --from 2026-05-30 --to 2026-08-28
+"""
+
+import argparse
+import csv
+import io
+import json
+import os
+import shutil
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from collections import Counter
+from datetime import date, timedelta
+from pathlib import Path
+
+from batch.relevance import REJECT, relevance
+from collector.news_gdelt import (  # 이 임포트가 csv.field_size_limit도 올린다
+    _load_blacklist,
+    _read_offset,
+    _write_offset,
+    parse_gkg_row,
+    passes_filter,
+)
+from common import metrics
+from common.dictionaries import load_dictionaries
+from common.kafka import INGEST_NEWS, make_producer, produce_json
+
+GDELT_BASE = "http://data.gdeltproject.org/gdeltv2"
+
+# 튜닝 상수 — 일회성 아카이브 작업이라 config.py(런타임 파이프라인 파라미터)에
+# 올리지 않고 모듈 상수로 둔다.
+RETRY_COUNT = 3                # 404 이외 네트워크 오류 재시도 횟수
+RETRY_BACKOFF_SECONDS = 5.0
+DOWNLOAD_TIMEOUT_SECONDS = 120
+PROGRESS_EVERY_SLOTS = 20      # 20슬롯(5시간 분량)마다 진행 로그
+
+LOG = metrics.setup_logging("backfill-gdelt-archive")
+
+
+def timestamp_range(from_date: date, to_date: date) -> list[str]:
+    """기간(양끝 포함)의 15분 격자 타임스탬프 — `YYYYMMDDHHMMSS`, 00:00~23:45."""
+    if to_date < from_date:
+        raise ValueError(f"--to({to_date})가 --from({from_date})보다 앞이다")
+    out: list[str] = []
+    day = from_date
+    while day <= to_date:
+        for minutes in range(0, 24 * 60, 15):
+            out.append(f"{day:%Y%m%d}{minutes // 60:02d}{minutes % 60:02d}00")
+        day += timedelta(days=1)
+    return out
+
+
+def slot_urls(stamp: str) -> list[str]:
+    """한 슬롯의 파일 2개 — 원문 스트림 + 번역 스트림."""
+    return [
+        f"{GDELT_BASE}/{stamp}.gkg.csv.zip",
+        f"{GDELT_BASE}/{stamp}.translation.gkg.csv.zip",
+    ]
+
+
+def pending(stamps: list[str], last_done: str | None) -> list[str]:
+    """상태 파일의 마지막 완료 슬롯 이후만 — 타임스탬프는 문자열 비교로 순서 보존."""
+    if last_done is None:
+        return stamps
+    return [s for s in stamps if s > last_done]
+
+
+def _download(url: str, dest: Path) -> bool:
+    """True=받음, False=404(격자에 파일 없음). 그 외 오류는 재시도 후 예외."""
+    last_err: Exception = RuntimeError("unreachable")
+    for attempt in range(1, RETRY_COUNT + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=DOWNLOAD_TIMEOUT_SECONDS) as resp:
+                with dest.open("wb") as f:
+                    shutil.copyfileobj(resp, f)
+            return True
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return False
+            last_err = e
+        except OSError as e:  # URLError·timeout 포함
+            last_err = e
+        LOG.warning(f"다운로드 실패({attempt}/{RETRY_COUNT}) {url} — {last_err}")
+        if attempt < RETRY_COUNT:
+            time.sleep(RETRY_BACKOFF_SECONDS)
+    raise last_err
+
+
+def _parse_and_filter(
+    zip_path: Path, blacklist: set[str], dicts, reasons: Counter
+) -> list[bytes]:
+    """zip 안의 GKG TSV → T024와 동일한 파싱·필터·관련성 게이트 → 페이로드 목록.
+
+    게이트를 여기서도 통과시켜야 백필과 일일 수집의 유입 기준이 같아진다 — 다르면
+    3개월치와 당일치가 서로 다른 모집단이 되어 2차 산출(T060)이 비교 불가가 된다.
+    """
+    with zipfile.ZipFile(zip_path) as zf:
+        (name,) = zf.namelist()
+        text = zf.read(name).decode("utf-8", errors="ignore")
+    payloads: list[bytes] = []
+    for row in csv.reader(io.StringIO(text), delimiter="\t"):
+        parsed = parse_gkg_row(row)
+        if parsed is None or not passes_filter(parsed["themes"], parsed["source"], blacklist):
+            reasons["theme"] += 1
+            continue
+        reason = relevance(parsed, dicts)
+        reasons[reason] += 1
+        if reason == REJECT:
+            continue
+        payloads.append(json.dumps(parsed, ensure_ascii=False).encode("utf-8"))
+    return payloads
+
+
+def run_archive(
+    from_date: date,
+    to_date: date,
+    state_path: Path,
+    blacklist_path: Path,
+    dry_run: bool = False,
+    dictionaries_dir: str = "dictionaries",
+) -> dict:
+    """기간 전체를 슬롯 단위로 수집·발행하고 요약을 반환한다."""
+    blacklist = _load_blacklist(blacklist_path)
+    # 사전은 런 시작에 **한 번** 읽는다 — 3개월치 유입 기준이 중간에 바뀌면
+    # 앞부분과 뒷부분이 다른 모집단이 된다(일일 수집과 다른 점).
+    dicts = load_dictionaries(dictionaries_dir)
+    reasons: Counter = Counter()
+    stamps = timestamp_range(from_date, to_date)
+    todo = pending(stamps, _read_offset(state_path))
+    LOG.info(
+        f"아카이브 수집 시작 — {from_date}~{to_date}, 슬롯 {len(todo)}/{len(stamps)}"
+        f"(파일 {len(todo) * 2}개){' [dry-run]' if dry_run else ''}"
+    )
+
+    producer = None if dry_run else make_producer()
+    published = files_done = missing = 0
+    skipped: list[str] = []
+
+    for index, stamp in enumerate(todo, start=1):
+        for url in slot_urls(stamp):
+            files_done += 1
+            fd, tmp_name = tempfile.mkstemp(suffix=".zip")
+            os.close(fd)  # 경로만 쓴다 — fd 누수 방지
+            tmp = Path(tmp_name)
+            try:
+                if not _download(url, tmp):
+                    missing += 1  # 404 — GDELT 쪽 장애 구간, 정상 스킵
+                    continue
+                payloads = _parse_and_filter(tmp, blacklist, dicts, reasons)
+            except (OSError, zipfile.BadZipFile, csv.Error) as e:
+                # 아카이브라 다음 폴링이 없다 — 스킵 목록에 남겨 마지막에 요약한다.
+                LOG.warning(f"재시도 소진 — 스킵 {url} ({e})")
+                skipped.append(url)
+                continue
+            finally:
+                tmp.unlink(missing_ok=True)  # 170GB 보관 금지 — 파일당 즉시 삭제
+            if payloads and producer is not None:
+                produce_json(producer, INGEST_NEWS, payloads)
+            published += len(payloads)
+        _write_offset(state_path, stamp)  # 슬롯 완료 후에만 — Ctrl+C 재실행 안전
+        if index % PROGRESS_EVERY_SLOTS == 0 or index == len(todo):
+            LOG.info(
+                f"진행 — 파일 {files_done}/{len(todo) * 2} · 누적 발행 {published}건 · "
+                f"404 {missing} · 스킵 {len(skipped)}"
+            )
+
+    if skipped:
+        LOG.warning(f"스킵된 파일 {len(skipped)}개 — 수동 재수집 대상:\n" + "\n".join(skipped))
+    seen = sum(reasons.values())
+    summary = {
+        "slots": len(todo),
+        "files": files_done,
+        "published": published,
+        "missing_404": missing,
+        "skipped": skipped,
+        "gate": dict(reasons),
+    }
+    metrics.emit(
+        "backfill-gdelt-archive",
+        {metrics.INGEST_RELEVANCE_RATIO: published / seen if seen else 0.0},
+        {"source": "gdelt-archive", "files": str(files_done),
+         "published": str(published), "skipped": str(len(skipped)),
+         **{k: str(v) for k, v in reasons.items()}},
+    )
+    LOG.info(
+        f"아카이브 수집 완료 — 파일 {files_done} · 발행 {published}건 · "
+        f"404 {missing} · 스킵 {len(skipped)} · 게이트 {dict(reasons)}"
+    )
+    return summary
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="GDELT GKG 아카이브 소급 수집 — 재개 가능")
+    ap.add_argument("--from", dest="from_date", required=True, help="YYYY-MM-DD")
+    ap.add_argument("--to", dest="to_date", required=True, help="YYYY-MM-DD")
+    ap.add_argument("--state-file", default="state/gdelt_archive_offset.txt")
+    ap.add_argument("--blacklist", default="filters/gdelt_domain_blacklist.txt", help="FR-003")
+    ap.add_argument("--dry-run", action="store_true", help="발행 없이 다운로드·필터만")
+    ap.add_argument("--dictionaries", default="dictionaries", help="관련성 게이트 사전")
+    args = ap.parse_args()
+
+    run_archive(
+        date.fromisoformat(args.from_date),
+        date.fromisoformat(args.to_date),
+        Path(args.state_file),
+        Path(args.blacklist),
+        args.dry_run,
+        args.dictionaries,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -127,7 +127,12 @@ paths:
         - name: nickname
           in: query
           required: true
-          schema: { $ref: '#/components/schemas/Nickname' }
+          description: >
+            형식 검사를 여기서 하지 않는 것이 의도다 — 입력 중 매 글자가 400이 되면
+            "실시간 안내"라는 이 API의 목적이 사라진다(FR-004 "입력 중 실시간으로 형식과 중복을 검사").
+            형식 위반은 200 + `available: false` · `reason: FORMAT`으로 돌려준다.
+            400은 파라미터 자체가 빠졌을 때다.
+          schema: { type: string }
       responses:
         '200':
           description: 성공
@@ -138,8 +143,11 @@ paths:
                 required: [available]
                 properties:
                   available: { type: boolean }
-                  reason: { type: string, description: "false일 때 안내 문구 — `사용 중` 또는 형식 오류" }
-        '422': { $ref: '#/components/responses/ValidationError' }
+                  reason:
+                    type: string
+                    enum: [FORMAT, TAKEN]
+                    description: "false일 때만. FORMAT=형식 위반 · TAKEN=이미 사용 중(대소문자 무시)"
+        '400': { $ref: '#/components/responses/ValidationError' }
 
   /api/users/me/nickname:
     post:
@@ -168,7 +176,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-        '422': { $ref: '#/components/responses/ValidationError' }
+        '400': { $ref: '#/components/responses/ValidationError' }
 
   /api/users/me:
     delete:
@@ -209,11 +217,14 @@ paths:
       parameters:
         - name: industry
           in: query
-          required: true
+          required: false
+          description: 생략 = 전체 업종 — 골격 /stocks 목 목록이 한 호출로 48종목을 받는 용도. 002 스크리너 화면은 항상 지정한다.
           schema: { $ref: '#/components/schemas/Industry' }
         - name: market
           in: query
-          schema: { $ref: '#/components/schemas/Market', default: KR }
+          required: false
+          description: 생략 = 전체 시장. 002 스크리너 화면은 항상 지정한다(기본 탭 KR).
+          schema: { $ref: '#/components/schemas/Market' }
         - name: sort
           in: query
           description: change=많이 오른 순 · volume=평소보다 많이 거래된 순 · per=이익 대비 싼 순(없음·적자는 뒤) · revenueYoy=잘 크고 있는 순
@@ -352,8 +363,11 @@ paths:
               schema: { $ref: '#/components/schemas/OrderPreview' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/NicknameRequired' }
-        '422':
-          description: "`MARKET_CLOSED` · `INSUFFICIENT_CASH` · `INSUFFICIENT_QTY` · `FX_UNAVAILABLE`(환율 성공값 없음, 미국만)"
+        '409':
+          description: >
+            `MARKET_CLOSED` · `INSUFFICIENT_CASH` · `INSUFFICIENT_QTY` — 요청 형식은 옳고
+            **지금 상태에서 할 수 없는** 주문이다. `FX_UNAVAILABLE`은 여기가 아니라 503이다
+            (환율 성공값 부재는 서버 사정이고 `retryable: true`다).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -385,8 +399,11 @@ paths:
               schema: { $ref: '#/components/schemas/OrderResult' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/NicknameRequired' }
-        '422':
-          description: "`MARKET_CLOSED`(확인 중 마감) · `INSUFFICIENT_CASH`(확정 시점 재검사) · `INSUFFICIENT_QTY` · `FX_UNAVAILABLE`"
+        '409':
+          description: >
+            `MARKET_CLOSED`(확인 중 마감) · `INSUFFICIENT_CASH`(확정 시점 재검사) ·
+            `INSUFFICIENT_QTY` — 확인 다이얼로그를 지난 뒤에도 확정 시점에 다시 검사한다.
+            `FX_UNAVAILABLE`·`QUOTE_UNAVAILABLE`은 503이다.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -435,6 +452,7 @@ paths:
               schema: { $ref: '#/components/schemas/Ranking' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/NicknameRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
 
   /api/rivals:
     post:
@@ -452,7 +470,7 @@ paths:
                 userId: { type: integer, format: int64 }
       responses:
         '201':
-          description: 성공
+          description: 등록됨. **이미 등록된 상대면 상태를 바꾸지 않고 같은 응답을 준다**(멱등) — `✓ 라이벌`을 두 번 눌러도 결과가 같다.
           content:
             application/json:
               schema:
@@ -463,7 +481,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
-          description: "`RIVAL_LIMIT`(20명) · `RIVAL_SELF` · 이미 등록됨"
+          description: "`RIVAL_LIMIT`(20명) · `RIVAL_SELF`"
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -496,6 +514,7 @@ paths:
               schema: { $ref: '#/components/schemas/Portfolio' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
 
   # ───────────────────────── news (005) ─────────────────────────
   /api/news/globe:
@@ -520,6 +539,71 @@ paths:
                     minItems: 5
                     maxItems: 5
                     items: { $ref: '#/components/schemas/CountryCount' }
+                  industries:
+                    type: array
+                    maxItems: 6
+                    description: 건수 내림차순(005 FR-023). 0건 업종은 담지 않는다 — 화면이 그리지 않으므로
+                    items:
+                      type: object
+                      required: [industry, count, countries]
+                      properties:
+                        industry: { $ref: '#/components/schemas/Industry' }
+                        count: { type: integer, minimum: 1 }
+                        countries:
+                          type: array
+                          description: 이 업종 토픽이 있는 국가 — FR-023 호버 강조 대상
+                          items: { $ref: '#/components/schemas/CountryCode' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /api/news/overlaps:
+    get:
+      tags: [news]
+      summary: 오늘의 겹침 — 뉴스와 거래량이 같이 튄 종목
+      description: 002 겹침 캡션과 **같은 판정**이다(005 SC-010). 없으면 빈 배열 → 화면이 카드를 숨긴다.
+      x-fr: 005 FR-024
+      security: []
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [date, items]
+                properties:
+                  date: { type: string, format: date }
+                  items:
+                    type: array
+                    maxItems: 3
+                    items:
+                      type: object
+                      required: [company, changePct, volumeRatio, topicCount]
+                      properties:
+                        company: { $ref: '#/components/schemas/CompanyRef' }
+                        changePct: { type: number }
+                        volumeRatio: { type: number, description: 거래량 배수 — 002와 같은 계산 }
+                        topicCount: { type: integer, minimum: 1 }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /api/keywords/trending:
+    get:
+      tags: [search]
+      summary: 최근 7일 급증 키워드
+      description: 90일 평균 대비 증가율 상위. 006 `/api/search`의 `suggestions`와 **같은 산출**이다(005 SC-010).
+      x-fr: 005 FR-025 · 006 FR-009
+      security: []
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, default: 5, minimum: 1, maximum: 10 }
+      responses:
+        '200':
+          description: 성공. 급증 키워드가 없으면 빈 배열 → 화면이 카드를 숨긴다
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/KeywordChip' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /api/news/topics:
@@ -569,6 +653,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TopicReport' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
 
   # ───────────────────────── search (006) ─────────────────────────
   /api/search:
@@ -707,7 +792,7 @@ components:
     Error:
       type: object
       description: 001 FR-028 ④. `message`는 그대로 화면에 보이는 사용자 안내 문구.
-      required: [code, message, retryable]
+      required: [code, message, retryable, requestId]
       properties:
         code:
           type: string
@@ -725,8 +810,11 @@ components:
             - RIVAL_LIMIT
             - RIVAL_SELF
             - UPSTREAM_UNAVAILABLE
+            - INTERNAL
         message: { type: string, example: "일시적으로 불러올 수 없습니다 · 다시 시도" }
         retryable: { type: boolean }
+        requestId: { type: string, description: "요청 ID. 응답 헤더 X-Request-Id와 같다 — 서버 로그와 대조하는 열쇠" }
+        timestamp: { type: string, format: date-time, description: "서버가 에러를 만든 시각(선택)" }
         details:
           type: object
           additionalProperties: true
@@ -807,8 +895,16 @@ components:
       type: object
       required: [industry, market, sort, count, industryAvgChangePct, items]
       properties:
-        industry: { $ref: '#/components/schemas/Industry' }
-        market: { $ref: '#/components/schemas/Market' }
+        industry:
+          description: 요청에 준 필터의 에코 — 생략했으면 null
+          oneOf:
+            - $ref: '#/components/schemas/Industry'
+            - type: 'null'
+        market:
+          description: 요청에 준 필터의 에코 — 생략했으면 null
+          oneOf:
+            - $ref: '#/components/schemas/Market'
+            - type: 'null'
         sort: { type: string }
         count: { type: integer }
         industryAvgChangePct: { type: number, description: "요약 줄 `반도체 · 4종목 · 업종 평균 +1.8%`" }
@@ -821,7 +917,13 @@ components:
       properties:
         company: { $ref: '#/components/schemas/CompanyRef' }
         price: { type: number, description: 종목 통화 }
-        priceKrw: { $ref: '#/components/schemas/Money' }
+        priceKrw:
+          description: >
+            환율 성공값이 한 번도 없으면 null → 화면은 `환율 정보 없음`(001 FR-019, clarify Q4).
+            stale은 null이 아니다 — 마지막 성공값으로 환산하고 ⚠만 붙인다. 국내 종목은 항상 값.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
         changePct: { type: number }
         volumeRatio:
           type: [number, 'null']
@@ -843,7 +945,13 @@ components:
       properties:
         company: { $ref: '#/components/schemas/CompanyRef' }
         quote: { $ref: '#/components/schemas/Quote' }
-        priceKrw: { $ref: '#/components/schemas/Money' }
+        priceKrw:
+          description: >
+            환율 성공값이 한 번도 없으면 null → 화면은 `환율 정보 없음`(001 FR-019, clarify Q4).
+            stale은 null이 아니다 — 마지막 성공값으로 환산하고 ⚠만 붙인다. 국내 종목은 항상 값.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
         week52:
           description: 신규 상장으로 52주 자료가 없으면 null
           oneOf:
@@ -906,7 +1014,7 @@ components:
         changePct: { type: number }
     Metric:
       type: object
-      required: [metric, value, industryAvg, verdict, help]
+      required: [metric, value, industryAvg, industryCount, verdict, help]
       properties:
         metric:
           type: string
@@ -917,6 +1025,12 @@ components:
         industryAvg:
           type: [number, 'null']
           description: ocf_sign은 양수 비율(0~1) → `업종 N% 양수`
+        industryCount:
+          type: integer
+          minimum: 0
+          description: >
+            그 지표의 업종 평균 집계에 실제로 든 종목 수(자료 결손 종목 제외) — 화면 분수 표기의 분모(002 screens.md S5).
+            0이면 industryAvg는 null이고 화면은 그 지표를 렌더하지 않는다(002 FR-023a, 헌법 II).
         verdict: { type: string, enum: [good, bad, na], description: 초록·분홍·흐림(002 FR-022) }
         help:
           type: object
@@ -959,7 +1073,11 @@ components:
         priceEffectKrw: { $ref: '#/components/schemas/Money' }
         fxEffectKrw: { $ref: '#/components/schemas/Money' }
         cashRatioPct: { type: number }
-        fx: { $ref: '#/components/schemas/FxRate' }
+        fx:
+          description: 미국 종목을 보유해 실제로 환율을 쓴 경우만 채워진다. 국내 종목만 보유하면 null — 국내 평가는 환율과 무관하다(001 FR-019 "국내는 정상", tasks T050)
+          oneOf:
+            - $ref: '#/components/schemas/FxRate'
+            - type: 'null'
         asOf: { type: string, format: date-time, description: 이 숫자를 계산한 시각. 랭킹 갱신 시각과 대조용 }
         positions:
           type: array
@@ -1008,13 +1126,30 @@ components:
     Costs:
       type: object
       description: 003 FR-025. 항목별 원 단위 사사오입. 매수 tax=0
-      required: [amountKrw, feeKrw, taxKrw, settleKrw, cashAfterKrw]
+      required: [amountKrw, feeKrw, taxKrw, settleKrw, cashAfterKrw, fees]
       properties:
         amountKrw: { $ref: '#/components/schemas/Money', description: 체결금액 = 가격 × 수량 × 환율 }
         feeKrw: { $ref: '#/components/schemas/Money', description: 위탁수수료 }
         taxKrw: { $ref: '#/components/schemas/Money', description: "매도만 — 국내 증권거래세 | 미국 SEC 수수료" }
         settleKrw: { $ref: '#/components/schemas/Money', description: 매수 총 출금액 | 매도 총 입금액 }
         cashAfterKrw: { $ref: '#/components/schemas/Money' }
+        fees:
+          type: array
+          description: >
+            화면에 그대로 쓰는 비용 줄. `label`이 **요율까지 포함**한다(예: `위탁수수료 0.015%`) —
+            요율의 주인은 서버 `TradingCostRates` 하나이므로 화면이 숫자를 다시 적지 않는다.
+            줄 수는 국내 매수 1 · 국내 매도 2 · 미국 매수 1 · 미국 매도 2.
+            `feeKrw`·`taxKrw`와 **같은 값의 다른 표현**이다 — 합계는 그 둘이고 여기는 표시용 분해다.
+          items:
+            type: object
+            required: [key, label, amountKrw]
+            properties:
+              key:
+                type: string
+                enum: [commission, transferTax, secFee]
+                description: 화면이 순서·강조를 정할 때 쓴다. 라벨 문자열로 분기하지 않기 위해 있다
+              label: { type: string, description: "요율 포함 표기 — `위탁수수료 0.015%`" }
+              amountKrw: { $ref: '#/components/schemas/Money' }
     OrderPreview:
       allOf:
         - $ref: '#/components/schemas/Costs'
@@ -1097,10 +1232,20 @@ components:
       properties:
         tab: { type: string, enum: [all, rivals] }
         updatedAt: { type: string, format: date-time, description: "`갱신 HH:MM`" }
-        fx: { $ref: '#/components/schemas/FxRate' }
+        fx:
+          description: >
+            응답 시점 환율 게이트 값. 성공값이 한 번도 없으면 null → 화면은 `환율 정보 없음`(001 FR-019).
+            stale은 null이 아니다 — 마지막 성공값 + ⚠. 국내 종목만 보유한 사용자의 순위까지 503으로 막지 않기 위해 nullable이다(`Wallet.fx`와 같은 규칙).
+            점수를 만든 환율과 같다고 보장하지 않는다 — 점수는 ZSET에 이미 들어 있고 007 스트림이 다른 시점 값으로 썼을 수 있다.
+          oneOf:
+            - $ref: '#/components/schemas/FxRate'
+            - type: 'null'
         total: { type: integer }
         rivalCount: { type: integer }
         me:
+          description: >
+            내 행. 신규 가입자도 시드 금액으로 포함된다 — 닉네임 확정 커밋 후 등재 + 조회 시 자가 복구(004 research R-01).
+            null은 현재가·환율을 읽지 못해 자가 복구까지 실패한 경우뿐이며, 그때도 목록(`top`·`around`)은 정상 응답한다.
           oneOf: [ { $ref: '#/components/schemas/RankingRow' }, { type: 'null' } ]
         top:
           type: array
@@ -1282,7 +1427,11 @@ components:
               properties:
                 company: { $ref: '#/components/schemas/CompanyRef' }
                 price: { type: number }
-                priceKrw: { $ref: '#/components/schemas/Money' }
+                priceKrw:
+                  description: 환율 성공값이 한 번도 없으면 null(001 FR-019) — CompanyCard.priceKrw와 같은 규칙
+                  oneOf:
+                    - $ref: '#/components/schemas/Money'
+                    - type: 'null'
                 changePct: { type: number }
             - type: 'null'
         items:

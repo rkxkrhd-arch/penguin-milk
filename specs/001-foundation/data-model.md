@@ -4,7 +4,7 @@
 
 **물리 스키마의 진실은 [`schema.sql`](schema.sql)이다.** 이 문서는 그 스키마를 읽는 법과 결정 근거다. 둘이 어긋나면 `schema.sql`이 맞고 이 문서를 고친다.
 
-원천: 001 Key Entities(22개) + 003 Order 비용 컬럼 + 004 Order 채점 컬럼 + Cushion `arch/architecture.md §6`(TS 의사코드) + `arch/infra.md §4`(인덱스 12개). 002·005·006·007이 요구하되 001에 명시되지 않은 것은 **§6 정정 후보**에 모았다.
+원천: 001 Key Entities(23개 — TopicCompany 포함) + 003 Order 비용 컬럼 + 004 Order 채점 컬럼 + Cushion `arch/architecture.md §6`(TS 의사코드) + `arch/infra.md §4`(인덱스 12개). 002·005·006·007이 요구하되 001에 명시되지 않은 것은 **§6 정정 후보**에 모았다.
 
 ## 1. 규약
 
@@ -313,9 +313,9 @@ erDiagram
 | 품질 지표(노이즈 비율·커버리지 등) | Prometheus/Grafana | 007 FR-030, 008 FR-018 |
 | 확인 정보 열람 이벤트 | 없음 — `orders.saw_*` 4컬럼이 전부 | 헌법 V, 003 FR-007 |
 
-## 6. 001 spec.md 정정 후보 — 후속 docs MR
+## 6. 001 spec.md 정정 후보 — ✅ 반영됨 (S15P21E103-101, 2026-08-28)
 
-FR-027: "변경은 이 스펙의 수정으로만 한다." 아래는 002~007이 요구하는데 001 Key Entities에 없어 **이 스키마가 먼저 반영**한 것이다. 001 개정 MR(스펙 오너 승인) 대상.
+FR-027: "변경은 이 스펙의 수정으로만 한다." 아래는 002~007이 요구하는데 001 Key Entities에 없어 **이 스키마가 먼저 반영**했던 것이다. `S15P21E103-101`(2026-08-28)에서 001 spec.md Key Entities에 전부 반영됐다 — 스펙 ↔ 스키마 일치.
 
 1. **TopicCompany 엔티티 추가** — 토픽 ↔ 직접 영향 종목. infra §4·002 FR-017·005 FR-016.
 2. **TopicArticle에 발행국 속성** — 005 FR-012 발행국별 기사 그룹.

@@ -1,0 +1,10 @@
+# 빌드 컨텍스트에서 뺀다 — 없으면 .venv(수백 MB)와 캐시가 통째로 전송돼 빌드가 느려진다.
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# 개발·테스트 전용 — 컨테이너 이미지에는 넣지 않는다
+tests/
+requirements-dev.txt

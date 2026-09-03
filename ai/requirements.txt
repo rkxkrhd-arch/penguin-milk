@@ -1,0 +1,12 @@
+# 007-pipeline 공통 런타임 의존성 — collector·ai-batch·quality·backfill 이미지 공용
+# 버전 핀 (008 FR-003 준용). 갱신은 MR로.
+sentence-transformers==6.0.1
+scikit-learn==1.9.0          # HDBSCAN 내장 (research R2 — hdbscan 별도 패키지 대신)
+kiwipiepy==0.23.2            # 한국어 형태소 (research R3)
+feedparser==6.0.14
+pandas==3.0.5
+pyarrow==25.0.1
+confluent-kafka==2.15.0
+psycopg[binary]==3.3.4
+prometheus-client==0.26.0
+redis==6.4.0                 # jobs/stream_realtime.py (T040) — spark-client 제출 환경에도 필요

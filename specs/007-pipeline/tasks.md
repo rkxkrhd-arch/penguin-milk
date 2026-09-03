@@ -1,0 +1,214 @@
+# Tasks: 펭귄밀크 데이터 파이프라인 (007-pipeline)
+
+**Input**: `/specs/007-pipeline/` — [spec.md](spec.md) · [plan.md](plan.md) · [research.md](research.md) · [data-model.md](data-model.md) · [contracts/](contracts/) · [quickstart.md](quickstart.md)
+
+**Tests**: 포함 — 헌법 IX가 규칙 로직(매핑·확신식·멱등·오염 제외)의 테스트 선행을 요구한다. 각 스토리에서 테스트 태스크가 구현 태스크보다 앞이며, **먼저 실패하는 것을 확인한 뒤** 구현한다.
+
+**Organization**: 스펙의 US1~US5 우선순위(P1·P1·P2·P2·P2) 그대로. 전제 — 실행 자원(컨테이너·Kafka·스케줄러)은 008 tasks가 만든다. 여기의 모든 실행은 `data` 프로파일 위에서다.
+
+> **진행 상태** (2026-09-02): **57/64 완료.**
+> 구현이 끝난 것 — Phase 1~5(US1·US2·US3) · US4 백필 · US5 품질 루프 · T059 사전 · T062 GDELT 아카이브 · T063 매크로 ECOS · **T048 커버리지 1차 실측**.
+> dev 머지: `c9d5a20`(US1) · `9ad3408`(US2) · `61670fe`(US3) · !72(US4) · !73·!81(US5·사전·컨테이너) · !92·!93(T062·T063) · !95(고아 행 정리, S15P21E103-130) · !97(사전 검증) · !103(GDELT 실데이터 결함 4건 + T048).
+>
+> **T048이 파이프라인의 방향을 바꿨다.** 실데이터에서 라벨 없음 93.8%가 나왔고, 원인이
+> 매핑 실패가 아니라 무관한 입력이어서 **수집 관련성 게이트**(결정 A)를 도입했다.
+> 3순위 폴백은 미채택 확정. FR-030의 행동 기준이 커버리지에서 `pipeline_ingest_relevance_ratio`로
+> 옮겨왔다. 근거: [t048-coverage-measurement.md](t048-coverage-measurement.md).
+>
+> | 태스크 | 막고 있는 것 |
+> | --- | --- |
+> | **T064 국가 판정 규칙** | **없음 — 007 오너 결정만 남았다. 다음 차단 지점** |
+> | T060 커버리지 2차·오픈 게이트 | `data` 프로파일 기동 + 실데이터 백필 |
+> | T053 US5 통합 검증 | 〃 (PostgreSQL만 연결돼도 부분 진행 가능) |
+> | T054 임베딩 모델 확정 · T057 성능 실측 | 〃 (실모델·실 Spark. `torch` 미설치) |
+> | T055 LLM 티어 A/B | `ANTHROPIC_API_KEY` (`.env` 비어 있음) |
+> | T063 실행(구현은 완료) | ECOS 키 발급 |
+> | T058 SC 대조표 | 위가 끝난 뒤 |
+>
+> 사전 6종 현황 — alias 161 · foreign_industry 128 · keyword_normalize 79 · sensitivity 14 ·
+> macro_keywords 13 · ticker_industry 48. T014 검증 통과로 마감(`pytest tests/test_dictionaries.py`
+> 15 passed, 실물 파일을 읽는 5건 포함). 정밀화는 T048 실측 결과를 보고 한다.
+>
+> 검증 상태: `pytest` 205 passed · `ruff` 0 (2026-09-02, 로컬 uv 환경).
+> `data` 프로파일 컨테이너 4종은 정의만 머지됐고 **`pm`에서 첫 이미지 빌드는 미검증**이다.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: 병렬 가능(다른 파일·미완 태스크 의존 없음) / **[Story]**: US1~US5
+- 경로 규약: Python 소스 `ai/`, Spark 잡 `jobs/`, 목 데이터 생성 `seed/pipeline/` (plan Project Structure)
+
+## Phase 1: Setup
+
+- [x] T001 plan 구조대로 디렉터리 생성 — `ai/{collector,batch,report,quality,backfill,common,dictionaries,filters,prompts,tests}`, `jobs/`, `seed/pipeline/`. requirements 분리: `ai/requirements.txt`(공통 — sentence-transformers·scikit-learn≥1.3·kiwipiepy·feedparser·pandas·pyarrow·kafka 클라이언트·prometheus-client)와 `ai/report/requirements.txt`(+`anthropic` — **여기에만**, 헌법 IV 빌드 강제)
+- [x] T002 [P] `ai/pyproject.toml` — pytest·ruff 설정, `cd ai && pytest`가 인프라 없이 도는 마커 구분(unit / integration)
+- [x] T003 [P] 설정 단일 지점 `ai/common/config.py` — 튜닝 파라미터 전부(직접 매핑 0.3 · min_conf 0.4 · 최소 군집 5 · 오염 70%/20건 · 확신식 k=2/N=20 · 후병합 임계 초기 0.95 · 대표 키워드 8) + 환경 변수 오버라이드. 코드 다른 곳에 리터럴 금지(헌법 추가 제약 준용)
+- [x] T004 [P] 구조화 로깅 + Prometheus 메트릭 상수 `ai/common/metrics.py` — data-model.md §4의 메트릭 13종 이름을 상수로 고정
+
+---
+
+## Phase 2: Foundational (모든 스토리 선행)
+
+**⚠️ 이 페이즈 완료 전에는 어떤 US도 시작하지 않는다.** 순수 함수는 테스트 → 구현 순서.
+
+- [x] T005 [P] URL 정규화 테스트 `ai/tests/test_urlnorm.py` — 쿼리스트링·프래그먼트 제거, 스킴·호스트 소문자, 트레일링 슬래시 (FR-005 엣지: GDELT·RSS 중복 병합 케이스)
+- [x] T006 URL 정규화 구현 `ai/common/urlnorm.py` (T005 통과)
+- [x] T007 [P] 군집 식별자 테스트 `ai/tests/test_cluster_id.py` — 정렬 불변·구성 민감·재실행 동일 (research R7, SC-012)
+- [x] T008 군집 식별자 구현 `ai/common/cluster_id.py` — `sha256(sorted article_keys)[:16]` (T007 통과)
+- [x] T009 [P] 자모 분해 테스트 `ai/tests/test_jamo.py` — `specs/001-foundation/contracts/jamo-decomposition.md`의 테스트 벡터 그대로 (R10)
+- [x] T010 자모 분해 구현 `ai/common/jamo.py` (T009 통과)
+- [x] T011 [P] 파티션 IO 테스트 `ai/tests/test_partition_io.py` — `_SUCCESS` 스킵·임시경로+rename·overwrite·미완료 재처리 (contracts/parquet-layout.md)
+- [x] T012 파티션 IO 구현 `ai/common/partition_io.py` (T011 통과)
+- [x] T013 [P] 사전 로더·검증 테스트 `ai/tests/test_dictionaries.py` — 중복 별칭 거절·금지 그룹명(`sk`·`현대`·`삼성`·`gm`) 거절·정규화 순환 거절·coef 범위·위반 시 이전 버전 유지 (contracts/dictionaries.md)
+- [x] T014 사전 로더·검증 구현 `ai/common/dictionaries.py` (T013 통과)
+- [x] T015 사전·필터 초기 파일 — `ai/dictionaries/ticker_industry.csv`(48종목) · `macro_keywords.csv`(4변수 초기어) · `alias.csv`/`foreign_industry.csv`/`sensitivity.csv`/`keyword_normalize.csv`(헤더+시드 몇 행 — **완전 채움은 사람 조사 2~2.5일, 별도 진행**) · `ai/filters/rss_feeds.csv`(확정 6피드) · `gdelt_domain_blacklist.txt`
+- [x] T016 [P] PG 쓰기 유틸 + 테스트 `ai/common/pg.py` · `ai/tests/test_pg_upsert.py` — data-model.md §2 규약: `topic` upsert 키·`title IS NOT NULL` 불변·라벨 4필드 전부-NULL/전부-NOT NULL·`keyword_related` 전량 교체 (로컬 PG 컨테이너, integration 마커)
+- [x] T017 [P] Kafka 유틸 `ai/common/kafka.py` — 처리 완료 후 수동 오프셋 커밋(FR-027), 채널 이름 상수(`ingest.news` 등 — 항상 풀어쓰기, 헌법 VIII)
+- [x] T018 [P] 목 데이터 생성기 `seed/pipeline/generate_mock.py` — 90일 × 5국 × 200~600건 기사(**시나리오 내장**: 오염 매체 72%·정규화 사전 대상 `semiconductor`·다중 업종 군집·엔비디아 19/42건) + 목 시세 + 목 공시 + 목 매크로(σ 워밍업용 20일 포함) + **목 `market_calendar`**(주말·공휴일 포함 90일+ — T026 거래일 귀속 엣지가 목으로 돌게, analyze M1)
+
+**Checkpoint**: ✅ 달성 (dev 머지, MR !39) — 공통 유틸 pytest 통과
+
+---
+
+## Phase 3: User Story 1 — 매일 아침 오늘의 토픽 (P1) 🎯 MVP
+
+**Goal**: 하루치 뉴스 → 필터·중복 제거 → 키워드 → 군집 → 대표 키워드 → 업종 매핑 → LLM 제목·요약 → `topic` 계열 테이블. 09:00 전 화면(005)에 최대 30건.
+
+**Independent Test**: quickstart US1 — 하루치 목 기사로 1시간 내 완료, 토픽 ≤30, 라벨 토픽 전부 근거 기사 ≥1, 노이즈 ≤30%, 통과율 ≥95%, 재실행 멱등.
+
+### Tests (선행 — 실패 확인 후 구현)
+
+- [x] T019 [P] [US1] 매체 오염 제외 테스트 `ai/tests/test_contamination.py` — 72%/320건 검출·70%/20건 임계·하한 미달 매체 통과·다음 날 0회 복귀(전역 등록 없음) (FR-006, US1 시나리오 8)
+- [x] T020 [P] [US1] 직접 매핑 테스트 `ai/tests/test_map_direct.py` — arch §4-4: NVDA/엔비디아/TSMC → 반도체·BYD(티커 없음)·Toyota 영문 키·비율 19/42=0.45 채택·0.3 미달 버림·판정은 군집 원문 기준(대표 키워드 무관, FR-009)
+- [x] T021 [P] [US1] 간접 매핑 2σ 테스트 `ai/tests/test_map_indirect.py` — arch §4-4 전부: 3σ→cap 1.0·무변동→0건·키워드 1개+10%→매핑(사각지대 해소)·0.5σ 평범한 날→0건·σ≈0 동결 후 첫 변경→cap·방향 = 변동 부호×민감도 부호 (FR-010)
+- [x] T022 [P] [US1] c-TF-IDF·후병합 테스트 `ai/tests/test_ctfidf.py` — 파티션 내 IDF·상위 8·가까운 중심 병합·다른 날짜/국가 비병합 (FR-007·008)
+- [x] T023 [P] [US1] 근거 ID 검증·폴백 테스트 `ai/tests/test_evidence.py` — 부분집합 검증·재시도 1회·폴백 제목·폴백→정식 1회만 교체·custom_id 멱등 매칭 (FR-017·018, contracts/llm-batch.md)
+
+### Implementation
+
+- [x] T024 [P] [US1] GDELT 수집기 `ai/collector/news_gdelt.py` — GKG 2.1 15분 파일 폴링·주제 태그 1차 + 도메인 블랙리스트·마지막 파일명 오프셋(누락 자동 회수)·`ingest.news` 발행 (FR-001·003, R8)
+- [x] T025 [P] [US1] RSS 수집기 `ai/collector/news_rss.py` — feedparser·조건부 GET·6피드 화이트리스트·제목/요약/시각만(본문·기자명 저장 금지) (FR-001)
+- [x] T026 [US1] Spark ETL `jobs/etl_news.py` — `ingest.news` → 소스별 필터 → URL 정규화 병합(T006) → 거래일 귀속(`market_calendar`, FR-004) → `raw/news` Parquet + `_SUCCESS` (contracts/parquet-layout.md 스키마, `entities` 원본 보존)
+- [x] T027 [US1] 키워드 후보 `ai/batch/keywords.py` — kiwipiepy 명사(한) + 불용어 제거(영) + 언어별 분절(중·일·독) + TF-IDF n-gram + 오염 제외 통과 개체명(T019 로직) + 블랙리스트 제외(FR-013) + 정규화 사전 경유(FR-011)
+- [x] T028 [US1] 임베딩 `ai/batch/embed.py` — `multilingual-e5-small`(R1 기본값)·시드 고정·`emb` Parquet(재계산 금지, FR-028)
+- [x] T029 [US1] 군집 `ai/batch/cluster.py` — L2 정규화 + sklearn HDBSCAN(min 5)·노이즈 버림·후병합·cluster_id(T008) (FR-007·014)
+- [x] T030 [US1] 대표 키워드 `ai/batch/rep_keywords.py` — 자체 c-TF-IDF 상위 8(T022 통과). **입력 어휘 = T027 통과분(정규화·블랙리스트·오염 제외 후)** — 원문 토큰으로 계산하면 US1 시나리오 9(`semiconductor`→`반도체` 저장)가 깨진다 (FR-008, analyze M4)
+- [x] T031 [US1] 업종 매핑 `ai/batch/mapping.py` — 직접(비율 0.3·군집 원문 기준) + 간접(2σ 확신식·`macro_daily` σ₂₀ as-of 산출)·다중 라벨·확신 미달 = 라벨 없음 (FR-009·010, T020·T021 통과)
+- [x] T032 [US1] PG 적재 `ai/batch/persist.py` — `topic`(다중 업종 행 복수)·`topic_article`·`topic_company`·`keyword`(+`term_jamo` T010)·`keyword_alias`·`topic_keyword`·`keyword_daily`(기사 단위)·`keyword_related`(배치 재계산·상위 20·5건 미만 제외) — 전부 T016 규약 (FR-012·014)
+- [x] T033 [US1] ai-batch 오케스트레이션 `ai/batch/run.py` — 파티션 루프(`--date`·`--country`)·`_SUCCESS` 스킵·`params_hash` 기록·단계 메트릭 (FR-026·027)
+- [x] T034 [P] [US1] 프롬프트 v1 `ai/prompts/topic_report_v1.md` — 고정 프리픽스(지침·업종 6·국가 5·금지 사항 FR-016·출력 형식) ≥1,024토큰, 가변 요소 삽입 금지 (contracts/llm-batch.md)
+- [x] T035 [US1] report-generate `ai/report/run.py` — Message Batches·`custom_id=report:{CC}:{date}:{cluster_id}`·구조화 출력 강제·4상태 처리·근거 ID 검증(T023)·폴백·`prompt_version` 기록·`cache_read_input_tokens` 검증(FR-019)·**목 LLM 모드**(quickstart·백필 검증용) (FR-015~020)
+- [x] T036 [US1] US1 통합 검증 — quickstart US1 전체 실행: 목 하루치 → 지표 확인 → **같은 명령 재실행 → 토픽 수·cluster_id·기존 title 불변·LLM 재호출 0** (SC-001·002·003·008·012)
+
+**Checkpoint**: ✅ 달성 (dev 머지 `c9d5a20`, MR !55) — 목 데이터 기준. 실모델·Spark·실 LLM은 `data` 프로파일 대기
+
+---
+
+## Phase 4: User Story 2 — 시세·환율 스트림 (P1)
+
+**Goal**: 현재가(미 15분 지연·국내)·환율 고시가 Redis/DB로 들어오고, 갱신이 재계산 신호로 이어진다.
+
+**Independent Test**: quickstart US2 — 목 시세 변경 → 30초 내 `price:*`·랭킹 반영, 수집기 재시작 시 유실·중복 0.
+
+- [x] T061 [P] [US2] 재계산 산식 테스트 `ai/tests/test_valuation.py` — 총 평가자산 = 현금 + Σ(수량 × 현재가 × 환율)(001 FR-026 대조 벡터)·국내 환율 1·미국은 `fx:usdkrw:last` 값 사용(자체 환율 조회 없음)·현재가 갱신 = 보유자만/환율 갱신 = 전체 선별·랭킹 점수 = 지갑 총 평가자산 동일 환율(NF-01 대조 벡터) — **T040 선행**(헌법 IX 테스트 먼저, 돈 경로)
+- [x] T037 [P] [US2] KIS 시세 수집기 `ai/collector/price_kis.py` — 토큰 24h 자동 재발급·초당 한도 지수 백오프·미국 15분 지연·**목 모드**(앱키 발급 전, D0 결정 8 — quickstart US2의 `collector.mock_price` 진입점 포함) → `ingest.price.us/kr` (FR-001·024)
+- [x] T038 [P] [US2] 환율 수집기 `ai/collector/fx_koreaexim.py` — 영업일 11시 고시 + 실패 재시도 → `ingest.fx`. **환산 코드 금지 — 값 전달만**(헌법 III) (FR-001)
+- [x] T039 [P] [US2] 배치 수집기 `ai/collector/batch_daily.py` — `market_calendar` 다음 1년(서머타임 반영 TIMESTAMPTZ)·`daily_price` 1~2년 일봉·`macro_daily` 4변수 upsert (FR-002, US2 시나리오 5·6)
+- [x] T040 [US2] 스트림 잡 `jobs/stream_realtime.py` — `ingest.price.*` → Redis `price:{mkt}:{code}`(60s, **값 형식은 001 현재가 공유 계약 준수 — 가격 + 기준 시각(asOf)**, FR-024 "기준 시각이 드러난다") / `ingest.fx` → `fx_rate` insert / **총 평가자산 재계산 수행**(008 FR-008, 008 담당 합의 2026-08-31): 현재가 갱신 → 그 종목 보유자만, 환율 갱신 → 전체 — `wallet`·`position` 읽기, 산식 001 FR-026, **환율은 `fx:usdkrw:last` 읽기 전용(자체 조회·계산·캐시 금지 — 헌법 III, plan Constitution Check 해석 참조)** → `ranking:live` ZSET 갱신(004 소비). 5초 마이크로배치, 체크포인트는 **HDFS 경로**(008 Clarifications 2026-08-31 — Docker 볼륨 `streamckpt` 폐기). ⚠️ **돈 경로** — NF-01 게이트 대상, MR 리뷰어 2명(헌법 IX·워크플로), **T061 테스트 선행** (FR-023·024, analyze M2)
+- [x] T041 [US2] US2 통합 검증 — quickstart US2: 목 시세 30초 반영·환율 행 추가·강제 재시작 후 오프셋 재개·중복 0 (SC-006, FR-027)
+
+**Checkpoint**: ✅ 달성 (dev 머지 `9ad3408`, MR !44) — 산식·선별은 단위 검증. Kafka·Redis·Spark 실행은 미검증
+
+---
+
+## Phase 5: User Story 3 — 재무 지표 7종 (P2)
+
+**Goal**: EDGAR·DART 공시 → 지표 7종 정규화 → 업종 평균. 결손은 NULL.
+
+**Independent Test**: quickstart US3 — 목 공시 48종목 → 스냅샷 48행·0 채움 0건·업종 평균 6행.
+
+- [x] T042 [P] [US3] 재무 태그 사전 채움 `ai/dictionaries/financial_tags.csv` — 지표 7종 × EDGAR us-gaap 우선순위 태그 + DART 계정과목 (R9, **조사 작업** — 48종목 실공시로 커버리지 확인)
+- [x] T043 [P] [US3] 재무 수집기 `ai/collector/financial.py` — EDGAR companyfacts(UA 필수·10req/s)·OpenDART → `financial_fact` insert(회계기간·공시일 기록, 혼동 금지 — as-of 필터는 공시일) (FR-002·021)
+- [x] T044 [US3] 정규화 잡 `jobs/financial_normalize.py` — 태그 우선순위 첫 매칭·PER/PBR은 현재가 결합·**결손 NULL(0 금지)**·`financial_snapshot` upsert·이전 팩트 보존 (FR-021·022, SC-010)
+- [x] T045 [US3] US3 통합 검증 — quickstart US3: 48행·`WHERE per=0 ...` 0건·`industry_metric_avg` 자료 있는 종목만·OCF 양수 비율
+
+**Checkpoint**: ✅ 달성 (dev 머지 `61670fe`, MR !45) — EDGAR 태그 실 API 커버리지는 미확인
+
+---
+
+## Phase 6: User Story 4 — 미니 백필 3개월 (P2)
+
+**Goal**: 직전 3개월 소급 생성, 중단 후 재개 가능, 1시간·$40 이내.
+
+**Independent Test**: quickstart US4 — 90일 목 데이터, 강제 중단 → 재실행 → 완료 파티션 스킵·최종 결과 동일·중복 0.
+
+- [x] T059 [P] [US4] **사전 6종 초안 (사람 조사 — 007 오너 주도)** ✅ 2026-09-02 — 별칭 7→148행(48종목 전부 커버)·해외기업 13→128행(6업종)·민감도 4→14칸(보수적, 10칸은 근거 없어 의도적 공백). GDELT 하루치(117,698건) 대조 검증 완료. T014 검증 통과로 마감(2026-09-02): `pytest tests/test_dictionaries.py` 15 passed — 실제 사전 파일을 읽는 테스트 5건 포함(48종목 별칭 커버·해외기업 6업종·계수 범위·소문자 정규화). **정밀화는 T048 실측 결과를 보고 한다** — 지금 감으로 더 채우면 실제와 다른 걸 튜닝하게 된다. 원 서술: — `alias.csv` 300~500엔트리 · `foreign_industry.csv` 50~100 · `sensitivity.csv` 24칸(근거 조사 포함) · `keyword_normalize.csv` 헤드 키워드 — 약 2~2.5일, **US1 코딩과 병행 가능·T048의 선행 조건**(크리티컬 패스). T014 검증 배치 통과가 완료 기준 (spec Assumptions, arch §4-5, analyze C2)
+- [x] T046 [US4] 백필 진입점 `ai/backfill/run.py` — `--from/--to` 파티션 루프로 T033 재사용(새 로직 금지)·`_SUCCESS` 스킵·LLM 비용 카운터($40 가드·초과 시 중단) (FR-025·031 — 2차 10년 백필이 이 코드를 그대로 쓴다)
+- [x] T047 [US4] 백필 검증 — quickstart US4: 90일 실행 중 강제 중단 → 재실행 → 토픽 수 동일·`cluster_id` 중복 0·1시간 이내 (SC-007)
+- [x] T062 [P] [US4] GDELT 아카이브 다운로더 `ai/backfill/gdelt_archive.py` — 백필 **선행 수집 단계**(1시간 게이트 밖): masterfilelist 기반 90일 15분 파일(gkg+번역, ≈170GB) 스트리밍 다운로드 → 주제 태그·도메인 필터 후 `ingest.news` 경로로 — 마지막 파일명 오프셋 재개(T024 패턴 재사용), 필터 후 원본 폐기. **KR은 GDELT-only** — RSS 소급 불가 실측(피드 보관 120건 < 일 발행 151건), 주요 경제지 공백은 T048·T060 KR path=none으로 관찰 후 네이버 API 투입(FR-001 정정) 재논의 (S15P21E103-129 결정 1, FR-025)
+- [x] T063 [P] [US2] 매크로 실데이터 연결 `ai/collector/batch_daily.py` — **ECOS**(한국은행, 키 발급 선행): rate 기준금리·oil 유가·gold 금값 시계열 + **fx는 수출입은행 searchdate 소급 재사용**(일 1,000회 제한, 110일 = 110콜). `--days` 소급 upsert로 σ₂₀ 워밍업 자동. "원천 미계약" SystemExit 제거 (S15P21E103-129 결정 2, FR-002)
+- [x] T048 [US4] ★ **커버리지 1차 실측 (007 오너)** ✅ 2026-09-02 — 2026-09-01 GDELT 하루치(16슬롯 × 2스트림, 59,826행)를 Kafka·Spark·PG 없이 관통. **라벨 없음 93.8%**(kr 93.9 · us 93.2 · cn 94.2 · jp 93.8 · de 96.1). 행동 기준상 >50%지만 원인이 매핑 실패가 아니라 **입력이 6업종과 무관**(경제 필터 통과분 중 제목에 업종 단서 3.2%)이어서 **결정 A 채택 — 수집 관련성 게이트**, 3순위 폴백은 미채택 확정(오매핑 0 위반). 함께 발견한 수집 결함 4건(csv 한도·tone 컬럼·제목 미추출·`TAX_` 필터 무력화)도 수정. 측정·판정·검증 전문은 [t048-coverage-measurement.md](t048-coverage-measurement.md), 결정 기록은 spec Assumptions·Cushion `arch/ai-pipeline.md §8`. **남은 절반: 국가 판정 규칙 확정**(`source_country`가 아직 None, ETL 국가별 루프 미구현) (FR-030, US4 시나리오 5 전반)
+- [ ] T064 [US4] ★ **국가 판정 규칙 확정 (007 오너)** — T048에서 드러난 미구현 지점. GDELT 레코드의 `source_country`를 무엇으로 정할지(번역 스트림 `srclc` / 도메인 TLD / GKG V2Locations) 정하고 `jobs/etl_news.py`의 국가별 루프를 실제 분기로 바꾼다 — 현재는 5개국 파티션에 **같은 데이터**를 쓴다. T060의 국가별 산출과 002·005 지구본이 이 값에 걸려 있다
+- [ ] T060 [US4] ★ **커버리지 2차 산출 + 오픈 게이트 (007 오너)** — 실데이터 백필 완료 후 같은 지표를 3개월치로 산출, 노이즈 비율·업종명 잔존율·제목-키워드 겹침률·근거 ID 통과율·비용과 함께 검토 — **이 검토 전에는 오픈하지 않는다.** 결과가 임계 조정(FR-007·009·010)·3순위 폴백 논의(스펙 변경)의 입력. FR-028 "LLM 생성물 백업"이 008 백업 잡에 실제 존재하는지 이 시점에 함께 확인 (US4 시나리오 5 후반, analyze C1)
+
+**Checkpoint**: 데모 무기(마커·검색 3개월치) 확보 + 임계 튜닝의 입력 확보 + 오픈 가부 판정
+
+---
+
+## Phase 7: User Story 5 — 품질 측정·검수 루프 (P2)
+
+**Goal**: 배치마다 지표가 대시보드에 남고, 사람 검수가 사전 수정으로 이어진다.
+
+**Independent Test**: quickstart US5 — 블랙리스트 등록 → 다음 배치 소멸, 같은 시드 재실행 diff 0, 프롬프트 변경 시 기존 토픽 불변.
+
+- [x] T049 [P] [US5] QA 검사 `ai/quality/qa.py` — 스키마·null·중복·범위 위반 검사, `pipeline_qa_violations{check}` (FR-029)
+- [x] T050 [P] [US5] 품질 지표 `ai/quality/metrics.py` — data-model.md §4 13종 계산(커버리지 직접/간접/없음 국가별·업종명 잔존율·제목-키워드 겹침률·매체별 제외 수) (FR-030)
+- [x] T051 [US5] 배치 훅 연결 — `ai/batch/run.py`·`ai/report/run.py` 종료 시 T049·T050 실행, Grafana(008)에서 보이는지 확인 (US5 시나리오 1·6)
+- [x] T052 [US5] 주간 검수 런북 — Cushion `runbook/pipeline-review.md` 신설(`doc_put`): 샘플 20건 추출 방법·오매핑 판정 기준·사전/민감도 맵 수정 절차·검수 기록 양식 (SC-004, US5 시나리오 5)
+- [ ] T053 [US5] US5 통합 검증 — quickstart US5 5개 시나리오 전부 (SC-008, FR-013·019·028)
+
+---
+
+## Phase 8: Polish & 확정 대기 항목
+
+- [ ] T054 [P] 임베딩 모델 확정 (2주차) — 실데이터 하루치로 e5-small vs MiniLM-L12-v2 군집 대조·검수, 결정을 `ai/common/config.py`와 Cushion `arch/ai-pipeline.md §3`·§11에 기록 (R1)
+- [ ] T055 [P] LLM 티어 A/B (3주차) — 주 20건 검수 절차 재사용, Opus 5 vs 하위 티어 제목 적절성 대조 → `arch/ai-pipeline.md §5-3`·§11 갱신 (R5)
+- [x] T056 [P] arch 문서 정정 — `arch/ai-pipeline.md §5-4` custom_id를 cluster_id 기준으로(R6 발견), 완료된 §11 항목 체크 (`doc_put`)
+- [ ] T057 성능 실측 — 일일 배치 총 소요(1시간 게이트)·임베딩 처리량·실제 토큰 수 측정 → `arch/ai-pipeline.md §6`·§7 갱신(§11 잔여 항목) (FR-026, SC-001)
+- [ ] T058 quickstart 전체 재실행 + SC-001~012 대조표를 MR 본문에 첨부
+
+---
+
+## Dependencies & Execution Order
+
+```
+Phase 1 (T001-T004)
+  └─ Phase 2 (T005-T018)  ← 모든 US 차단
+       ├─ US1 (T019-T036) ← MVP. T026은 T039의 market_calendar 필요(귀속) — 목 캘린더로 대체 가능
+       ├─ US2 (T037-T041·T061) ← US1과 독립. T061(산식 테스트) → T040 순서
+       ├─ US3 (T042-T045) ← T044가 US2 현재가(PER/PBR) 필요 — 목 시세로 대체 가능
+       ├─ US4 (T046-T048·T059-T060·T062) ← T033(US1) 재사용이라 US1 뒤. T048은 사전 6종 완성(T059, 사람 조사)도 선행. 실데이터 백필은 T062(아카이브 선행 수집)+T063(매크로 이력) 선행
+       └─ US5 (T049-T053) ← T051이 US1 run.py에 연결되므로 US1 뒤 (T049·T050 자체는 병렬 선작업 가능)
+Phase 8 (T054-T058) ← T054·T055·T057은 실데이터 필요(수집기 가동 후)
+
+크리티컬 패스: T059(사전 완성, 병행 가능) → T048(1차 실측) → 임계 확정 → 실데이터 백필 → T060(2차 산출·오픈 게이트)
+```
+
+스토리 내부: 테스트(T019~T023 등) → 구현. 사람 조사 2건(T059 사전 6종·T042 태그)은 코딩과 병행 — 데이터 담당이 아니어도 된다(arch §4-5).
+
+## Parallel Examples
+
+```text
+# Phase 2: 테스트 5건 동시 작성
+T005 · T007 · T009 · T011 · T013
+# US1 착수 직후: 테스트 5건 + 수집기 2건 + 프롬프트
+T019 T020 T021 T022 T023 → (통과 확인 후) T024 ∥ T025 ∥ T034
+# US1 완료 후 3인 분업
+개발자 A: US2 (T037-T041) / 개발자 B: US3 (T042-T045) / 개발자 C: US4·US5
+```
+
+## Implementation Strategy — MVP 우선
+
+1. **Phase 1·2 → US1 = MVP**: 목 데이터만으로 토픽이 만들어짐을 증명(005가 소비 시작 가능)
+2. US2(실데이터 흐름) → US3(재무) 순차 또는 병렬
+3. **T059(사전 6종 조사)를 US1 코딩과 병행 시작** — T048 실측이 이것을 기다리므로 가장 늦으면 안 되는 경로
+4. US4 백필 → **T048 1차 실측** → 임계 확정 → US5 루프 가동 → **T060 2차 산출·오픈 게이트**(검토 전 오픈 금지)

@@ -1,0 +1,46 @@
+package com.penguinmilk.backend.scoring.dto;
+
+import com.penguinmilk.backend.order.dto.CompanyRef;
+import com.penguinmilk.backend.order.dto.Saw;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+
+/**
+ * openapi {@code MyOrder} — {@code GET /api/users/me/orders} 항목 (FR-019·020).
+ *
+ * <p><b>본인만 본다.</b> 그래서 {@code executedAt}·{@code qty}가 있어도 된다 — FR-015의
+ * 비노출 규칙은 <b>타인</b> 포트폴리오 열람에 걸리는 것이다.
+ *
+ * <p>필드가 계약과 정확히 같아야 한다. 003이 만들어 둔 {@code order.dto.MyOrderResponse}는
+ * {@code fxRate}·{@code amountKrw}·{@code feeKrw}·{@code taxKrw}가 더 있어 계약과 어긋났고
+ * 쓰이지도 않았다 — 004가 이 경로를 가져오면서 그것을 지우고 이 타입으로 대체한다.
+ */
+public record MyOrder(
+        long orderId,
+        OffsetDateTime executedAt,
+        CompanyRef company,
+        String side,
+        int qty,
+        BigDecimal priceLocal,
+        Saw saw,
+        T1 t1) {
+
+    /**
+     * T+1 채점 결과 (FR-019).
+     *
+     * @param status      {@code pending} → 화면 `채점 대기` · {@code scored}
+     * @param closeLocal  T+1 종가(종목 통화). 미채점이면 {@code null}
+     * @param returnPct   성과율 <b>% 단위</b>. 저장은 소수({@code orders.score_return})라 ×100 한 값이다.
+     *                    매수 (종가 − 체결가) ÷ 체결가, 매도는 부호 반대
+     */
+    public record T1(String status, BigDecimal closeLocal, BigDecimal returnPct) {
+
+        public static final String PENDING = "pending";
+        public static final String SCORED = "scored";
+
+        /** 아직 T+1 종가가 확정되지 않은 주문. 다음 폴링에서 채점된다. */
+        public static T1 pending() {
+            return new T1(PENDING, null, null);
+        }
+    }
+}

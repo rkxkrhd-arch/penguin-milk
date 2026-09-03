@@ -1,0 +1,9 @@
+workflow-aggregator
+docker-workflow
+git
+gitlab-branch-source
+credentials-binding
+ssh-credentials
+pipeline-stage-view
+junit
+timestamper

@@ -1,0 +1,112 @@
+# Quickstart: 펭귄밀크 기반 기능 (001-foundation)
+
+**Date**: 2026-08-28 | **Plan**: [plan.md](plan.md) | **Spec**: [spec.md](spec.md)
+
+001이 끝났다는 것을 증명하는 실행 가이드. 헌법 IX — UI는 스토리별 수동 시나리오로 테스트를 대체할 수 있고, 돈 경로(환율 게이트·총 평가자산·시드·탈퇴)는 자동 테스트가 있어야 한다. 구현 코드는 여기 없다 — `tasks.md`와 구현 단계가 다룬다.
+
+## 0. 준비
+
+| 항목 | 명령·값 |
+| --- | --- |
+| 기동 | `docker compose --profile core up` (`.env` 없이 기본값으로 뜬다 — README). seed가 함께 적용된다(`SPRING_PROFILES_ACTIVE=core,seed`) |
+| 확인 | `http://localhost/` 프론트 · `http://localhost/health` → `{"status":"UP"}` |
+| 구글 OAuth | 실제 로그인 시나리오(US1·US4·US5)에는 `.env`의 `GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI`가 필요. 없으면 seed 사용자로 세션 쿠키를 직접 심는 개발용 엔드포인트는 두지 않는다 — 대신 아래 §3 자동 테스트가 인증을 우회해 검증한다 |
+| 목 데이터 | 종목 48 · 일봉 90일 · 토픽 ~30 · 키워드(자모·별칭·공출현) · 재무 · 사용자 3(`penguin1`·`penguin2`·`penguin3`, penguin1은 미국 종목 보유) · `fx_rate` 1행 · `market_calendar` 1년 |
+| 스키마 | 빈 DB에서 Flyway `V1__baseline.sql`(= `schema.sql`)이 처음부터 돈다 — `-9` 완료 조건 |
+| 계약 | `contracts/openapi.yaml`. 프론트 타입: `npx openapi-typescript specs/001-foundation/contracts/openapi.yaml -o frontend/src/api/schema.d.ts`. 백엔드 없이 프론트만: `npx @stoplight/prism-cli mock specs/001-foundation/contracts/openapi.yaml`(`:4010`) |
+
+## 1. 수동 시나리오 (US1~US5)
+
+각 시나리오는 spec.md의 Acceptance Scenarios 번호와 대응한다. **기대 결과가 하나라도 다르면 그 US는 미완료.**
+
+### US1 — 첫 로그인과 지갑 지급
+
+| # | 행동 | 기대 |
+| --- | --- | --- |
+| 1 | 로그아웃 상태에서 헤더 `로그인` → 구글 계정(처음 쓰는 것) 선택 | 닉네임 입력 화면. URL로 `/wallet`·`/ranking` 직접 진입 시도 → 닉네임 화면으로 되돌아옴(AS-1) |
+| 2 | 닉네임에 `penguin1`(seed에 있음) 입력 | 300ms 안에 `사용 중` 안내, 제출 버튼 비활성. `PENGUIN1`도 같음 — 대소문자 무시(AS-2, FR-004) |
+| 3 | `한글abc12` 입력 | 통과. `a`(1자)·`가나다라마바사아자차카타파`(13자)·`펭 귄`(공백)·`펭귄!` → 형식 안내 + 비활성(FR-004 규칙) |
+| 4 | 유효 닉네임 제출 | 헤더에 `₩10,000,000` 총자산·현금. DB: `users` 1행 + `wallet(kind='live', cash_krw=10000000)` 1행, 같은 트랜잭션(AS-3, FR-024) |
+| 5 | 로그아웃 → 같은 구글 계정으로 재로그인 | 닉네임 화면 없이 바로 진입, 잔고 그대로(AS-4). `wallet` 행 수 변화 없음 |
+| 6 | `GET /api/auth/me`·`GET /api/wallet` 응답 JSON 검사 | `email`·`name`·`picture` 키 없음(AS-5, SC-005) |
+
+### US2 — 어디서나 같은 환율
+
+| # | 행동 | 기대 |
+| --- | --- | --- |
+| 1 | `penguin1`(미국 종목 보유)로 지갑 화면과 랭킹 화면을 같은 시각에 열기 | 두 화면의 총 평가자산이 **원 단위까지 같다**(AS-1) — §3 NF-01 자동 테스트가 같은 것을 증명 |
+| 2 | 미국 종목 상세(002 목 화면이어도) · 랭킹 화면 | `오늘의 기준환율 ₩1,3xx.xx · 고시 HH:MM` 표시(AS-2, FR-015) |
+| 3 | Redis에서 `DEL fx:usdkrw` 후 `fx_rate` 테이블을 비우고(또는 007 수집기 중단 상태로) 재조회 | `fx:usdkrw:last`의 값이 쓰이고 `⚠ 환율 정보가 지연되고 있습니다` 표시, **매매 버튼은 활성**(AS-3, FR-019). 헤더 자산 옆에도 `⚠`(Edge Case) |
+| 4 | 시스템 날짜를 토요일로 두고(또는 `market_calendar`에서 오늘을 비거래일로) 환율 조회 | 금요일 고시값 + 금요일 시각 표시, **stale 아님**(AS-4, FR-020, R-04) |
+| 5 | 환율 갱신 직후 1시간 안에 지갑·랭킹·종목 화면 순회 | 세 곳의 `fx.rate`·`asOf`가 같다(AS-5, FR-018) |
+| 6 | (초기 상태 재현) `fx_rate` 비움 + `DEL fx:usdkrw fx:usdkrw:last` | `GET /api/fx/usdkrw` → 503 `FX_UNAVAILABLE`. 미국 종목 원화 표시 `환율 정보 없음`, 미국 매매 버튼 비활성, 국내 종목은 정상(clarify Q4). seed 복원 후 정상 |
+
+### US3 — 전역 셸
+
+| # | 행동 | 기대 |
+| --- | --- | --- |
+| 1 | 로그인 후 아무 화면 | 헤더: `뉴스 / 주식` 탭, 총 평가자산(원화, 손익 부호 emerald/pink), `🏆` 랭킹 버튼. 자산 클릭 → 지갑(AS-1). 모드 토글 없음(FR-010) |
+| 2 | 로그아웃 후 아무 화면 | 자산 자리에 `로그인` 버튼(AS-2) |
+| 3 | 화면 하단 | 면책 문구 "※ 본 서비스는 투자 조언이 아닌 데이터 기반 뉴스·재무 학습 및 모의 투자 훈련 목적입니다. 실제 투자와는 무관합니다." 고정(AS-3, FR-013) |
+| 4 | 미국 종목 화면 | 현재가 근처 `15분 지연` 배지(AS-4, FR-016). 국내 종목 화면에는 없음 |
+| 5 | 랭킹 화면 | "모의 투자 성적이며 실제 수익과 무관합니다" 추가 표시(AS-5, FR-014) |
+| 6 | 화면 진입 → 헤더 자산·기준환율 표시까지 | 1초 이내(SC-009) — 브라우저 Network 탭 `GET /api/wallet` p95 |
+
+### US4 — 로그인 없이 체험, 필요할 때 로그인 유도
+
+| # | 행동 | 기대 |
+| --- | --- | --- |
+| 1 | 로그아웃 상태로 뉴스·주식 페이지 | 내용이 보인다(AS-1, FR-006). `GET /api/companies` 등 `security: []` 엔드포인트 200 |
+| 2 | 매수 버튼 · 지갑 · 랭킹 · 포트폴리오 · 라이벌 중 하나 클릭 | 로그인 유도 다이얼로그, 배경 화면 유지(AS-2). API는 401 `UNAUTHENTICATED` |
+| 3 | 다이얼로그에서 로그인 완료 | 원래 시도하던 화면·위치로 복귀(AS-3, `returnTo`) |
+| 4 | 로그아웃 상태로 `/wallet` URL 직접 진입 | 로그인 유도 다이얼로그, 배경은 뉴스 페이지(Edge Case) |
+
+### US5 — 로그아웃과 탈퇴
+
+| # | 행동 | 기대 |
+| --- | --- | --- |
+| 1 | 두 브라우저(A·B)로 같은 계정 로그인 → A에서 로그아웃 | A는 비로그인·`로그인` 버튼, **B는 유지**(AS-1, Edge Case "두 기기") |
+| 2 | `penguin2`가 `penguin3`을 라이벌 등록(004 API 또는 seed) → `penguin3` 탈퇴(확인 단계 통과) | `penguin3`의 `users`·`wallet`·`position`·`orders`·`ranking_snapshot` 0행, `ranking:live`에 없음, `penguin2`의 라이벌 목록에서 사라지고 수가 1 감소(AS-2, FR-009, SC-006) |
+| 3 | 탈퇴 버튼 클릭 직후 | "되돌릴 수 없음" 확인 단계가 먼저(AS-3) |
+| 4 | 탈퇴한 구글 계정으로 다시 로그인 | 닉네임 화면부터, 확정 시 시드 ₩10,000,000 재지급 — 새 계정(clarify Q2) |
+
+## 2. 에러 형식 · 관측 (FR-028 ④ · FR-029 · Clarifications)
+
+| # | 행동 | 기대 |
+| --- | --- | --- |
+| 1 | `GET /api/users/nickname-available?nickname=a` | 400 `{code: VALIDATION, message, retryable: false, requestId, details}`. 응답 헤더 `X-Request-Id` = 본문 `requestId` |
+| 2 | 로그아웃 상태 `GET /api/wallet` | 401 `UNAUTHENTICATED`, 같은 `Error` 형식(필터·EntryPoint 경로도 출구가 하나) |
+| 3 | Redis 중단 후 `GET /api/quotes/{id}` | 503 `QUOTE_UNAVAILABLE`/`UPSTREAM_UNAVAILABLE`, `retryable: true`. 화면은 그 카드만 `일시적으로 불러올 수 없습니다 · 다시 시도`, 나머지 정상(FR-029) |
+| 4 | 강제 예외(테스트 전용 엔드포인트 없음 — §3 단위 테스트로 대체) | 500 `INTERNAL`, 응답에 스택·원인 없음, 서버 로그에 `requestId`로 ERROR 1건 |
+| 5 | `curl http://localhost/health` · 컨테이너 안에서 `curl backend:8080/prometheus` | 200 / 메트릭 텍스트(`http_server_requests_seconds`, `fx_cache_hit_total`). **호스트에서 `http://localhost/prometheus`는 404**(nginx 미프록시) |
+| 6 | 백엔드 로그 한 줄 | JSON, `requestId`·`userId`(내부 ID)·`method`·`path`·`status`·`ms`. 닉네임·이메일 없음 |
+
+## 3. 자동 테스트 (돈 경로 · 헌법 IX)
+
+```bash
+cd backend
+./gradlew test                     # 단위 + 통합(Testcontainers: postgres:16 · redis:7 자동 기동, Docker 필요)
+./gradlew test --tests '*Nf01*'    # NF-01만
+./gradlew verifySchemaSync         # V1__baseline.sql == specs/001-foundation/schema.sql (SHA-256)
+./gradlew test --tests '*OpenApiDiff*'   # /v3/api-docs ↔ contracts/openapi.yaml
+```
+
+| 테스트 | 증명하는 것 | 스펙 |
+| --- | --- | --- |
+| `Nf01FxConsistencyIT` | 환율 고정 → 지갑 총 평가자산 == 랭킹 점수(원 단위). **실패 시 머지 차단**(008 FR-016) | FR-023 · SC-002 |
+| `FxGateTest` | 캐시 히트 / miss→DB / DB 없음→last(stale) / 전부 없음→`FxUnavailable`. 주말 stale=false | FR-017~020 · SC-003 |
+| `AssetValuationTest` | 현금 + Σ(수량×현재가×환율), 합산 후 1회 반올림, 국내 환율 1 | FR-026 |
+| `SeedGrantIT` | 닉네임 확정 = users + wallet(live, 10,000,000) 한 트랜잭션. 유니크 위반 → 409 `NICKNAME_TAKEN` | FR-003·004·024 · SC-001 |
+| `WithdrawCascadeIT` | 탈퇴 → 귀속 데이터 0행 + ZREM + 역방향 라이벌 삭제 + 세션 전부 무효 | FR-009 · SC-006 |
+| `GlobalExceptionHandlerTest` · `FilterExceptionBridgeTest` | CustomError·검증 실패·유니크 위반·미상 예외·필터 예외·EntryPoint가 전부 같은 `Error` 형식, `INTERNAL`에 스택 없음 | FR-028 ④ · FR-029 |
+| `ConstitutionArchTest` (ArchUnit) | `fx:` Redis·`fx_rate` 접근은 `fx` 패키지만 · `@Repository` 밖 쿼리 금지 | 헌법 III · VI · SC-004 |
+| `JamoTest` | `contracts/jamo-decomposition.md` 테스트 벡터 전부 | 006 FR-002 ① |
+| `OpenApiDiffTest` | 구현이 계약을 벗어나지 않음 | FR-028 |
+
+프론트: `npm test`는 셸 컴포넌트(Header 로그인/비로그인 분기, StaleFxBadge) 최소. 나머지 UI는 §1 수동.
+
+## 4. 완료 판정
+
+- §1 다섯 시나리오 전부 기대와 일치 · §2 여섯 항목 일치 · §3 전 테스트 녹색
+- `-9` 완료 조건: `docker compose --profile core up` → 프론트에 목 종목 목록 · 빈 DB에서 마이그레이션 완주
+- 그 뒤 001 스토리 이슈 `-17`~`-21`이 Ready(런북 §7-1)

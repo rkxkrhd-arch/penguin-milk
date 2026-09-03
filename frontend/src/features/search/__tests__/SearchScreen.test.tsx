@@ -1,0 +1,438 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// next/navigation은 라우터 컨텍스트를 요구한다. 이 화면이 쓰는 것은 링크뿐이라 Link만 통과시킨다.
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+const routes = vi.hoisted(() => ({ map: new Map<string, unknown>(), called: [] as string[] }));
+vi.mock("@/api/client", () => ({
+  ApiError: class ApiError extends Error {},
+  api: {
+    get: async (path: string) => {
+      routes.called.push(path);
+      if (!routes.map.has(path)) throw new Error(`404 ${path}`);
+      return routes.map.get(path);
+    },
+  },
+}));
+
+import { SearchScreen } from "../SearchScreen";
+
+function result(overrides: Record<string, unknown> = {}) {
+  return {
+    q: "반도체",
+    total: 1,
+    matchedKeywords: [{ id: 1, term: "반도체" }],
+    relatedKeywords: [],
+    company: null,
+    items: [
+      {
+        id: 10,
+        date: "2026-08-30",
+        country: { code: "kr", name: "대한민국", viewOnly: false },
+        industry: "semiconductor",
+        title: "반도체 수출 회복세",
+        direction: "up",
+        impact: "direct",
+        keywords: [{ id: 1, term: "반도체" }],
+        articleHighlight: null,
+      },
+    ],
+    daily: [],
+    suggestions: [],
+    page: 0,
+    hasMore: false,
+    ...overrides,
+  };
+}
+
+function renderScreen(initialQuery = "", initialCompanyId: number | null = null) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <SearchScreen initialQuery={initialQuery} initialCompanyId={initialCompanyId} />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  routes.map.clear();
+  routes.called.length = 0;
+});
+
+describe("검색 화면 (006 US1)", () => {
+  /**
+   * 타이핑하는 동안 부르지 않는다(FR-001). 매 글자마다 사전을 훑는 쿼리가 나가면
+   * 0.3초 예산(FR-012)과 무관하게 서버가 감당하지 못한다.
+   */
+  it("입력 중에는 검색하지 않고 제출해야 부른다", async () => {
+    routes.map.set("/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&page=0", result());
+    renderScreen();
+
+    await userEvent.type(screen.getByLabelText("검색어"), "반도체");
+    expect(routes.called).toHaveLength(0);
+
+    await userEvent.click(screen.getByRole("button", { name: "검색" }));
+    await waitFor(() => expect(routes.called).toHaveLength(1));
+  });
+
+  it("`?q=`로 열리면 그 키워드로 검색된 상태다 (FR-014)", async () => {
+    routes.map.set("/api/search?q=%EA%B8%88%EB%A6%AC&page=0", result({ q: "금리" }));
+    renderScreen("금리");
+
+    await waitFor(() => expect(routes.called).toContain("/api/search?q=%EA%B8%88%EB%A6%AC&page=0"));
+  });
+
+  it("2자 미만이면 안내가 뜨고 검색 버튼이 잠긴다", async () => {
+    renderScreen();
+
+    await userEvent.type(screen.getByLabelText("검색어"), "반");
+
+    expect(screen.getByText("2자 이상 입력하세요")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "검색" })).toBeDisabled();
+    expect(routes.called).toHaveLength(0);
+  });
+
+  it("결과 행에 날짜·국가·업종·제목·방향·키워드가 보인다 (FR-003)", async () => {
+    routes.map.set("/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&page=0", result());
+    renderScreen("반도체");
+
+    const row = await screen.findByTestId("result-row");
+    expect(row).toHaveTextContent("2026-08-30");
+    expect(row).toHaveTextContent("대한민국");
+    expect(row).toHaveTextContent("반도체 수출 회복세");
+    expect(row).toHaveTextContent("호재");
+    // 내부 enum이 아니라 사람이 읽는 말이어야 한다
+    expect(row).toHaveTextContent("반도체");
+    expect(row.textContent).not.toMatch(/semiconductor/);
+    expect(row).toHaveAttribute("href", "/topics/10");
+  });
+
+  it("건수가 보인다", async () => {
+    routes.map.set("/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&page=0", result({ total: 14 }));
+    renderScreen("반도체");
+
+    expect(await screen.findByText("14")).toBeInTheDocument();
+  });
+
+  /** 매칭 칩을 누르면 그 키워드 단독으로 재검색된다(FR-004). */
+  it("매칭 칩 클릭 → 그 키워드로 재검색", async () => {
+    routes.map.set("/api/search?q=%EB%B0%98%EB%8F%84&page=0", result({ q: "반도" }));
+    routes.map.set("/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&page=0", result());
+    renderScreen("반도");
+
+    // US2가 업종 필터를 붙이면서 `반도체` 버튼이 둘이 됐다 — 매칭 줄 안에서 고른다
+    await userEvent.click(chipIn(await screen.findByRole("group", { name: "매칭 키워드" }), "반도체"));
+
+    await waitFor(() =>
+      expect(routes.called).toContain("/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&page=0"),
+    );
+  });
+
+  /** 공출현이 3개 미만이면 서버가 빈 배열을 준다 — 화면은 줄 자체를 숨긴다(FR-015). */
+  it("공출현이 비면 `함께 언급된` 줄이 없다", async () => {
+    routes.map.set("/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&page=0", result());
+    renderScreen("반도체");
+
+    await screen.findByTestId("result-row");
+    expect(screen.queryByText("함께 언급된:")).toBeNull();
+  });
+
+  it("종목 별칭이면 바로가기 행이 맨 위에 (FR-016)", async () => {
+    routes.map.set(
+      "/api/search?q=%EC%97%94%EB%B9%84%EB%94%94%EC%95%84&page=0",
+      result({
+        company: {
+          company: { id: 7, market: "US", code: "NVDA", name: "엔비디아", industry: "semiconductor", currency: "USD" },
+          price: 180.5,
+          priceKrw: 249090,
+          changePct: 2.4,
+        },
+      }),
+    );
+    renderScreen("엔비디아");
+
+    const shortcut = await screen.findByTestId("company-shortcut");
+    expect(shortcut).toHaveTextContent("엔비디아");
+    expect(shortcut).toHaveTextContent("₩249,090");
+    expect(shortcut).toHaveAttribute("href", "/stocks/7");
+  });
+
+  /** 환율 성공값이 한 번도 없으면 `priceKrw`가 null이다(001 FR-019) — 원화 자리를 비운다. */
+  it("priceKrw가 null이면 원화를 표시하지 않는다", async () => {
+    routes.map.set(
+      "/api/search?q=%EC%97%94%EB%B9%84%EB%94%94%EC%95%84&page=0",
+      result({
+        company: {
+          company: { id: 7, market: "US", code: "NVDA", name: "엔비디아", industry: "semiconductor", currency: "USD" },
+          price: 180.5,
+          priceKrw: null,
+          changePct: 2.4,
+        },
+      }),
+    );
+    renderScreen("엔비디아");
+
+    const shortcut = await screen.findByTestId("company-shortcut");
+    expect(shortcut.textContent).not.toMatch(/₩/);
+  });
+
+  /** FR-010 — 서버가 hasMore를 주는데 쓸 방법이 없으면 21번째부터 닿을 길이 없다. */
+  it("hasMore면 `더 보기`로 다음 페이지를 누적한다", async () => {
+    routes.map.set(
+      "/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&page=0",
+      result({ total: 21, hasMore: true }),
+    );
+    routes.map.set(
+      "/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&page=1",
+      result({
+        total: 21,
+        page: 1,
+        hasMore: false,
+        items: [{ ...result().items[0], id: 11, title: "AI 칩 수요 급증" }],
+      }),
+    );
+    renderScreen("반도체");
+
+    await userEvent.click(await screen.findByRole("button", { name: "더 보기" }));
+
+    // 이전 페이지가 사라지지 않고 **누적**된다
+    await waitFor(() => expect(screen.getAllByTestId("result-row")).toHaveLength(2));
+    expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
+  });
+
+  it("hasMore가 false면 `더 보기`가 없다", async () => {
+    routes.map.set("/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&page=0", result());
+    renderScreen("반도체");
+
+    await screen.findByTestId("result-row");
+    expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
+  });
+
+  it("검색어가 바뀌면 페이지가 처음부터다", async () => {
+    routes.map.set("/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&page=0", result({ hasMore: true }));
+    routes.map.set("/api/search?q=%EA%B8%88%EB%A6%AC&page=0", result({ q: "금리" }));
+    renderScreen("반도체");
+
+    await userEvent.click(chipIn(await screen.findByRole("group", { name: "매칭 키워드" }), "반도체"));
+    await waitFor(() => expect(routes.called).toContain("/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&page=0"));
+    // 새 검색어는 page=1이 아니라 page=0으로 시작한다
+    expect(routes.called.filter((p) => p.includes("page=1"))).toHaveLength(0);
+  });
+
+  it("0건이면 `검색 결과가 없습니다`", async () => {
+    routes.map.set(
+      "/api/search?q=%EB%B8%94%EB%A1%9D%EC%B2%B4%EC%9D%B8&page=0",
+      result({ q: "블록체인", total: 0, matchedKeywords: [], items: [] }),
+    );
+    renderScreen("블록체인");
+
+    expect(await screen.findByText("검색 결과가 없습니다")).toBeInTheDocument();
+  });
+
+  /** 범위 안내는 결과가 있든 없든 항상 보인다(FR-008). "왜 안 나오지"의 답이 대개 이것이다. */
+  it("검색 범위 안내가 항상 보인다", async () => {
+    routes.map.set("/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&page=0", result());
+    renderScreen("반도체");
+
+    expect(await screen.findByText("최근 3개월 이후 뉴스에서 찾습니다")).toBeInTheDocument();
+  });
+
+  /**
+   * 조회 실패는 <b>결과 영역만</b> 바꾼다(001 FR-029). 화면 전체를 에러로 덮으면 검색창까지
+   * 사라져 사용자가 다시 시도할 방법을 잃는다.
+   */
+  it("조회 실패해도 검색창은 남는다", async () => {
+    renderScreen("반도체"); // routes에 없으므로 실패
+
+    await waitFor(() => expect(screen.getByLabelText("검색어")).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "검색" })).toBeInTheDocument();
+  });
+});
+
+/** 필터 줄 안에서 칩을 고른다 — 라벨이 매칭 키워드 칩과 겹칠 수 있다(`반도체`). */
+function chipIn(group: HTMLElement, label: string): HTMLButtonElement {
+  const chip = Array.from(group.querySelectorAll("button")).find((b) => b.textContent === label);
+  if (!chip) throw new Error(`${group.getAttribute("aria-label")} 줄에 \`${label}\` 칩이 없다`);
+  return chip as HTMLButtonElement;
+}
+
+/** T026 — 필터(FR-005·FR-014). 서버 쪽 검증은 `SearchFilterIT`가 본다. */
+describe("검색 필터 (006 US2)", () => {
+  const BASE = "/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4";
+
+  it("기간·국가·업종 세 줄이 보인다", async () => {
+    routes.map.set(`${BASE}&page=0`, result());
+    renderScreen("반도체");
+
+    await screen.findByTestId("search-filters");
+    expect(screen.getByRole("group", { name: "기간" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "국가" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "업종" })).toBeInTheDocument();
+  });
+
+  /** 기본은 전체다(FR-005) — 세 줄의 `전체`가 눌린 상태로 시작한다. */
+  it("기본값은 전체다", async () => {
+    routes.map.set(`${BASE}&page=0`, result());
+    renderScreen("반도체");
+
+    await screen.findByTestId("search-filters");
+    for (const label of ["기간", "국가", "업종"]) {
+      expect(chipIn(screen.getByRole("group", { name: label }), "전체"))
+        .toHaveAttribute("aria-pressed", "true");
+    }
+    // 기본값은 쿼리에 실리지 않는다
+    expect(routes.called).toEqual([`${BASE}&page=0`]);
+  });
+
+  it("기간 칩을 누르면 그 기간으로 다시 조회한다", async () => {
+    routes.map.set(`${BASE}&page=0`, result());
+    routes.map.set(`${BASE}&period=1w&page=0`, result({ total: 3 }));
+    renderScreen("반도체");
+
+    await userEvent.click(await screen.findByRole("button", { name: "1주" }));
+
+    await waitFor(() => expect(routes.called).toContain(`${BASE}&period=1w&page=0`));
+  });
+
+  it("국가 칩을 누르면 그 국가로 다시 조회한다", async () => {
+    routes.map.set(`${BASE}&page=0`, result());
+    routes.map.set(`${BASE}&country=kr&page=0`, result({ total: 2 }));
+    renderScreen("반도체");
+
+    await userEvent.click(await screen.findByRole("button", { name: "대한민국" }));
+
+    await waitFor(() => expect(routes.called).toContain(`${BASE}&country=kr&page=0`));
+  });
+
+  it("업종 칩은 내부 코드가 아니라 한글로 보인다", async () => {
+    routes.map.set(`${BASE}&page=0`, result());
+    routes.map.set(`${BASE}&industry=semiconductor&page=0`, result({ total: 6 }));
+    renderScreen("반도체");
+
+    const group = await screen.findByRole("group", { name: "업종" });
+    expect(group.textContent).not.toMatch(/semiconductor/);
+
+    // 이름으로 찾으면 매칭 키워드 칩(`반도체`)과 겹친다 — 업종 줄 안에서 고른다
+    await userEvent.click(chipIn(group, "반도체"));
+    await waitFor(() => expect(routes.called).toContain(`${BASE}&industry=semiconductor&page=0`));
+  });
+
+  /** 건수가 필터 뒤 값으로 갱신돼야 한다 — 안 그러면 목록과 `N건`이 어긋난다. */
+  it("필터를 걸면 건수가 갱신된다", async () => {
+    routes.map.set(`${BASE}&page=0`, result({ total: 14 }));
+    routes.map.set(`${BASE}&country=us&page=0`, result({ total: 5 }));
+    renderScreen("반도체");
+
+    expect(await screen.findByText("14")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "미국" }));
+
+    expect(await screen.findByText("5")).toBeInTheDocument();
+  });
+
+  /**
+   * 필터를 되돌릴 수 있어야 한다 — `전체`를 누르면 파라미터가 <b>빠진</b> 첫 쿼리로 돌아간다.
+   * 빈 값(`country=`)으로 보내면 서버가 계약 enum에 없는 값으로 400을 낸다.
+   */
+  it("`전체`를 누르면 필터가 빠진 쿼리로 돌아간다", async () => {
+    routes.map.set(`${BASE}&page=0`, result());
+    routes.map.set(`${BASE}&country=kr&page=0`, result({ total: 2 }));
+    renderScreen("반도체");
+
+    await userEvent.click(await screen.findByRole("button", { name: "대한민국" }));
+    await waitFor(() => expect(routes.called).toContain(`${BASE}&country=kr&page=0`));
+
+    await userEvent.click(chipIn(screen.getByRole("group", { name: "국가" }), "전체"));
+
+    await waitFor(() =>
+      expect(routes.called.filter((p) => p === `${BASE}&page=0`).length).toBeGreaterThan(0),
+    );
+    expect(routes.called.some((p) => p.includes("country="))).toBe(true);
+    expect(routes.called.some((p) => p.includes("country=&"))).toBe(false);
+  });
+
+  /**
+   * <b>0건의 두 가지를 가른다</b>(FR-009). 필터 때문에 0건이면 다른 키워드가 아니라
+   * 필터 해제를 안내한다 — 걷어내면 결과가 있으니까.
+   */
+  it("필터 때문에 0건이면 필터 해제를 안내한다", async () => {
+    routes.map.set(`${BASE}&page=0`, result({ total: 14 }));
+    routes.map.set(`${BASE}&country=de&page=0`, result({ total: 0, items: [] }));
+    renderScreen("반도체");
+
+    await screen.findByTestId("result-row");
+    await userEvent.click(screen.getByRole("button", { name: "독일" }));
+
+    expect(await screen.findByTestId("no-result-filters")).toBeInTheDocument();
+    expect(screen.queryByText("요즘 많이 언급된:")).toBeNull();
+  });
+
+  it("`필터 모두 해제`를 누르면 필터 없는 쿼리로 돌아간다", async () => {
+    routes.map.set(`${BASE}&page=0`, result({ total: 14 }));
+    routes.map.set(`${BASE}&country=de&page=0`, result({ total: 0, items: [] }));
+    renderScreen("반도체");
+
+    await screen.findByTestId("result-row");
+    await userEvent.click(screen.getByRole("button", { name: "독일" }));
+    await screen.findByTestId("no-result-filters");
+
+    await userEvent.click(screen.getByRole("button", { name: "필터 모두 해제" }));
+
+    await waitFor(() => expect(screen.getByTestId("result-row")).toBeInTheDocument());
+  });
+
+  /** 필터가 없는 0건은 제안 쪽이다 — 해제할 필터가 없으므로 안내가 달라야 한다. */
+  it("필터가 없는 0건은 `검색 결과가 없습니다`", async () => {
+    routes.map.set(
+      "/api/search?q=%EB%B8%94%EB%A1%9D%EC%B2%B4%EC%9D%B8&page=0",
+      result({ q: "블록체인", total: 0, matchedKeywords: [], items: [] }),
+    );
+    renderScreen("블록체인");
+
+    expect(await screen.findByText("검색 결과가 없습니다")).toBeInTheDocument();
+    expect(screen.queryByTestId("no-result-filters")).toBeNull();
+  });
+
+  // ── 종목 스코프 (FR-014) ──
+
+  it("`?companyId=`로 열리면 그 스코프로 검색된다", async () => {
+    routes.map.set(`${BASE}&companyId=7&page=0`, result({ total: 3 }));
+    renderScreen("반도체", 7);
+
+    await waitFor(() => expect(routes.called).toContain(`${BASE}&companyId=7&page=0`));
+    expect(screen.getByTestId("company-scope")).toBeInTheDocument();
+  });
+
+  /**
+   * <b>해제할 수 있어야 진입이 안전하다.</b> 002 종목 상세에서 들어오면 그 종목 관련 뉴스만
+   * 보이는데, 푸는 방법이 없으면 "이 키워드에 뉴스가 이것뿐"으로 잘못 읽는다.
+   */
+  it("종목 스코프를 해제하면 전체에서 다시 찾는다", async () => {
+    routes.map.set(`${BASE}&companyId=7&page=0`, result({ total: 3 }));
+    routes.map.set(`${BASE}&page=0`, result({ total: 14 }));
+    renderScreen("반도체", 7);
+
+    await screen.findByTestId("company-scope");
+    await userEvent.click(screen.getByRole("button", { name: "전체 뉴스에서 보기" }));
+
+    await waitFor(() => expect(routes.called).toContain(`${BASE}&page=0`));
+    expect(screen.queryByTestId("company-scope")).toBeNull();
+  });
+
+  it("스코프가 없으면 배너도 없다", async () => {
+    routes.map.set(`${BASE}&page=0`, result());
+    renderScreen("반도체");
+
+    await screen.findByTestId("result-row");
+    expect(screen.queryByTestId("company-scope")).toBeNull();
+  });
+});

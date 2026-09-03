@@ -1,0 +1,4 @@
+# eslint-config-next가 끌고 오는 네이티브 resolver.
+# 빌드 스크립트를 허용하지 않으면 pnpm 11이 test·build까지 전부 막는다.
+allowBuilds:
+  unrs-resolver: true

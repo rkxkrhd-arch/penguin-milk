@@ -1,0 +1,14 @@
+# pma 서버 전용 오버레이. 기본 docker-compose.yml의 포트 정책은 유지하면서
+# TLS 인증서만 추가한다.
+#
+# pm 오버레이(compose.pm.yml)와 다른 점 두 가지:
+#  1. Jenkins 프록시 네트워크(penguinmilk_jenkins)가 없다 — pma에 Jenkins를 두지 않는다.
+#  2. 1단계(D5)는 core 프로파일만 쓴다. 최종 단계(D7 전)에 kafka·collector-stream 경량·
+#     spark-client(--master local[*] stream-realtime)를 얹는다 — 008 FR-024, tasks T048.
+#     ai-batch·report-generate·collector-batch·scheduler·관측은 끝까지 pm에만 둔다(adr/0001 2026-09-02).
+services:
+  nginx:
+    volumes:
+      - ${PMA_NGINX_CONF:-./nginx/pma/http.conf}:/etc/nginx/conf.d/default.conf:ro
+      - ${PMA_DEPLOY_ROOT:-/home/ubuntu/penguinmilk-deploy}/shared/certbot/www:/var/www/certbot:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro

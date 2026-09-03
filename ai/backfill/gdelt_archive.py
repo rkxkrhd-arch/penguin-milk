@@ -34,7 +34,7 @@ from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
-from batch.relevance import REJECT, relevance
+from batch.relevance import classify
 from collector.news_gdelt import (  # 이 임포트가 csv.field_size_limit도 올린다
     _load_blacklist,
     _read_offset,
@@ -124,10 +124,11 @@ def _parse_and_filter(
         if parsed is None or not passes_filter(parsed["themes"], parsed["source"], blacklist):
             reasons["theme"] += 1
             continue
-        reason = relevance(parsed, dicts)
-        reasons[reason] += 1
-        if reason == REJECT:
+        verdict = classify(parsed, dicts)
+        reasons[verdict.reason] += 1
+        if not verdict.accepted:
             continue
+        parsed["country"] = verdict.country  # 파티션 키 (T064)
         payloads.append(json.dumps(parsed, ensure_ascii=False).encode("utf-8"))
     return payloads
 

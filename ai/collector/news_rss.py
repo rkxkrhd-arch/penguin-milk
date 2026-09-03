@@ -15,7 +15,7 @@ import urllib.request
 from collections import Counter
 from pathlib import Path
 
-from batch.relevance import REJECT, relevance
+from batch.relevance import classify
 from common import metrics
 from common.dictionaries import load_dictionaries
 from common.kafka import INGEST_NEWS, make_producer, produce_json
@@ -56,6 +56,7 @@ def parse_entry(entry: dict, source: str) -> dict | None:
         "summary": entry.get("summary", ""),
         "source": source,
         "source_country": "kr",  # 확정 6피드가 전부 국내 매체다(filters/rss_feeds.csv)
+        "region": None,          # RSS는 위치 태그를 주지 않는다 — 국가 판정 2순위 없음
         "published_at": entry.get("published", ""),
         "lang": "ko",
         "tone": None,  # GDELT 톤과 섞지 않는다(FR-001)
@@ -104,11 +105,12 @@ def poll_feed(
         if record is None:
             continue
         if dicts is not None:
-            reason = relevance(record, dicts)
+            verdict = classify(record, dicts)
             if reasons is not None:
-                reasons[reason] += 1
-            if reason == REJECT:
+                reasons[verdict.reason] += 1
+            if not verdict.accepted:
                 continue
+            record["country"] = verdict.country  # 파티션 키 (T064)
         payloads.append(json.dumps(record, ensure_ascii=False).encode("utf-8"))
     if payloads and producer is not None:
         produce_json(producer, INGEST_NEWS, payloads)

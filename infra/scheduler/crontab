@@ -3,3 +3,7 @@
 # 05:30 KST — 미국장 마감 직후이고, 007 FR-026의 "09:00 KST 전 화면 반영"까지 3.5시간 여유다.
 # flock: 전날 실행이 안 끝났으면 겹쳐 돌지 않고 건너뛴다(-n = 대기 없이 포기).
 30 5 * * * flock -n /tmp/pipeline-daily.lock /opt/scheduler/pipeline-daily.sh >> /data/pipeline-logs/cron.log 2>&1
+
+# 008 FR-020 — PostgreSQL 일 1회 백업. 03:30 KST, 배치(05:30)보다 먼저 돈다 —
+# 배치가 데이터를 망가뜨렸을 때 되돌릴 지점이 그 직전이어야 한다.
+30 3 * * * flock -n /tmp/pg-backup.lock /opt/backup/pg_backup.sh >> /data/backups/cron.log 2>&1

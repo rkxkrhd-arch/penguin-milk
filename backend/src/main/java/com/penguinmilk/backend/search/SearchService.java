@@ -65,6 +65,12 @@ public class SearchService {
      */
     static final int CANDIDATE_CAP = KeywordMatcher.MAX_MATCHED_KEYWORDS * 5;
 
+    /** 추이 그래프 창 — 최근 90일(FR-007, 계약 §10). */
+    static final int TREND_DAYS = 90;
+
+    /** 급증 판정 배수 — 창 평균의 2배 이상(계약 §10). */
+    static final int SPIKE_MULTIPLE = 2;
+
     private final SearchRepository searchRepository;
     private final CompanyShortcutLookup companyShortcutLookup;
     private final CompanyTopicRepository companyTopicRepository;
@@ -144,8 +150,55 @@ public class SearchService {
             related = List.of();
         }
 
-        return new SearchResponse(q, total, matchedChips, related, shortcut, items, List.of(),
+        // ── 추이 그래프 (FR-007) — 매칭 키워드가 없으면 그릴 것이 없다 ──
+        // 기준일은 필터가 들고 있는 것과 같은 것을 쓴다. 결과 목록과 그래프가 다른 "오늘"을 보면
+        // 그래프만 하루 어긋난다(SearchRepository.findDailyCounts 주석).
+        List<SearchResponse.DailyPoint> daily = keywordIds.isEmpty() ? List.of()
+                : toDaily(searchRepository.findDailyCounts(keywordIdCsv, TREND_DAYS, filters.today()));
+
+        return new SearchResponse(q, total, matchedChips, related, shortcut, items, daily,
                 List.of(), page, hasMore);
+    }
+
+    /**
+     * 급증일을 표시한다 — <b>이 창 안의 평균보다 {@value #SPIKE_MULTIPLE}배 이상</b>(계약 §10).
+     *
+     * <p><b>007이 계산해 둔 {@code spike_ratio}를 쓰지 않는다.</b> 그 값은 007이 정한 창(수집
+     * 파이프라인의 기준)에서 나온 것이고 006이 그리는 창은 90일이다. 창이 다르면 같은 날이 한쪽에서
+     * 급증이고 다른 쪽에서 아닐 수 있는데, 화면에 강조된 막대와 그 옆의 숫자가 어긋나면 사용자는
+     * 어느 쪽도 믿지 못한다({@code data-model.md}).
+     *
+     * <p><b>평균의 분모는 {@value #TREND_DAYS}다 — 행이 있는 날 수가 아니다.</b> 처음에는 관측된
+     * 날로 나눴다. "행이 없는 날은 뉴스가 0건이 아니라 집계가 안 된 날이니 0으로 세면 안 된다"는
+     * 이유였는데, <b>그 판단이 거꾸로였다</b>(코드리뷰 2026-09-02).
+     *
+     * <p>007이 키워드가 생기기 전 날짜에 0행을 쓰지 않으면, 관측된 날로 나누는 쪽은 평균을
+     * <b>올려서</b> 급증을 가린다. 최근 7일만 하루 10건인 키워드는 평균이 10이 되어 임계가 20이
+     * 되고 <b>아무 날도 급증이 아니다</b> — 그런데 그것이야말로 이 기능이 보여 주려는 급증이다
+     * (seed의 `관세`가 정확히 그 시나리오다). 90으로 나누면 평균이 0.8이라 그 7일이 켜진다.
+     *
+     * <p>창 전체를 분모로 보는 것은 계약 §10의 문장 그대로이기도 하다 — "조회한 <b>90일 창</b>
+     * 평균". 창이 기준이므로 자료가 없는 구간도 창의 일부다.
+     *
+     * <p>0건인 날은 급증이 될 수 없다. 창이 전부 0이면 평균도 0이고 {@code 0 >= 0}이 참이라
+     * 모든 날에 불이 켜진다 — 사전에 아직 아무것도 없는 키워드가 그렇다.
+     *
+     * <p>경계는 <b>포함</b>이다({@code >=}) — 계약이 "2배 이상"이라고 적었다.
+     *
+     * <p>{@code private}이 아닌 이유: 이 판정이 US3의 전부인데 DB를 띄워야만 검증되면 경계
+     * 케이스를 굴려 볼 수 없다. {@code SearchDailyRuleTest}가 Testcontainers 없이 본다.
+     */
+    static List<SearchResponse.DailyPoint> toDaily(List<SearchRepository.DailyCount> counts) {
+        if (counts.isEmpty()) {
+            return List.of();
+        }
+        double average = counts.stream().mapToLong(SearchRepository.DailyCount::getDocCount).sum()
+                / (double) TREND_DAYS;
+
+        return counts.stream()
+                .map(row -> new SearchResponse.DailyPoint(row.getObsDate(), row.getDocCount(),
+                        row.getDocCount() > 0 && row.getDocCount() >= SPIKE_MULTIPLE * average))
+                .toList();
     }
 
     /**

@@ -436,3 +436,155 @@ describe("검색 필터 (006 US2)", () => {
     expect(screen.queryByTestId("company-scope")).toBeNull();
   });
 });
+
+/** T030 — 추이 그래프 배선(FR-007). 막대 자체는 `TrendBars.test.tsx`가 본다. */
+describe("추이 그래프 배선 (006 US3)", () => {
+  const BASE = "/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4";
+  const DAILY = [
+    { date: "2026-06-01", count: 2, spike: false },
+    { date: "2026-06-02", count: 9, spike: true },
+  ];
+
+  it("추이가 있으면 그래프가 보인다", async () => {
+    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY }));
+    renderScreen("반도체");
+
+    expect(await screen.findByTestId("trend-bars")).toBeInTheDocument();
+    expect(screen.getAllByTestId("trend-bar")).toHaveLength(2);
+  });
+
+  it("추이가 비면 그래프 자리가 없다", async () => {
+    routes.map.set(`${BASE}&page=0`, result());
+    renderScreen("반도체");
+
+    await screen.findByTestId("result-row");
+    expect(screen.queryByTestId("trend-bars")).toBeNull();
+  });
+
+  /** 막대 클릭이 `date`로 재조회를 일으켜야 한다 — 안 그러면 그림만 있고 동작이 없다. */
+  it("막대를 누르면 그 하루로 다시 조회한다", async () => {
+    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY }));
+    routes.map.set(`${BASE}&date=2026-06-02&page=0`, result({ daily: DAILY, total: 3 }));
+    renderScreen("반도체");
+
+    await userEvent.click((await screen.findAllByTestId("trend-bar"))[1]);
+
+    await waitFor(() => expect(routes.called).toContain(`${BASE}&date=2026-06-02&page=0`));
+  });
+
+  /**
+   * <b>기간이 걸려 있어도 막대를 누른 날은 보인다.</b> 우선순위는 서버가 정한다(계약 §7) —
+   * `date`가 오면 기간을 무시하므로 1주 밖의 막대를 눌러도 그날이 나온다.
+   *
+   * <p>화면은 기간을 <b>지우지 않고 함께 보낸다.</b> 서버가 어차피 무시하고, 남겨 두면 날짜를
+   * 풀었을 때 사용자가 고른 기간으로 <b>되돌아간다</b> — 지우면 그 선택이 사라진다.
+   * 필터 바는 날짜가 걸린 동안 기간 칩을 꺼서 지금 무엇이 적용 중인지를 정확히 보인다.
+   */
+  it("기간이 걸려 있어도 막대를 누른 날로 좁힌다", async () => {
+    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY }));
+    routes.map.set(`${BASE}&period=1w&page=0`, result({ daily: DAILY }));
+    routes.map.set(`${BASE}&period=1w&date=2026-06-02&page=0`, result({ daily: DAILY, total: 1 }));
+    renderScreen("반도체");
+
+    await userEvent.click(await screen.findByRole("button", { name: "1주" }));
+    await waitFor(() => expect(routes.called).toContain(`${BASE}&period=1w&page=0`));
+
+    await userEvent.click(screen.getAllByTestId("trend-bar")[1]);
+
+    await waitFor(() =>
+      expect(routes.called).toContain(`${BASE}&period=1w&date=2026-06-02&page=0`),
+    );
+    // 날짜가 걸린 동안 기간 칩은 꺼져 있다 — `전체`가 켜져 있으면 전체 기간으로 보여 거짓말이다
+    const periods = screen.getByRole("group", { name: "기간" });
+    expect(Array.from(periods.querySelectorAll("button")).map((b) => b.getAttribute("aria-pressed")))
+      .not.toContain("true");
+  });
+
+  /** 날짜를 풀면 고른 기간으로 되돌아간다 — 기간을 지우지 않고 남겨 두는 이유가 이것이다. */
+  it("날짜를 풀면 고른 기간으로 돌아간다", async () => {
+    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY }));
+    routes.map.set(`${BASE}&period=1w&page=0`, result({ daily: DAILY }));
+    routes.map.set(`${BASE}&period=1w&date=2026-06-02&page=0`, result({ daily: DAILY }));
+    renderScreen("반도체");
+
+    await userEvent.click(await screen.findByRole("button", { name: "1주" }));
+    await userEvent.click(screen.getAllByTestId("trend-bar")[1]);
+    await waitFor(() =>
+      expect(routes.called).toContain(`${BASE}&period=1w&date=2026-06-02&page=0`),
+    );
+    routes.called.length = 0;
+
+    await userEvent.click(screen.getByRole("button", { name: "2026-06-02 해제" }));
+
+    await waitFor(() => expect(routes.called).toContain(`${BASE}&period=1w&page=0`));
+  });
+
+  /** 기간 칩을 다시 누르면 날짜가 풀린다 — 둘이 함께 걸리면 화면과 결과가 어긋난다. */
+  it("기간 칩을 누르면 선택된 날짜가 풀린다", async () => {
+    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY }));
+    routes.map.set(`${BASE}&date=2026-06-02&page=0`, result({ daily: DAILY }));
+    routes.map.set(`${BASE}&period=1m&page=0`, result({ daily: DAILY }));
+    renderScreen("반도체");
+
+    await userEvent.click((await screen.findAllByTestId("trend-bar"))[1]);
+    await waitFor(() => expect(routes.called).toContain(`${BASE}&date=2026-06-02&page=0`));
+
+    await userEvent.click(screen.getByRole("button", { name: "1개월" }));
+
+    await waitFor(() => expect(routes.called).toContain(`${BASE}&period=1m&page=0`));
+  });
+
+  /**
+   * 하루로 좁혀 0건이 되어도 <b>그래프는 남아야 한다.</b> 사라지면 다른 날짜를 고를 근거를
+   * 잃는다 — 그래서 그래프를 결과 영역 밖에 뒀다.
+   */
+  it("하루로 좁혀 0건이 되어도 그래프는 남는다", async () => {
+    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY }));
+    routes.map.set(`${BASE}&date=2026-06-01&page=0`, result({ daily: DAILY, total: 0, items: [] }));
+    renderScreen("반도체");
+
+    await userEvent.click((await screen.findAllByTestId("trend-bar"))[0]);
+
+    expect(await screen.findByTestId("no-result-filters")).toBeInTheDocument();
+    expect(screen.getByTestId("trend-bars")).toBeInTheDocument();
+  });
+
+  /**
+   * 날짜는 <b>지금 그래프의 막대</b>에서 나온 값이다. 검색어를 바꾸면 그 막대가 사라지므로
+   * 날짜도 함께 버려야 한다 — 남기면 `q=환율&date=<반도체에서 고른 날>`이 나가고, 그날 환율
+   * 뉴스가 없으면 <b>결과가 있는 검색어가 0건으로 보인다.</b> 사용자는 자기가 날짜를 걸어 둔
+   * 것을 기억하지 못한다. 코드리뷰 2026-09-02 3회차 지적.
+   */
+  it("칩으로 다른 키워드를 검색하면 고른 날짜가 풀린다", async () => {
+    const withChip = result({ daily: DAILY, relatedKeywords: [{ id: 9, term: "환율" }] });
+    const other = "/api/search?q=%ED%99%98%EC%9C%A8";
+    routes.map.set(`${BASE}&page=0`, withChip);
+    routes.map.set(`${BASE}&date=2026-06-02&page=0`, withChip);
+    routes.map.set(`${other}&page=0`, result({ q: "환율", daily: DAILY }));
+    renderScreen("반도체");
+
+    await userEvent.click((await screen.findAllByTestId("trend-bar"))[1]);
+    await waitFor(() => expect(routes.called).toContain(`${BASE}&date=2026-06-02&page=0`));
+
+    await userEvent.click(screen.getByRole("button", { name: "환율" }));
+
+    await waitFor(() => expect(routes.called).toContain(`${other}&page=0`));
+    expect(routes.called).not.toContain(`${other}&date=2026-06-02&page=0`);
+  });
+
+  /** 같은 말을 다시 제출한 것은 "이 결과를 그대로 다시"다 — 골라 둔 날짜를 지우지 않는다. */
+  it("같은 검색어를 다시 제출하면 날짜가 유지된다", async () => {
+    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY }));
+    routes.map.set(`${BASE}&date=2026-06-02&page=0`, result({ daily: DAILY }));
+    renderScreen("반도체");
+
+    await userEvent.click((await screen.findAllByTestId("trend-bar"))[1]);
+    await waitFor(() => expect(routes.called).toContain(`${BASE}&date=2026-06-02&page=0`));
+
+    routes.called.length = 0;
+    await userEvent.click(screen.getByRole("button", { name: "검색" }));
+
+    // 날짜를 뗀 요청이 새로 나가지 않는다
+    expect(routes.called).not.toContain(`${BASE}&page=0`);
+  });
+});

@@ -46,9 +46,13 @@ import java.util.Set;
  * @param companyId 종목 스코프(FR-014). {@code null}이면 전체
  * @param from {@code occurred_on >= from}. {@code null}이면 조건 없음
  * @param on {@code occurred_on = on}(FR-007 막대 클릭). {@code null}이면 조건 없음
+ * @param today 존이 고정된 오늘. <b>다 쓰고 버리지 않고 들고 있는 이유</b>: 추이 그래프의 90일 창도
+ *     같은 "오늘"을 써야 한다(계약 §10). DB의 {@code current_date}를 쓰면 세션 존에 따라
+ *     <b>결과 목록과 그래프의 기준일이 갈린다</b> — UTC 컨테이너에서 KST 00~09시에 실제로 하루가
+ *     밀린다. 값을 한 벌만 두어 그 사고를 구조로 막는다
  */
 public record SearchFilters(String country, String industry, Long companyId,
-        LocalDate from, LocalDate on) {
+        LocalDate from, LocalDate on, LocalDate today) {
 
     /**
      * 국가 코드 6개 — 계약 {@code CountryCode} enum(전체 + 5개국).
@@ -64,8 +68,9 @@ public record SearchFilters(String country, String industry, Long companyId,
      */
     static final Set<String> COUNTRY_CODES = Set.of("kr", "us", "cn", "jp", "de");
 
-    /** 필터가 하나도 없는 상태 — 기본값(FR-005 "기본 전체"). */
-    static final SearchFilters NONE = new SearchFilters(null, null, null, null, null);
+    // `NONE` 상수는 두지 않는다. `today`가 필드로 들어온 뒤로는 "필터 없음"을 상수로 만들면
+    // 그 안의 오늘이 클래스 로딩 시각에 굳는다 — JVM이 며칠 떠 있으면 배포일로 고정된다.
+    // "필터가 하나도 없다"는 `any()`가 표현한다.
 
     /**
      * 파라미터를 검증하고 해소한다.
@@ -84,7 +89,7 @@ public record SearchFilters(String country, String industry, Long companyId,
         // date가 period를 이긴다(계약 §7) — 둘을 함께 걸지 않는다. 위 docblock 참고.
         LocalDate from = date == null ? window.startFrom(today) : null;
 
-        return new SearchFilters(countryCode, industryCode, companyId, from, date);
+        return new SearchFilters(countryCode, industryCode, companyId, from, date, today);
     }
 
     /**

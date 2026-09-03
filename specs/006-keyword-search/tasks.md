@@ -130,10 +130,10 @@ description: "Task list for 006-keyword-search implementation"
 
 **Independent Test**: 목 데이터(`관세`가 최근에만 튄다)로 검색 → 그래프에 급증일이 도드라지는지.
 
-- [ ] T027 [US3] `B/search/SearchRepository` — 매칭 키워드들의 `keyword_daily.doc_count`를 날짜별 **합산**해 최근 90일. `idx_keyword_daily_date`를 탄다. 매칭 키워드가 없으면 빈 결과
-- [ ] T028 [US3] `B/search/SearchService` — `daily[].spike` 판정. **006이 조회한 90일 창의 평균 대비 2배 이상**. `keyword_daily.spike_ratio`(007 계산값)를 **쓰지 않는다** — 007의 창과 006의 창이 다를 수 있다(`data-model.md`)
-- [ ] T029 [P] [US3] `BT/search/SearchDailyIT.java` — 여러 키워드 합산, 급증일 판정(평균 2배 경계 포함), 매칭 0건이면 빈 배열, 90일 창 경계
-- [ ] T030 [P] [US3] 프론트 — `F/features/search/`에 미니 막대 그래프. 급증일 강조, 막대 호버 시 날짜·건수 툴팁, 막대 클릭 시 `date` 필터로 그 하루 좁히기. **⚠️ 담당 미정**
+- [x] T027 [US3] `B/search/SearchRepository` — 매칭 키워드들의 `keyword_daily.doc_count`를 날짜별 **합산**해 최근 90일. `idx_keyword_daily_date`를 탄다. 매칭 키워드가 없으면 빈 결과
+- [x] T028 [US3] `B/search/SearchService` — `daily[].spike` 판정. **006이 조회한 90일 창의 평균 대비 2배 이상**. `keyword_daily.spike_ratio`(007 계산값)를 **쓰지 않는다** — 007의 창과 006의 창이 다를 수 있다(`data-model.md`)
+- [x] T029 [P] [US3] `BT/search/SearchDailyIT.java` — 여러 키워드 합산, 급증일 판정(평균 2배 경계 포함), 매칭 0건이면 빈 배열, 90일 창 경계
+- [x] T030 [P] [US3] 프론트 — `F/features/search/`에 미니 막대 그래프. 급증일 강조, 막대 호버 시 날짜·건수 툴팁, 막대 클릭 시 `date` 필터로 그 하루 좁히기. **⚠️ 담당 미정**
 
 **Checkpoint**: `quickstart.md` §2 US3 항목 15~17 통과. `SearchDailyIT` 녹색.
 

@@ -129,6 +129,17 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
         Integer getDocFreq();
 
         Double getSimilarity();
+
+        /**
+         * 이 키워드를 잡은 <b>입력 단어들</b>을 공백으로 이은 것.
+         *
+         * <p>정렬의 "매칭된 검색 단어 수"(§6)가 이 대응을 쓴다. 이것이 없으면 그 수를 입력
+         * 문자열로 다시 세게 되고, 그러면 <b>오타나 별칭으로 들어온 단어는 어느 토픽에서도
+         * 세어지지 않는다</b> — {@code 반도채}는 {@code keyword.term ILIKE '%반도채%'}에 걸리지
+         * 않는다. 1단계가 이미 그 단어를 {@code 반도체}로 해소해 두었는데 2단계가 그 사실을
+         * 모르는 것이 문제였다({@code S15P21E103-128} ②).
+         */
+        String getWords();
     }
 
     /**
@@ -153,6 +164,15 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
      * <p>최종 정렬과 10개 상한은 {@link KeywordMatcher#rankAndCap}이 맡는다. SQL이 이미 같은 순서로
      * 주지만 계약의 주인은 그 순수 함수이고, 그래야 규칙을 DB 없이 검증할 수 있다(R-09).
      *
+     * <h4>단어 대응을 함께 돌려준다</h4>
+     * {@link MatchedKeyword#getWords()}가 "이 키워드를 잡은 입력 단어들"이다. 2단계 정렬이 그것을
+     * 쓴다(§6).
+     *
+     * <p><b>{@code group by}를 풀지 않고 집계로 뽑는다.</b> 단어별 행을 그대로 내보내는 방법도
+     * 있지만, 그러면 매칭 키워드 집계(§5)를 자바에서 다시 해야 하고 응답의 다른 세 필드
+     * ({@code matchedKeywords}·{@code daily}·{@code relatedKeywords})가 모두 그 집합을 입력으로
+     * 쓰므로 파급이 크다(R-04). {@code string_agg}면 집계를 그대로 두고도 대응이 남는다.
+     *
      * @param words 정규화된 단어들을 {@link #WORD_DELIMITER}로 이은 것
      * @param keys 같은 순서의 유사 매칭 키(한글이면 자모, 아니면 원문)
      * @param candidateCap 후보 상한 — 최종 10개보다 넉넉해야 한다
@@ -175,7 +195,9 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
                              else greatest(
                                  similarity(coalesce(k.term_jamo, ''), w.key),
                                  similarity(k.term, w.key))
-                           end) as similarity
+                           end) as similarity,
+                       -- 어느 단어가 이 키워드를 잡았는지 남긴다(§6 · MatchedKeyword.getWords)
+                       string_agg(distinct w.text, ' ') as words
                 from keyword k
                 join w on k.term ilike '%' || w.text || '%'
                        or (k.term_jamo % w.key and similarity(k.term_jamo, w.key) >= :threshold)
@@ -184,13 +206,15 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
             ),
             viaAlias as (
                 -- 별칭은 완전 일치로만 잡히므로 등급 0이다
-                select k.id, k.term, k.doc_freq, 0 as tier, cast(1.0 as real) as similarity
+                select k.id, k.term, k.doc_freq, 0 as tier, cast(1.0 as real) as similarity,
+                       w.text as words
                 from keyword_alias a
                 join w on a.alias = w.text
                 join keyword k on k.id = a.keyword_id
                 where a.keyword_id is not null
             )
-            select id as id, term as term, doc_freq as docFreq, max(similarity) as similarity
+            select id as id, term as term, doc_freq as docFreq, max(similarity) as similarity,
+                   string_agg(words, ' ') as words
             from (select * from direct union all select * from viaAlias) m
             group by id, term, doc_freq
             order by min(tier) asc, max(similarity) desc, doc_freq desc, term
@@ -257,12 +281,19 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
      * 그 안에서 매칭 단어 수 → 최신순 → id 순이다. {@code id}는 같은 날짜의 순서를 결정적으로
      * 만드는 마지막 열쇠다 — 없으면 페이지 사이에서 행이 새거나 겹친다.
      *
-     * <p>단어 수 계산은 <b>근사</b>다: 해소된 키워드 id가 아니라 단어 문자열로 다시 본다. 정렬에만
-     * 쓰이고, 오타·별칭으로 들어온 단어는 어차피 모든 토픽에서 0이라 순서가 날짜순으로 자연스럽게
-     * 무너진다. 정확히 하려면 단어→키워드 매핑을 1단계에서 들고 나와야 하는데 그 값을 쓰는 곳이
-     * 여기뿐이라 값이 맞지 않는다.
+     * <p>단어 수는 <b>1단계가 해소한 대응</b>으로 센다({@code wordKeywords}). 단어 문자열을
+     * {@code keyword.term}과 다시 대조하면 오타나 별칭으로 들어온 단어가 어느 토픽에서도 세어지지
+     * 않는다 — {@code 반도채 수출}에서 {@code 반도채}가 0이 되어, 두 단어를 다 가진 토픽과 한
+     * 단어만 가진 토픽이 같은 점수를 받고 날짜순으로 섞였다({@code S15P21E103-128} ②).
+     *
+     * <p>제목 매칭은 그대로 문자열로 본다. 제목은 사전과 무관하므로 해소할 대응이 없다. 제목의
+     * 자모 유사 매칭은 아직 없고 그것은 별개 항목이다({@code S15P21E103-128} ①).
      *
      * @param keywordIds 1단계 매칭 키워드 id를 쉼표로 이은 것. 없으면 빈 문자열
+     * @param wordKeywords 같은 id를 <b>단어별로 나눠</b> 담은 것. 단어 사이는 {@code |},
+     *     한 단어의 id 사이는 {@code ;}이고 <b>순서가 {@code words}와 같다</b>. 어떤 단어가
+     *     아무것도 잡지 못했으면 그 자리는 빈 문자열이다. 합집합은 {@code keywordIds}와 같다 —
+     *     같은 1단계 결과에서 만들기 때문이다({@code SearchService.wordKeywords})
      * @param industries 업종 코드를 쉼표로 이은 것(FR-002 ③ — 검색어가 업종명일 때 <b>넓힌다</b>).
      *     없으면 빈 문자열. 사용자가 고른 업종 <b>필터</b>는 {@code industryFilter}다
      * @param aliasCompanyId 검색어가 종목 별칭일 때 그 종목(FR-016 — <b>넓힌다</b>). 아니면 null
@@ -284,16 +315,22 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
             order by
                 case when """ + PRIMARY_MATCH + """
                      then 0 else 1 end asc,
-                (select count(*) from unnest(string_to_array(:words, ' ')) as w(text)
+                (select count(*)
+                 from unnest(string_to_array(:words, ' ')) with ordinality as w(text, pos)
+                 join unnest(string_to_array(:wordKeywords, '|')) with ordinality as wk(ids, pos)
+                   on wk.pos = w.pos
                  where t.title ilike '%' || w.text || '%'
                     or exists (select 1 from topic_keyword tk
-                               join keyword k on k.id = tk.keyword_id
-                               where tk.topic_id = t.id and k.term ilike '%' || w.text || '%')) desc,
+                               where tk.topic_id = t.id
+                                 and tk.keyword_id = any (
+                                     case when wk.ids = '' then '{}'::bigint[]
+                                          else string_to_array(wk.ids, ';')::bigint[] end))) desc,
                 t.occurred_on desc,
                 t.id desc
             limit :limit offset :offset
             """, nativeQuery = true)
     List<TopicHit> findTopics(@Param("words") String words,
+                              @Param("wordKeywords") String wordKeywords,
                               @Param("keywordIds") String keywordIds,
                               @Param("industries") String industries,
                               @Param("aliasCompanyId") Long aliasCompanyId,

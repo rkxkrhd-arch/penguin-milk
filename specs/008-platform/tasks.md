@@ -134,7 +134,7 @@
 - [x] T043 [P] Frontend Next.js + Tailwind CSS 마이그레이션 — `frontend/` (완료 — 001 팀원, 5cbb1ae·1f5cc0d)
 - [x] T044 서버 A/B 실체 확정 후 재검토 (완료, 2026-08-31. 2026-09-02 감사로 배치·배포 경로까지 FR-024·FR-025로 확정)
 - [ ] T045 `quickstart.md` 전체(US1~US5) 최종 재실행 — 릴리스 전 통합 검증
-- [ ] T049 [P] 설명용 아키텍처 HTML(c1-architecture) 갱신 — 원본은 `adr/0001` mermaid, HTML은 파생물. pma 단계적 프로파일·pm ai 컨테이너 존재·main 배포 경로 상태·관측 위치·스냅샷 링크를 ADR과 맞춘다
+- [x] T049 [P] 설명용 아키텍처 HTML(c1-architecture) 갱신 — 원본은 `adr/0001` mermaid, HTML은 파생물. (완료, 2026-09-03 — 전면 재작성. 09-02판은 "C1에서 새로 만드는 것"·"미구축"이 절반이었는데 그 절반이 다 돌게 됐다. 범례를 계획 상태(신규/미구축)에서 **실행 상태(도는 중 / D7 전 예정 / 막힘 / 1차 폐기)**로 바꿨다 — 막힘이라는 세 번째 상태가 생겨 pm·pma 식별색과 섞이지 않는 의미색을 하나 더 뒀다. 반영한 것: pma 단계적 프로파일(core 6종 가동 + D7 전 Kafka B·collector-stream 경량·`local[*]` 스트림 예정), pm의 `data` 7종·관측 7종 실재, `main` 배포 경로 개통, 관측은 pm 단독에 pma 원격 수집, 스냅샷 상태(dump 검증·restore 미실행), `consumer` 1차 폐기. 숫자는 전부 서버에서 읽은 값으로 표를 하나 더 뒀다 — HDFS 617.86GB·Live 2, YARN 2노드 RUNNING, Hadoop 3.4.3·OpenJDK 11.0.32, AC4 p95 82.0ms, 일봉 18,912행. T063 막힘도 도면에 그렸다)
 
 ---
 

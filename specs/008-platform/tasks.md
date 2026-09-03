@@ -2,7 +2,7 @@
 
 **Input**: `specs/008-platform/`의 plan.md, spec.md, research.md, data-model.md, contracts/, quickstart.md
 **Tests**: 이 스펙은 애플리케이션 로직이 없어(Out of Scope) 단위/계약 테스트 대신 `quickstart.md`의 실행 시나리오가 검증 역할을 한다. 각 스토리 마지막에 해당 시나리오 실행 태스크를 둔다.
-**진행 상태 표기**: `[x]`는 완료 — **커밋 또는 서버 실측 증거를 괄호에 적는다.** `[ ]`는 미완료. **2026-09-02 개정판** — 정합성 감사(문서·코드·pm/pma 서버 대조) 결과로 상태를 실제와 맞췄다. 감사 전 표기와 다른 항목은 "(감사 정정)"으로 표시. 서버 배치·배포 경로는 FR-024·FR-025, 결정 근거는 Clarifications 2026-09-02·`adr/0001`.
+**진행 상태 표기**: `[x]`는 완료 — **커밋 또는 서버 실측 증거를 괄호에 적는다.** `[ ]`는 미완료. **2026-09-03 개정판**(pma 배포 개통·관측·스케줄러 반영). 2026-09-02 개정판 — 정합성 감사(문서·코드·pm/pma 서버 대조) 결과로 상태를 실제와 맞췄다. 감사 전 표기와 다른 항목은 "(감사 정정)"으로 표시. 서버 배치·배포 경로는 FR-024·FR-025, 결정 근거는 Clarifications 2026-09-02·`adr/0001`.
 
 ## Phase 1: Setup (공유 인프라)
 
@@ -60,12 +60,14 @@
 - [x] T023 [P] [US2] `ai-batch` 컨테이너 — **(감사 정정, 완료 — 007이 구현)** 경로는 `ai/ai-batch/Dockerfile`이 아니라 `ai/Dockerfile` 단일 이미지 + `ai/batch/` 소스. `docker-compose.yml`에 `ai-batch` 서비스(data·full). 증거: pm `s15p21e103-ai-batch-1` 기동 중(잡은 수동 exec)
 - [x] T024 [P] [US2] `report-generate` 컨테이너 — **(감사 정정, 완료 — 007이 구현)** `ai/Dockerfile` + `ai/report/`, `ANTHROPIC_API_KEY`는 이 서비스에만 주입. 증거: pm `s15p21e103-report-generate-1` 기동 중
 - [x] T025a [US2] `collector-stream`·`collector-batch` 서비스 정의 — **(감사 정정, 완료 — 007이 구현)** `docker-compose.yml`, `ai/collector/`. 증거: pm에 두 컨테이너 기동 중(대기 스텁)
-- [ ] T025b [US2] `scheduler` 서비스 정의 — `docker-compose.yml`(cron 컨테이너 또는 host cron 택일), `mem_limit: 1g`. **잡 순서(FR-012)·멱등(FR-013)은 007 소관 — 이 태스크는 컨테이너 정의와 `docker exec spark-client spark-submit ...` 호출 골격까지**. `consumer`는 Clarifications 2026-09-02로 폐기 — 만들지 않는다
+- [x] T025b [US2] `scheduler` 서비스 정의 — **cron 컨테이너로 확정**(호스트 crontab 기각 — 스크립트가 레포 밖에 남아 배포에 포함되지 않고 FR-001·data-model이 컨테이너로 명시). `infra/scheduler/{Dockerfile,crontab,pipeline-daily.sh}` + `docker-compose.yml` `scheduler`(`data`·`full`, `mem_limit: 256m`). 잡을 직접 실행하지 않고 Docker 소켓으로 `docker exec`(`arch/infra.md §1`). 체인 = collector-batch → etl_news → financial_normalize → batch.run×5국 → report.run, 05:30 KST + `flock -n`. **FR-012의 `quality-qa`·`t1-scoring`은 넣지 않았다** — 전자는 `ai/batch/run.py:272`가 파티션마다 `qa.check_partition`을 이미 부르고, 후자는 백엔드 `T1ScoringTrigger`가 `@Scheduled(fixedDelay PT10M)`로 폴링한다(중복 채점 위험). (완료, 2026-09-03 — pm에서 이미지 빌드·TZ(KST)·crontab 등록·소켓 경유 `docker exec`·대상 컨테이너 4종 running 확인). 체인 실제 실행 검증은 T050 **잡 순서(FR-012)·멱등(FR-013)은 007 소관 — 이 태스크는 컨테이너 정의와 `docker exec spark-client spark-submit ...` 호출 골격까지**. `consumer`는 Clarifications 2026-09-02로 폐기 — 만들지 않는다
 - [ ] T026 [US2] LLM 키 격리 검증 스크립트 — `scripts/check-llm-key-isolation.sh`(FR-011, `contracts/compose-profiles.md`)
 - [ ] T027 [US2] `quickstart.md` US2 시나리오 전체 재실행 검증 — `pm`에서 `data` 프로파일 + 네이티브 클러스터, T046 반영 후
 - [ ] T046 [US2] **pm Kafka 상시 기동** — `deploy/deploy-pm.sh`가 AI/DATA 변경 시 `--no-deps`로 AI 서비스만 올려 `kafka`·`kafka-init`이 뜨지 않는다(2026-09-02 실측: pm에 Kafka 컨테이너 없음). `data` 프로파일 의존 서비스(kafka → kafka-init)를 먼저 `up -d`하도록 수정, `KAFKA_BOOTSTRAP_SERVERS` 연결 확인. 007 스트림 상시 실행의 전제
 
-**체크포인트**: 컨테이너 정의는 대부분 완료. pm에서 Kafka 상시 기동(T046)과 scheduler(T025b)가 남았다
+- [ ] T050 [US2] 새벽 배치 체인 수동 1회 실행·검증 — `docker exec <project>-scheduler-1 /opt/scheduler/pipeline-daily.sh`. 외부 API(GDELT·KIS·DART·ECOS)와 LLM을 실제로 부르므로 비용·시간이 든다 — 별도 합의 후 실행. 정상이면 `/data/pipeline-logs/daily-<날짜>.log`에 `=== 완료 ===`, PostgreSQL `topic` 증가, Pushgateway에 `pipeline_*` 지표 등장(T052 선행 필요). 이후 05:30 KST 자동
+
+**체크포인트**: 컨테이너 정의 완료, Kafka 상시 기동(T046)·scheduler(T025b) 완료. 체인 실제 실행(T050)이 남았다
 
 ---
 
@@ -100,10 +102,12 @@
 **Independent Test**: `quickstart.md` US4
 
 - [x] T032 [US4] Redis `noeviction`·AOF 설정 — `docker-compose.yml` (완료 — FR-010. `maxmemory` 명시값은 T033과 함께 점검)
-- [ ] T033 [P] [US4] Prometheus 서비스+scrape 설정 — `docker-compose.yml`(`full`), `infra/prometheus/prometheus.yml`(FR-018). **pm 로컬 대상 + pma 백엔드 원격 scrape(사설 IP)** + Pushgateway(`PUSHGATEWAY_URL`). pma 백엔드 메트릭 노출 방식(nginx 내부 location vs 사설 IP 바인딩) 결정 포함 — research.md R10
-- [ ] T034 [P] [US4] Grafana 서비스+대시보드 4장 프로비저닝 — `infra/grafana/dashboards/{system,pipeline,data-quality,service-fx}.json`(FR-019). 서비스·통화 대시보드는 서버 라벨로 pm/pma 구분
+- [x] T033 [P] [US4] Prometheus 서비스+scrape 설정 — `docker-compose.yml`(`full`), `infra/prometheus/prometheus.yml` scrape 8종. exporter 3종(postgres·redis·kafka)+Pushgateway+node-exporter 추가 — 백엔드 지표로는 슬로우 쿼리·Redis 히트율·ZSET 크기·컨슈머 랙·호스트 자원을 볼 수 없다. pma는 nginx `location = /prometheus`에 pm 사설 IP만 allow(포트가 127.0.0.1 바인딩이라 이 경로가 유일한 통로, research R10). **p95 히스토그램 누락을 발견해 함께 고쳤다** — `http_server_requests`에 버킷이 없어 FR-021·SC-005의 p95 목표를 측정할 수 없었다(`application.yml`에 `percentiles-histogram`+SLO 버킷 추가). (완료, 2026-09-03 — pm에서 타깃 8종 중 7 UP, 버킷 106줄 확인. `backend-pma`만 DOWN — nginx/pma 변경이 main 머지 때 반영)
+- [x] T034 [P] [US4] Grafana 서비스+대시보드 4장 프로비저닝 — `infra/grafana/dashboards/{system,pipeline,data-quality,service-fx}.json`(패널 28개·쿼리 32개) + `provisioning/{datasources,dashboards}`. UI 편집 차단(`allowUiUpdates: false`) — 진실은 파일이고 UI 수정은 재생성 시 사라진다. 데이터 품질 패널은 007이 정의한 `pipeline_*` 14종(`ai/common/metrics.py`) 이름을 그대로 쓴다. 임계값은 스펙 숫자(p95 200/300ms, 에러율 1%). (완료, 2026-09-03 — 살아 있는 Prometheus 엔진에 쿼리 32개 질의, 문법 오류 0개). 패널 렌더링 확인은 T051
 - [ ] T035 [US4] PostgreSQL 백업 스크립트(일 1회) — `infra/backup/pg_backup.sh`(`pg_dump` → 볼륨 외부, LLM 생성물 포함 확인, FR-020). **pm·pma 양쪽에 설치**
 - [ ] T047 [US4] **pm→pma 수동 스냅샷 절차·스크립트** — `infra/backup/snapshot-pipeline-tables.sh`: 파이프라인 산출 테이블만 `-t`로 덤프(`topic`·`topic_article`·`keyword*`·`financial_*`·`daily_price`·`market_calendar`·매크로), 사용자·주문·지갑·랭킹 스냅샷 테이블 포함 시 중단, 양쪽 Flyway 버전 일치 검사 후 복원. 절차는 Cushion 런북에. 자동 cron은 선택(FR-020, Clarifications 2026-09-02)
+- [ ] T051 [US4] Grafana 대시보드 4장 렌더링 확인 — `pm`에서 접속해 패널이 그려지는지, 데이터소스 연결·임계값 색이 맞는지. 빈 패널은 원인별로 분류(배치 전 / 007 미실행 / 쿼리 오류)
+- [ ] T052 [US4] pm `shared/.env`에 `PUSHGATEWAY_URL` 추가 + 데이터 컨테이너 4종 재생성 — 지금 그 변수가 없어 007 배치가 지표를 Pushgateway 대신 JSON 로그로만 방출한다(`ai/common/metrics.py`). 환경 변수는 컨테이너 생성 시점에 박히므로 재생성이 필요하다. 이게 없으면 파이프라인·데이터 품질 대시보드가 영구히 빈다
 - [ ] T036 [US4] `quickstart.md` US4 시나리오 검증 — `pm` `full` 기동, 대시보드·백업·스냅샷 리허설 확인
 
 **체크포인트**: US1~US3과 독립적으로 관측·백업 검증 가능
@@ -171,5 +175,7 @@
 
 - `[x]`는 커밋 또는 2026-09-02 서버 실측으로 확인된 완료. 실측 없이 `[x]`를 찍지 않는다 — 2026-08-31판의 T008·T009·T014·T023·T024·T025는 표기와 실제가 어긋나 있었다(Jenkins는 이미 pm에 있었고, ai 컨테이너는 이미 존재했으며, Kafka는 pm에 없었다)
 - `[P]` 태스크 = 다른 파일, 의존성 없음
+- **2026-09-03 개정**: `main`→`pma` 배포 경로 개통(T029 a~g 완료, TLS 발급·구글 로그인 확인), pma `backend-green` 기동(T029h), pm Kafka 상시 기동(T046, 채널 5개 스펙 일치 확인), 관측 수집·대시보드(T033·T034), 스케줄러 컨테이너(T025b) 완료. 신설 T050(배치 체인 실행)·T051(대시보드 렌더링)·T052(`PUSHGATEWAY_URL`).
+  발견해 고친 결함 3건 — ① 부트스트랩이 `backend-green`을 안 띄움(nginx `depends_on`에 없어서), ② `deploy-pm.sh`가 `full` 프로파일을 안 올려 관측이 배포돼도 뜨지 않음, ③ **`docker compose config --services | grep -qx`가 `pipefail` 아래에서 확률적으로 거짓**(grep 조기 종료 → 상류 SIGPIPE). ③은 `is_running()`에도 있어 백엔드 변경이 배포되지 않은 채 빌드가 성공할 수 있었다 — 파이프 없는 `has_line()` 헬퍼로 교체(pm에서 180회 반복 검증).
 - **2026-09-02 개정**: 정합성 감사 결과 반영. 신설 T028a·T028b(이미 완료된 pm 배포·TLS를 기록), T025 분할(a 완료·b 잔여, consumer 폐기), T029 세분화(a~g), T046(pm Kafka), T047(pm→pma 스냅샷), T048(pma 최종 프로파일), T049(HTML 갱신). 근거는 spec.md Clarifications 2026-09-02, FR-024·FR-025, `adr/0001` 2026-09-02 개정
 - **2026-08-31 개정**: EC2 도착, 서버 실명 `pm`·`pma`, HDFS+YARN 네이티브 2노드(T018~T021). 옛 T번호는 무시

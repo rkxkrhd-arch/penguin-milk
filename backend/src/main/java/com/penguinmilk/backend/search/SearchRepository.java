@@ -406,4 +406,55 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
             """, nativeQuery = true)
     List<RelatedKeyword> findRelatedKeywords(@Param("keywordIds") String keywordIds,
                                              @Param("cap") int cap);
+
+    /**
+     * 요즘 부쩍 늘어난 키워드 상위 N — 0건 화면의 제안(FR-009).
+     *
+     * <p><b>비율로 고른다</b>: {@code 최근 7일 합 ÷ 90일 일평균}(계약 §8). 절대 건수로 고르면
+     * 늘 많이 나오는 말(`금리`·`실적`)만 영원히 제안된다 — "요즘"이라는 말이 무의미해진다.
+     * 비율이면 조용하다가 튄 키워드가 올라온다.
+     *
+     * <p><b>0으로 나눌 일은 없다.</b> {@code having} 절이 최근 합이 0보다 큰 키워드만 남기고,
+     * 최근 7일은 90일 창 <b>안에</b> 있으므로 최근 합 > 0이면 90일 합도 > 0이다. 최근에 한 건도
+     * 없는 키워드가 "요즘 많이 언급된"에 오르는 것도 애초에 말이 안 된다.
+     *
+     * <p><b>검색어와 무관하다</b> — 사전에 없는 말을 친 사용자에게 "이 서비스에 무엇이 있는지"를
+     * 알려 주는 유일한 창구다. 그래서 철자가 비슷한 키워드를 제안하지 않는다(FR-009): 사전에
+     * 없는 검색어에 문자열 유사 제안은 엉뚱한 철자만 낸다.
+     *
+     * <p>동점 정렬에 {@code doc_freq}·{@code id}를 붙인다 — 없으면 순서가 실행마다 흔들려
+     * 테스트가 재현되지 않는다.
+     *
+     * @param today 기준일. {@code current_date}를 쓰지 않는 이유는 {@link #findDailyCounts} 참고
+     * @param windowDays 평균을 재는 창. 계약 §8의 90
+     * @param recentDays 급증을 보는 창. 계약 §8의 7
+     * @param cap 상위 몇 개. 계약 §8의 3
+     */
+    @Query(value = """
+            select k.id as id, k.term as term
+            from keyword_daily d
+            join keyword k on k.id = d.keyword_id
+            where d.obs_date > cast(:today as date) - cast(:windowDays as integer)
+              and d.obs_date <= cast(:today as date)
+            group by k.id, k.term, k.doc_freq
+            having sum(case when d.obs_date > cast(:today as date) - cast(:recentDays as integer)
+                            then d.doc_count else 0 end) > 0
+            order by sum(case when d.obs_date > cast(:today as date) - cast(:recentDays as integer)
+                              then d.doc_count else 0 end)::numeric
+                     / (sum(d.doc_count)::numeric / cast(:windowDays as integer)) desc,
+                     k.doc_freq desc, k.id
+            limit :cap
+            """, nativeQuery = true)
+    List<KeywordRef> findSpikingKeywords(@Param("today") LocalDate today,
+                                         @Param("windowDays") int windowDays,
+                                         @Param("recentDays") int recentDays,
+                                         @Param("cap") int cap);
+
+    /** 제안 칩 하나 — 001 계약 {@code KeywordChip}. */
+    interface KeywordRef {
+
+        Long getId();
+
+        String getTerm();
+    }
 }

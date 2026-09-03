@@ -402,6 +402,65 @@ describe("검색 필터 (006 US2)", () => {
     expect(screen.queryByTestId("no-result-filters")).toBeNull();
   });
 
+  /**
+   * US4(`S15P21E103-127`) — 빈 화면은 초보자를 떠나게 한다. **제안 한 줄이 재검색으로
+   * 이어진다.** SC-004는 0건 화면의 100%에 제안 또는 필터 해제 안내를 요구한다.
+   */
+  it("사전에 없는 검색어면 급증 키워드를 제안한다", async () => {
+    routes.map.set(
+      "/api/search?q=%EB%B8%94%EB%A1%9D%EC%B2%B4%EC%9D%B8&page=0",
+      result({
+        q: "블록체인",
+        total: 0,
+        matchedKeywords: [],
+        items: [],
+        suggestions: [
+          { id: 12, term: "관세" },
+          { id: 11, term: "실적" },
+          { id: 3, term: "환율" },
+        ],
+      }),
+    );
+    renderScreen("블록체인");
+
+    expect(await screen.findByText("요즘 많이 언급된:")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "관세" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "실적" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "환율" })).toBeInTheDocument();
+  });
+
+  /** 제안은 **클릭해야** 재검색이다 — 조용히 결과에 섞으면 정밀도가 무너진다. */
+  it("제안 칩을 누르면 그 키워드로 다시 검색한다", async () => {
+    const unknown = "/api/search?q=%EB%B8%94%EB%A1%9D%EC%B2%B4%EC%9D%B8";
+    const tariff = "/api/search?q=%EA%B4%80%EC%84%B8";
+    routes.map.set(`${unknown}&page=0`, result({
+      q: "블록체인",
+      total: 0,
+      matchedKeywords: [],
+      items: [],
+      suggestions: [{ id: 12, term: "관세" }],
+    }));
+    routes.map.set(`${tariff}&page=0`, result({ q: "관세", total: 2 }));
+    renderScreen("블록체인");
+
+    await userEvent.click(await screen.findByRole("button", { name: "관세" }));
+
+    await waitFor(() => expect(routes.called).toContain(`${tariff}&page=0`));
+    expect(await screen.findByTestId("result-row")).toBeInTheDocument();
+  });
+
+  /** 범위 안내는 결과가 있든 없든 항상 보인다(FR-008) — "왜 안 나오지"의 답이 대부분 이것이다. */
+  it("0건에도 검색 범위 안내가 남는다", async () => {
+    routes.map.set(
+      "/api/search?q=%EB%B8%94%EB%A1%9D%EC%B2%B4%EC%9D%B8&page=0",
+      result({ q: "블록체인", total: 0, matchedKeywords: [], items: [], suggestions: [] }),
+    );
+    renderScreen("블록체인");
+
+    await screen.findByText("검색 결과가 없습니다");
+    expect(screen.getByText("최근 3개월 이후 뉴스에서 찾습니다")).toBeInTheDocument();
+  });
+
   // ── 종목 스코프 (FR-014) ──
 
   it("`?companyId=`로 열리면 그 스코프로 검색된다", async () => {

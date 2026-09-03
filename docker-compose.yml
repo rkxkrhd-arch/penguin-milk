@@ -180,16 +180,35 @@ services:
     image: apache/kafka:3.9.2
     profiles: ["data", "full"]
     ports:
-      - "9092:9092"
+      # 컨테이너끼리는 이름으로 붙으므로 이 포트를 밖에 열 이유가 없다. 기본을 루프백으로
+      # 조였다 — 2026-09-03까지 `"9092:9092"`로 적혀 있어 사설망 전체에 열려 있었고
+      # 출처를 제한하는 규칙도 없었다(Docker 공개 포트는 ufw를 우회한다).
+      - "${KAFKA_PUBLISHED_PORT:-127.0.0.1:9092}:9092"
+      # 호스트에서 도는 YARN executor용 리스너. 아래 EXTERNAL 설명 참고.
+      - "${KAFKA_EXTERNAL_PUBLISHED_PORT:-127.0.0.1:9094}:9094"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      # 리스너가 둘인 이유: 브로커는 클라이언트에게 "브로커는 여기 있다"고 **자기가 아는
+      # 주소를 되돌려 준다**. `kafka:9092` 하나만 알려 주면 Docker 밖의 클라이언트는
+      # 부트스트랩까지는 성공하고 그 다음 단계에서 이름을 해석하지 못해 죽는다.
+      # 그래서 안쪽(PLAINTEXT)과 바깥쪽(EXTERNAL)이 각자의 주소를 알려 준다.
+      # `KAFKA_EXTERNAL_HOST`를 주지 않으면 둘 다 `kafka`라 로컬 개발은 그대로다.
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,EXTERNAL://0.0.0.0:9094,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://${KAFKA_EXTERNAL_HOST:-kafka}:9094
+      # 리스너가 둘 이상이면 브로커 사이 통신에 쓸 것을 명시해야 한다 — 하나일 때는
+      # Kafka가 알아서 골랐다.
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      # 이 한 줄이 없으면 `kafkadata` 볼륨이 **한 번도 쓰이지 않는다.**
+      # `apache/kafka` 이미지의 기본 `log.dirs`는 `/tmp/kafka-logs`이고
+      # (Confluent 이미지의 `/var/lib/kafka/data`가 아니다), 그래서 채널 5개가
+      # 컨테이너를 다시 만들 때마다 사라졌다 — 2026-09-03에 확인했다.
+      # 볼륨은 비어 있었고 메타데이터는 `/tmp/kafka-logs`에 있었다.
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
     volumes:
       - kafkadata:/var/lib/kafka/data
     healthcheck:
@@ -231,8 +250,18 @@ services:
       YARN_CONF_DIR: /opt/hadoop-conf
       # 잡이 PostgreSQL·Kafka·웨어하우스를 읽고 쓴다. 이 컨테이너에는 아무것도 없어
       # `ValueError: PG_DSN 없음`으로 죽었다(2026-09-03) — 007 컨테이너 셋과 같은 값을 준다.
-      PG_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
-      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
+      # **여기만 `postgres`가 아니다.** 이 컨테이너가 만든 JDBC URL은 드라이버를 거쳐
+      # **호스트에서 도는 YARN executor에게 그대로 전달된다**. executor는 Docker 네트워크
+      # 밖이라 `postgres`를 해석하지 못한다(`UnknownHostException: postgres`, 2026-09-03).
+      # 그래서 executor도 닿는 주소를 쓴다 — 기본값은 다른 컨테이너와 같은 `postgres`이므로
+      # `SPARK_PG_HOST`를 주지 않는 환경(로컬 개발)에서는 아무것도 바뀌지 않는다.
+      # 그 주소를 여는 것은 `infra/firewall/`이 맡는다(ufw로는 표현할 수 없다 — 그 README).
+      # 기본값을 `${POSTGRES_HOST}`로 겹쳐 쓰면 안 된다 — compose는 `${A:-${B}}` 꼴의
+      # 중첩 기본값을 처리하지 못하고 조용히 앞의 이름만 읽는다(2026-09-03 확인).
+      # 그래서 글자값으로 적는다. 다른 서비스와 같은 기본값이다.
+      PG_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${SPARK_PG_HOST:-postgres}:${SPARK_PG_PORT:-5432}/${POSTGRES_DB}
+      # PG_DSN과 같은 이유로 여기만 다르다 — executor가 브로커에 직접 붙는다.
+      KAFKA_BOOTSTRAP: ${SPARK_KAFKA_BOOTSTRAP:-kafka:9092}
       REDIS_URL: redis://${REDIS_HOST}:${REDIS_PORT}
       WAREHOUSE_ROOT: ${WAREHOUSE_ROOT:-/warehouse}
       PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
@@ -247,8 +276,10 @@ services:
     # 그래서 밖에서 닿는 주소(호스트 IP)와 바인드 주소(0.0.0.0)를 나누고 포트를 고정해
     # 공개한다 — 고정하지 않으면 임의 포트라 공개할 수 없다.
     ports:
-      - "${SPARK_DRIVER_PORT:-7078}:7078"
-      - "${SPARK_BLOCKMANAGER_PORT:-7079}:7079"
+      # 루프백으로 둘 수 없다 — pma의 NodeManager가 여기 붙는다. 그래서 사설 IP로
+      # 열고 출처는 `infra/firewall/`이 제한한다(ufw로는 표현할 수 없다).
+      - "${SPARK_DRIVER_PORT:-127.0.0.1:7078}:7078"
+      - "${SPARK_BLOCKMANAGER_PORT:-127.0.0.1:7079}:7079"
     volumes:
       - ./jobs:/opt/spark-jobs
       - ./ai:/opt/ai:ro
@@ -413,7 +444,12 @@ services:
       - "host.docker.internal:host-gateway"
     ports:
       # 서버에서는 127.0.0.1에만 묶는다 — 외부 진입점은 nginx 하나다.
-      - "${PROMETHEUS_PUBLISHED_PORT:-9090}:9090"
+      # 기본을 루프백으로 둔다. 컨테이너끼리는 이름으로 붙으므로 이 포트를 밖에 열
+      # 이유가 없고, **Docker 공개 포트는 ufw를 우회한다** — 2026-09-04에 pm의
+      # 3001·9090·9091이 ufw가 22/80/443만 허용한 상태에서 **인터넷에서 열려**
+      # 있었다(Grafana는 익명 열람, Pushgateway는 쓰기까지). 사람이 봐야 하면
+      # SSH 터널을 쓴다: ssh -L 3001:127.0.0.1:3001 pm
+      - "${PROMETHEUS_PUBLISHED_PORT:-127.0.0.1:9090}:9090"
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:9090/-/healthy || exit 1"]
       interval: 10s
@@ -427,7 +463,12 @@ services:
     image: prom/pushgateway:v1.11.1
     profiles: ["full"]
     ports:
-      - "${PUSHGATEWAY_PUBLISHED_PORT:-9091}:9091"
+      # 기본을 루프백으로 둔다. 컨테이너끼리는 이름으로 붙으므로 이 포트를 밖에 열
+      # 이유가 없고, **Docker 공개 포트는 ufw를 우회한다** — 2026-09-04에 pm의
+      # 3001·9090·9091이 ufw가 22/80/443만 허용한 상태에서 **인터넷에서 열려**
+      # 있었다(Grafana는 익명 열람, Pushgateway는 쓰기까지). 사람이 봐야 하면
+      # SSH 터널을 쓴다: ssh -L 3001:127.0.0.1:3001 pm
+      - "${PUSHGATEWAY_PUBLISHED_PORT:-127.0.0.1:9091}:9091"
     mem_limit: 128m
 
   # FR-018 — DB 커넥션·슬로우 쿼리. 백엔드의 hikaricp 지표는 커넥션 풀만 보여준다.
@@ -470,7 +511,12 @@ services:
       - ./infra/grafana/dashboards:/etc/grafana/dashboards:ro
       - grafanadata:/var/lib/grafana
     ports:
-      - "${GRAFANA_PUBLISHED_PORT:-3001}:3000"
+      # 기본을 루프백으로 둔다. 컨테이너끼리는 이름으로 붙으므로 이 포트를 밖에 열
+      # 이유가 없고, **Docker 공개 포트는 ufw를 우회한다** — 2026-09-04에 pm의
+      # 3001·9090·9091이 ufw가 22/80/443만 허용한 상태에서 **인터넷에서 열려**
+      # 있었다(Grafana는 익명 열람, Pushgateway는 쓰기까지). 사람이 봐야 하면
+      # SSH 터널을 쓴다: ssh -L 3001:127.0.0.1:3001 pm
+      - "${GRAFANA_PUBLISHED_PORT:-127.0.0.1:3001}:3000"
     depends_on:
       prometheus:
         condition: service_healthy

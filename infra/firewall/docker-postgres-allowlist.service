@@ -1,0 +1,21 @@
+# 008 T063 — DOCKER-USER 규칙은 재부팅하면 사라진다. Docker가 뜬 뒤 한 번 넣는다.
+#
+# 설치:
+#   sudo cp infra/firewall/docker-postgres-allowlist.{sh,service} /etc/penguinmilk/ 형태로
+#   두지 않고, 릴리스 경로를 그대로 가리킨다 — 스크립트가 배포마다 갱신되게.
+#   sudo ln -sf /home/ubuntu/penguinmilk-deploy/current/infra/firewall/docker-postgres-allowlist.service \
+#     /etc/systemd/system/docker-postgres-allowlist.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now docker-postgres-allowlist
+[Unit]
+Description=PostgreSQL 공개 포트를 pma 한 대에만 허용 (008 T063)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/home/ubuntu/penguinmilk-deploy/current/infra/firewall/docker-postgres-allowlist.sh apply
+ExecStop=/home/ubuntu/penguinmilk-deploy/current/infra/firewall/docker-postgres-allowlist.sh remove
+
+[Install]
+WantedBy=multi-user.target

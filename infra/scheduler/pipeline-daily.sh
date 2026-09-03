@@ -30,7 +30,10 @@ COLLECTOR_MOCK="${PIPELINE_COLLECTOR_MOCK:-1}"
 # org.postgresql.Driver`로 죽었다(2026-09-03). 버전은 백엔드 fat jar가 실제로 담고 있는
 # 것과 맞췄다(`postgresql-42.7.4.jar`) — 같은 DB에 두 경로로 붙는데 드라이버가 갈리면
 # 타입 변환이 어긋날 수 있다. ivy 캐시를 공유 데이터에 둬서 매일 다시 받지 않는다.
+# Kafka 커넥터도 이미지에 없다 — `Failed to find data source: kafka`로 죽었다.
+# 버전은 이미지의 Spark·Scala와 정확히 맞아야 한다(3.5.7 / 2.12).
 SPARK_JARS="--packages org.postgresql:postgresql:${SPARK_JDBC_VERSION:-42.7.4}"
+SPARK_JARS="${SPARK_JARS},org.apache.spark:spark-sql-kafka-0-10_${SPARK_SCALA_VERSION:-2.12}:${SPARK_VERSION:-3.5.7}"
 SPARK_JARS="${SPARK_JARS} --conf spark.jars.ivy=/opt/ivy"
 
 SPARK_NET=""

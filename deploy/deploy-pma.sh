@@ -73,7 +73,9 @@ wait_http() {
 bootstrapped=false
 if ! is_running nginx; then
   echo "pma core 최초 기동"
-  docker compose --profile core up -d --build nginx
+  # nginx만 올리면 그 depends_on(blue·frontend)만 따라 올라오고 backend-green이 빠진다.
+  # Blue-Green은 대기 쪽이 상시 떠 있어야 성립한다(adr/0001, 008 FR-014).
+  docker compose --profile core up -d --build
   wait_http "$HTTP_BASE_URL/health" "pma core health"
   bootstrapped=true
 fi

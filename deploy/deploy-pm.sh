@@ -80,7 +80,9 @@ wait_http() {
 bootstrapped=false
 if ! is_running nginx; then
   echo "pm core 최초 기동"
-  docker compose --profile core up -d --build nginx
+  # nginx만 올리면 그 depends_on(blue·frontend)만 따라 올라오고 backend-green이 빠진다.
+  # Blue-Green은 대기 쪽이 상시 떠 있어야 성립한다(adr/0001, 008 FR-014).
+  docker compose --profile core up -d --build
   wait_http "$HTTP_BASE_URL/health" "pm core health"
   bootstrapped=true
 fi
@@ -105,6 +107,17 @@ if [ "$bootstrapped" = false ] && [ "${PLATFORM_CHANGED:-false}" = true ]; then
   docker compose up -d --no-deps --force-recreate nginx
   wait_http "$HTTP_BASE_URL/health" "pm Nginx health"
   wait_http "$HTTP_BASE_URL/" "pm frontend route"
+fi
+
+# pm은 파이프라인 실행 서버라 Kafka가 상시 떠 있어야 한다(008 FR-024).
+# 아래 data 서비스들은 --no-deps로 올라오므로 브로커를 여기서 따로 보장한다 —
+# 그러지 않으면 collector·스트림 잡이 붙을 브로커가 영영 뜨지 않는다(T046).
+if docker compose --profile data config --services | grep -qx kafka; then
+  docker compose --profile data up -d kafka
+  # 채널 5개 생성은 1회용 잡이다. --if-not-exists라 매 배포에 다시 돌려도 안전하다(FR-006).
+  if docker compose --profile data config --services | grep -qx kafka-init; then
+    docker compose --profile data up -d kafka-init
+  fi
 fi
 
 if [ "${DATA_CHANGED:-false}" = true ]; then

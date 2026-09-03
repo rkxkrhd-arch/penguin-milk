@@ -613,7 +613,8 @@ describe("추이 그래프 배선 (006 US3)", () => {
 
     await userEvent.click((await screen.findAllByTestId("trend-bar"))[0]);
 
-    expect(await screen.findByTestId("no-result-filters")).toBeInTheDocument();
+    // 날짜 때문에 0건이면 그 이유를 말하는 안내다(S15P21E103-142)
+    expect(await screen.findByTestId("no-result-date")).toBeInTheDocument();
     expect(screen.getByTestId("trend-bars")).toBeInTheDocument();
   });
 
@@ -788,3 +789,142 @@ describe("접근성 (T037)", () => {
   });
 });
 
+/*
+  ── 막대를 눌러 0건 (S15P21E103-142) ────────────────────────────────────────
+  사용자는 방금 그 막대에 적힌 건수를 보고 눌렀다. 그런데 결과가 0건이면 "조건에 맞는 결과가
+  없습니다"는 설명이 아니라 모순으로 읽힌다.
+
+  실제로 왜 0건인가: 막대는 그 키워드가 **기사에 언급된** 일별 횟수이고 결과는 그 키워드로 잡힌
+  **토픽**이다. 키워드는 거의 매일 언급되지만 군집은 드물게 만들어지므로, 언급이 있는 날에
+  토픽이 없을 수 있다. 목 데이터에서 `반도체`는 막대가 90일 전부에 있는데 토픽은 6일뿐이다.
+*/
+describe("막대를 눌러 0건 (S15P21E103-142)", () => {
+  const BASE = "/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4";
+  const DAILY = [
+    { date: "2026-06-01", count: 2, spike: false },
+    { date: "2026-06-02", count: 9, spike: true },
+  ];
+  const WINDOW = { from: "2026-06-01", to: "2026-06-02" };
+
+  function emptyOnDate(extra = {}) {
+    return result({ daily: DAILY, dailyWindow: WINDOW, total: 0, items: [], ...extra });
+  }
+
+  it("이유를 설명하는 안내가 뜨고 일반 필터 안내로 덮지 않는다", async () => {
+    routes.map.set(BASE + "&page=0", result({ daily: DAILY, dailyWindow: WINDOW }));
+    routes.map.set(BASE + "&date=2026-06-01&page=0", emptyOnDate());
+    renderScreen("반도체");
+
+    await userEvent.click((await screen.findAllByTestId("trend-bar"))[0]);
+
+    const notice = await screen.findByTestId("no-result-date");
+    expect(notice).toBeInTheDocument();
+    // 두 값이 다른 것을 센다는 사실만 말한다. "다른 날짜에 있다"거나 "언급된 기사가 있다"는
+    // 단정을 검사하면 그 단정을 테스트가 되살린다(코드리뷰 2026-09-03 2회차 지적).
+    expect(notice.textContent).toContain("언급된 횟수");
+    expect(notice.textContent).toContain("다를 수 있습니다");
+    expect(notice.textContent).toContain("2026-06-01");
+    expect(notice.textContent).not.toContain("다른 날짜에 있습니다");
+    // 날짜 때문인데 일반 필터 안내가 함께 뜨면 사용자가 무엇을 풀어야 할지 모른다
+    expect(screen.queryByTestId("no-result-filters")).toBeNull();
+  });
+
+  /**
+   * 방금 누른 막대 하나만 되돌리는 버튼이다. 다른 필터가 함께 걸려 있을 수 있고,
+   * "모두 해제"만 주면 공들여 좁힌 것까지 날아간다.
+   */
+  it("날짜 해제는 날짜만 풀고 다른 필터는 남긴다", async () => {
+    const withCountry = "/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&country=kr";
+    routes.map.set(BASE + "&page=0", result({ daily: DAILY, dailyWindow: WINDOW }));
+    routes.map.set(withCountry + "&page=0", result({ daily: DAILY, dailyWindow: WINDOW, total: 4 }));
+    routes.map.set(withCountry + "&date=2026-06-01&page=0", emptyOnDate());
+    renderScreen("반도체");
+
+    await userEvent.click(await screen.findByRole("button", { name: "대한민국" }));
+    await waitFor(() => expect(routes.called).toContain(withCountry + "&page=0"));
+    await userEvent.click((await screen.findAllByTestId("trend-bar"))[0]);
+    await screen.findByTestId("no-result-date");
+
+    routes.called.length = 0;
+    await userEvent.click(screen.getByRole("button", { name: "날짜 해제" }));
+
+    // 국가는 남고 날짜만 빠진 쿼리로 돌아간다
+    await waitFor(() => expect(routes.called).toContain(withCountry + "&page=0"));
+    expect(routes.called).not.toContain(BASE + "&page=0");
+  });
+
+  /**
+   * 라이브 리전도 이유를 말해야 한다. 보이는 안내는 결과 영역 안이라 라이브 리전이 될 수 없고,
+   * 이 리전이 말하지 않으면 화면을 보는 사용자만 이유를 알게 된다 — 이 변경의 핵심이 그 이유를
+   * 전달하는 것이므로 절반만 고친 셈이 된다(코드리뷰 2026-09-03 지적).
+   */
+  it("라이브 리전도 0건의 이유를 알린다", async () => {
+    routes.map.set(BASE + "&page=0", result({ daily: DAILY, dailyWindow: WINDOW }));
+    routes.map.set(BASE + "&date=2026-06-01&page=0", emptyOnDate());
+    renderScreen("반도체");
+
+    await userEvent.click((await screen.findAllByTestId("trend-bar"))[0]);
+    await screen.findByTestId("no-result-date");
+
+    const live = screen.getByRole("status");
+    expect(live.textContent).toContain("2026-06-01");
+    expect(live.textContent).toContain("묶인 뉴스");
+    expect(live.textContent).toContain("다를 수 있습니다");
+    // 종전 문구로 덮이면 이유가 사라진다
+    expect(live.textContent).not.toBe("반도체 검색 결과가 없습니다");
+  });
+
+  /** 날짜 말고 걸린 것이 없으면 "모두 해제"는 같은 일을 두 번 하는 버튼이다. */
+  it("날짜뿐이면 필터 모두 해제를 보여 주지 않는다", async () => {
+    routes.map.set(BASE + "&page=0", result({ daily: DAILY, dailyWindow: WINDOW }));
+    routes.map.set(BASE + "&date=2026-06-01&page=0", emptyOnDate());
+    renderScreen("반도체");
+
+    await userEvent.click((await screen.findAllByTestId("trend-bar"))[0]);
+    await screen.findByTestId("no-result-date");
+
+    expect(screen.getByRole("button", { name: "날짜 해제" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "필터 모두 해제" })).toBeNull();
+  });
+
+  /**
+   * <b>0건 막대를 눌러도 문구가 어긋나지 않아야 한다.</b> 추이는 count가 0인 막대도 누를 수
+   * 있게 그린다(TrendBars — 높이가 0이면 클릭 대상이 사라지므로 최소 높이를 준다).
+   *
+   * <p>안내가 "그날 언급된 기사는 있지만"이라고 말하면 그 막대의 0건 표시와 정면으로
+   * 어긋난다. 지금 문구는 두 값이 다른 것을 센다는 사실만 말하므로 0건 막대에도 참이다
+   * (코드리뷰 2026-09-03 2회차 지적).
+   */
+  it("0건 막대를 눌러도 언급이 있다고 말하지 않는다", async () => {
+    const ZERO_DAILY = [
+      { date: "2026-06-01", count: 0, spike: false },
+      { date: "2026-06-02", count: 9, spike: true },
+    ];
+    routes.map.set(BASE + "&page=0", result({ daily: ZERO_DAILY, dailyWindow: WINDOW }));
+    routes.map.set(BASE + "&date=2026-06-01&page=0",
+      result({ daily: ZERO_DAILY, dailyWindow: WINDOW, total: 0, items: [] }));
+    renderScreen("반도체");
+
+    // 첫 막대가 0건인 그 막대다
+    await userEvent.click((await screen.findAllByTestId("trend-bar"))[0]);
+
+    const notice = await screen.findByTestId("no-result-date");
+    expect(notice.textContent).not.toContain("언급된 기사는 있");
+    expect(screen.getByRole("status").textContent).not.toContain("언급된 기사는 있");
+    // 그래도 왜 비었는지는 말해야 한다
+    expect(notice.textContent).toContain("다를 수 있습니다");
+  });
+
+  /** 날짜가 아닌 필터로 0건이면 종전 안내 그대로다 — 갈라 놓은 것이 서로 새지 않아야 한다. */
+  it("날짜가 없는 필터로 0건이면 종전 안내가 나온다", async () => {
+    const withCountry = "/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&country=kr";
+    routes.map.set(BASE + "&page=0", result({ daily: DAILY, dailyWindow: WINDOW }));
+    routes.map.set(withCountry + "&page=0", emptyOnDate());
+    renderScreen("반도체");
+
+    await userEvent.click(await screen.findByRole("button", { name: "대한민국" }));
+
+    expect(await screen.findByTestId("no-result-filters")).toBeInTheDocument();
+    expect(screen.queryByTestId("no-result-date")).toBeNull();
+  });
+});

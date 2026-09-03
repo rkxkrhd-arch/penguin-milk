@@ -301,6 +301,11 @@ services:
       PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
       DART_API_KEY: ${DART_API_KEY:-}
       EDGAR_USER_AGENT: ${EDGAR_USER_AGENT}                  # SEC 필수 — 실제 연락처여야 한다
+      # 매크로 실모드(T063·T065)가 요구하는 키들 — 없으면 real_macro_rows가 SystemExit
+      ECOS_API_KEY: ${ECOS_API_KEY:-}                        # rate (국고채 3년 일별)
+      KOREAEXIM_API_KEY: ${KOREAEXIM_API_KEY:-}              # fx (searchdate 소급)
+      KIS_APP_KEY: ${KIS_APP_KEY:-}                          # oil·gold (해외 ETF USO·GLD 일봉)
+      KIS_APP_SECRET: ${KIS_APP_SECRET:-}
     volumes:
       - ./ai:/app
     entrypoint: ["tail", "-f", "/dev/null"]

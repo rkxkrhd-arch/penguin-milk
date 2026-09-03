@@ -62,3 +62,25 @@ POST는 CSRF 토큰도 필요하다. 브라우저가 하는 것과 같은 절차
 - `fx-stale.sh`는 캐시 키 하나만 지운다. 그 키는 다음 요청이 즉시 다시 채운다.
 - `load_test.py`의 AC3은 주문을 실제로 넣는다. 잔액 안에 드는 저가 종목을 `--company-id`로
   지정한다 — 잔액을 넘기면 대부분 `INSUFFICIENT_CASH`가 되어 쓰기 부하가 생기지 않는다.
+
+## `switch_probe.py` — Blue-Green 전환 중 요청 실패 (US3/AC3, SC-003)
+
+요청을 계속 흘리면서 그 도중에 **실제 배포 스크립트 전체**를 돌린다. 전환은 순간이라
+"전환 뒤에 확인"으로는 잡히지 않는다.
+
+```
+python3 switch_probe.py --base https://j15e103.p.ssafy.io --path /health   --switch-cmd 'cd <릴리스> && COMPOSE_PROJECT_NAME=<프로젝트> bash deploy/switch-blue-green.sh'
+```
+
+**가드와 주의**
+
+- `--switch-cmd`를 비우면 부하만 흘린다. 전환을 일으키지 않으므로 아무 상태도 바꾸지 않는다.
+- 전환은 **활성 색상을 바꾼다**. 두 번 돌리면 제자리로 온다 — 한 번만 돌리고 끝내면
+  다음 사람이 반대 색상에서 시작한다.
+- `COMPOSE_PROJECT_NAME`을 반드시 준다. 릴리스 디렉터리 이름이 커밋 SHA라서 그것이
+  프로젝트 이름이 되고, `docker compose exec nginx`가 `service "nginx" is not running`으로
+  조용히 어긋난다(2026-09-03에 걸렸다).
+- `--switch-cmd`를 파이프(`| tail`)로 끝내지 않는다. 파이프의 종료 코드는 마지막 명령의
+  것이라 전환 실패가 성공으로 읽힌다.
+- 전환을 일으키는 쪽과 요청을 보내는 쪽이 같은 호스트여도 된다 — 이 시나리오가 세는 것은
+  지연이 아니라 실패 건수다.

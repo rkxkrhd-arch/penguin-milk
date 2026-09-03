@@ -43,6 +43,8 @@ COUNTRIES = ["kr", "us", "cn", "jp", "de"]
 # ponytail: 실제 사용량이 아니라 토픽 수 기반 **추정**이다. 가드 목적(예산 초과 전
 # 중단)에는 추정으로 충분하다. 큰 군집은 입력이 늘어 이보다 더 든다.
 CREDITS_PER_TOPIC = {
+    "gemini-2.5-flash-lite": 1,
+    "gemini-3.5-flash": 20,
     "claude-haiku-4-5-20251001": 17,
     "claude-sonnet-4-5-20250929": 49,
     "claude-sonnet-4-6": 49,

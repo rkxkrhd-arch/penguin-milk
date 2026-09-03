@@ -47,12 +47,24 @@ COUNTRIES = ["kr", "us", "cn", "jp", "de"]
 
 # GMS는 `{베이스}/{원래 호스트}/{원래 경로}` 형태로 프록시한다.
 GMS_BASE = os.environ.get("GMS_BASE_URL", "https://gms.ssafy.io/gmsapi")
-MESSAGES_URL = f"{GMS_BASE}/api.anthropic.com/v1/messages"
+ANTHROPIC_URL = f"{GMS_BASE}/api.anthropic.com/v1/messages"
+GEMINI_URL = f"{GMS_BASE}/generativelanguage.googleapis.com/v1beta/models/{{model}}:generateContent"
 ANTHROPIC_VERSION = "2023-06-01"
 
-# 2026-09-03 GMS에서 실호출로 확인한 ID. `claude-opus-4-1-20250805`는 404다.
-# 티어 확정은 T055 — 기본값은 품질을 먼저 보고 깎는다는 §5-3 원칙대로 상위 티어.
-LLM_MODEL = os.environ.get("LLM_MODEL", "claude-opus-4-5-20251101")
+# 2026-09-03 T055 예비 A/B(실 GDELT 군집 4종 × 후보 7종)에서 고른 값.
+#
+# **gemini-2.5-flash-lite — 토픽당 1 크레딧.** claude-haiku(16.8)의 1/17이고 품질
+# 차이가 보이지 않았다. 3개월 백필이 45,900 → 약 2,700 크레딧으로 떨어져 예산이
+# 더는 티어를 강제하지 않는다.
+#
+# 값싼 모델이 다 되는 것은 아니다 — `gpt-4.1-nano`(같은 1 크레딧)는 무관한 기사
+# 묶음에 **반도체 시황을 지어냈다.** 근거 ID 부분집합 검증은 통과했다(입력에 있는
+# ID를 인용했으므로). 반면 gemini-2.5-flash-lite와 claude-haiku는 "관련 기사 없음"을
+# 반환해 거부했다. 모델을 바꿀 때는 **거부 능력**을 반드시 같이 본다.
+#
+# `gpt-5-nano`는 표기 1 크레딧이지만 실측 15였다 — 추론 토큰이 붙는 모델은 표기값을
+# 믿을 수 없다.
+LLM_MODEL = os.environ.get("LLM_MODEL", "gemini-2.5-flash-lite")
 MAX_TOKENS = 1024
 # 배치가 없어 호출이 N번이다. 백필 2,700토픽을 순차로 돌리면 몇 시간이 걸린다.
 LLM_CONCURRENCY = int(os.environ.get("LLM_CONCURRENCY", "6"))
@@ -71,6 +83,16 @@ OUTPUT_SCHEMA = {
         "required": ["title", "summary", "evidence_article_ids"],
         "additionalProperties": False,
     },
+}
+# Gemini는 타입을 대문자로 쓰고 `additionalProperties`를 받지 않는다.
+GEMINI_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "title": {"type": "STRING"},
+        "summary": {"type": "STRING"},
+        "evidence_article_ids": {"type": "ARRAY", "items": {"type": "STRING"}},
+    },
+    "required": ["title", "summary", "evidence_article_ids"],
 }
 
 
@@ -145,48 +167,89 @@ def mock_generate(request: dict) -> dict:
     }
 
 
-def build_message_body(request: dict, system_prefix: str) -> dict:
-    """한 군집에 대한 `/v1/messages` 요청 본문.
+def user_content(request: dict) -> str:
+    return json.dumps(
+        {"rep_keywords": request["rep_keywords"], "articles": request["articles"]},
+        ensure_ascii=False,
+    )
 
-    `cache_control`을 붙이지 않는다 — GMS 경유에서는 캐시가 생성만 되고 읽히지
-    않아(실측) 프리픽스 토큰을 캐시 생성 단가로 더 내는 순손해가 된다.
+
+def is_gemini(model: str) -> bool:
+    return model.startswith("gemini")
+
+
+def build_request(
+    request: dict, system_prefix: str, model: str, api_key: str
+) -> tuple[str, dict, dict]:
+    """(URL, 헤더, 본문). 공급자마다 요청 모양·인증 헤더 이름이 다르다.
+
+    분기를 추상화하지 않고 그대로 둔다 — 공급자가 둘뿐이고, 얇은 래퍼를 씌우면
+    "어느 필드가 어느 API의 것인지"가 오히려 안 보인다.
+
+    두 경우 모두 `cache_control`을 붙이지 않는다 — GMS 경유에서는 캐시가 생성만 되고
+    읽히지 않아(실측) 프리픽스 토큰을 캐시 생성 단가로 더 내는 순손해가 된다.
     """
-    return {
-        "model": LLM_MODEL,
-        "max_tokens": MAX_TOKENS,
-        "system": system_prefix,
-        "messages": [
+    content = user_content(request)
+    if is_gemini(model):
+        return (
+            GEMINI_URL.format(model=model),
+            {"x-goog-api-key": api_key},
             {
-                "role": "user",
-                "content": json.dumps(
-                    {
-                        "rep_keywords": request["rep_keywords"],
-                        "articles": request["articles"],
-                    },
-                    ensure_ascii=False,
-                ),
-            }
-        ],
-        "output_config": {"format": OUTPUT_SCHEMA},
-    }
+                "model": model,  # GMS 크레딧 정산용 — Gemini 스펙엔 없지만 무시된다
+                "systemInstruction": {"parts": [{"text": system_prefix}]},
+                "contents": [{"parts": [{"text": content}]}],
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                    "responseSchema": GEMINI_SCHEMA,
+                },
+            },
+        )
+    return (
+        ANTHROPIC_URL,
+        {"x-api-key": api_key, "anthropic-version": ANTHROPIC_VERSION},
+        {
+            "model": model,
+            "max_tokens": MAX_TOKENS,
+            "system": system_prefix,
+            "messages": [{"role": "user", "content": content}],
+            "output_config": {"format": OUTPUT_SCHEMA},
+        },
+    )
 
 
-def _post_message(body: dict, api_key: str) -> dict:
+def extract_text(data: dict, model: str) -> str | None:
+    """공급자별 응답에서 모델이 낸 JSON 문자열만 꺼낸다."""
+    if is_gemini(model):
+        try:
+            return data["candidates"][0]["content"]["parts"][0]["text"]
+        except (KeyError, IndexError):
+            return None
+    return next(
+        (b.get("text") for b in data.get("content", []) if b.get("type") == "text"), None
+    )
+
+
+def extract_usage(data: dict, model: str) -> dict:
+    if is_gemini(model):
+        meta = data.get("usageMetadata", {})
+        return {
+            "input_tokens": meta.get("promptTokenCount", 0),
+            "output_tokens": meta.get("candidatesTokenCount", 0),
+        }
+    return data.get("usage", {})
+
+
+def _post_message(url: str, headers: dict, body: dict, model: str) -> dict:
     """한 번 호출하고 파싱된 결과 또는 `{"_state": ...}`를 돌려준다.
 
     실패를 예외로 올리지 않는 이유는 한 토픽의 실패가 그날 화면을 통째로 비우면
     안 되기 때문이다 — 호출자가 `_state`를 보고 폴백한다(§5-8). 4xx는 재시도해도
     같으므로 즉시 포기하고, 429·5xx·연결 오류만 재시도한다.
     """
-    payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
-        MESSAGES_URL,
-        data=payload,
-        headers={
-            "Content-Type": "application/json",
-            "x-api-key": api_key,  # GMS도 원 API와 같은 헤더 이름을 쓴다
-            "anthropic-version": ANTHROPIC_VERSION,
-        },
+        url,
+        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", **headers},
     )
     for attempt in range(1, LLM_RETRY_COUNT + 1):
         try:
@@ -203,14 +266,14 @@ def _post_message(body: dict, api_key: str) -> dict:
                 return {"_state": "connection"}
         time.sleep(LLM_RETRY_BACKOFF_SECONDS * attempt)
 
-    text = next((b.get("text") for b in data.get("content", []) if b.get("type") == "text"), None)
+    text = extract_text(data, model)
     if not text:
         return {"_state": "empty"}
     try:
         parsed = json.loads(text)
     except ValueError:
         return {"_state": "unparseable"}
-    parsed["_usage"] = data.get("usage", {})
+    parsed["_usage"] = extract_usage(data, model)
     return parsed
 
 
@@ -226,12 +289,16 @@ def _call_llm(requests: list[dict]) -> dict[str, dict]:
         raise SystemExit("GMS_KEY 없음 — GMS 키를 주입하거나 --mock으로 실행")
 
     system_prefix = PROMPT_PATH.read_text(encoding="utf-8")
-    bodies = [(r["custom_id"], build_message_body(r, system_prefix)) for r in requests]
+    prepared = [
+        (r["custom_id"], build_request(r, system_prefix, LLM_MODEL, api_key)) for r in requests
+    ]
 
     with ThreadPoolExecutor(max_workers=LLM_CONCURRENCY) as pool:
-        results = list(pool.map(lambda cb: _post_message(cb[1], api_key), bodies))
+        results = list(
+            pool.map(lambda p: _post_message(*p[1], LLM_MODEL), prepared)
+        )
 
-    out = {custom_id: result for (custom_id, _body), result in zip(bodies, results, strict=True)}
+    out = {custom_id: result for (custom_id, _req), result in zip(prepared, results, strict=True)}
     _emit_usage(out)
     return out
 

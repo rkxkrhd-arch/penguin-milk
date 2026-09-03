@@ -7,14 +7,15 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# 빌드 도구는 휠이 없는 패키지(kiwipiepy 등)를 위한 것 — 설치 후 지워 이미지를 줄인다
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential \
-    && rm -rf /var/lib/apt/lists/*
+# 빌드 도구(build-essential) 없음 — requirements 12개 전부 cp312 휠이 있어 컴파일이
+# 필요 없다(kiwipiepy 0.23.2는 cp39-abi3 휠, 2026-09-03 인프라 점검 확인).
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
-    && apt-get purge -y --auto-remove build-essential
+# torch는 CPU 전용 인덱스에서 먼저 받는다 — PyPI 기본 휠은 NVIDIA CUDA 런타임 수 GB를
+# 동반하는데 pm에 GPU가 없어 전부 사장 용량이다(이미지 10.6GB의 원인, S15P21E103-133).
+# 버전은 requirements.txt의 핀과 같아야 한다.
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.14.0 \
+    && pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 

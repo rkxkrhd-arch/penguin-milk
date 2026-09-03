@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef, useState, type KeyboardEvent } from "react";
 import type { SearchResult } from "@/lib/search";
 
 type DailyPoint = SearchResult["daily"][number];
@@ -72,31 +73,101 @@ function toCalendarSlots(daily: readonly DailyPoint[]): (DailyPoint | null)[] {
  * 그래프의 입력은 매칭 키워드뿐이다(계약 §10). 필터를 따르게 만들면 막대를 눌러 하루로 좁힌
  * 순간 그래프가 막대 하나로 줄어들어, <b>되돌릴 근거가 화면에서 사라진다.</b>
  */
-export function TrendBars({
-  daily,
-  selectedDate,
-  onPickDate,
-}: {
+export function TrendBars(props: Props) {
+  // 서버가 매칭 키워드 없음·일별 집계 없음을 빈 배열로 보낸다. 억지로 0을 그리지 않는다 —
+  // "그날 뉴스가 0건"과 "아직 집계되지 않았다"는 다르고, 후자를 0으로 그리면 거짓이 된다.
+  if (props.daily.length === 0) {
+    return null;
+  }
+  // 그래프에 상태(포커스 위치)가 있어서 훅을 쓴다. 훅은 조건 뒤에 둘 수 없으므로 위의
+  // 빈 배열 판정을 여기 껍데기가 맡고, 아래 본체는 항상 막대가 있는 상태로만 마운트된다.
+  return <Graph {...props} />;
+}
+
+type Props = {
   daily: readonly DailyPoint[];
   selectedDate: string | null;
   onPickDate: (date: string | null) => void;
-}) {
-  // 서버가 매칭 키워드 없음·일별 집계 없음을 빈 배열로 보낸다. 억지로 0을 그리지 않는다 —
-  // "그날 뉴스가 0건"과 "아직 집계되지 않았다"는 다르고, 후자를 0으로 그리면 거짓이 된다.
-  if (daily.length === 0) {
-    return null;
-  }
+};
+
+function Graph({ daily, selectedDate, onPickDate }: Props) {
+  // 화살표로 옮긴 포커스 위치. 실제 필터(`selectedDate`)와 별개다 — 훑어보는 동안 결과가
+  // 계속 다시 조회되면 안 되므로, 옮기는 것과 고르는 것을 나눈다.
+  const [focusedDate, setFocusedDate] = useState<string | null>(null);
+  const bars = useRef(new Map<string, HTMLButtonElement>());
 
   // 가장 높은 막대를 100%로 잡는다. 전부 0이면 0으로 나누게 되므로 1로 막는다.
   const peak = Math.max(1, ...daily.map((point) => point.count));
 
   const slots = toCalendarSlots(daily);
 
+  /*
+    ── 탭 정지 하나 ─────────────────────────────────────────────────────────
+    막대가 90개까지 나오고 전부 버튼이다. 그대로 두면 **키보드 사용자가 결과 목록에
+    닿기까지 탭을 90번** 눌러야 한다. 그래프는 필터와 결과 사이에 있으므로 검색할 때마다
+    그렇다. 눈으로 보는 사용자는 그래프를 건너뛰지만 키보드만 쓰는 사용자는 통과할 수밖에
+    없고, 그것이 이 화면에서 가장 큰 접근성 부담이었다(T037).
+
+    그래서 **막대 묶음 전체가 탭 정지 하나**가 되고 안에서는 화살표로 움직인다(roving
+    tabindex). 조작 방법이 바뀌므로 묶음에 `role="toolbar"`를 주어 스크린리더가 그렇게
+    안내하도록 한다 — 이름 없는 버튼 90개를 늘어놓는 것보다 정확한 설명이다.
+
+    탭이 닿는 막대는 ① 마지막으로 포커스가 있던 날, ② 없으면 지금 고른 날, ③ 둘 다 없으면
+    가장 최근 날이다. 검색어가 바뀌어 그 날짜가 사라졌으면 다음 순위로 떨어진다.
+
+    <b>고른 날보다 포커스가 먼저다.</b> 반대로 두면, 날짜를 고른 뒤 화살표로 다른 막대로
+    옮겼을 때 실제 포커스는 새 막대에 있는데 `tabIndex=0`은 고른 막대에 남는다. 그러면 탭으로
+    나갔다 돌아왔을 때 방금 보던 자리가 아닌 곳으로 떨어진다 — roving tabindex가 "지금 포커스가
+    있는 하나가 탭 정지"라는 약속을 어기는 것이다(코드리뷰 2026-09-03 지적).
+
+    막대를 누를 때도 포커스 위치를 함께 옮긴다. 브라우저가 그 막대에 포커스를 주기 때문에,
+    상태를 갱신하지 않으면 같은 어긋남이 생긴다.
+  */
+  const dates = slots.filter((point): point is DailyPoint => point !== null).map((point) => point.date);
+  const tabDate =
+    (focusedDate !== null && dates.includes(focusedDate) && focusedDate) ||
+    (selectedDate !== null && dates.includes(selectedDate) && selectedDate) ||
+    dates[dates.length - 1];
+
+  /** 우리가 다루는 키가 아니면 {@code null}. 범위를 벗어난 값도 그대로 돌려준다. */
+  function targetIndex(key: string, from: string): number | null {
+    if (key === "Home") return 0;
+    if (key === "End") return dates.length - 1;
+    if (key === "ArrowLeft") return dates.indexOf(from) - 1;
+    if (key === "ArrowRight") return dates.indexOf(from) + 1;
+    return null;
+  }
+
+  function moveFocus(event: KeyboardEvent<HTMLButtonElement>, from: string) {
+    const target = targetIndex(event.key, from);
+    if (target === null) {
+      return;
+    }
+
+    // 다루는 키면 이동하지 못하는 경우에도 기본 동작을 막는다. 끝에서 멈추는 것과
+    // 브라우저가 가로 스크롤을 하는 것은 다른 일이고, 후자는 그래프가 화면에서 밀려나게
+    // 만든다(코드리뷰 2026-09-03 지적).
+    event.preventDefault();
+
+    // 양 끝에서는 멈춘다. 순환시키면 오른쪽 끝에서 한 번 더 눌렀을 때 3개월 전으로
+    // 옮겨가는데, 그것을 알려 주는 신호가 화면에 없다.
+    if (target < 0 || target >= dates.length) {
+      return;
+    }
+    setFocusedDate(dates[target]);
+    bars.current.get(dates[target])?.focus();
+  }
+
   return (
     <section className="flex flex-col gap-1.5" aria-label="키워드 추이" data-testid="trend-bars">
       {/* h-11 = 44px. 고정값을 인라인 style로 두면 AGENTS.md의 인라인 style 금지를 어긴다 —
           아래 막대 높이와 달리 이건 데이터에서 나오는 값이 아니라 상수다(코드리뷰 2026-09-02). */}
-      <div className="flex h-11 items-end gap-px">
+      <div
+        role="toolbar"
+        aria-label="일별 건수"
+        aria-orientation="horizontal"
+        className="flex h-11 items-end gap-px"
+      >
         {slots.map((point, index) => {
           // 집계가 없는 날은 자리만 차지하는 빈 칸이다. 막대도 아니고 누를 수도 없다 —
           // 0건(관측된 0)과 다른 것이라 모양도 달라야 한다.
@@ -120,12 +191,21 @@ export function TrendBars({
               data-date={point.date}
               data-spike={point.spike || undefined}
               aria-pressed={selected}
+              tabIndex={point.date === tabDate ? 0 : -1}
+              onKeyDown={(event) => moveFocus(event, point.date)}
+              ref={(node) => {
+                if (node) bars.current.set(point.date, node);
+                else bars.current.delete(point.date);
+              }}
               // 스크린리더는 막대 높이를 못 읽는다. 이름에 날짜와 건수를 담아야 그래프가
               // 그림이 아니라 데이터로 전달된다. `급증`도 말로 붙인다 — 색만으로 알리면
               // 색을 구별하지 못하는 사용자에게는 정보가 없다.
               aria-label={`${point.date} ${point.count}건${point.spike ? " 급증" : ""}`}
               title={`${point.date} · ${point.count}건${point.spike ? " · 급증" : ""}`}
-              onClick={() => onPickDate(selected ? null : point.date)}
+              onClick={() => {
+                setFocusedDate(point.date);
+                onPickDate(selected ? null : point.date);
+              }}
               className={`flex-1 rounded-t transition-colors ${
                 selected
                   ? "bg-neon-blue"

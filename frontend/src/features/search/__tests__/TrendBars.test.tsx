@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { TrendBars } from "../TrendBars";
@@ -178,5 +178,165 @@ describe("추이 막대 (006 US3)", () => {
 
     expect(screen.getByText("2026-06-01")).toBeInTheDocument();
     expect(screen.getByText("2026-06-03")).toBeInTheDocument();
+  });
+
+  /*
+    ── 키보드 (T037) ────────────────────────────────────────────────────────
+    막대는 90개까지 나오고 전부 버튼이다. 하나하나가 탭 정지면 키보드 사용자는 결과 목록에
+    닿기까지 탭을 90번 눌러야 한다. 그래프가 필터와 결과 **사이**에 있으므로 검색할 때마다
+    그렇다. 그래서 묶음 전체를 탭 정지 하나로 만들고 안에서는 화살표로 움직인다.
+  */
+  describe("키보드", () => {
+    it("막대 전체가 탭 정지 하나다", () => {
+      render(<TrendBars daily={points([1, 2, 3, 4, 5])} selectedDate={null} onPickDate={vi.fn()} />);
+
+      const bars = screen.getAllByTestId("trend-bar");
+      expect(bars.filter((bar) => bar.tabIndex === 0)).toHaveLength(1);
+      expect(bars.filter((bar) => bar.tabIndex === -1)).toHaveLength(4);
+    });
+
+    /** 탭이 닿는 자리는 가장 최근 날이다 — 사용자가 먼저 보고 싶은 쪽이 그쪽이다. */
+    it("고른 날이 없으면 마지막 막대가 탭 정지다", () => {
+      render(<TrendBars daily={points([1, 2, 3])} selectedDate={null} onPickDate={vi.fn()} />);
+
+      const bars = screen.getAllByTestId("trend-bar");
+      expect(bars[2].tabIndex).toBe(0);
+    });
+
+    /** 고른 날이 있으면 그 자리로 돌아와야 한다 — 되돌리려면 그 막대를 다시 찾아야 하므로. */
+    it("고른 날이 있으면 그 막대가 탭 정지다", () => {
+      render(
+        <TrendBars daily={points([1, 2, 3])} selectedDate="2026-06-01" onPickDate={vi.fn()} />,
+      );
+
+      const bars = screen.getAllByTestId("trend-bar");
+      expect(bars[0].tabIndex).toBe(0);
+    });
+
+    it("화살표로 옆 막대로 옮겨간다", async () => {
+      render(<TrendBars daily={points([1, 2, 3])} selectedDate={null} onPickDate={vi.fn()} />);
+      const bars = screen.getAllByTestId("trend-bar");
+
+      bars[2].focus();
+      await userEvent.keyboard("{ArrowLeft}");
+      expect(bars[1]).toHaveFocus();
+
+      await userEvent.keyboard("{ArrowRight}");
+      expect(bars[2]).toHaveFocus();
+    });
+
+    it("Home과 End로 양 끝으로 간다", async () => {
+      render(<TrendBars daily={points([1, 2, 3, 4])} selectedDate={null} onPickDate={vi.fn()} />);
+      const bars = screen.getAllByTestId("trend-bar");
+
+      bars[3].focus();
+      await userEvent.keyboard("{Home}");
+      expect(bars[0]).toHaveFocus();
+
+      await userEvent.keyboard("{End}");
+      expect(bars[3]).toHaveFocus();
+    });
+
+    /**
+     * 순환시키지 않는다. 오른쪽 끝에서 한 번 더 누르면 3개월 전으로 튀는데, 막대는 이름을
+     * 소리로만 알려 주므로 사용자가 어디로 갔는지 알 방법이 없다.
+     */
+    it("양 끝에서는 멈춘다", async () => {
+      render(<TrendBars daily={points([1, 2, 3])} selectedDate={null} onPickDate={vi.fn()} />);
+      const bars = screen.getAllByTestId("trend-bar");
+
+      bars[0].focus();
+      await userEvent.keyboard("{ArrowLeft}");
+      expect(bars[0]).toHaveFocus();
+
+      bars[2].focus();
+      await userEvent.keyboard("{ArrowRight}");
+      expect(bars[2]).toHaveFocus();
+    });
+
+    /** 옮기는 것과 고르는 것은 다르다 — 훑어보는 동안 결과가 다시 조회되면 안 된다. */
+    it("화살표로 옮기는 것만으로는 날짜가 걸리지 않는다", async () => {
+      const onPickDate = vi.fn();
+      render(<TrendBars daily={points([1, 2, 3])} selectedDate={null} onPickDate={onPickDate} />);
+
+      screen.getAllByTestId("trend-bar")[2].focus();
+      await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+
+      expect(onPickDate).not.toHaveBeenCalled();
+    });
+
+    /** 빈 날은 건너뛴다 — 누를 수 없는 자리에 포커스가 멈추면 막힌 것으로 읽힌다. */
+    it("빈 날을 건너뛰고 다음 막대로 간다", async () => {
+      const sparse = [
+        { date: "2026-06-01", count: 3, spike: false },
+        { date: "2026-06-05", count: 2, spike: false },
+      ];
+      render(<TrendBars daily={sparse} selectedDate={null} onPickDate={vi.fn()} />);
+      const bars = screen.getAllByTestId("trend-bar");
+
+      bars[1].focus();
+      await userEvent.keyboard("{ArrowLeft}");
+
+      expect(bars[0]).toHaveFocus();
+    });
+
+    /**
+     * 날짜를 고른 뒤 화살표로 옮기면 <b>탭 정지도 함께 옮겨져야 한다.</b> 고른 날을 포커스보다
+     * 우선하면 실제 포커스는 새 막대에 있는데 `tabIndex=0`은 고른 막대에 남아, 탭으로 나갔다
+     * 돌아왔을 때 방금 보던 자리가 아닌 곳으로 떨어진다(코드리뷰 2026-09-03 지적).
+     */
+    it("고른 날이 있어도 화살표로 옮기면 탭 정지가 따라온다", async () => {
+      render(
+        <TrendBars daily={points([1, 2, 3])} selectedDate="2026-06-01" onPickDate={vi.fn()} />,
+      );
+      const bars = screen.getAllByTestId("trend-bar");
+      expect(bars[0].tabIndex).toBe(0);
+
+      bars[0].focus();
+      await userEvent.keyboard("{ArrowRight}");
+
+      expect(bars[1]).toHaveFocus();
+      expect(bars[1].tabIndex).toBe(0);
+      expect(bars[0].tabIndex).toBe(-1);
+    });
+
+    /** 누른 막대에도 브라우저가 포커스를 주므로 탭 정지가 그쪽이어야 한다. */
+    it("막대를 누르면 그 막대가 탭 정지가 된다", async () => {
+      render(<TrendBars daily={points([1, 2, 3])} selectedDate={null} onPickDate={vi.fn()} />);
+      const bars = screen.getAllByTestId("trend-bar");
+
+      await userEvent.click(bars[0]);
+
+      expect(bars[0].tabIndex).toBe(0);
+      expect(bars[2].tabIndex).toBe(-1);
+    });
+
+    /**
+     * 끝에서 멈추는 것과 브라우저가 가로 스크롤을 하는 것은 다른 일이다. 다루는 키면 이동하지
+     * 못하는 경우에도 기본 동작을 막아야 그래프가 화면에서 밀려나지 않는다.
+     */
+    it("양 끝에서도 화살표의 기본 동작을 막는다", () => {
+      render(<TrendBars daily={points([1, 2, 3])} selectedDate={null} onPickDate={vi.fn()} />);
+      const bars = screen.getAllByTestId("trend-bar");
+
+      // fireEvent는 기본 동작이 막히면 false를 준다
+      expect(fireEvent.keyDown(bars[0], { key: "ArrowLeft" })).toBe(false);
+      expect(fireEvent.keyDown(bars[2], { key: "ArrowRight" })).toBe(false);
+    });
+
+    /** 우리가 다루지 않는 키는 그대로 흘려보낸다 — 그러지 않으면 페이지 조작을 방해한다. */
+    it("다루지 않는 키는 막지 않는다", () => {
+      render(<TrendBars daily={points([1, 2, 3])} selectedDate={null} onPickDate={vi.fn()} />);
+      const bars = screen.getAllByTestId("trend-bar");
+
+      expect(fireEvent.keyDown(bars[0], { key: "ArrowDown" })).toBe(true);
+    });
+
+    /** 조작 방법이 바뀌었으므로 스크린리더에도 그렇게 안내돼야 한다. */
+    it("막대 묶음이 toolbar로 안내된다", () => {
+      render(<TrendBars daily={points([1, 2, 3])} selectedDate={null} onPickDate={vi.fn()} />);
+
+      expect(screen.getByRole("toolbar", { name: "일별 건수" })).toBeInTheDocument();
+    });
   });
 });

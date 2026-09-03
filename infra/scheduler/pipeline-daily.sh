@@ -36,6 +36,16 @@ SPARK_JARS="--packages org.postgresql:postgresql:${SPARK_JDBC_VERSION:-42.7.4}"
 SPARK_JARS="${SPARK_JARS},org.apache.spark:spark-sql-kafka-0-10_${SPARK_SCALA_VERSION:-2.12}:${SPARK_VERSION:-3.5.7}"
 SPARK_JARS="${SPARK_JARS} --conf spark.jars.ivy=/opt/ivy"
 
+# executor가 쓸 파이썬. PySpark는 드라이버와 워커의 **마이너 버전이 같아야** 돈다
+# (`PYTHON_VERSION_MISMATCH`). 이 이미지의 드라이버는 3.10이고 호스트 기본은 3.12라
+# 아무 설정 없이 제출하면 stage 1에서 죽는다 — 2026-09-04에 걸렸다. 그래서 호스트에
+# python3.10을 깔고 executor가 그것을 쓰게 한다(008 T062, 오너 결정).
+# 비우면 아무것도 붙이지 않는다 — `local[*]`로 도는 pma에서는 필요 없다.
+SPARK_PY=""
+if [ -n "${SPARK_EXECUTOR_PYTHON:-}" ]; then
+    SPARK_PY="--conf spark.pyspark.python=${SPARK_EXECUTOR_PYTHON}"
+fi
+
 SPARK_NET=""
 if [ -n "${SPARK_DRIVER_HOST:-}" ]; then
     SPARK_NET="--conf spark.driver.host=${SPARK_DRIVER_HOST}"
@@ -125,12 +135,12 @@ fi
 # ② 뉴스 ETL — Kafka 누적분 → 소스별 필터·URL 정규화 중복 제거 → Parquet (007 FR-003·FR-005)
 #    컨테이너 안 경로는 /opt/spark-jobs다(compose의 ./jobs 마운트 지점).
 # shellcheck disable=SC2086  # SPARK_NET은 여러 인자다 — 일부러 나눠 넘긴다
-run spark-client /opt/spark/bin/spark-submit --master yarn $SPARK_JARS $SPARK_NET \
+run spark-client /opt/spark/bin/spark-submit --master yarn $SPARK_JARS $SPARK_NET $SPARK_PY \
     /opt/spark-jobs/etl_news.py --date "$DATE"
 
 # ③ 재무 정규화 — 업종 평균·지표 (FR-012)
 # shellcheck disable=SC2086  # SPARK_NET은 여러 인자다 — 일부러 나눠 넘긴다
-run spark-client /opt/spark/bin/spark-submit --master yarn $SPARK_JARS $SPARK_NET \
+run spark-client /opt/spark/bin/spark-submit --master yarn $SPARK_JARS $SPARK_NET $SPARK_PY \
     /opt/spark-jobs/financial_normalize.py
 
 # ④ 토픽 생성 — 국가별 순차. 키워드 → 군집 → 업종 매핑.

@@ -410,6 +410,9 @@ services:
       # 컨테이너 드라이버가 YARN에 알려 줄 주소. 비어 있으면 체인이 관련 conf를
       # 붙이지 않는다 — `local[*]`로 도는 pma에서는 필요 없다.
       SPARK_DRIVER_HOST: ${SPARK_DRIVER_HOST:-}
+      # executor가 쓸 파이썬. 드라이버와 마이너 버전이 같아야 한다 — 자세한 이유는
+      # pipeline-daily.sh의 SPARK_PY 주석에 있다.
+      SPARK_EXECUTOR_PYTHON: ${SPARK_EXECUTOR_PYTHON:-}
     volumes:
       # 잡을 부르는 유일한 통로. 이 컨테이너는 소켓 외에 아무것도 필요 없다.
       - /var/run/docker.sock:/var/run/docker.sock

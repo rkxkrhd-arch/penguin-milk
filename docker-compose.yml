@@ -258,6 +258,8 @@ services:
       WAREHOUSE_ROOT: ${WAREHOUSE_ROOT:-/warehouse}
       PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      # 게이트웨이(예: SSAFY GMS) 경유용 — anthropic SDK가 env를 자동으로 읽는다. 미설정이면 공식 엔드포인트
+      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-https://api.anthropic.com}
     volumes:
       - ./ai:/app
     entrypoint: ["tail", "-f", "/dev/null"]

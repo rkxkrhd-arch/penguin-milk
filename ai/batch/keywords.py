@@ -15,6 +15,10 @@ from common.dictionaries import Dictionaries
 
 # 영어·독일어 불용어 — 튜닝 값이 아니라 언어 상수(닫힌 품사: 관사·전치사·대명사·조동사·
 # 의문사). 여기 없는 잡음(일반 동사·언론사명·월 이름)은 블랙리스트(FR-013)로 보강한다.
+# 001 schema.sql `keyword.lang CHECK (lang IN (...))`와 **같아야 한다.**
+# 어긋나면 배치가 CheckViolation으로 죽는다(2026-09-03 관통에서 실제로 겪었다).
+KEYWORD_LANGS = frozenset({"ko", "en", "zh", "ja", "de"})
+
 _STOPWORDS = {
     "en": frozenset(
         "a an and are as at be but by for from has have in is it its of on or that the this "
@@ -85,6 +89,19 @@ def _tokenize(text: str, lang: str) -> list[str]:
     return _WORD_RE.findall(text)
 
 
+def keyword_lang(article_lang: str) -> str:
+    """저장용 언어 코드. 001 `keyword.lang` CHECK가 5개만 받는다.
+
+    기사 언어는 그대로 두고(`raw/news.lang`은 진실을 보존한다) **키워드 행에 넣는 값만**
+    허용 집합으로 좁힌다. GDELT 번역 스트림은 우리가 안 보는 언어도 실어 오는데
+    (2026-09-03 관통에서 슬로베니아어 기사가 `lang='slv'`로 들어와 CHECK 위반으로
+    배치가 죽었다), 그런 기사도 군집에는 값이 있다 — e5는 언어가 달라도 같은 사건을
+    묶는다(§3). 버리지 않고 `en`으로 접는 이유는 **토큰화가 이미 그렇게 하고 있어서**다:
+    `_tokenize`·`_grams`가 ko·zh·ja 외 전부를 라틴 어절 규칙 + 영어 불용어로 처리한다.
+    """
+    return article_lang if article_lang in KEYWORD_LANGS else "en"
+
+
 def _grams(tokens: list[str], lang: str) -> list[str]:
     """유니그램 + 바이그램. 불용어는 유니그램에서 빼고, 바이그램은 불용어가 한쪽이라도
     끼면 만들지 않는다.
@@ -130,7 +147,10 @@ def extract_candidates(
     정규화 사전에 있으면 한국어 대표 키워드로 누적(lang='ko')하고 원문 표기는 별칭.
     블랙리스트는 정규화 전·후 모두 걸러낸다(FR-013).
     """
+    # 토큰화는 **기사의 실제 언어**로 한다(슬로베니아어 기사는 라틴 어절 규칙이 맞다).
+    # 저장용 코드만 허용 집합으로 접는다 — 001 `keyword.lang` CHECK가 5개만 받는다.
     lang = article["lang"]
+    stored_lang = keyword_lang(lang)
     text = f"{article.get('title', '')} {article.get('summary', '')}"
     # 통계적 추출 — 유니그램 + 바이그램 (제목·요약은 짧아 상위 선별 불필요)
     grams = _grams(_tokenize(text, lang), lang)
@@ -140,7 +160,7 @@ def extract_candidates(
 
     candidates: set[tuple[str, str]] = set()
     aliases: dict[tuple[str, str], str] = {}
-    for term, term_lang in [(g, lang) for g in grams] + [(e, "en") for e in entities]:
+    for term, term_lang in [(g, stored_lang) for g in grams] + [(e, "en") for e in entities]:
         if term in blacklist:
             continue
         canonical = dicts.keyword_normalize.get((term, term_lang))

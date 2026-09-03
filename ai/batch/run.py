@@ -56,10 +56,19 @@ def _load_macro_rows(pg_dsn: str, macro_csv: str | None) -> list[dict]:
     로컬 검증용 대체 경로 — PG_DSN이 없으면 `--macro-csv`(generate_mock.py 산출 형식:
     variable,obs_date,value,change_pct)를 읽는다. `data` 프로파일 없이도 σ 계산(T031)을
     확인할 수 있게 하기 위함이며, 실제 배포에서는 항상 PG를 쓴다.
+
+    **`change_pct`가 NULL인 행은 버린다.** 각 변수의 첫 관측일은 직전 관측이 없어
+    NULL이다(collector.batch_daily.with_change_pct의 규약). 목 CSV에는 NULL이 없어
+    드러나지 않았고, 실 DB를 붙이자 `float(None)`에서 배치가 통째로 죽었다
+    (2026-09-03 관통 검증). σ 계산과 당일 변동 모두 NULL을 쓸 수 없으니 버리는 것이
+    맞다 — 0으로 채우면 "안 움직인 날"과 구별되지 않아 σ가 낮아진다.
     """
     if pg_dsn:
         with pg.connect(pg_dsn) as conn, conn.cursor() as cur:
-            cur.execute("SELECT variable, obs_date, change_pct FROM macro_daily")
+            cur.execute(
+                "SELECT variable, obs_date, change_pct FROM macro_daily "
+                "WHERE change_pct IS NOT NULL"
+            )
             return [
                 {"variable": v, "obs_date": d, "change_pct": float(c)}
                 for v, d, c in cur.fetchall()
@@ -75,6 +84,7 @@ def _load_macro_rows(pg_dsn: str, macro_csv: str | None) -> list[dict]:
                     "change_pct": float(row["change_pct"]),
                 }
                 for row in csv.DictReader(f)
+                if (row.get("change_pct") or "").strip()  # 첫 관측일은 빈 칸
             ]
     return []
 
@@ -219,8 +229,11 @@ def process_partition(
         articles, macro_rows, moves, dicts, blacklist, occurred_on, encoder
     )
 
-    persist.write_topics_parquet(warehouse, country, date_str, topics)
-
+    # **PG를 먼저, Parquet(+`_SUCCESS`)을 나중에.** `_SUCCESS`가 파티션 완료의 유일한
+    # 진실이므로(FR-027) PG 적재 전에 쓰면 그 사이 실패했을 때 파티션은 "완료"인데 DB는
+    # 비어 있고, 재실행은 스킵해 영구히 안 채워진다. 2026-09-03 관통에서 실제로 겪었다
+    # (kr 파티션이 CheckViolation으로 죽었는데 `_SUCCESS`가 남아 재실행이 스킵했다).
+    # 반대 순서의 실패는 안전하다 — upsert가 멱등이라 재실행이 PG를 다시 쓴다.
     if config.PG_DSN:
         news_by_key = {a["article_key"]: a for a in articles}
         with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
@@ -259,7 +272,12 @@ def process_partition(
     else:
         LOG.info("PG_DSN 없음 — DB 쓰기 스킵(Parquet만 산출, 로컬 검증 모드)")
 
-    noise_total = sum(t["noise_count"] for t in topics)
+    persist.write_topics_parquet(warehouse, country, date_str, topics)
+
+    # `noise_count`는 **파티션 단위 값**이 모든 토픽 행에 같이 실린 것이다
+    # (contracts/parquet-layout.md, cluster.py). 합산하면 토픽 수만큼 곱해진다 —
+    # 2026-09-03 관통에서 `노이즈 비율 509.1%`가 찍혀 드러났다(실제 63.6% × 8토픽).
+    noise_total = topics[0]["noise_count"] if topics else len(articles)
     labeled = sum(1 for t in topics if t["industry_labels"])
     elapsed = time.time() - started
 

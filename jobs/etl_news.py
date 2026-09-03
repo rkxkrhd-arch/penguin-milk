@@ -19,6 +19,8 @@ from datetime import UTC, date, datetime, timedelta
 # 열람 전용국(cn·jp·de)은 자체 거래일 캘린더가 없다(001 schema market_calendar은 KR·US만) —
 # 미국 캘린더를 대리로 쓴다. 스펙이 명시하지 않은 지점이라 007 오너 확인 대상으로 남긴다.
 COUNTRY_MARKET = {"kr": "KR", "us": "US", "cn": "US", "jp": "US", "de": "US"}
+# 기사가 어느 국가 파티션으로 가는지는 **수집기가 정한다**(T064, batch/relevance.decide_country).
+# 여기서는 그 값으로 나누기만 한다 — 판정 규칙이 두 군데 있으면 반드시 어긋난다.
 
 
 def attribute_trading_day(
@@ -102,8 +104,11 @@ def run(spark, date_str: str, kafka_bootstrap: str, warehouse_root: str) -> None
             StringType(),
         )
 
+        # 국가는 수집기가 정해 `country` 필드에 실어 보낸다 (T064 — 매핑된 시장 →
+        # 기사 지역 → 매체 국적). **여기서 걸러야 한다** — 예전에는 이 필터가 없어
+        # 5개국 파티션에 같은 데이터가 통째로 들어갔다.
         country_df = (
-            deduped.filter(F.col("lang").isNotNull())  # 국가 판정은 collector가 태깅(향후 확정)
+            deduped.filter(F.col("country") == country)
             .withColumn("attributed_date", attribute(F.col("published_at")))
             .filter(F.col("attributed_date") == date_str)
         )
@@ -112,7 +117,7 @@ def run(spark, date_str: str, kafka_bootstrap: str, warehouse_root: str) -> None
 
         out_path = f"{warehouse_root}/raw/news/country={country}/date={date_str}"
         country_df.select(
-            "article_key", "title", "summary", "source", "source_country",
+            "article_key", "title", "summary", "source", "country", "source_country",
             "published_at", "attributed_date", "lang", "tone", "entities", "ingest_source",
         ).write.mode("overwrite").parquet(f"{out_path}.tmp")
         # rename + _SUCCESS — Spark 기본 커미터가 표준 산출물에 대해 이미 이렇게 동작하지만

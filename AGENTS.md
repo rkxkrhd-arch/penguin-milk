@@ -11,6 +11,7 @@
 | 커밋 메시지와 MR 본문을 작성합니다 | `.gitlab/merge_request_templates/Default.md` | 본문 골격(개요, 변경사항, 상세설명, 검증, 리뷰 포인트)과 MR을 생성할 때 지켜야 할 사항이 들어 있습니다 |
 | 규칙끼리 서로 어긋납니다 | `.specify/memory/constitution.md` | 원칙 I부터 IX까지와 개발 워크플로가 들어 있으며, 이 문서가 최종 판정 기준입니다 |
 | 로컬 환경에서 실행합니다 | `README.md` | `docker compose --profile core up` 실행 방법과 포트 규칙(3000번, 80번, 18080번)이 들어 있습니다 |
+| 데이터베이스 스키마를 바꿉니다 | `backend/src/main/resources/db/migration/README.md` | `schema.sql`을 고치고 `Vn`을 추가하는 절차가 들어 있습니다. `V1`은 동결이므로 편집하지 않습니다 |
 
 작업하는 디렉터리에 `AGENTS.md`가 따로 있다면 그 문서도 함께 읽어야 합니다.
 

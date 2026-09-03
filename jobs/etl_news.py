@@ -14,7 +14,10 @@
 """
 
 import argparse
-from datetime import UTC, date, datetime, timedelta
+# `datetime.UTC`(3.11+) 대신 `timezone.utc`를 쓴다 — 이 파일만 `spark-client`
+# 컨테이너에서 돌고 그 이미지의 파이썬이 3.10이다(다른 007 컨테이너는 3.12).
+# 둘은 같은 객체이고 이쪽이 두 버전에서 다 돈다. 이미지 정렬은 008 T062.
+from datetime import date, datetime, timedelta, timezone
 
 # 열람 전용국(cn·jp·de)은 자체 거래일 캘린더가 없다(001 schema market_calendar은 KR·US만) —
 # 미국 캘린더를 대리로 쓴다. 스펙이 명시하지 않은 지점이라 007 오너 확인 대상으로 남긴다.
@@ -78,9 +81,9 @@ def jdbc_options(pg_dsn: str) -> dict:
 def _demo() -> None:
     """자체 점검 — 거래일 귀속·URL 병합 키·JDBC 변환(PySpark 없이 도는 순수 로직만)."""
     trading = {date(2026, 8, 28), date(2026, 8, 31)}  # 금·월만 거래일(주말 낀 3일 연휴 흉내)
-    friday = datetime(2026, 8, 28, 10, 0, tzinfo=UTC)
+    friday = datetime(2026, 8, 28, 10, 0, tzinfo=timezone.utc)
     assert attribute_trading_day(friday, "kr", trading) == date(2026, 8, 28)  # 거래일 당일
-    saturday_night = datetime(2026, 8, 29, 23, 0, tzinfo=UTC)
+    saturday_night = datetime(2026, 8, 29, 23, 0, tzinfo=timezone.utc)
     assert attribute_trading_day(saturday_night, "kr", trading) == date(2026, 8, 31)  # 다음 거래일
 
     assert dedup_key("https://a.example/x?utm=1") == dedup_key("https://a.example/x?utm=2")

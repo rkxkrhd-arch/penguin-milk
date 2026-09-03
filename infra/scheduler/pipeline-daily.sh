@@ -4,6 +4,13 @@
 #
 # 수동 실행: docker exec <project>-scheduler-1 /opt/scheduler/pipeline-daily.sh [YYYY-MM-DD]
 # 재실행이 곧 복구 절차다 — 모든 단계가 멱등이라(FR-013) 완료된 단계는 다시 돌아도 같은 결과다.
+#
+# ## 끝을 반드시 남긴다
+#
+# 예전 판은 `set -e`로 중단되면 로그가 실패 단계의 헤더에서 그냥 끊겼다. 그래서
+# "지금 돌고 있는 로그"와 "죽은 로그"를 구분할 수 없었다 — 2026-09-03 첫 수동 실행이
+# 배포 중 컨테이너 재생성에 끊겼는데 85분 동안 아무도 알아채지 못했다. 이제 성공이든
+# 실패든 마지막 줄에 결과를 적고, Pushgateway로도 같은 사실을 보낸다.
 set -eu
 
 PROJECT="${COMPOSE_PROJECT_NAME:-s15p21e103}"
@@ -11,46 +18,124 @@ DATE="${1:-$(date +%F)}"
 LOG_DIR="${PIPELINE_LOG_DIR:-/data/pipeline-logs}"
 COUNTRIES="${PIPELINE_COUNTRIES:-KR US CN JP DE}"
 
+# 일봉·매크로의 실데이터 원천(KIS·ECOS·수출입은행)이 아직 미계약이라 `collector.batch_daily`가
+# `--mock` 없이는 종료코드 1로 죽는다(`ai/collector/batch_daily.py:332`). 그것 때문에 체인이
+# 첫 단계에서 매번 끝났다 — 2026-09-03에 확인했다. 키가 생기면 `.env`에서 이 값을 0으로
+# 바꾸면 되고 스크립트는 건드릴 필요가 없다.
+COLLECTOR_MOCK="${PIPELINE_COLLECTOR_MOCK:-1}"
+
+# 컨테이너 안 드라이버를 YARN이 되찾아올 수 있게 하는 conf. 주소가 주어지지 않으면
+# 아무것도 붙이지 않는다 — 이유는 docker-compose.yml의 spark-client 주석에 있다.
+# PostgreSQL JDBC 드라이버. Spark 이미지에는 없어 `ClassNotFoundException:
+# org.postgresql.Driver`로 죽었다(2026-09-03). 버전은 백엔드 fat jar가 실제로 담고 있는
+# 것과 맞췄다(`postgresql-42.7.4.jar`) — 같은 DB에 두 경로로 붙는데 드라이버가 갈리면
+# 타입 변환이 어긋날 수 있다. ivy 캐시를 공유 데이터에 둬서 매일 다시 받지 않는다.
+SPARK_JARS="--packages org.postgresql:postgresql:${SPARK_JDBC_VERSION:-42.7.4}"
+SPARK_JARS="${SPARK_JARS} --conf spark.jars.ivy=/opt/ivy"
+
+SPARK_NET=""
+if [ -n "${SPARK_DRIVER_HOST:-}" ]; then
+    SPARK_NET="--conf spark.driver.host=${SPARK_DRIVER_HOST}"
+    SPARK_NET="${SPARK_NET} --conf spark.driver.bindAddress=0.0.0.0"
+    SPARK_NET="${SPARK_NET} --conf spark.driver.port=7078"
+    SPARK_NET="${SPARK_NET} --conf spark.driver.blockManager.port=7079"
+fi
+
 mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/daily-$DATE.log"
+
+STEP="시작 전"
+STARTED=$(date +%s)
+
+# 지표를 Pushgateway로 보낸다. 배치는 짧게 살고 죽으므로 Prometheus가 긁어갈 수 없다.
+# 이 이미지에는 curl이 없다 — docker CLI 이미지의 wget을 쓴다.
+push_metrics() {
+    [ -n "${PUSHGATEWAY_URL:-}" ] || return 0
+    rc="$1"
+    elapsed="$2"
+    if [ "$rc" -eq 0 ]; then result=0; else result=1; fi
+    body="# HELP pipeline_daily_result 새벽 배치 체인 결과. 0=성공, 1=실패
+# TYPE pipeline_daily_result gauge
+pipeline_daily_result ${result}
+# HELP pipeline_daily_duration_seconds 체인 전체 소요 시간
+# TYPE pipeline_daily_duration_seconds gauge
+pipeline_daily_duration_seconds ${elapsed}
+# HELP pipeline_daily_last_run_timestamp 체인이 끝난 시각(유닉스 초)
+# TYPE pipeline_daily_last_run_timestamp gauge
+pipeline_daily_last_run_timestamp $(date +%s)
+"
+    if ! wget -q -O /dev/null --post-data="$body" \
+         "${PUSHGATEWAY_URL%/}/metrics/job/pipeline_daily/partition/${DATE}" 2>/dev/null
+    then
+        echo "!!! Pushgateway 전송 실패 — 지표만 못 갔다. 배치 결과는 위 줄이 진실이다"
+    fi
+}
+
+# 어떻게 끝나든 이 함수가 마지막 줄을 쓴다.
+finish() {
+    rc=$?
+    elapsed=$(( $(date +%s) - STARTED ))
+    if [ "$rc" -eq 0 ]; then
+        echo "=== $(date) 완료 · ${elapsed}초 ==="
+    else
+        echo "=== $(date) 실패 · 단계 '${STEP}' · 종료코드 ${rc} · ${elapsed}초 ==="
+        echo "    재실행이 복구 절차다(모든 단계 멱등, FR-013):"
+        echo "    docker exec ${PROJECT}-scheduler-1 /opt/scheduler/pipeline-daily.sh ${DATE}"
+        echo "    배포가 컨테이너를 재생성하면 docker exec로 붙은 이 체인도 함께 끊긴다 —"
+        echo "    그 경우 종료코드가 137(SIGKILL)이나 0이 아닌 값으로 남는다."
+    fi
+    push_metrics "$rc" "$elapsed"
+}
+
+echo "로그: $LOG" >&2
+# 블록 대신 스크립트 전체를 돌려 둔다 — 그래야 trap이 쓰는 마지막 줄도 로그에 들어간다.
+exec >> "$LOG" 2>&1
+trap finish EXIT
+
+echo "=== $(date) 시작 · 파티션 ${DATE} ==="
 
 # 잡을 부르는 유일한 통로. 컨테이너 이름은 compose 규칙(<project>-<service>-1)을 따른다.
 run() {
     svc="$1"
     shift
+    STEP="$svc: $*"
     container="${PROJECT}-${svc}-1"
     echo "--- $(date '+%H:%M:%S') ${svc}: $*"
-    if ! docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null | grep -qx true; then
-        echo "!!! ${container}가 실행 중이 아니다 — data 프로파일이 떠 있는지 확인" >&2
+    # 파이프를 쓰지 않는다 — `docker inspect | grep -q`는 SIGPIPE로 조용히 어긋난다
+    # (research.md R12에 같은 사고가 있다).
+    state=$(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null || echo 없음)
+    if [ "$state" != "true" ]; then
+        echo "!!! ${container}가 실행 중이 아니다(state=${state}) — data 프로파일이 떠 있는지 확인"
         return 1
     fi
     docker exec "$container" "$@"
 }
 
-{
-    echo "=== $(date) 시작 · 파티션 ${DATE} ==="
-
-    # ① 캘린더·일봉·매크로(국고채·유가·금·환율) 갱신 — 007 FR-002
+# ① 캘린더·일봉·매크로(국고채·유가·금·환율) 갱신 — 007 FR-002
+if [ "$COLLECTOR_MOCK" = "1" ]; then
+    echo "    (원천 미계약 — 목 데이터로 돈다. PIPELINE_COLLECTOR_MOCK=0으로 끈다)"
+    run collector-batch python -m collector.batch_daily --mock
+else
     run collector-batch python -m collector.batch_daily
+fi
 
-    # ② 뉴스 ETL — Kafka 누적분 → 소스별 필터·URL 정규화 중복 제거 → Parquet (007 FR-003·FR-005)
-    #    컨테이너 안 경로는 /opt/spark-jobs다(compose의 ./jobs 마운트 지점).
-    run spark-client /opt/spark/bin/spark-submit --master yarn \
-        /opt/spark-jobs/etl_news.py --date "$DATE"
+# ② 뉴스 ETL — Kafka 누적분 → 소스별 필터·URL 정규화 중복 제거 → Parquet (007 FR-003·FR-005)
+#    컨테이너 안 경로는 /opt/spark-jobs다(compose의 ./jobs 마운트 지점).
+# shellcheck disable=SC2086  # SPARK_NET은 여러 인자다 — 일부러 나눠 넘긴다
+run spark-client /opt/spark/bin/spark-submit --master yarn $SPARK_JARS $SPARK_NET \
+    /opt/spark-jobs/etl_news.py --date "$DATE"
 
-    # ③ 재무 정규화 — 업종 평균·지표 (FR-012)
-    run spark-client /opt/spark/bin/spark-submit --master yarn \
-        /opt/spark-jobs/financial_normalize.py
+# ③ 재무 정규화 — 업종 평균·지표 (FR-012)
+# shellcheck disable=SC2086  # SPARK_NET은 여러 인자다 — 일부러 나눠 넘긴다
+run spark-client /opt/spark/bin/spark-submit --master yarn $SPARK_JARS $SPARK_NET \
+    /opt/spark-jobs/financial_normalize.py
 
-    # ④ 토픽 생성 — 국가별 순차. 키워드 → 군집 → 업종 매핑.
-    #    품질 QA(FR-012 "매 배치 후")는 batch.run 안에서 파티션마다 함께 돈다 — 별도 단계가 아니다.
-    for country in $COUNTRIES; do
-        run ai-batch python -m batch.run --date "$DATE" --country "$country"
-    done
+# ④ 토픽 생성 — 국가별 순차. 키워드 → 군집 → 업종 매핑.
+#    품질 QA(FR-012 "매 배치 후")는 batch.run 안에서 파티션마다 함께 돈다 — 별도 단계가 아니다.
+for country in $COUNTRIES; do
+    run ai-batch python -m batch.run --date "$DATE" --country "$country"
+done
 
-    # ⑤ 제목·요약 — LLM은 이 컨테이너에서만 호출된다(헌법 IV).
-    #    --country 생략 = 5개국 전부. 이미 생성된 토픽은 건너뛴다(FR-013).
-    run report-generate python -m report.run --date "$DATE"
-
-    echo "=== $(date) 완료 ==="
-} >> "$LOG" 2>&1
+# ⑤ 제목·요약 — LLM은 이 컨테이너에서만 호출된다(헌법 IV).
+#    --country 생략 = 5개국 전부. 이미 생성된 토픽은 건너뛴다(FR-013).
+run report-generate python -m report.run --date "$DATE"

@@ -229,8 +229,33 @@ services:
     environment:
       HADOOP_CONF_DIR: /opt/hadoop-conf
       YARN_CONF_DIR: /opt/hadoop-conf
+      # 잡이 PostgreSQL·Kafka·웨어하우스를 읽고 쓴다. 이 컨테이너에는 아무것도 없어
+      # `ValueError: PG_DSN 없음`으로 죽었다(2026-09-03) — 007 컨테이너 셋과 같은 값을 준다.
+      PG_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
+      REDIS_URL: redis://${REDIS_HOST}:${REDIS_PORT}
+      WAREHOUSE_ROOT: ${WAREHOUSE_ROOT:-/warehouse}
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
+      # `jobs/`의 잡이 `from common import config`로 007의 공용 모듈을 쓴다
+      # (`etl_news.py`·`financial_normalize.py`). `./jobs`만 붙이면
+      # `ModuleNotFoundError: No module named 'common'`로 죽는다 — 2026-09-03 확인.
+      PYTHONPATH: /opt/ai
+    # 드라이버는 이 컨테이너 안에서 도는데 YARN NodeManager는 호스트에 네이티브로 있다.
+    # 아무 설정 없이 제출하면 드라이버가 자기 호스트명을 컨테이너 ID로 알려 주고,
+    # ApplicationMaster가 그것을 해석하지 못해 죽는다
+    # (`UnknownHostException: 9e8683a22b51`, 2026-09-03 첫 실제 제출에서 확인).
+    # 그래서 밖에서 닿는 주소(호스트 IP)와 바인드 주소(0.0.0.0)를 나누고 포트를 고정해
+    # 공개한다 — 고정하지 않으면 임의 포트라 공개할 수 없다.
+    ports:
+      - "${SPARK_DRIVER_PORT:-7078}:7078"
+      - "${SPARK_BLOCKMANAGER_PORT:-7079}:7079"
     volumes:
       - ./jobs:/opt/spark-jobs
+      - ./ai:/opt/ai:ro
+      # `--packages`로 받은 jar를 여기 캐시한다. 볼륨이 아니라 공유 데이터에 두는 이유는
+      # 소유자를 컨테이너 사용자(uid 185, spark)로 맞춰 둘 수 있어서다 — 이름 붙인
+      # 볼륨은 root 소유로 만들어져 쓰기가 막힌다.
+      - ./data/spark-ivy:/opt/ivy
       - ${HADOOP_CONF_HOST_DIR:-/opt/hadoop/etc/hadoop}:/opt/hadoop-conf:ro
     # 상시 서버가 아니라 spark-submit --master yarn을 실행하는 클라이언트라 컨테이너 자체 프로세스는 대기만 한다.
     entrypoint: ["tail", "-f", "/dev/null"]
@@ -346,6 +371,14 @@ services:
       # docker exec 대상 컨테이너 이름을 <project>-<service>-1로 조립한다.
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-s15p21e103}
       PIPELINE_LOG_DIR: /data/pipeline-logs
+      # 체인이 성공했는지 실패했는지를 지표로도 보낸다. 배치는 짧게 살다 죽어
+      # Prometheus가 긁어갈 수 없으므로 Pushgateway로 밀어 넣는다(FR-018).
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
+      # 일봉·매크로 원천이 미계약이라 목 데이터로 돈다. 키가 생기면 0으로 바꾼다.
+      PIPELINE_COLLECTOR_MOCK: ${PIPELINE_COLLECTOR_MOCK:-1}
+      # 컨테이너 드라이버가 YARN에 알려 줄 주소. 비어 있으면 체인이 관련 conf를
+      # 붙이지 않는다 — `local[*]`로 도는 pma에서는 필요 없다.
+      SPARK_DRIVER_HOST: ${SPARK_DRIVER_HOST:-}
     volumes:
       # 잡을 부르는 유일한 통로. 이 컨테이너는 소켓 외에 아무것도 필요 없다.
       - /var/run/docker.sock:/var/run/docker.sock

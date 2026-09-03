@@ -309,6 +309,74 @@ services:
     entrypoint: ["tail", "-f", "/dev/null"]
     mem_limit: 512m
 
+  # ── full 프로파일 — 관측 (008 US4·FR-018, T033) ───────────────────────────
+  # 전부 pm에만 둔다. pma는 관측 컨테이너 없이 사설망으로 원격 scrape된다(adr/0001 2026-09-02).
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    profiles: ["full"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # 발표까지 2주면 충분하고, 디스크가 조용히 차오르는 것을 막는다.
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    ports:
+      # 서버에서는 127.0.0.1에만 묶는다 — 외부 진입점은 nginx 하나다.
+      - "${PROMETHEUS_PUBLISHED_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:9090/-/healthy || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 1g
+
+  # 짧게 살다 끝나는 배치·수집 잡이 지표를 밀어 넣는 곳(PUSHGATEWAY_URL).
+  # scrape로는 잡히지 않는 잡 성공/실패·소요 시간이 여기로 온다.
+  pushgateway:
+    image: prom/pushgateway:v1.11.1
+    profiles: ["full"]
+    ports:
+      - "${PUSHGATEWAY_PUBLISHED_PORT:-9091}:9091"
+    mem_limit: 128m
+
+  # FR-018 — DB 커넥션·슬로우 쿼리. 백엔드의 hikaricp 지표는 커넥션 풀만 보여준다.
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.18.1
+    profiles: ["full"]
+    environment:
+      DATA_SOURCE_NAME: "postgresql://${POSTGRES_USER:-penguinmilk}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/${POSTGRES_DB:-penguinmilk}?sslmode=disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 128m
+
+  # FR-018 — Redis 메모리·히트율·ZSET 크기. 마지막 항목이 랭킹 정확성의 조기 경보다.
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.80.0
+    profiles: ["full"]
+    command:
+      - --redis.addr=redis://redis:6379
+      # ranking:live가 비면 랭킹이 통째로 사라진 것이다 — 크기를 지표로 남긴다.
+      - --check-keys=ranking:live,fx:usdkrw:last,ranking:updated_at
+    depends_on:
+      redis:
+        condition: service_healthy
+    mem_limit: 128m
+
+  # FR-018 — 컨슈머 랙. 007 stream-realtime이 상시 실행되면 값이 채워진다.
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.9.0
+    profiles: ["full"]
+    command:
+      - --kafka.server=kafka:9092
+    depends_on:
+      kafka:
+        condition: service_healthy
+    mem_limit: 128m
+
 networks:
   # 기본은 Spark/Hadoop용 172.18.0.0/16으로 고정한다. Jenkins verify는 pm의 상시
   # 스테이징 네트워크와 겹치지 않도록 COMPOSE_SUBNET=172.28.0.0/16을 주입한다.
@@ -322,4 +390,5 @@ volumes:
   redisdata:
   kafkadata:
   nginxstate:
+  promdata:
   aimodels:          # 007 임베딩 모델 캐시 — 컨테이너 재생성마다 재다운로드하지 않는다

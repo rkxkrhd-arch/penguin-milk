@@ -1,0 +1,70 @@
+# 008 FR-018 · US4 — Prometheus 수집 설정
+#
+# 위치: pm 하나만 둔다. pma는 관측 컨테이너를 두지 않고 사설망으로 원격 scrape한다
+# (adr/0001 2026-09-02, research.md R10). 대시보드 4장 중 셋(시스템·파이프라인·데이터 품질)이
+# pm 데이터라 pm에 두는 편이 링크가 짧다.
+#
+# 배치·수집 컨테이너(ai-batch·report-generate·collector-*)는 짧게 살다 끝나 scrape가
+# 잡히지 않으므로 Pushgateway로 밀어 넣는다(`PUSHGATEWAY_URL`).
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: penguinmilk
+
+scrape_configs:
+  # ── 백엔드 (FR-018: 요청 수·p95·에러율·검색 지연·환율 캐시 히트율) ──────────
+  # 경로가 /actuator/prometheus가 아니라 /prometheus다 —
+  # application.yml의 management.endpoints.web.base-path=/ 설정 때문.
+  - job_name: backend-pm
+    metrics_path: /prometheus
+    static_configs:
+      - targets: ["backend-blue:8080"]
+        labels: { server: pm, color: blue }
+      - targets: ["backend-green:8080"]
+        labels: { server: pm, color: green }
+
+  # pma 백엔드는 컨테이너 포트를 127.0.0.1에만 묶어 두므로 nginx를 통해 긁는다.
+  # nginx/pma/*.conf의 `location = /prometheus`가 pm 사설 IP만 허용한다.
+  # 대상이 도메인이 아니라 사설 IP라 인증서 CN이 맞지 않는다 — 사설망 안이고
+  # 노출되는 것이 메트릭뿐이라 검증을 끈다.
+  - job_name: backend-pma
+    metrics_path: /prometheus
+    scheme: https
+    tls_config:
+      insecure_skip_verify: true
+    static_configs:
+      - targets: ["172.26.7.47:443"]
+        labels: { server: pma, color: active }
+
+  # ── 배치·수집 잡 (FR-018: 잡 성공/실패·소요 시간) ──────────────────────────
+  # honor_labels: 잡이 스스로 붙인 job/instance 라벨을 Pushgateway 것으로 덮어쓰지 않는다.
+  - job_name: pushgateway
+    honor_labels: true
+    static_configs:
+      - targets: ["pushgateway:9091"]
+        labels: { server: pm }
+
+  # ── 저장소 (FR-018: DB 커넥션·슬로우 쿼리 / Redis 메모리·히트율·ZSET 크기) ──
+  - job_name: postgres
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+        labels: { server: pm }
+
+  - job_name: redis
+    static_configs:
+      - targets: ["redis-exporter:9121"]
+        labels: { server: pm }
+
+  # ── Kafka (FR-018: 컨슈머 랙) ─────────────────────────────────────────────
+  # 랙은 컨슈머 그룹이 있어야 값이 생긴다 — 007 stream-realtime이 상시 실행되면 채워진다.
+  - job_name: kafka
+    static_configs:
+      - targets: ["kafka-exporter:9308"]
+        labels: { server: pm }
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+        labels: { server: pm }

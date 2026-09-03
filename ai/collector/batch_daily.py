@@ -40,12 +40,32 @@ MOCK_MACRO_BASE = {"rate": 3.5, "oil": 78.0, "fx": 1390.0, "gold": 2650.0}
 
 ECOS_API_URL = "https://ecos.bok.or.kr/api/StatisticSearch"
 FX_CALL_SLEEP = 0.1  # 수출입은행 일 1,000회 한도 — 550콜이면 여유지만 호출 간 예의
-# ECOS 통계코드·항목코드 후보 — 무료 키 미발급으로 전부 미검증.
-# variable: (통계코드, 주기, 항목코드). 키 발급 후 실호출로 확정 필요 (S15P21E103-129)
+
+# ECOS 통계코드·주기·항목코드 — 2026-09-03 실호출로 확정 (키 발급 후, S15P21E103-129).
+#
+# ⚠️ **유가·금값에는 일별 계열이 없다.** ECOS 통계표 839개 중 주기 D는 7개뿐이고
+# (기준금리·시장금리·주식시장·환율 3종·뉴스심리지수) 국제상품가격(902Y003)은 월별이
+# 최소 단위다. 발급 전 추정값(`D`/`A0011`/`A0021`)은 항목코드도 틀렸었다.
+#
+# 결과: oil·gold의 간접 매핑은 **월 1회만 발동한다**. sensitivity.csv의 `oil,oil=0.8`이
+# 표에서 가장 큰 계수라 정유 업종 간접 경로의 실효성이 그만큼 낮다.
+# ponytail: 일별이 필요하면 원천을 바꿔야 한다(KIS 해외 ETF USO·GLD 일봉이 후보 —
+# 앱키가 이미 있고 price_kis가 KIS를 말할 줄 안다). 원천 교체는 007 오너 결정 대기.
+#
+# `rate`는 **기준금리가 아니라 국고채(3년) 시장금리**다. ADR-0002의 확신식
+# `min(|Δ|/(2·σ₂₀), 1)`은 변동 분포를 전제하는데 기준금리에는 분포가 없다 —
+# 400일 중 움직인 날이 2일(0.5%)이라 확신이 0 아니면 1인 이진값이 된다.
+# 400일 실측 비교 (반도체 coef=-0.6, min_conf=0.4):
+#   기준금리 722Y001/0101000     변동일 0.5%  · 임계 통과 0.5%   ← 식이 죽는다
+#   국고채3년 817Y002/010200000  변동일 100%  · 임계 통과 17.4%  ← 채택
+#   CD91일   817Y002/010502000  변동일 42.7% · 임계 통과 18.2%
+# 매크로 키워드(`기준금리`·`fomc`·`연준`)는 그대로 둔다 — 그건 **게이트**일 뿐이고
+# 크기는 여기서만 나온다(FR-010). 기사가 무엇을 말하는지와 무엇이 얼마나 움직였는지는
+# 다른 축이다.
 ECOS_SERIES = {
-    "rate": ("722Y001", "D", "0101000"),  # 한국은행 기준금리
-    "oil": ("902Y003", "D", "A0011"),     # 국제유가(두바이유)
-    "gold": ("902Y003", "D", "A0021"),    # 국제 금 가격
+    "rate": ("817Y002", "D", "010200000"),  # 시장금리(일별) > 국고채(3년)
+    "oil": ("902Y003", "M", "010102"),      # 국제상품가격 > 원유-Dubai (월별)
+    "gold": ("902Y003", "M", "040101"),     # 국제상품가격 > 금 (월별)
 }
 
 UPSERT_CALENDAR = """
@@ -129,6 +149,31 @@ def mock_macro_rows(end: date, days: int) -> list[dict]:
     return rows
 
 
+def parse_ecos_time(raw: str) -> date | None:
+    """ECOS `TIME` → 관측일. 주기마다 자릿수가 다르다: 일 `YYYYMMDD`, 월 `YYYYMM`,
+    분기 `YYYYQn`. 월·분기는 **해당 기간의 첫날**로 접는다.
+
+    한 형식만 파싱하면 나머지가 조용히 사라진다 — 월별 유가를 `%Y%m%d`로 읽던
+    동안 oil·gold가 에러 없이 0건이었다(2026-09-03).
+    """
+    raw = raw.strip()
+    if len(raw) == 8:
+        fmt = "%Y%m%d"
+    elif len(raw) == 6 and raw.isdigit():
+        fmt = "%Y%m"
+    elif len(raw) == 6 and raw[4] in "Qq":
+        quarter = int(raw[5])
+        return date(int(raw[:4]), quarter * 3 - 2, 1)
+    elif len(raw) == 4:
+        fmt = "%Y"
+    else:
+        return None
+    try:
+        return datetime.strptime(raw, fmt).date()
+    except ValueError:
+        return None
+
+
 def parse_ecos_rows(payload: dict) -> list[tuple[date, float]]:
     """ECOS 응답 → [(관측일, 값)]. 에러 응답(RESULT.CODE)은 RuntimeError,
     TIME/DATA_VALUE 결측·비정상 행은 건너뛴다(방어적 파싱)."""
@@ -140,24 +185,43 @@ def parse_ecos_rows(payload: dict) -> list[tuple[date, float]]:
         raw_time, raw_value = row.get("TIME"), row.get("DATA_VALUE")
         if not raw_time or raw_value in (None, ""):
             continue
+        obs_date = parse_ecos_time(raw_time)
+        if obs_date is None:
+            continue
         try:
-            points.append((datetime.strptime(raw_time, "%Y%m%d").date(), float(raw_value)))
+            points.append((obs_date, float(raw_value)))
         except ValueError:
             continue
     return points
 
 
+CYCLE_TIME_FORMAT = {"D": "%Y%m%d", "M": "%Y%m", "Q": "%Y%m", "A": "%Y"}
+
+
 def fetch_ecos_series(
     api_key: str, variable: str, start: date, end: date
 ) -> list[tuple[date, float]]:
+    """ECOS 시계열 하나. **0건이면 예외로 세운다.**
+
+    ECOS는 코드가 틀려도 200에 `INFO-200 해당하는 데이터가 없습니다`를 준다. 조용히
+    빈 목록을 돌려주면 macro_daily에 그 변수만 없는 채로 배치가 성공하고, 간접 매핑이
+    영원히 안 걸리는 이유를 아무도 못 찾는다(2026-09-03 oil·gold가 그랬다).
+    """
     stat_code, cycle, item_code = ECOS_SERIES[variable]
+    fmt = CYCLE_TIME_FORMAT[cycle]  # 조회 구간도 주기 자릿수를 따른다
     url = "/".join([
         ECOS_API_URL, api_key, "json", "kr", "1", str((end - start).days + 1),
-        stat_code, cycle, start.strftime("%Y%m%d"), end.strftime("%Y%m%d"), item_code,
+        stat_code, cycle, start.strftime(fmt), end.strftime(fmt), item_code,
     ])
     request = urllib.request.Request(url, headers={"User-Agent": "penguin-milk-collector"})
     with urllib.request.urlopen(request, timeout=30) as response:
-        return parse_ecos_rows(json.loads(response.read()))
+        points = parse_ecos_rows(json.loads(response.read()))
+    if not points:
+        raise RuntimeError(
+            f"ECOS {variable}: {stat_code}/{cycle}/{item_code} {start}~{end} 0건 — "
+            f"통계·항목 코드나 주기를 확인하라 (StatisticItemList로 조회)"
+        )
+    return points
 
 
 def fetch_fx_series(auth_key: str, start: date, end: date) -> list[tuple[date, float]]:

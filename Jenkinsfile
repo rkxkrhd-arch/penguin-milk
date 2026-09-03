@@ -117,13 +117,17 @@ pipeline {
                     }
 
                     if (env.AI_CHANGED == 'true') {
-                        echo 'AI Python 테스트는 아직 없음 — 현재 게이트는 컨테이너 이미지 빌드 성공'
+                        // 007 파이썬 테스트 319개(NF-01 산식 대조 포함). 마운트·entrypoint·
+                        // 환경 변수 처리 이유는 스크립트 주석에 있다.
+                        sh 'sh scripts/ci/run-ai-tests.sh'
+                    } else {
+                        echo 'AI 변경 없음 — 파이썬 테스트 생략'
                     }
                 }
             }
             post {
                 always {
-                    junit testResults: 'backend/build/test-results/test/*.xml', allowEmptyResults: true
+                    junit testResults: 'backend/build/test-results/test/*.xml,ai-test-results.xml', allowEmptyResults: true
                 }
             }
         }

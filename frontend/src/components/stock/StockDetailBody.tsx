@@ -56,7 +56,29 @@ export function StockDetailBody({ companyId }: { companyId: number }) {
 
       {/* ── 관련 뉴스(1급·FILL) + 참고 지표(3급·380 고정)를 같은 행에 ──
           배치 근거는 screens.md S5 '배치 결정(2026-08-27)'. 위계는 크기와 폭으로 만든다. */}
-      <div className="mt-6 flex flex-col gap-4 xl:flex-row">
+      {/*
+       * `xl:items-start` — 지표 컨테이너가 뉴스 높이로 늘어나지 않게 한다.
+       *
+       * ⚠️ 없으면 flex 기본값 `stretch`가 3급 유리 패널을 **뉴스 높이에 맞춰 늘린다.**
+       * 내용은 232px인데 박스가 330px이 되고, 빈 98px이 그대로 3급 면적으로 잡혀
+       * **SC-001의 3급 상한 10%를 넘겼다**(T058 실측 2026-09-02, id=5 · 1440×900).
+       *
+       * 분모는 **실측한 본문 열 1049×1045 = 1,096,205**다(주문 패널 320 제외 — 근거는
+       * `tasks.md` T058). 재현되게 숫자를 그대로 적는다:
+       *
+       * | | 지표 박스 | 면적 ÷ 1,096,205 |
+       * | --- | --- | --- |
+       * | 전 | 380×330 = 125,400 | **11.4%** ❌ |
+       * | 후 | 380×232 = 88,160 | **8.0%** ✅ |
+       *
+       * `screens.md §8` 와이어프레임 v1도 8%인데 **분모가 다르다**(1020×1117에서 380×240).
+       * 두 경로가 같은 8.0%로 만나는 것이지 같은 숫자를 쓴 것이 아니다 — 이 구분을 지우면
+       * 다음에 재는 사람이 어느 쪽으로도 재현하지 못한다(코드리뷰 2026-09-02).
+       *
+       * `xl:`로 한정한 이유: 모바일은 `flex-col`이라 `items-start`가 **폭**을 내용만큼
+       * 줄여 버린다(358 → 내용 폭). 열 방향에서는 `stretch`가 맞다.
+       */}
+      <div className="mt-6 flex flex-col gap-4 xl:flex-row xl:items-start">
         <section aria-label="이 종목 관련 뉴스" className="glass min-w-0 grow rounded-2xl p-5">
           <h2 className="text-xs text-ink-faint">이 종목 관련 뉴스</h2>
           <RelatedNewsList companyId={companyId} range={range} />

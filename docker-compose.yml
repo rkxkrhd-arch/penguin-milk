@@ -27,7 +27,12 @@ services:
     image: redis:7.4.11
     profiles: ["core", "data", "full"]
     # notify-keyspace-events: Spring Session indexed 저장소가 만료된 세션을 정리할 때 쓴다(001 FR-009).
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction", "--notify-keyspace-events", "Egx"]
+    # maxmemory를 명시해야 noeviction이 걸릴 지점이 생긴다(FR-010, T055). 값이 없으면
+    # 정책이 있어도 Redis가 mem_limit(512m)까지 자라 OOM kill을 당하고, 그러면 TTL 없는
+    # 세 키(ranking:live·fx:usdkrw:last·ranking:updated_at)가 통째로 사라진다 —
+    # noeviction이 막으려던 바로 그 상황이다. 컨테이너 상한보다 낮게 두어 축출 대신
+    # 쓰기 거절로 드러나게 한다(fork·단편화 여유 25%).
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "384mb", "--maxmemory-policy", "noeviction", "--notify-keyspace-events", "Egx"]
     ports:
       - "${REDIS_PUBLISHED_PORT:-6379}:6379"
     volumes:
@@ -46,6 +51,13 @@ services:
       - path: .env
         required: false
     environment:
+      # `env_file: .env`는 .env의 모든 키를 이 컨테이너에 넣는다. 백엔드는 언어 모델을
+      # 부르지 않는데(헌법 IV) 서버 .env의 `GMS_KEY`가 그대로 들어와 있었다 —
+      # 2026-09-03 pm 실측에서 backend-blue·green 둘 다 47자 값을 갖고 있었다(T026).
+      # `environment`가 `env_file`을 덮으므로 여기서 빈 값으로 눌러 둔다. 새 키 이름이
+      # 생기면 `scripts/check-llm-key-isolation.sh`가 CI에서 잡는다.
+      GMS_KEY: ""
+      ANTHROPIC_API_KEY: ""
       POSTGRES_HOST: postgres
       REDIS_HOST: redis
       SPRING_PROFILES_ACTIVE: core,seed          # seed = 목 데이터(R__) + SeedRunner (R-10). 운영에선 core만
@@ -76,6 +88,13 @@ services:
       - path: .env
         required: false
     environment:
+      # `env_file: .env`는 .env의 모든 키를 이 컨테이너에 넣는다. 백엔드는 언어 모델을
+      # 부르지 않는데(헌법 IV) 서버 .env의 `GMS_KEY`가 그대로 들어와 있었다 —
+      # 2026-09-03 pm 실측에서 backend-blue·green 둘 다 47자 값을 갖고 있었다(T026).
+      # `environment`가 `env_file`을 덮으므로 여기서 빈 값으로 눌러 둔다. 새 키 이름이
+      # 생기면 `scripts/check-llm-key-isolation.sh`가 CI에서 잡는다.
+      GMS_KEY: ""
+      ANTHROPIC_API_KEY: ""
       POSTGRES_HOST: postgres
       REDIS_HOST: redis
       SPRING_PROFILES_ACTIVE: core,seed
@@ -197,6 +216,9 @@ services:
       /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic order.placed --partitions 3 --replication-factor 1 --config retention.ms=2592000000 &&
       /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
       "
+    # 채널 5개를 만들고 끝나는 1회용 JVM이다. 22종 중 유일하게 상한이 없어 채웠다 —
+    # 하나만 비어 있으면 FR-004가 규칙으로 읽히지 않는다(T058, arch/infra.md §2 "기타" 몫 안).
+    mem_limit: 512m
 
   # data 프로파일 — Spark on YARN (research.md R7, data-model.md §1)
   # 실제 연산은 네이티브 YARN(pm+pma)이 배정하므로 이 컨테이너는 얇은 제출 클라이언트일 뿐이다.

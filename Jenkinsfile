@@ -135,6 +135,10 @@ pipeline {
         stage('lint') {
             steps {
                 sh 'sh scripts/check-image-tags.sh'
+                // FR-011 · 헌법 IV — 언어 모델 키가 report-generate 밖에 있으면 실패시킨다.
+                // 007의 소스 테스트가 못 잡는 구멍이다: compose가 키를 주입하면
+                // 소스는 깨끗한데 컨테이너에는 키가 들어간다(2026-09-03 pm 실측).
+                sh 'sh scripts/check-llm-key-isolation.sh compose'
                 sh 'docker compose --profile core config --quiet'
                 sh 'docker compose --profile data config --quiet'
             }

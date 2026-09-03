@@ -284,9 +284,12 @@ def _call_llm(requests: list[dict]) -> dict[str, dict]:
     2,700토픽을 순차로 돌리면 몇 시간이라 스레드로 겹친다 — IO 대기라 GIL이 문제되지
     않는다.
     """
-    api_key = os.environ.get("GMS_KEY") or os.environ.get("ANTHROPIC_API_KEY")
+    api_key = os.environ.get("GMS_KEY")
     if not api_key:
-        raise SystemExit("GMS_KEY 없음 — GMS 키를 주입하거나 --mock으로 실행")
+        raise SystemExit(
+            "GMS_KEY 없음 — https://gms.ssafy.io 에서 발급받은 팀 키를 주입하거나 "
+            "--mock으로 실행"
+        )
 
     system_prefix = PROMPT_PATH.read_text(encoding="utf-8")
     prepared = [

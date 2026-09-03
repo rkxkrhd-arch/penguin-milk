@@ -232,6 +232,8 @@ services:
         condition: service_healthy
     environment:
       PG_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
+      # `batch/` 자체는 Kafka를 쓰지 않는다. 이 이미지가 **아카이브 백필**
+      # (`backfill.gdelt_archive`)도 돌리는데 그쪽이 `ingest.news`로 발행해서 필요하다.
       KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
       REDIS_URL: redis://${REDIS_HOST}:${REDIS_PORT}
       WAREHOUSE_ROOT: ${WAREHOUSE_ROOT:-/warehouse}
@@ -296,6 +298,9 @@ services:
         condition: service_healthy
     environment:
       PG_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
+      # 환율 수집기(collector.fx_koreaexim)가 `ingest.fx`로 발행한다 — 이 주입이 없으면
+      # 브로커 주소가 빈 문자열이라 붙지 못한다. 2026-09-03까지 빠져 있었다.
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
       PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
       DART_API_KEY: ${DART_API_KEY:-}
       EDGAR_USER_AGENT: ${EDGAR_USER_AGENT}                  # SEC 필수 — 실제 연락처여야 한다

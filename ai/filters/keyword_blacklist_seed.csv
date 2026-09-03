@@ -1,0 +1,67 @@
+# keyword_blacklist 시드 (FR-013) — 사람이 채우는 DB 테이블 `keyword_blacklist`의 초기값.
+#
+# 어디서 나왔나: 2026-09-01 GDELT GKG 하루치(59,826행)를 실제 배치 코드로 돌려
+#   게이트 통과 741건 → us 518 / cn 110 / kr 59 / de 43 파티션 → 51개 군집 →
+#   c-TF-IDF 대표 키워드 408개(고유 385개)를 눈으로 훑어 골라냈다.
+#   각 항목은 그 실행에서 실제로 관측된 것이다 — 상상으로 채운 항목 없음.
+#   reason의 df는 게이트 통과 741건 중 그 term이 후보로 나온 기사 수.
+#
+# 넣는 법: 이 파일은 배치가 읽지 않는다(배치는 DB만 본다, run.py::_load_blacklist).
+#   DB가 뜨면 `#` 주석 줄을 뺀 뒤 term 열만 넣으면 된다.
+#     \copy keyword_blacklist(term,lang,reason) FROM 'keyword_blacklist_seed.csv' CSV HEADER
+#   (스키마에 lang·reason이 없으면 term만.) 매칭은 정규화 전·후 모두 소문자 정확 일치다.
+#
+# 넣으면 안 되는 것: 업종·기업·사건·인물(뉴스 당사자) 단어. 한 번 넣으면 그 키워드는
+#   영영 대표 키워드가 될 수 없다. 애매하면 빼라 — 나중에 사람이 추가하는 편이
+#   잘못 넣은 걸 찾아 빼는 것보다 싸다. 실제로 그 기준으로 뺀 것들:
+#     la(=LA), il(=Illinois), dow jones(지수이자 통신사), 국제원유시장(주제어이기도 함),
+#     iran army of the guardians(망가졌지만 실존 조직), buy·stock·금리·달러(의미 있는 금융어).
+#
+# 여기 넣지 말고 코드로 막은 것(2026-09-03, batch/keywords.py):
+#   - 영어·독일어 닫힌 품사(about·what·now·here's·jetzt·alles…) → _STOPWORDS
+#   - 불용어가 낀 n-gram(know about·what know·amid higher) → _grams()가 아예 만들지 않는다
+#   - 발음 부호 단어 파괴(Grünheide→gr+nheide, Europäischer→europ+ischer) → _WORD_RE
+#   불용어 파편을 블랙리스트로 메우려 들지 마라. 조합이 무한해서 못 따라간다.
+#
+# 아직 안 고친 것(블랙리스트로도 메우지 말 것 — 코드가 할 일):
+#   - CJK 분절: zh는 전용 분절기가 없어 문장 조각이 통째로 term이 된다
+#     ('布伦特油价站上每桶'). jieba 도입 전까지는 일회성이라 등재해도 소용없다.
+#   - GDELT v1orgs 오인식 파편('seattle cth court'·'texas a office')은 대부분 하루짜리라
+#     df 4 이상 재발분만 넣었다. 개별 등재로 쫓지 마라.
+#   - 금액 토큰('10bn'·'35bn')은 숫자만 바뀌며 무한하다. 정규식으로 걸러야 한다.
+term,lang,reason
+reuters,en,통신사명 — 인용 출처로 전 매체에 퍼짐(df 41)
+bloomberg,en,통신사명 — kr·cn 군집 대표 키워드로 관측(df 30)
+associated press,en,통신사명(df 19)
+中金在线,zh,언론사명(cnfol) — 제목 끝 breadcrumb로 유입(df 19)
+黄金网,zh,언론사명 — 中金在线 산하 섹션(df 5)
+全球科技早参,zh,매체 칼럼명(df 2)
+street zen,en,평가업체명(Wall Street Zen) — 제목 상투구(df 3)
+zen,en,평가업체명 파편(df 3)
+moneyball superscore,en,매체 상품명 상투구(df 14)
+company profile,en,기사 하단 상투구(df 3)
+terms of service,en,사이트 상투구(df 5)
+etf nysearca,en,시세 페이지 상투구
+nysearca,en,거래소 코드 — 제목 상투구
+elaine kurtenbach,en,기자명 — AP 경제 기자 바이라인(df 4)
+aameer madhani,en,기자명 — AP 기자 바이라인(df 4)
+know,en,의미 없는 일반 동사 — 'what we know about' 제목형(df 10)
+august,en,월 이름 — 날짜 표현(df 8)
+september,en,월 이름 — 날짜 표현(df 18)
+today,en,시점 표현(df 12)
+days,en,기간 표현(df 14)
+mittag,de,시점 표현(정오)
+billion,en,금액 단위 — 숫자 표현(df 21)
+million,en,금액 단위 — 숫자 표현(df 7)
+亿美元,zh,금액 단위(억 달러) — 숫자 표현(df 10)
+de,fr,프랑스·스페인어 기능어 — 영어 파티션에 섞여 들어옴(df 23)
+en,es,스페인어 기능어(df 14)
+el,es,스페인어 관사(df 8)
+les,fr,프랑스어 관사(df 4)
+des,fr,프랑스어 관사(df 4)
+para,es,스페인·포르투갈어 전치사(df 4)
+warren warren warren buffett,en,GDELT 개체명 오인식 — 토큰 중복(df 4)
+he institute of technology,en,GDELT 개체명 오인식 — 앞이 잘림(df 4)
+aug team apple,en,GDELT 개체명 오인식 — 문장 조각(df 4)
+apple team cook,en,GDELT 개체명 오인식 — 문장 조각(df 4)
+jackson hall,en,GDELT 개체명 오인식 — Jackson Hole 오독(df 7)

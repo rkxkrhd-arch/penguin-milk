@@ -213,7 +213,44 @@ def _get_json(url: str, ua: str) -> dict:
 
 
 def edgar_cik_map(ua: str) -> dict[str, int]:
+    # UA가 비면 SEC는 403 Forbidden(HTML)을 준다 — 실측 확인. EDGAR_USER_AGENT 누락을
+    # 새벽 배치에서 "403"만 보고 헤매지 않도록 여기서 먼저 끊는다.
+    if not (ua or "").strip():
+        raise ValueError("EDGAR_USER_AGENT가 비었다 — SEC는 UA 없는 요청을 403으로 막는다")
     return {v["ticker"]: int(v["cik_str"]) for v in _get_json(SEC_TICKER_URL, ua).values()}
+
+
+_QUARTER_ENDS = ((3, 31), (6, 30), (9, 30), (12, 31))
+
+
+def _calendar_quarter(end: date) -> tuple[int, int]:
+    """기간 말일 → 가장 가까운 달력 분기말의 (연도, 분기).
+
+    `(month-1)//3+1`로 자르면 52/53주 회계력을 쓰는 기업이 깨진다. 실측 근거:
+
+    - 애플은 회계 3분기가 7/1에, 4분기(=FY)가 9/30에 끝난다. 둘 다 달력 Q3로 뭉쳐
+      `us-gaap:StockholdersEquity` 2023Q3 (filed 2024-08-02)에 60,274M과 62,146M
+      두 값이 같은 키로 충돌했고 먼저 순회된 쪽만 남았다 — 어느 쪽이 남는지도 불확정.
+    - 엔비디아는 회계연도가 1월에 끝난다. `end.year`로 FY를 붙이면 2026-01-25 마감분이
+      `2026FY`(_period_key (2026,5))가 돼, 8월에 공시된 `2026Q3`(2026,3)보다 최신으로
+      뽑혔다 — 2월 공시가 8월 공시를 이기는 역전.
+
+    가장 가까운 분기말로 반올림하면 7/1→Q2·9/30→Q3, 1/25→직전해 Q4로 갈려 둘 다 사라진다.
+    SEC가 일부 팩트에 붙여 주는 `frame`과도 일치한다 — 애플 7/1은 `CY2023Q2I`,
+    엔비디아 2026-01-25 마감 연간은 `CY2025`, 2026-07-26 마감 분기는 `CY2026Q2`.
+    (`frame`은 일부 행에만 붙어 있어 근거로만 쓰고 라벨 원천으로는 쓰지 않는다.)
+
+    주식수 `dei:EntityCommonStockSharesOutstanding`만은 기간말이 아니라 **표지 작성일**이
+    end라서 라벨이 옆 분기로 밀릴 수 있다(엔비디아 8/19·11/11 → 둘 다 Q3). 공시일이
+    달라 행이 사라지지는 않고, 이 지표는 `_latest`로만 쓰여 시총 계산에 영향이 없다.
+    """
+    cands = [
+        (date(y, m, d), y, q)
+        for y in (end.year - 1, end.year, end.year + 1)
+        for q, (m, d) in enumerate(_QUARTER_ENDS, 1)
+    ]
+    _, year, quarter = min(cands, key=lambda c: abs((c[0] - end).days))
+    return year, quarter
 
 
 def extract_edgar_facts(
@@ -222,10 +259,14 @@ def extract_edgar_facts(
     """companyfacts JSON → 팩트 rows (metric = 'us-gaap:...' 태그명 그대로).
 
     - 기간 팩트(start 있음): 분기(80~100일)·연간(350~380일)만 채택 — 반기·9개월 YTD는
-      전년 동기 비교 단위가 아니라 버린다.
-    - 시점 팩트(재무상태·주식수): end 날짜의 분기로 라벨.
+      전년 동기 비교 단위가 아니라 버린다. 실측 duration 분포는 90/97(13·14주 분기),
+      363/364/365/370(52·53주 연간), 181/272(YTD, 버림)이라 이 창으로 충분하다.
+    - 시점 팩트(재무상태·주식수): end 날짜에서 `_calendar_quarter`로 라벨.
     - disclosed_on = filed(공시일). fiscal_period 라벨은 end 기준 — filing의 fy/fp는
       "그 서류의" 연도라 데이터 기간과 어긋난다(EDGAR 함정).
+    - 같은 (태그, 기간, 공시일)이 여러 번 나오면 같은 팩트의 중복이라 첫 행만 남긴다.
+      **수정 공시는 filed가 달라 별도 행으로 보존**되고, 어느 값을 쓸지는 정규화
+      쪽(`_at_period`)이 최신 공시일로 고른다 — 여기서 미리 버리지 않는다.
     """
     out: dict[tuple, dict] = {}
     facts = companyfacts.get("facts", {})
@@ -242,17 +283,17 @@ def extract_edgar_facts(
             end = date.fromisoformat(e["end"])
             if min_end is not None and end < min_end:
                 continue
-            quarter = f"{end.year}Q{(end.month - 1) // 3 + 1}"
+            year, q = _calendar_quarter(end)
             if e.get("start"):
                 dur = (end - date.fromisoformat(e["start"])).days
                 if 80 <= dur <= 100:
-                    period = quarter
+                    period = f"{year}Q{q}"
                 elif 350 <= dur <= 380:
-                    period = f"{end.year}FY"
+                    period = f"{year}FY"
                 else:
                     continue
             else:
-                period = quarter
+                period = f"{year}Q{q}"
             key = (tag, period, e["filed"])
             out.setdefault(
                 key,
@@ -276,6 +317,8 @@ def collect_edgar(
     """미국 종목 수집: companies = [(company_id, ticker)]. 반환 = insert 시도 행 수.
 
     SEC 정책: User-Agent 필수, 10 req/s 이하 — 호출 간 sleep으로 준수.
+    sleep_s=0.15는 상한 6.7 req/s. 실측 companyfacts 응답이 1.2~1.8초(4~8MB)라
+    실효 1 req/s 미만이라 여유가 크다 — 더 조일 이유가 없다.
     """
     candidate_tags = {t for (_, s), lst in tags.items() if s == "edgar" for t in lst}
     cik = edgar_cik_map(ua)

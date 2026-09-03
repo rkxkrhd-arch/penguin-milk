@@ -5,7 +5,7 @@
 - 토큰: 24h 유효 — 만료 전 자동 재발급 (KIS /oauth2/tokenP).
 - 초당 거래건수 한도(EGW00201) → 지수 백오프 재시도.
 - 앱키(KIS_APP_KEY/KIS_APP_SECRET) 미발급이면 기동 거부 — 목 주입은
-  `python -m collector.mock_price` (D0 결정 8). 실 호출 경로는 키 발급 후 검증한다.
+  `python -m collector.mock_price` (D0 결정 8). 현재가·일봉 실 호출은 2026-09-03 실키 검증 완료.
 - 종목 목록은 PG `company` 테이블(PG_DSN 없으면 --codes 필수).
 - 환율 코드 없음 — 시세 원화 환산은 이 수집기의 일이 아니다(헌법 III).
 """
@@ -29,6 +29,9 @@ BASE_URL = os.environ.get("KIS_BASE_URL", "https://openapi.koreainvestment.com:9
 US_DELAY_SECONDS = 15 * 60  # 무료 시세 15분 지연 (FR-001) — asOf에 반영
 RATE_LIMIT_CODE = "EGW00201"  # 초당 거래건수 초과
 MAX_RETRIES = 5
+# 토큰 발급은 1분당 1회 제한(EGW00133) — 즉시 재시도는 무조건 또 403이라 분 단위로 기다린다.
+TOKEN_RETRY_WAIT = float(os.environ.get("KIS_TOKEN_RETRY_WAIT", "65"))
+TOKEN_RETRIES = 3
 
 # 해외 기간별시세(일봉). 1콜 100행 상한은 2026-09-03 실측 — BYMD로 과거 페이징한다.
 OVERSEAS_DAILY_PATH = "/uapi/overseas-price/v1/quotations/dailyprice"
@@ -36,7 +39,7 @@ OVERSEAS_DAILY_TR_ID = "HHDFS76240000"
 
 
 class KisClient:
-    """토큰 수명 관리 + 한도 백오프. 실 호출은 앱키 발급 후 검증(미검증 경로)."""
+    """토큰 수명 관리 + 한도 백오프. 2026-09-03 실키 검증."""
 
     def __init__(self, app_key: str, app_secret: str):
         self.app_key = app_key
@@ -54,8 +57,21 @@ class KisClient:
             f"{BASE_URL}/oauth2/tokenP", data=body,
             headers={"Content-Type": "application/json"}, method="POST",
         )
-        with urllib.request.urlopen(request, timeout=10) as response:
-            data = json.loads(response.read())
+        # 발급 한도(1분당 1회)에 걸리면 KIS는 403을 던진다 — 2026-09-03 실측.
+        # 앞선 발급이 성공했을 때만 나는 오류라 0.5초 백오프로는 절대 안 풀린다.
+        for attempt in range(TOKEN_RETRIES):
+            try:
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    data = json.loads(response.read())
+                break
+            except urllib.error.HTTPError as e:
+                if attempt == TOKEN_RETRIES - 1:
+                    raise
+                log.warning(
+                    "KIS 토큰 발급 HTTP %d — %.0fs 대기 후 재시도 %d/%d",
+                    e.code, TOKEN_RETRY_WAIT, attempt + 1, TOKEN_RETRIES - 1,
+                )
+                time.sleep(TOKEN_RETRY_WAIT)
         self._token = data["access_token"]
         # 24h 유효 — 만료 5분 전 재발급
         self._token_expires_at = time.time() + int(data.get("expires_in", 86400)) - 300
@@ -84,10 +100,12 @@ class KisClient:
                 ) as response:
                     data = json.loads(response.read())
             except urllib.error.HTTPError as e:
-                if e.code in (401, 403):
+                if e.code == 401:
                     self._token = None  # 다음 루프에서 재발급
                     data = None
-                elif e.code == 429 or e.code >= 500:
+                # 403은 토큰 만료가 아니라 한도/권한이다. 여기서 토큰을 버리면 곧바로
+                # 발급 한도(1분당 1회)에 다시 걸린다 — 버리지 말고 백오프만 태운다.
+                elif e.code in (403, 429) or e.code >= 500:
                     data = None
                 else:
                     raise
@@ -99,8 +117,18 @@ class KisClient:
         raise RuntimeError(f"KIS 호출 실패 ({MAX_RETRIES}회): {path}")
 
 
+# 미국 현재가에서 찾아낸 거래소를 종목별로 기억한다. 장중 60초 폴링마다 후보를
+# 처음부터 훑으면 NYSE 종목은 매 주기 2콜, 그 밖은 3콜씩 한도를 태운다.
+_US_EXCHANGE_CACHE: dict[str, str] = {}
+
+
 def fetch_quote(client: KisClient, market: str, code: str) -> dict | None:
-    """현재가 1건 → 메시지 페이로드. 값은 문자열 그대로(정밀도 보존)."""
+    """현재가 1건 → 메시지 페이로드. 값은 문자열 그대로(정밀도 보존).
+
+    2026-09-03 실키 검증: 국내 `output.stck_prpr`/`stck_sdpr`, 미국 `output.last`/`base`
+    모두 정상. 미국은 장 마감 후에도 `last`에 **마지막 체결가(당일 종가)** 가 남는다 —
+    빈 값이 아니다. 따라서 시세 없음(None)은 장 시간이 아니라 종목/거래소 불일치를 뜻한다.
+    """
     if market == "KR":
         data = client.get(
             "/uapi/domestic-stock/v1/quotations/inquire-price",
@@ -108,15 +136,22 @@ def fetch_quote(client: KisClient, market: str, code: str) -> dict | None:
             params={"FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": code},
         )
         output = data.get("output") or {}
-        price, diff = output.get("stck_prpr"), output.get("prdy_vrss")
+        price = output.get("stck_prpr")
         if not price:
             return None
-        prev_close = str(Decimal(price) - Decimal(diff or "0"))
+        # 전일종가는 `stck_sdpr`(기준가)로 바로 온다 — 현재가에서 `prdy_vrss`를 빼는 건
+        # 그 필드의 부호 규약(별도 `prdy_vrss_sign`)에 기대는 계산이라 하락일에 뒤집힌다.
+        # 권리락·액면분할일에도 기준가가 변동률의 실제 분모라 이쪽이 맞다.
+        prev_close = output.get("stck_sdpr") or str(
+            Decimal(price) - Decimal(output.get("prdy_vrss") or "0")
+        )
         as_of = int(time.time())
     else:
         output = {}
-        # 거래소 코드는 종목별로 다르다 — 순서대로 시도 (실계약 후 company에 고정 검토)
-        for exchange in os.environ.get("KIS_US_EXCHANGES", "NAS,NYS,AMS").split(","):
+        # 거래소 코드는 종목별로 다르다 — 순서대로 시도. 틀린 거래소는 오류가 아니라
+        # rt_cd=0 + 전 필드 빈 문자열로 온다(실측). 그래서 `last`가 채워졌는지로만 가른다.
+        cached = _US_EXCHANGE_CACHE.get(code)
+        for exchange in [cached] if cached else _overseas_exchanges("NAS,NYS,AMS"):
             data = client.get(
                 "/uapi/overseas-price/v1/quotations/price",
                 tr_id="HHDFS00000300",
@@ -124,7 +159,10 @@ def fetch_quote(client: KisClient, market: str, code: str) -> dict | None:
             )
             output = data.get("output") or {}
             if output.get("last"):
+                _US_EXCHANGE_CACHE[code] = exchange
                 break
+        else:
+            _US_EXCHANGE_CACHE.pop(code, None)  # 캐시가 빗나갔으면 다음 주기에 다시 탐색
         price, prev_close = output.get("last"), output.get("base")
         if not price:
             return None
@@ -132,9 +170,12 @@ def fetch_quote(client: KisClient, market: str, code: str) -> dict | None:
     return {"market": market, "code": code, "price": price, "prevClose": prev_close, "asOf": as_of}
 
 
-def _overseas_exchanges() -> list[str]:
-    """거래소 코드 후보. USO·GLD는 NYSE Arca 상장이고 KIS에서는 `AMS`다(2026-09-03 실측)."""
-    return os.environ.get("KIS_US_EXCHANGES", "AMS,NAS,NYS").split(",")
+def _overseas_exchanges(default: str = "AMS,NAS,NYS") -> list[str]:
+    """거래소 코드 후보. USO·GLD는 NYSE Arca 상장이고 KIS에서는 `AMS`다(2026-09-03 실측).
+
+    일봉(ETF)과 현재가(개별주)는 잘 맞는 순서가 달라 기본값을 호출부에서 준다.
+    """
+    return os.environ.get("KIS_US_EXCHANGES", default).split(",")
 
 
 def fetch_overseas_daily(

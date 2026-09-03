@@ -1,0 +1,222 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * 지구본 우측 개인 정보 열 (001 FR-007·011·029).
+ *
+ * ⚠️ **가드는 "무엇이 보이나"가 아니라 "무엇을 불렀나"로 지킨다**(`AGENTS.md §9`).
+ * 비로그인에게 금액이 안 보이는 것은 어차피 그릴 값이 없어서이기도 하므로, 렌더만 확인하면
+ * 가드를 지워도 초록불이 켜진다. 001 `Header.test.tsx`가 지키던 두 가드가 여기로 왔다.
+ */
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useRouter: () => ({ replace: () => {}, push: () => {} }),
+}));
+
+const routes = vi.hoisted(() => ({ map: new Map<string, unknown>(), called: [] as string[] }));
+vi.mock("@/api/client", () => ({
+  ApiError: class ApiError extends Error {},
+  AUTH_REQUIRED_EVENT: "auth:required",
+  api: {
+    get: async (path: string) => {
+      routes.called.push(path);
+      if (!routes.map.has(path)) throw new Error(`404 ${path}`);
+      return routes.map.get(path);
+    },
+  },
+}));
+
+import { PersonalColumn } from "../PersonalColumn";
+
+const FX = { rate: 1384.2, asOf: "2026-09-01T00:30:00Z", stale: false };
+
+function walletWith(overrides: Record<string, unknown> = {}) {
+  return {
+    totalAssetKrw: 10_240_000,
+    cashKrw: 7_900_000,
+    stockKrw: 2_340_000,
+    pnlKrw: 240_000,
+    pnlPct: 2.4,
+    priceEffectKrw: 228_000,
+    fxEffectKrw: 12_000,
+    cashRatioPct: 77,
+    fx: FX,
+    asOf: "2026-09-01T05:30:00Z",
+    positions: [],
+    ...overrides,
+  };
+}
+
+function position(id: number, name: string, valueKrw: number, pnlKrw: number) {
+  return {
+    company: { id, code: `C${id}`, name, industry: "semiconductor", currency: "KRW" },
+    qty: 3,
+    avgPriceLocal: 1000,
+    avgFxRate: 1,
+    priceLocal: 1200,
+    valueKrw,
+    pnlKrw,
+    pnlPct: 3.4,
+    priceEffectKrw: pnlKrw,
+    fxEffectKrw: 0,
+    weightPct: 20,
+  };
+}
+
+function renderColumn() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <PersonalColumn />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  routes.map.clear();
+  routes.called.length = 0;
+});
+
+describe("PersonalColumn — 비로그인 (005 FR-026 · 001 FR-007)", () => {
+  beforeEach(() => {
+    routes.map.set("/api/auth/me", { authenticated: false, nicknameConfirmed: false, user: null });
+    // 부르면 나올 응답을 일부러 넣어 둔다 — 404로 실패해서 통과하는 가짜 초록불을 막는다.
+    routes.map.set("/api/wallet", walletWith());
+  });
+
+  it("★ /api/wallet을 부르지 않는다 — 401이 로그인 다이얼로그를 띄운다 (001 FR-007)", async () => {
+    renderColumn();
+    await screen.findByText(/로그인하면 모의투자와 랭킹을/);
+
+    expect(routes.called).toContain("/api/auth/me");
+    expect(routes.called).not.toContain("/api/wallet");
+  });
+
+  it("열이 사라지지 않고 안내 카드가 자리를 지킨다 (005 FR-026)", async () => {
+    renderColumn();
+
+    // 열이 통째로 사라지면 지구본이 좌측으로 치우친다 — 005 FR-026의 예외다.
+    const login = await screen.findByRole("link", { name: "Google로 계속하기" });
+    expect(login.getAttribute("href")).toContain("/oauth2/authorization/google");
+  });
+});
+
+/**
+ * 구글 인증은 마쳤지만 닉네임이 없는 상태. 이 사람에게는 지갑이 아직 없다(001 FR-024).
+ * 부르면 403 NICKNAME_REQUIRED가 나고 `client.ts`가 닉네임 화면으로 하드 내비게이션한다.
+ */
+describe("PersonalColumn — 닉네임 미확정 (005 FR-026 · 001 FR-007)", () => {
+  beforeEach(() => {
+    routes.map.set("/api/auth/me", { authenticated: true, nicknameConfirmed: false, user: null });
+    routes.map.set("/api/wallet", walletWith());
+  });
+
+  it("★ /api/wallet을 부르지 않는다 — 403이 무한 리다이렉트를 만든다 (001 FR-003)", async () => {
+    renderColumn();
+    await screen.findByText(/닉네임을 정하면 지갑이 만들어지고/);
+
+    await waitFor(() => expect(routes.called).toContain("/api/auth/me"));
+    expect(routes.called).not.toContain("/api/wallet");
+  });
+
+  it("닉네임 화면으로 가는 길을 준다", async () => {
+    renderColumn();
+    expect(await screen.findByRole("link", { name: "닉네임 정하러 가기" })).toHaveAttribute(
+      "href",
+      "/onboarding/nickname",
+    );
+  });
+});
+
+describe("PersonalColumn — 로그인 (001 FR-011)", () => {
+  beforeEach(() => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: true,
+      user: { id: 1, nickname: "펭귄" },
+    });
+  });
+
+  it("총 평가자산을 원화로 그리고 지갑으로 간다", async () => {
+    routes.map.set("/api/wallet", walletWith());
+    renderColumn();
+
+    const link = await screen.findByRole("link", { name: /총 평가자산/ });
+    expect(link).toHaveTextContent("₩10,240,000");
+    expect(link).toHaveAttribute("href", "/wallet");
+    // 기준 통화는 KRW 하나다 — 달러를 병기하지 않는다(001 FR-011).
+    expect(link.textContent).not.toMatch(/\$|USD/);
+  });
+
+  it("금액이 스크린리더에서 사라지지 않는다 — aria-label로 덮지 않는다 (AGENTS §6)", async () => {
+    routes.map.set("/api/wallet", walletWith());
+    renderColumn();
+
+    const link = await screen.findByRole("link", { name: /총 평가자산/ });
+    expect(link).toHaveAccessibleName(expect.stringContaining("10,240,000"));
+  });
+
+  it("환율 효과를 별도 줄로 보인다 (S10과 같은 규칙)", async () => {
+    routes.map.set("/api/wallet", walletWith());
+    renderColumn();
+
+    expect(await screen.findByText(/환율 효과/)).toHaveTextContent("+₩12,000");
+  });
+
+  it("보유가 없으면 보유 종목 카드를 통째로 숨긴다 (001 FR-011)", async () => {
+    routes.map.set("/api/wallet", walletWith({ positions: [] }));
+    renderColumn();
+
+    await screen.findByRole("link", { name: /총 평가자산/ });
+    expect(screen.queryByText("보유 종목")).toBeNull();
+  });
+
+  it("보유가 넷이면 평가액 상위 셋만 보이고 나머지는 지갑으로 보낸다 (001 FR-011)", async () => {
+    routes.map.set(
+      "/api/wallet",
+      walletWith({
+        positions: [
+          position(1, "가나전자", 1_000_000, 10_000),
+          position(2, "다라화학", 4_000_000, -5_000),
+          position(3, "마바바이오", 3_000_000, 0),
+          position(4, "사아소재", 2_000_000, 7_000),
+        ],
+      }),
+    );
+    renderColumn();
+
+    await screen.findByText("보유 종목");
+    // 평가액 내림차순이다 — 서버가 준 순서를 그대로 쓰지 않는다.
+    expect(screen.getByText("다라화학")).toBeInTheDocument();
+    expect(screen.getByText("마바바이오")).toBeInTheDocument();
+    expect(screen.getByText("사아소재")).toBeInTheDocument();
+    expect(screen.queryByText("가나전자")).toBeNull();
+    expect(screen.getByRole("link", { name: "1종목 더 보기" })).toHaveAttribute("href", "/wallet");
+  });
+
+  it("조회가 실패하면 그 카드 자리에만 재시도가 선다 (001 FR-029)", async () => {
+    routes.map.delete("/api/wallet");
+    renderColumn();
+
+    // 호출이 실제로 일어나고 실패했는지까지 본다 — 렌더만 보면 로딩 중과 구분되지 않는다.
+    await waitFor(() => expect(routes.called).toContain("/api/wallet"));
+    expect(await screen.findByText(/일시적으로 불러올 수 없습니다/)).toBeInTheDocument();
+    // 전역 오버레이로 알리지 않는다.
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("도착 전에 그럴듯한 금액을 먼저 그리지 않는다 (AGENTS §3)", async () => {
+    routes.map.set("/api/wallet", walletWith());
+    renderColumn();
+
+    // 인증이 끝나기 전에는 안내 카드도 금액도 없다.
+    expect(screen.queryByText(/로그인하면 모의투자와 랭킹을/)).toBeNull();
+    expect(screen.queryByText(/₩/)).toBeNull();
+
+    await screen.findByRole("link", { name: /총 평가자산/ });
+  });
+});

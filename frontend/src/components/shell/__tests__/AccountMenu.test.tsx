@@ -68,6 +68,65 @@ beforeEach(() => {
   window.localStorage.clear();
 });
 
+/**
+ * 프로필 자리 (001 FR-005).
+ *
+ * ⚠️ **구글 프로필 이미지를 쓰지 않는다는 것이 여기서 지켜야 할 규칙이다.** 헌법 VII과
+ * 001 FR-005가 표시를 금지하고, 계약의 `UserRef`에도 이미지가 없다. `<img>`가 하나라도
+ * 생기면 그 규칙을 어긴 것이므로 개수를 직접 단언한다.
+ */
+describe("AccountMenu — 프로필 (001 FR-005)", () => {
+  it("닉네임 첫 글자를 아바타로 쓴다", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountMenu nickname="펭귄왕" />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByRole("button", { name: "계정 메뉴" })).toHaveTextContent("펭");
+  });
+
+  it("★ 이미지를 하나도 그리지 않는다 — 구글 프로필 이미지 금지 (헌법 VII · 001 FR-005)", async () => {
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountMenu nickname="펭귄왕" />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "계정 메뉴" }));
+
+    expect(container.querySelectorAll("img")).toHaveLength(0);
+    // 아바타에 색을 배정하지 않는다 — 의미색·국가색과 다른 세 번째 색 축이 생긴다(AGENTS §1).
+    const trigger = screen.getByRole("button", { name: "계정 메뉴" });
+    for (const tone of ["neon-blue", "neon-emerald", "neon-pink", "country-"]) {
+      expect(trigger.className).not.toContain(tone);
+    }
+  });
+
+  it("메뉴에 닉네임을 적는다 — 아바타가 한 글자라 누구인지 확인할 자리가 필요하다", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountMenu nickname="펭귄왕" />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "계정 메뉴" }));
+
+    expect(screen.getByText("펭귄왕")).toBeInTheDocument();
+    expect(screen.getByText("랭킹에 표시되는 이름")).toBeInTheDocument();
+  });
+
+  it("닉네임이 아직 없으면 빈 원이 아니라 아이콘으로 자리를 지킨다", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountMenu />
+      </QueryClientProvider>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "계정 메뉴" });
+    expect(trigger.querySelector("svg")).not.toBeNull();
+    expect(trigger.textContent).toBe("");
+  });
+});
+
 describe("AccountMenu", () => {
   it("처음에는 닫혀 있다", () => {
     renderMenu();

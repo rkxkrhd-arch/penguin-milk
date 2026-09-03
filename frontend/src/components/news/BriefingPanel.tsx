@@ -6,7 +6,6 @@ import { useEffect } from "react";
 import { useCountryTopics } from "@/lib/news";
 import { markPanelReady } from "@/lib/perf";
 import { TopicCard } from "./TopicCard";
-import { ViewOnlyBadge } from "./ViewOnlyBadge";
 
 const FLAG: Record<string, string> = {
   kr: "🇰🇷",
@@ -29,7 +28,7 @@ export function BriefingPanel({
   country,
   onClose,
 }: {
-  country: { code: CountryCode; name: string; viewOnly: boolean } | null;
+  country: { code: CountryCode; name: string } | null;
   onClose: () => void;
 }) {
   const topics = useCountryTopics(country?.code ?? null);
@@ -49,14 +48,17 @@ export function BriefingPanel({
       aria-label={`${country.name} 오늘의 토픽`}
       className={
         // 모바일: 하단 시트. 데스크톱(sm:): 우측 패널.
-        "glass animate-slide-in fixed inset-x-0 bottom-0 z-30 flex max-h-[70vh] flex-col rounded-t-3xl " +
+        //
+        // `bottom-14`는 하단 탭 바(56px) 위에 선다는 뜻이다(001 FR-033). 둘 다 z-30이고
+        // 탭 바가 `layout.tsx`에서 나중에 렌더되므로, 0으로 두면 탭 바가 시트 위에 그려진다.
+        // sm: 이상에서는 탭 바가 없고 이 패널도 우측으로 가므로 원래 값으로 돌린다.
+        "glass animate-slide-in fixed inset-x-0 bottom-14 z-30 flex max-h-[70vh] flex-col rounded-t-3xl sm:bottom-0 " +
         "sm:inset-y-0 sm:right-0 sm:left-auto sm:max-h-none sm:w-[min(460px,calc(100vw-2rem))] sm:rounded-3xl sm:rounded-r-none"
       }
     >
       <header className="flex shrink-0 items-center gap-2 border-b border-glass-border px-5 py-4">
         <span aria-hidden>{FLAG[country.code] ?? "🏳"}</span>
         <h2 className="font-display text-lg font-bold text-ink">{country.name}</h2>
-        {country.viewOnly && <ViewOnlyBadge />}
         <span className="num ml-auto text-xs text-ink-faint">
           {/* 건수는 실제로 그려지는 카드 수다 — 지구본 툴팁과 같아야 한다(SC-007). */}
           뉴스 {items.length}건 · {topics.data?.date ?? "—"}

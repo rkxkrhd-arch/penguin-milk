@@ -20,13 +20,17 @@ import type { CountryCode } from "@/api/news";
  * `glossary.md §8`이 "모드"를 금지어로 두었고 헌법 VIII은 코드에도 적용된다 —
  * 화면에 모드 토글이 없다는 결정(`screens.md §3`)을 코드 이름이 배신하면 안 된다.
  *
- * - `backdrop` — 22개 화면 뒤에서 흐리게 자전하는 배경 (FR-028)
- * - `stage` — 뉴스 페이지의 주인공. 드래그·클릭이 되는 유일한 상태
+ * - `backdrop` — 화면 뒤에서 흐리게 자전하는 배경 (005 FR-028)
+ * - `stage` — 뉴스 페이지. 드래그·클릭이 되는 유일한 상태
+ *
+ * **이제 둘의 차이는 진하기와 조작 가능성뿐이고 크기는 같다**(005 FR-028).
+ * 예전에는 뉴스 페이지가 캔버스를 620px 무대로 데려갔는데, 화면을 옮길 때마다 지구본이
+ * 620에서 뷰포트 크기로 튀어 보였다. 캔버스는 이제 배경 슬롯을 떠나지 않는다.
  */
 export type GlobePlacement = "backdrop" | "stage";
 
 /**
- * 배경 지구본의 진하기 (FR-028 · `screens.md §3`).
+ * 배경 지구본의 진하기 (005 FR-028 · `screens.md §3`).
  *
  * - `normal` — 16%. 대부분의 화면
  * - `dense` — **10%**. 정보 밀도가 높은 화면(S5 차트·지표, S7 다이얼로그)
@@ -39,23 +43,30 @@ export type GlobeDensity = "normal" | "dense";
 interface GlobeState {
   placement: GlobePlacement;
   density: GlobeDensity;
-  /** 캔버스를 옮겨 붙일 곳. `null`이면 배경 슬롯(`#globe-backdrop`)으로 돌아간다. */
-  hostEl: HTMLElement | null;
   /** 클릭으로 고른 나라. 브리핑 패널(US2)이 이 값을 본다. */
   selectedCountry: CountryCode | null;
   /** 커서 아래의 나라. 렌더러가 밝기를, 툴팁이 내용을 결정한다. */
   hoveredCountry: CountryCode | null;
   /**
-   * 업종 통계 행에 호버 중일 때 그 업종 토픽이 있는 국가들 (FR-023).
+   * 업종 통계 행에 호버 중일 때 그 업종 토픽이 있는 국가들 (005 FR-023).
    * 렌더러가 이 목록에 든 국가만 밝게 그린다 — 업종명 자체는 지구본이 모른다.
    */
   highlightedCountries: readonly CountryCode[];
-
-  mount(hostEl: HTMLElement): void;
-  setDensity(density: GlobeDensity): void;
-  unmount(): void;
+  /**
+   * 지구본을 누르고 있는 중인가 (005 FR-032).
+   *
+   * 뉴스 페이지가 이 값을 보고 콘텐츠를 반투명하게 만든다 — 지구본이 뷰포트를 채우게 되면서
+   * 카드가 그 위를 덮으므로, 돌리는 동안에는 돌리는 대상이 보여야 한다.
+   */
+  grabbing: boolean;
   /** 클릭한 국가의 위경도 — 엔진이 정면 회전에 쓴다. 패널을 닫으면 null. */
   focusLonLat: [number, number] | null;
+
+  /** 뉴스 페이지가 마운트되며 부른다. 캔버스를 옮기지는 않는다 — 진하기와 조작만 바뀐다. */
+  enterStage(): void;
+  setDensity(density: GlobeDensity): void;
+  leaveStage(): void;
+  setGrabbing(grabbing: boolean): void;
 
   select(country: CountryCode | null, lonLat?: [number, number] | null): void;
   hover(country: CountryCode | null): void;
@@ -65,14 +76,13 @@ interface GlobeState {
 export const useGlobeStore = create<GlobeState>((set) => ({
   placement: "backdrop",
   density: "normal",
-  hostEl: null,
   selectedCountry: null,
   hoveredCountry: null,
   highlightedCountries: [],
+  grabbing: false,
   focusLonLat: null,
 
-  /** 뉴스 페이지가 마운트되며 지구본을 자기 무대로 데려온다. */
-  mount: (hostEl) => set({ hostEl, placement: "stage" }),
+  enterStage: () => set({ placement: "stage" }),
 
   /** 정보 밀도가 높은 화면이 마운트하며 부른다. 떠날 때 `normal`로 되돌린다. */
   setDensity: (density) => set({ density }),
@@ -80,9 +90,19 @@ export const useGlobeStore = create<GlobeState>((set) => ({
   /**
    * 무대를 떠난다. **선택·호버를 함께 비운다** — 다시 들어왔을 때 이전 나라가 골라진 채
    * 패널만 없는 상태로 남으면, 클릭해도 같은 나라라 아무 일도 안 일어난 것처럼 보인다.
+   * `grabbing`도 함께 내린다 — 드래그 중에 화면을 옮기면 참으로 굳는다.
    */
-  unmount: () =>
-    set({ hostEl: null, placement: "backdrop", selectedCountry: null, hoveredCountry: null, highlightedCountries: [], focusLonLat: null }),
+  leaveStage: () =>
+    set({
+      placement: "backdrop",
+      selectedCountry: null,
+      hoveredCountry: null,
+      highlightedCountries: [],
+      grabbing: false,
+      focusLonLat: null,
+    }),
+
+  setGrabbing: (grabbing) => set({ grabbing }),
 
   select: (selectedCountry, lonLat = null) => set({ selectedCountry, focusLonLat: lonLat }),
   hover: (hoveredCountry) => set({ hoveredCountry }),

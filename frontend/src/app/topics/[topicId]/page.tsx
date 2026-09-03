@@ -7,7 +7,6 @@ import { AffectedStockChip } from "@/components/news/AffectedStockChip";
 import { ArticleGroup } from "@/components/news/ArticleGroup";
 import { KeywordChip } from "@/components/news/KeywordChip";
 import { DirectionBadge, ImpactBadge, IndustryBadge } from "@/components/news/badges";
-import { ViewOnlyBadge } from "@/components/news/ViewOnlyBadge";
 import { RetryCard } from "@/components/shell/RetryCard";
 import { Skeleton } from "@/components/stock/Skeleton";
 import { useTopicReport } from "@/lib/news";
@@ -88,7 +87,6 @@ export default function TopicReportPage({
 
         <div className="flex items-center gap-2 text-sm text-ink-dim">
           <span>{r.country.name}</span>
-          {r.country.viewOnly && <ViewOnlyBadge />}
         </div>
       </header>
 

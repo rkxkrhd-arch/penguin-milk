@@ -1,13 +1,20 @@
 "use client";
 
-import { MoreVertical } from "lucide-react";
+import Link from "next/link";
+import { UserRound, Wallet } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useLogout } from "@/lib/auth";
 import { WithdrawDialog } from "./WithdrawDialog";
 
 /**
- * 헤더 계정 메뉴 — 로그아웃 · 탈퇴 (T073, FR-008·009 · US5-1·3).
+ * 내비 하단 계정 메뉴 — 지갑 · 로그아웃 · 탈퇴 (T073, 001 FR-008·009 · 001 FR-012).
+ *
+ * <p><b>지갑 항목이 여기 있는 이유</b>(009): 총 평가자산이 전 화면 헤더에서 뉴스 화면의 카드로
+ * 옮겨 가면서, 뉴스가 아닌 화면에서 지갑으로 갈 길이 사라졌다. 내비 항목으로 지갑을 하나 더
+ * 두면 레일이 길어지므로 이 메뉴가 맡는다.
+ *
+ * <p><b>메뉴는 위로 열린다.</b> 트리거가 화면 하단에 있어서 아래로 열면 뷰포트 밖으로 나간다.
  *
  * <p><b>이 메뉴가 없는 동안 로그아웃할 방법이 화면에 없었다.</b> `POST /api/auth/logout`과
  * `DELETE /api/users/me`가 구현돼 있고 탈퇴 연쇄까지 테스트로 굳어 있는데, 사용자가 부를 수
@@ -19,8 +26,13 @@ import { WithdrawDialog } from "./WithdrawDialog";
  *
  * <p>탈퇴는 여기서 바로 하지 않는다 — 되돌릴 수 없는 동작이라 확인 단계가 따로 있다
  * ({@link WithdrawDialog}).
+ *
+ * <p>⚠️ <b>구글 프로필 이미지를 쓰지 않는다.</b> 헌법 VII과 001 FR-005가 "실명·이메일·구글
+ * 프로필 이미지는 저장하지도 표시하지도 않는다"고 규정하고, 계약의 `UserRef`에도 `id`와
+ * `nickname`만 있어서 받아 올 이미지 자체가 없다. 그래서 프로필 자리는 <b>닉네임에서 만든
+ * 아바타</b>가 채운다. 닉네임은 랭킹에 공개되는 값이라 표시해도 되는 유일한 식별 정보다.
  */
-export function AccountMenu() {
+export function AccountMenu({ nickname }: { nickname?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
@@ -61,17 +73,43 @@ export function AccountMenu() {
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label="계정 메뉴"
-        className="flex size-7 items-center justify-center rounded-full text-ink-dim
-                   hover:bg-glass-border hover:text-ink"
+        className="flex size-9 items-center justify-center overflow-hidden rounded-full
+                   border border-glass-border bg-void-2 text-ink-dim hover:bg-glass-border hover:text-ink"
       >
-        <MoreVertical aria-hidden className="size-4" />
+        <Avatar nickname={nickname} />
       </button>
 
       {open && (
         <div
           role="menu"
-          className="glass absolute right-0 top-9 z-30 flex w-36 flex-col overflow-hidden rounded-xl py-1"
+          /*
+           * 트리거가 화면 하단이라 위로 연다.
+           *
+           * 정렬이 폭에 따라 다르다: 640px 미만에서는 트리거가 하단 탭 바의 **오른쪽 끝**에
+           * 있으므로 왼쪽으로 펼쳐야 하고(`right-0`), 640px 이상에서는 좌측 레일에 있으므로
+           * 오른쪽으로 펼쳐야 한다(`sm:left-0`). 한쪽만 두면 반대편에서 메뉴가 화면을 넘는다.
+           */
+          className="glass absolute bottom-full right-0 z-30 mb-2 flex w-40 flex-col overflow-hidden
+                     rounded-xl py-1 sm:left-0 sm:right-auto"
         >
+          {nickname !== undefined && (
+            // 아바타가 이니셜 한 글자라 누구인지 확인할 자리가 필요하다.
+            // 닉네임만 적는다 — 실명·이메일은 애초에 받아 오지 않는다(헌법 VII).
+            <p className="border-b border-glass-border px-3 py-2 text-xs text-ink-faint">
+              <span className="block truncate font-bold text-ink">{nickname}</span>
+              랭킹에 표시되는 이름
+            </p>
+          )}
+
+          <Link
+            href="/wallet"
+            role="menuitem"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2 px-3 py-2 text-left text-sm text-ink-dim hover:bg-glass-border hover:text-ink"
+          >
+            <Wallet aria-hidden className="size-4" />
+            내 지갑
+          </Link>
           <button
             type="button"
             role="menuitem"
@@ -98,5 +136,29 @@ export function AccountMenu() {
 
       {withdrawing && <WithdrawDialog onClose={() => setWithdrawing(false)} />}
     </div>
+  );
+}
+
+/**
+ * 프로필 자리 — **닉네임 첫 글자로 만든 아바타**다.
+ *
+ * <p>색을 입히지 않는다. 무채색 위에서 색이 보이면 사용자는 의미를 찾는데(`AGENTS.md §1`),
+ * 아바타는 신호가 아니다. 사용자마다 다른 색을 배정하는 방식은 의미색·국가색과 다른 세 번째
+ * 색 축을 만들게 되므로 쓰지 않는다.
+ *
+ * <p>닉네임이 아직 없으면(응답 도착 전) lucide 아이콘으로 자리를 지킨다 — 빈 원을 그리면
+ * 로그인이 풀린 것처럼 보인다.
+ */
+function Avatar({ nickname }: { nickname?: string }) {
+  if (nickname === undefined || nickname.length === 0) {
+    return <UserRound aria-hidden className="size-[18px]" />;
+  }
+
+  // 닉네임은 한글·영문·숫자만 허용되지만(001 FR-004) 첫 글자를 코드 유닛으로 자르지 않는다.
+  const initial = Array.from(nickname)[0];
+  return (
+    <span aria-hidden className="font-display text-sm font-bold text-ink">
+      {initial}
+    </span>
   );
 }

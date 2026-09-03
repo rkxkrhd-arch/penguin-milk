@@ -133,8 +133,12 @@ public class SearchService {
 
         // aliasCompanyId를 함께 넘긴다 — 종목 별칭 검색은 바로가기만이 아니라 그 종목의 관련 토픽까지
         // 결과에 합친다(FR-016 · US1-10 "검색 `엔비디아` = 엔비디아 상세의 관련 뉴스").
+        // 정렬의 "매칭된 검색 단어 수"(계약 §6)가 쓰는 대응. keywordIdCsv와 같은 집합을
+        // 단어별로 나눠 담은 것이라 둘이 갈릴 방법이 없다 — 같은 matched 목록에서 만든다.
+        String wordKeywordIds = wordKeywords(words, matched);
+
         List<SearchRepository.TopicHit> hits = searchRepository.findTopics(
-                texts, keywordIdCsv, industryCsv, aliasCompanyId,
+                texts, wordKeywordIds, keywordIdCsv, industryCsv, aliasCompanyId,
                 filters.country(), filters.industry(), filters.from(), filters.on(), filters.companyId(),
                 PAGE_SIZE + 1, page * PAGE_SIZE);
 
@@ -279,8 +283,56 @@ public class SearchService {
         };
     }
 
+    /**
+     * 1단계가 해소한 <b>단어 → 키워드 id</b> 대응을 정렬이 읽을 수 있는 문자열로 만든다
+     * (계약 §6 · {@code SearchRepository.findTopics}의 {@code wordKeywords}).
+     *
+     * <p>형태는 {@code "1;2|5|"}다. 단어 사이는 {@code |}, 한 단어의 id 사이는 {@code ;}이고
+     * <b>순서가 {@code words}와 같다</b>. 아무것도 잡지 못한 단어의 자리는 빈 문자열로 남는다 —
+     * 자리를 비우지 않고 남겨야 SQL이 {@code with ordinality}로 단어와 짝을 맞출 수 있다.
+     *
+     * <p>입력은 <b>최종 매칭 키워드</b>({@code rankAndCap}을 거친 10개)다. 후보 전체가 아니다.
+     * 2단계 {@code keywordIds}가 그 10개이므로, 정렬이 쓰는 집합과 조회가 쓰는 집합이 같아야 한다.
+     *
+     * <p>{@code getWords()}가 비어 있는 경우는 없다 — 어떤 단어에도 걸리지 않은 키워드는 1단계
+     * 결과에 아예 오지 않는다. 그래도 방어해 둔다. 이 값이 null이면 정렬만 근사로 돌아가고 결과
+     * 집합은 그대로이므로, 여기서 예외를 던져 검색 전체를 실패시킬 이유가 없다.
+     */
+    private static String wordKeywords(List<Word> words,
+            List<SearchRepository.MatchedKeyword> matched) {
+        Map<String, List<Long>> idsByWord = new LinkedHashMap<>();
+        for (Word word : words) {
+            idsByWord.put(word.text(), new ArrayList<>());
+        }
+
+        for (SearchRepository.MatchedKeyword keyword : matched) {
+            String words0 = keyword.getWords();
+            if (words0 == null) {
+                continue;
+            }
+            for (String word : words0.split(SearchRepository.WORD_DELIMITER)) {
+                List<Long> ids = idsByWord.get(word);
+                // 1단계가 정규화된 단어를 그대로 되돌려 주므로 키가 맞는다. 맞지 않으면 그 단어는
+                // 정렬에서 빠지고, 그건 이 변경 이전의 동작과 같다.
+                if (ids != null && !ids.contains(keyword.getId())) {
+                    ids.add(keyword.getId());
+                }
+            }
+        }
+
+        return words.stream()
+                .map(word -> csv(idsByWord.get(word.text()), ";"))
+                .reduce((a, b) -> a + "|" + b)
+                .orElse("");
+    }
+
     private static String csv(List<Long> ids) {
-        return ids.stream().map(String::valueOf).reduce((a, b) -> a + "," + b).orElse("");
+        return csv(ids, ",");
+    }
+
+    /** 기존 쉼표 이음을 일반화한 것. 구분자만 다르고 규칙은 같다. */
+    private static String csv(List<Long> ids, String delimiter) {
+        return ids.stream().map(String::valueOf).reduce((a, b) -> a + delimiter + b).orElse("");
     }
 
     private static String join(List<Word> words, java.util.function.Function<Word, String> part) {

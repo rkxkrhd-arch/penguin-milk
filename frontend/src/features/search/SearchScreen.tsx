@@ -12,6 +12,7 @@ import {
 } from "@/lib/search";
 import { SearchFilterBar } from "./SearchFilterBar";
 import { SearchResults } from "./SearchResults";
+import { TrendBars } from "./TrendBars";
 
 /**
  * 키워드 검색 화면 — 006 US1·US2.
@@ -46,9 +47,26 @@ export function SearchScreen({
     useSearch(submitted, filters);
   const tooShort = draft.trim().length > 0 && draft.trim().length < MIN_QUERY_LENGTH;
 
+  /**
+   * 새 검색어를 실행한다 — 칩·제안 클릭과 폼 제출이 함께 쓴다.
+   *
+   * <p><b>날짜만 버린다.</b> 날짜는 사용자가 필터 바에서 고른 것이 아니라 <b>지금 그래프의
+   * 막대</b>에서 파생된 값이다. `반도체`에서 8/29를 고른 뒤 `환율` 칩을 누르면
+   * `q=환율&date=2026-08-29`가 나가고, 그날 환율 뉴스가 없으면 <b>결과가 있는 검색어가 0건으로
+   * 보인다.</b> 사용자는 자기가 날짜를 걸어 둔 것을 기억하지 못한다 — 새 키워드의 그래프에는
+   * 그 막대가 아예 없기 때문이다.
+   *
+   * <p>기간·국가·업종은 <b>남긴다.</b> 그것들은 사용자가 명시적으로 고른 것이고 검색어를 바꿔도
+   * 의도가 유지된다("미국 뉴스만 보는 중"). 종목 스코프도 남긴다 — 002에서 진입한 맥락이라
+   * 칩으로 키워드를 바꿔도 그 종목을 보고 있다는 사실은 그대로다.
+   *
+   * <p>US2의 "링크로 다시 들어오면 이전 스코프·검색어를 버린다"(736e175)와 같은 계열의
+   * 판단이다 — 일시적 상태는 새 맥락으로 넘기지 않는다. 코드리뷰 2026-09-02 지적.
+   */
   function run(term: string) {
     setDraft(term);
     setSubmitted(term);
+    setFilters((prev) => (prev.date === null ? prev : { ...prev, date: null }));
   }
 
   return (
@@ -57,7 +75,14 @@ export function SearchScreen({
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
-          setSubmitted(draft.trim());
+          const term = draft.trim();
+          // 검색어가 **바뀌었을 때만** run을 거친다 — run이 날짜를 버리기 때문이다.
+          // 같은 말을 다시 제출한 것은 "이 결과를 그대로 다시"라는 뜻이라 골라 둔 날짜를
+          // 지우면 안 된다. 칩 클릭과 규칙이 같아지는 지점이기도 하다.
+          if (term === submitted) {
+            return;
+          }
+          run(term);
         }}
         className="flex gap-2"
       >
@@ -83,6 +108,22 @@ export function SearchScreen({
 
       {/* 필터는 검색을 실행한 뒤에만 보인다 — 결과가 없는 화면에서 좁힐 것은 없다 */}
       {canSearch && <SearchFilterBar filters={filters} onChange={setFilters} />}
+
+      {/*
+        추이 그래프(FR-007). **필터 바로 아래, 결과 영역 밖**에 둔다 — 조회 실패나 0건일 때도
+        직전 추이가 남아 있어야 "언제 떴는지"를 보고 다른 날짜를 고를 수 있다. 결과 영역
+        안으로 넣으면 하루로 좁혀 0건이 된 순간 그래프까지 사라져 되돌릴 근거를 잃는다.
+
+        막대를 누르면 `date`만 바꾼다. 기간 칩은 그대로 두는데, 서버가 `date`를 우선하므로
+        (계약 §7) 화면 상태와 결과가 어긋나지 않는다 — 필터 바도 그때 기간 칩을 껐다.
+      */}
+      {canSearch && result && (
+        <TrendBars
+          daily={result.daily}
+          selectedDate={filters.date}
+          onPickDate={(date) => setFilters({ ...filters, date })}
+        />
+      )}
 
       {/*
         종목 스코프 배너(FR-014). **해제할 수 있어야 진입이 안전하다** — 002 종목 상세에서

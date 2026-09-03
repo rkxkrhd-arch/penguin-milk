@@ -325,6 +325,53 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
                      @Param("onDate") LocalDate onDate,
                      @Param("scopeCompanyId") Long scopeCompanyId);
 
+    /** 추이 그래프의 한 점 — 그날 매칭 키워드 전부의 문서 수 합. */
+    interface DailyCount {
+
+        LocalDate getObsDate();
+
+        Long getDocCount();
+    }
+
+    /**
+     * 매칭 키워드들의 일별 문서 수를 <b>날짜별로 합산</b>해 최근 90일(FR-007, 계약 §10).
+     *
+     * <p><b>키워드마다 따로 부르지 않는다.</b> 매칭 키워드는 최대 10개이고 각 90행이니 900행을
+     * 자바로 끌어와 합치면 R-05의 쿼리 예산은 지켜도 메모리와 왕복이 낭비다. {@code group by}로
+     * DB가 접어서 90행만 보낸다.
+     *
+     * <p><b>없는 날짜를 만들지 않는다.</b> 사전에 그날 행이 없으면 결과에도 없다 — 0으로 채워
+     * 보내면 화면이 "그날 뉴스가 0건"이라고 그리는데, 실제로는 <b>집계가 아직 안 된 날</b>일 수도
+     * 있다. 둘은 다르다. 007이 채우기 전 구간을 0으로 그리면 없는 사실을 보여 주는 것이 된다.
+     * (급증 판정의 <b>분모</b>는 그와 별개로 창 전체다 — {@code SearchService.toDaily} 참고.)
+     *
+     * <p><b>미래 날짜를 자른다.</b> 스키마에 {@code obs_date}의 상한이 없어서 007의 타임존 사고나
+     * 백필 실수로 내일 날짜가 들어올 수 있다. 그러면 그래프의 마지막 막대가 미래가 되고 평균도
+     * 흔들린다 — 위쪽을 막지 않으면 "최근 90일"이라는 말이 성립하지 않는다.
+     *
+     * <p>{@code idx_keyword_daily_date}를 탄다 — 90일 창이 먼저 좁혀지고 그 안에서 키워드를 고른다.
+     *
+     * @param keywordIds 1단계 매칭 키워드 id를 쉼표로 이은 것. <b>빈 문자열이면 부르지 않는다</b>
+     *     (서비스가 막는다 — 빈 배열을 얻으려고 쿼리를 날릴 이유가 없다)
+     * @param days 창 길이. 계약 §10의 90
+     * @param today 기준일. <b>{@code current_date}를 쓰지 않는다</b> — 그 값은 DB 세션 존을 따르고
+     *     배포 컨테이너가 UTC면 KST 00~09시에 하루가 밀린다. 그러면 <b>같은 응답 안에서</b>
+     *     결과 목록(컨트롤러가 KST로 고정)과 그래프의 기준일이 갈려 그래프만 어제까지 보인다.
+     *     존을 고정하는 곳은 컨트롤러 하나이고 이 값은 거기서 온다({@link SearchFilters#today()})
+     */
+    @Query(value = """
+            select d.obs_date as obsDate, sum(d.doc_count) as docCount
+            from keyword_daily d
+            where d.obs_date > cast(:today as date) - cast(:days as integer)
+              and d.obs_date <= cast(:today as date)
+              and d.keyword_id = any (string_to_array(:keywordIds, ',')::bigint[])
+            group by d.obs_date
+            order by d.obs_date
+            """, nativeQuery = true)
+    List<DailyCount> findDailyCounts(@Param("keywordIds") String keywordIds,
+                                     @Param("days") int days,
+                                     @Param("today") LocalDate today);
+
     /** 공출현 칩 하나. 여러 매칭 키워드에서 나오면 가장 좋은 순위로 접는다 — 아래 주석 참고. */
     interface RelatedKeyword {
 

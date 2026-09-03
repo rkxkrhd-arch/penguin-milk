@@ -180,3 +180,17 @@
   발견해 고친 결함 3건 — ① 부트스트랩이 `backend-green`을 안 띄움(nginx `depends_on`에 없어서), ② `deploy-pm.sh`가 `full` 프로파일을 안 올려 관측이 배포돼도 뜨지 않음, ③ **`docker compose config --services | grep -qx`가 `pipefail` 아래에서 확률적으로 거짓**(grep 조기 종료 → 상류 SIGPIPE). ③은 `is_running()`에도 있어 백엔드 변경이 배포되지 않은 채 빌드가 성공할 수 있었다 — 파이프 없는 `has_line()` 헬퍼로 교체(pm에서 180회 반복 검증).
 - **2026-09-02 개정**: 정합성 감사 결과 반영. 신설 T028a·T028b(이미 완료된 pm 배포·TLS를 기록), T025 분할(a 완료·b 잔여, consumer 폐기), T029 세분화(a~g), T046(pm Kafka), T047(pm→pma 스냅샷), T048(pma 최종 프로파일), T049(HTML 갱신). 근거는 spec.md Clarifications 2026-09-02, FR-024·FR-025, `adr/0001` 2026-09-02 개정
 - **2026-08-31 개정**: EC2 도착, 서버 실명 `pm`·`pma`, HDFS+YARN 네이티브 2노드(T018~T021). 옛 T번호는 무시
+
+---
+
+## Phase 9: Convergence
+
+`/speckit-converge` 2026-09-03 — FR 25개·SC 9개·US 5개(Acceptance 25개)·plan 결정·헌법 원칙 9개를
+현재 코드와 대조해 남은 일만 뽑았다. 기존 태스크는 건드리지 않는다.
+
+- [ ] T053 Jenkins `test` 스테이지에서 `ai/tests` 파이썬 테스트를 실행해 돈 경로 게이트를 닫는다 per 헌법 IX · FR-016 (partial) — **CRITICAL**. 지금 `test` 스테이지는 `backend gradlew check`와 `frontend pnpm test/lint`만 돈다. `ai/tests`에 287개가 있고 그중 `test_valuation.py` 16개가 NF-01 산식 대조(랭킹 점수 = 지갑 총 평가자산, 동일 환율 — 007 T061)인데 CI에서 돌지 않는다. 백엔드 쪽 `Nf01FxConsistencyIT`는 `gradlew check`로 돌아 게이트가 절반은 닫혀 있지만, 007이 산식을 깨뜨리면 머지가 막히지 않는다. 헌법 IX는 "NF-01 실패는 dev 머지를 차단"을 요구한다. `AI_CHANGED`일 때 `ai` 컨테이너에서 `pytest`를 돌리는 방식이 이미 있는 이미지를 재사용한다
+- [ ] T054 상시 스트림 잡 `stream-realtime`의 실행 주체를 정해 기동한다 per FR-012 · FR-008 · SC-007 (missing) — `jobs/stream_realtime.py`는 있는데 이를 띄우는 곳이 아무 데도 없다. compose 서비스도 아니고 scheduler cron도 아니다(상시 잡이라 cron 대상이 아닌 것은 맞다). 결과로 5초 마이크로배치(FR-008)·Kafka 컨슈머 랙 지표·랭킹 실시간 갱신·재시작 유실 0 검증(SC-007)이 전부 실행 주체 없이 남아 있다. `spark-submit --master yarn`을 `restart: unless-stopped` 서비스로 둘지, scheduler가 부재 시 되살리는 방식으로 할지 007과 함께 정한다
+- [ ] T055 Redis `--maxmemory` 상한을 명시한다 per FR-010 · US4/AC4 (partial) — 지금 command에 `--maxmemory-policy noeviction`과 `--appendonly yes`는 있으나 `--maxmemory` 값이 없다. 상한이 없으면 `noeviction`이 걸릴 지점 자체가 없어 Redis가 호스트 메모리를 다 쓸 때까지 자란다. US4 Independent Test가 "`noeviction` + `maxmemory` 명시 + AOF 켜짐"을 요구한다. `arch/infra.md §2`의 Redis 몫(512m)과 `mem_limit`을 함께 보고 값을 정한다 — 컨테이너 상한보다 낮아야 OOM kill 대신 쓰기 거절로 드러난다
+- [ ] T056 FR-011·SC-004의 LLM 키 이름을 코드 실상에 맞게 정정한다 per FR-011 · SC-004 (contradicts) — spec은 `ANTHROPIC_API_KEY` 기준인데(3곳) 코드와 `.env.example`은 `GMS_KEY`다(007이 GMS 경유 Gemini로 전환, `.env.example` 주석에 "구 ANTHROPIC_API_KEY는 T067로 폐기"). SC-004를 문자 그대로 재면 "키를 가진 컨테이너 수 = 1"이 아니라 **0**이라 실패 상태로 읽힌다. 키 이름에 묶지 말고 "언어 모델 API 키(현재 `GMS_KEY`)"로 적어 원천이 또 바뀌어도 스펙이 깨지지 않게 한다. T026 격리 검증 스크립트도 키 목록을 받게 만든다
+- [ ] T057 pma에 PostgreSQL 백업을 설치한다 per FR-020 (partial) — FR-020은 "pm·pma 각각"을 요구하는데 백업은 pm에만 있다. pma는 1단계에서 `core`만 띄워 scheduler가 없어 `/opt/backup`을 실행할 주체가 없다. T035가 `[x]`로 닫혀 이 남은 일이 완료 항목 본문 안에 숨어 있었다 — 별도 번호로 끌어낸다. pma에 scheduler를 올릴지(T048과 함께), 호스트 cron으로 postgres 컨테이너를 직접 부를지 정한다
+- [ ] T058 `kafka-init`에 `mem_limit`을 지정한다 per FR-004 (partial) — 서비스 22종 중 유일하게 상한이 없다. 1회용 잡이라 위험은 낮지만 FR-004가 "서비스별 메모리 제한"을 요구하고, 하나만 비어 있으면 다음 사람이 규칙을 규칙으로 읽지 않는다

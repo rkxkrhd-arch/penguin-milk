@@ -386,6 +386,47 @@ services:
         condition: service_healthy
     mem_limit: 128m
 
+  # FR-019 — 대시보드 4장. 프로비저닝 파일이 진실이고 UI 편집은 재생성 시 사라진다.
+  grafana:
+    image: grafana/grafana:12.3.1
+    profiles: ["full"]
+    environment:
+      # 발표용 서버라 익명 열람을 허용한다 — 편집은 막혀 있고(allowUiUpdates false)
+      # 외부 노출은 nginx가 통제한다.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-changeme}
+      GF_USERS_DEFAULT_THEME: light
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports:
+      - "${GRAFANA_PUBLISHED_PORT:-3001}:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 512m
+
+  # FR-019 시스템 대시보드 — CPU·메모리·디스크는 호스트 지표라 백엔드 JVM 지표로는 안 된다.
+  # pid/net 네임스페이스를 호스트와 공유해야 실제 호스트를 본다.
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    profiles: ["full"]
+    command:
+      - --path.rootfs=/host
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc|var/lib/docker)($$|/)
+    pid: host
+    network_mode: host
+    volumes:
+      - /:/host:ro,rslave
+    mem_limit: 128m
+
   # FR-018 — 컨슈머 랙. 007 stream-realtime이 상시 실행되면 값이 채워진다.
   kafka-exporter:
     image: danielqsj/kafka-exporter:v1.9.0
@@ -411,4 +452,5 @@ volumes:
   kafkadata:
   nginxstate:
   promdata:
+  grafanadata:
   aimodels:          # 007 임베딩 모델 캐시 — 컨테이너 재생성마다 재다운로드하지 않는다

@@ -64,6 +64,16 @@ scrape_configs:
       - targets: ["kafka-exporter:9308"]
         labels: { server: pm }
 
+  # ── 호스트 (FR-019 시스템 대시보드: CPU·메모리·디스크) ────────────────────
+  # node-exporter는 network_mode: host라 컨테이너 이름으로 못 부른다 —
+  # pm은 host-gateway, pma는 사설 IP로 직접 간다.
+  - job_name: node
+    static_configs:
+      - targets: ["host.docker.internal:9100"]
+        labels: { server: pm, instance: pm }
+      - targets: ["172.26.7.47:9100"]
+        labels: { server: pma, instance: pma }
+
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]

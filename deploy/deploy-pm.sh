@@ -144,7 +144,7 @@ fi
 # 관측(prometheus·pushgateway·exporter 3종)과 배치 스케줄러는 배포 내용과 무관하게
 # 상시 떠 있어야 한다(008 FR-012·FR-018). --no-deps를 쓰지 않아 의존 서비스도 함께 보장된다.
 # 서비스가 이 커밋에 없으면 조용히 건너뛴다 — 과거 릴리스 배포 시 실패하지 않게.
-for svc in prometheus pushgateway postgres-exporter redis-exporter kafka-exporter scheduler; do
+for svc in prometheus grafana pushgateway node-exporter postgres-exporter \n           redis-exporter kafka-exporter scheduler; do
   if docker compose --profile full config --services | grep -qx "$svc"; then
     # scheduler는 자체 빌드라 --build가 필요하다. 이미지 기반 서비스에는 무해하다.
     docker compose --profile full up -d --build "$svc"

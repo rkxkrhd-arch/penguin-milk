@@ -12,8 +12,10 @@ from datetime import date
 import pytest
 
 from backfill.run import (
+    DEFAULT_BUDGET_CREDITS,
+    DEFAULT_CREDITS_PER_TOPIC,
     BudgetExceeded,
-    estimate_llm_cost_usd,
+    estimate_llm_credits,
     partitions,
     run_backfill,
 )
@@ -121,18 +123,29 @@ def test_no_duplicate_processing_within_one_run(tmp_path):
     assert len(proc.calls) == len(set(proc.calls))  # cluster_id 중복의 상류 원인 차단
 
 
-# ── 예산 가드 ($40, SC-007) ────────────────────────────────────
+# ── 예산 가드 (GMS 크레딧, SC-007) ─────────────────────────────
 
 
-def test_cost_estimate_scales_with_topics():
-    assert estimate_llm_cost_usd(0) == 0.0
-    small, large = estimate_llm_cost_usd(100), estimate_llm_cost_usd(1000)
+def test_credit_estimate_scales_with_topics():
+    assert estimate_llm_credits(0) == 0
+    small, large = estimate_llm_credits(100), estimate_llm_credits(1000)
     assert large > small > 0
 
 
-def test_full_backfill_estimate_within_budget():
-    """3개월 ≈ 2,700 토픽이 $40 예산 안에 들어야 한다 (arch §6: $8~$40)."""
-    assert estimate_llm_cost_usd(2700) <= 40.0
+def test_full_backfill_fits_only_on_the_cheap_tier():
+    """3개월 ≈ 2,700 토픽. 팀 GMS 키는 총 10만 크레딧이고 일일 운영분도 남겨야 한다.
+
+    2026-09-03 GMS 실측 단가로 계산하면 **haiku만 예산 안에 든다** — 이 산술이
+    T055(티어 A/B)의 전제이므로 단가가 바뀌면 여기서 먼저 깨져야 한다.
+    """
+    assert estimate_llm_credits(2700, "claude-haiku-4-5-20251001") <= DEFAULT_BUDGET_CREDITS
+    assert estimate_llm_credits(2700, "claude-sonnet-4-6") > DEFAULT_BUDGET_CREDITS
+    assert estimate_llm_credits(2700, "claude-opus-4-5-20251101") > 100_000
+
+
+def test_unknown_model_is_estimated_expensively():
+    """가드는 보수적이어야 한다 — 모르는 모델을 싸게 잡으면 예산을 넘기고서야 안다."""
+    assert estimate_llm_credits(10, "some-new-model") == 10 * DEFAULT_CREDITS_PER_TOPIC
 
 
 def test_budget_guard_stops_before_overspending(tmp_path):
@@ -140,7 +153,7 @@ def test_budget_guard_stops_before_overspending(tmp_path):
     with pytest.raises(BudgetExceeded) as err:
         run_backfill(
             date(2026, 8, 26), date(2026, 8, 30), ["kr"],
-            str(tmp_path), processor=proc, budget_usd=1.0,
+            str(tmp_path), processor=proc, budget_credits=20,
         )
     assert "예산" in str(err.value)
     assert len(proc.calls) < 5  # 전부 돌기 전에 멈췄다
@@ -150,9 +163,9 @@ def test_mock_mode_costs_nothing(tmp_path):
     proc = FakeProcessor(topics_per_partition=5000)
     out = run_backfill(
         date(2026, 8, 26), date(2026, 8, 28), ["kr"],
-        str(tmp_path), processor=proc, budget_usd=1.0, mock=True,
+        str(tmp_path), processor=proc, budget_credits=20, mock=True,
     )
-    assert out["estimated_cost_usd"] == 0.0  # 목 LLM은 비용 0 — 가드에 걸리지 않는다
+    assert out["estimated_credits"] == 0  # 목 LLM은 비용 0 — 가드에 걸리지 않는다
     assert out["processed"] == 3
 
 

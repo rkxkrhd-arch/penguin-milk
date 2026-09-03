@@ -25,9 +25,11 @@ COUNTRY_INDUSTRY_CELL_RATIO = "pipeline_country_industry_cell_ratio"
 INDUSTRY_TERM_RETENTION_RATIO = "pipeline_industry_term_retention_ratio"
 TITLE_KEYWORD_OVERLAP_RATIO = "pipeline_title_keyword_overlap_ratio"
 MEDIA_EXCLUDED_ENTITIES = "pipeline_media_excluded_entities"
-LLM_CACHE_READ_TOKENS = "pipeline_llm_cache_read_tokens"
 BATCH_DURATION_SECONDS = "pipeline_batch_duration_seconds"
-LLM_COST_USD = "pipeline_llm_cost_usd"
+# 비용 단위가 달러가 아니라 GMS 크레딧이다 (2026-09-03). 캐시 적중 지표
+# (`pipeline_llm_cache_read_tokens`)는 뺐다 — GMS 경유에서 프롬프트 캐싱이 동작하지
+# 않아 항상 0이고, 늘 0인 지표는 경고가 아니라 소음이다(data-model.md §4).
+LLM_CREDITS = "pipeline_llm_credits"
 QA_VIOLATIONS = "pipeline_qa_violations"
 
 ALL_METRICS = [

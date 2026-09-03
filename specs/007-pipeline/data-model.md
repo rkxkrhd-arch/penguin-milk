@@ -59,8 +59,7 @@
 | 업종명 잔존율 | `pipeline_industry_term_retention_ratio` | 관찰 |
 | 제목-키워드 겹침률 | `pipeline_title_keyword_overlap_ratio` | 관찰 |
 | 매체별 제외 개체명 | `pipeline_media_excluded_entities`(`{source}`) | 관찰 |
-| LLM 캐시 적중 | `pipeline_llm_cache_read_tokens` | > 0 (FR-019 경고) |
-| 배치 소요·비용 | `pipeline_batch_duration_seconds` · `pipeline_llm_cost_usd` | 1h · 백필 $40 |
+| 배치 소요·비용 | `pipeline_batch_duration_seconds` · `pipeline_llm_credits` | 1h · 백필 60,000 크레딧 |
 | QA 위반(FR-029) | `pipeline_qa_violations`(`{check=schema\|null\|dup\|range}`) | 0 |
 
 오매핑 건수·주 20건 검수(SC-004)는 사람 검수 기록 — 메트릭이 아니라 검수 문서(운영 런북, tasks에서).

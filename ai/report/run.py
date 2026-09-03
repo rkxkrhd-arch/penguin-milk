@@ -1,18 +1,38 @@
-"""report-generate — LLM Batches로 토픽 제목·요약 생성 (T035, FR-015~020).
+"""report-generate — LLM으로 토픽 제목·요약 생성 (T035, FR-015~020).
 
-**이 파일과 이 패키지 밖에서 `anthropic`을 임포트하는 코드는 없다**(헌법 IV).
-`anthropic` SDK 호출은 `_call_batches_api`에만 있고 지연 임포트다 — `--mock` 경로와
-단위 테스트(test_evidence.py)는 anthropic 패키지 설치 없이 돈다.
+**LLM 엔드포인트를 아는 코드는 이 패키지뿐이다**(헌법 IV). `--mock` 경로와 단위
+테스트는 네트워크 없이 돈다. 외부 SDK를 쓰지 않는다 — 표준 라이브러리 `urllib`면
+충분하고, 의존성이 하나 줄면 report 이미지 경계도 그만큼 단순해진다.
 
-custom_id = report:{country}:{date}:{cluster_id} (contracts/llm-batch.md).
+**GMS 경유 (2026-09-03).** 팀에 Anthropic 직접 키가 없고 SSAFY GMS 키만 있다.
+GMS는 프록시라 원 API와 파라미터·Body가 같지만, **크레딧 정산을 위해 Body 최상위
+`model`을 요구한다.** 그 제약이 두 가지를 앗아갔다(실측 근거는 §5-4·§5-5 정정):
+
+  ① **Message Batches 불가** — Batch는 `model`을 `requests[].params`에 중첩하므로
+     GMS는 "Model not found"로 거절하고, 최상위에 `model`을 넣으면 Anthropic이
+     "Extra inputs are not permitted"로 거절한다. 어느 쪽으로도 못 간다.
+     → 동기 호출 N번 + 스레드 동시성으로 바꿨다. 비용 50% 할인은 사라진다.
+  ② **프롬프트 캐싱 불가** — `cache_control`은 통과하지만 같은 프리픽스를 연속
+     호출해도 `cache_read_input_tokens`가 0이다(생성만 되고 읽히지 않는다).
+     → `cache_control`을 보내지 않는다. 캐시 생성 토큰만 더 내는 순손해다.
+
+custom_id = report:{country}:{date}:{cluster_id} (contracts/llm-batch.md). 배치가
+없어져 응답 순서 문제는 사라졌지만 **키는 그대로 둔다** — 재실행 멱등의 단위이고
+제목 보존(FR-018)의 기준이 `cluster_id`다.
+
 근거 ID가 입력 기사 목록의 부분집합이 아니면 폐기 → 재시도 1회 → 폴백.
-이미 title이 있는 토픽(cluster_id, industry)은 요청에 넣지 않는다(FR-018).
+이미 title이 있는 토픽은 요청에 넣지 않는다(FR-018).
 """
 
 import argparse
 import hashlib
 import json
+import os
+import time
+import urllib.error
+import urllib.request
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -24,6 +44,56 @@ from common.metrics import setup_logging
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "topic_report_v1.md"
 # 001 schema.sql country_code CHECK와 동일 — 국가는 튜닝 값이 아니라 구조 상수
 COUNTRIES = ["kr", "us", "cn", "jp", "de"]
+
+# GMS는 `{베이스}/{원래 호스트}/{원래 경로}` 형태로 프록시한다.
+GMS_BASE = os.environ.get("GMS_BASE_URL", "https://gms.ssafy.io/gmsapi")
+ANTHROPIC_URL = f"{GMS_BASE}/api.anthropic.com/v1/messages"
+GEMINI_URL = f"{GMS_BASE}/generativelanguage.googleapis.com/v1beta/models/{{model}}:generateContent"
+ANTHROPIC_VERSION = "2023-06-01"
+
+# 2026-09-03 T055 예비 A/B(실 GDELT 군집 4종 × 후보 7종)에서 고른 값.
+#
+# **gemini-2.5-flash-lite — 토픽당 1 크레딧.** claude-haiku(16.8)의 1/17이고 품질
+# 차이가 보이지 않았다. 3개월 백필이 45,900 → 약 2,700 크레딧으로 떨어져 예산이
+# 더는 티어를 강제하지 않는다.
+#
+# 값싼 모델이 다 되는 것은 아니다 — `gpt-4.1-nano`(같은 1 크레딧)는 무관한 기사
+# 묶음에 **반도체 시황을 지어냈다.** 근거 ID 부분집합 검증은 통과했다(입력에 있는
+# ID를 인용했으므로). 반면 gemini-2.5-flash-lite와 claude-haiku는 "관련 기사 없음"을
+# 반환해 거부했다. 모델을 바꿀 때는 **거부 능력**을 반드시 같이 본다.
+#
+# `gpt-5-nano`는 표기 1 크레딧이지만 실측 15였다 — 추론 토큰이 붙는 모델은 표기값을
+# 믿을 수 없다.
+LLM_MODEL = os.environ.get("LLM_MODEL", "gemini-2.5-flash-lite")
+MAX_TOKENS = 1024
+# 배치가 없어 호출이 N번이다. 백필 2,700토픽을 순차로 돌리면 몇 시간이 걸린다.
+LLM_CONCURRENCY = int(os.environ.get("LLM_CONCURRENCY", "6"))
+LLM_RETRY_COUNT = 3
+LLM_RETRY_BACKOFF_SECONDS = 2.0
+
+OUTPUT_SCHEMA = {
+    "type": "json_schema",
+    "schema": {
+        "type": "object",
+        "properties": {
+            "title": {"type": "string"},
+            "summary": {"type": "string"},
+            "evidence_article_ids": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["title", "summary", "evidence_article_ids"],
+        "additionalProperties": False,
+    },
+}
+# Gemini는 타입을 대문자로 쓰고 `additionalProperties`를 받지 않는다.
+GEMINI_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "title": {"type": "STRING"},
+        "summary": {"type": "STRING"},
+        "evidence_article_ids": {"type": "ARRAY", "items": {"type": "STRING"}},
+    },
+    "required": ["title", "summary", "evidence_article_ids"],
+}
 
 
 def build_custom_id(country: str, occurred_on: str, cluster_id: str) -> str:
@@ -41,23 +111,32 @@ def prompt_version() -> str:
     return f"{PROMPT_PATH.name}@{digest}"
 
 
-def validate_evidence(evidence_ids: list[str], input_keys: list[str]) -> bool:
+def validate_evidence(evidence_ids: list[str] | None, input_keys: list[str]) -> bool:
     """근거 ID가 비어 있지 않고 입력 목록의 부분집합이어야 한다(FR-017, SC-003)."""
     if not evidence_ids:
         return False
     return set(evidence_ids) <= set(input_keys)
 
 
+def _is_valid(result: dict | None, input_keys: list[str]) -> bool:
+    if not result or "_state" in result:
+        return False
+    return validate_evidence(result.get("evidence_article_ids"), input_keys)
+
+
 def handle_result(
     result: dict, input_keys: list[str], retry: Callable[[], dict]
 ) -> dict | None:
-    """유효하면 그대로, 아니면 1회 재시도 후 유효한 쪽을 채택. 둘 다 실패하면 None(폴백)."""
-    if validate_evidence(result["evidence_article_ids"], input_keys):
+    """유효하면 그대로, 아니면 1회 재시도 후 유효한 쪽을 채택. 둘 다 실패하면 None(폴백).
+
+    배치 시절에는 결과가 24시간 뒤에 한 번에 와서 재시도가 사실상 같은 결과를 다시
+    보는 것이었다. 동기 호출로 바뀌면서 **진짜 재호출**이 가능해졌다 — FR-017의
+    "재시도 1회"가 이제 문자 그대로 동작한다.
+    """
+    if _is_valid(result, input_keys):
         return result
     retried = retry()
-    if validate_evidence(retried["evidence_article_ids"], input_keys):
-        return retried
-    return None
+    return retried if _is_valid(retried, input_keys) else None
 
 
 def fallback_title(rep_keywords: list[str]) -> str:
@@ -88,81 +167,155 @@ def mock_generate(request: dict) -> dict:
     }
 
 
-def _call_batches_api(requests: list[dict]) -> dict[str, dict]:
-    """실제 Message Batches 호출. `anthropic` 임포트는 여기 하나뿐(헌법 IV)."""
-    import anthropic
-    from anthropic.types.message_create_params import MessageCreateParamsNonStreaming
-    from anthropic.types.messages.batch_create_params import Request
-
-    client = anthropic.Anthropic()
-    system_prefix = PROMPT_PATH.read_text(encoding="utf-8")
-    schema = {
-        "type": "json_schema",
-        "schema": {
-            "type": "object",
-            "properties": {
-                "title": {"type": "string"},
-                "summary": {"type": "string"},
-                "evidence_article_ids": {"type": "array", "items": {"type": "string"}},
-            },
-            "required": ["title", "summary", "evidence_article_ids"],
-            "additionalProperties": False,
-        },
-    }
-
-    batch = client.messages.batches.create(
-        requests=[
-            Request(
-                custom_id=req["custom_id"],
-                params=MessageCreateParamsNonStreaming(
-                    model="claude-opus-5",
-                    max_tokens=1024,
-                    system=[
-                        {
-                            "type": "text",
-                            "text": system_prefix,
-                            "cache_control": {"type": "ephemeral"},
-                        }
-                    ],
-                    messages=[
-                        {
-                            "role": "user",
-                            "content": json.dumps(
-                                {
-                                    "rep_keywords": req["rep_keywords"],
-                                    "articles": req["articles"],
-                                },
-                                ensure_ascii=False,
-                            ),
-                        }
-                    ],
-                    output_config={"format": schema},
-                ),
-            )
-            for req in requests
-        ]
+def user_content(request: dict) -> str:
+    return json.dumps(
+        {"rep_keywords": request["rep_keywords"], "articles": request["articles"]},
+        ensure_ascii=False,
     )
 
-    while True:
-        batch = client.messages.batches.retrieve(batch.id)
-        if batch.processing_status == "ended":
+
+def is_gemini(model: str) -> bool:
+    return model.startswith("gemini")
+
+
+def build_request(
+    request: dict, system_prefix: str, model: str, api_key: str
+) -> tuple[str, dict, dict]:
+    """(URL, 헤더, 본문). 공급자마다 요청 모양·인증 헤더 이름이 다르다.
+
+    분기를 추상화하지 않고 그대로 둔다 — 공급자가 둘뿐이고, 얇은 래퍼를 씌우면
+    "어느 필드가 어느 API의 것인지"가 오히려 안 보인다.
+
+    두 경우 모두 `cache_control`을 붙이지 않는다 — GMS 경유에서는 캐시가 생성만 되고
+    읽히지 않아(실측) 프리픽스 토큰을 캐시 생성 단가로 더 내는 순손해가 된다.
+    """
+    content = user_content(request)
+    if is_gemini(model):
+        return (
+            GEMINI_URL.format(model=model),
+            {"x-goog-api-key": api_key},
+            {
+                "model": model,  # GMS 크레딧 정산용 — Gemini 스펙엔 없지만 무시된다
+                "systemInstruction": {"parts": [{"text": system_prefix}]},
+                "contents": [{"parts": [{"text": content}]}],
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                    "responseSchema": GEMINI_SCHEMA,
+                },
+            },
+        )
+    return (
+        ANTHROPIC_URL,
+        {"x-api-key": api_key, "anthropic-version": ANTHROPIC_VERSION},
+        {
+            "model": model,
+            "max_tokens": MAX_TOKENS,
+            "system": system_prefix,
+            "messages": [{"role": "user", "content": content}],
+            "output_config": {"format": OUTPUT_SCHEMA},
+        },
+    )
+
+
+def extract_text(data: dict, model: str) -> str | None:
+    """공급자별 응답에서 모델이 낸 JSON 문자열만 꺼낸다."""
+    if is_gemini(model):
+        try:
+            return data["candidates"][0]["content"]["parts"][0]["text"]
+        except (KeyError, IndexError):
+            return None
+    return next(
+        (b.get("text") for b in data.get("content", []) if b.get("type") == "text"), None
+    )
+
+
+def extract_usage(data: dict, model: str) -> dict:
+    if is_gemini(model):
+        meta = data.get("usageMetadata", {})
+        return {
+            "input_tokens": meta.get("promptTokenCount", 0),
+            "output_tokens": meta.get("candidatesTokenCount", 0),
+        }
+    return data.get("usage", {})
+
+
+def _post_message(url: str, headers: dict, body: dict, model: str) -> dict:
+    """한 번 호출하고 파싱된 결과 또는 `{"_state": ...}`를 돌려준다.
+
+    실패를 예외로 올리지 않는 이유는 한 토픽의 실패가 그날 화면을 통째로 비우면
+    안 되기 때문이다 — 호출자가 `_state`를 보고 폴백한다(§5-8). 4xx는 재시도해도
+    같으므로 즉시 포기하고, 429·5xx·연결 오류만 재시도한다.
+    """
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", **headers},
+    )
+    for attempt in range(1, LLM_RETRY_COUNT + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                data = json.loads(response.read())
             break
+        except urllib.error.HTTPError as e:
+            if e.code != 429 and e.code < 500:
+                return {"_state": f"http_{e.code}"}
+            if attempt == LLM_RETRY_COUNT:
+                return {"_state": f"http_{e.code}"}
+        except OSError:
+            if attempt == LLM_RETRY_COUNT:
+                return {"_state": "connection"}
+        time.sleep(LLM_RETRY_BACKOFF_SECONDS * attempt)
 
-    out: dict[str, dict] = {}
-    cache_read = 0
-    for result in client.messages.batches.results(batch.id):
-        cache_read += getattr(result.result.message.usage, "cache_read_input_tokens", 0) \
-            if result.result.type == "succeeded" else 0
-        if result.result.type != "succeeded":
-            out[result.custom_id] = {"_state": result.result.type}
-            continue
-        text = next(b.text for b in result.result.message.content if b.type == "text")
-        out[result.custom_id] = json.loads(text)
-    if cache_read == 0:
-        from common.metrics import LLM_CACHE_READ_TOKENS, emit
+    text = extract_text(data, model)
+    if not text:
+        return {"_state": "empty"}
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return {"_state": "unparseable"}
+    parsed["_usage"] = extract_usage(data, model)
+    return parsed
 
-        emit("report-generate", {LLM_CACHE_READ_TOKENS: 0})
+
+def _call_llm(requests: list[dict]) -> dict[str, dict]:
+    """군집 목록 → {custom_id: 결과}. GMS 경유 동기 호출을 동시에 여러 개.
+
+    Batch API가 못 쓰이게 되면서(모듈 docstring) 호출이 토픽 수만큼 생겼다. 백필
+    2,700토픽을 순차로 돌리면 몇 시간이라 스레드로 겹친다 — IO 대기라 GIL이 문제되지
+    않는다.
+    """
+    api_key = os.environ.get("GMS_KEY") or os.environ.get("ANTHROPIC_API_KEY")
+    if not api_key:
+        raise SystemExit("GMS_KEY 없음 — GMS 키를 주입하거나 --mock으로 실행")
+
+    system_prefix = PROMPT_PATH.read_text(encoding="utf-8")
+    prepared = [
+        (r["custom_id"], build_request(r, system_prefix, LLM_MODEL, api_key)) for r in requests
+    ]
+
+    with ThreadPoolExecutor(max_workers=LLM_CONCURRENCY) as pool:
+        results = list(
+            pool.map(lambda p: _post_message(*p[1], LLM_MODEL), prepared)
+        )
+
+    out = {custom_id: result for (custom_id, _req), result in zip(prepared, results, strict=True)}
+    _emit_usage(out)
     return out
+
+
+def _emit_usage(results: dict[str, dict]) -> None:
+    """토큰 사용량 집계 (FR-020 비용 관찰). 캐시 지표는 더 이상 내지 않는다 —
+    GMS 경유에서 캐싱이 동작하지 않아 항상 0이고, 0인 지표는 경고가 아니라 소음이다."""
+    from common.metrics import emit
+
+    total_in = sum(r.get("_usage", {}).get("input_tokens", 0) for r in results.values())
+    total_out = sum(r.get("_usage", {}).get("output_tokens", 0) for r in results.values())
+    failed = sum(1 for r in results.values() if "_state" in r)
+    setup_logging("report-generate").info(
+        "LLM %d건 — 성공 %d · 실패 %d · 입력 %d토큰 · 출력 %d토큰",
+        len(results), len(results) - failed, failed, total_in, total_out,
+    )
+    emit("report-generate", {}, {"requests": str(len(results)), "failed": str(failed)})
 
 
 def _build_requests(
@@ -225,7 +378,7 @@ def run(occurred_on: str, mock: bool, countries: list[str] | None = None) -> Non
         if mock:
             results = {r["custom_id"]: mock_generate(r) for r in requests}
         else:
-            results = _call_batches_api(requests)
+            results = _call_llm(requests)
 
         with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
             for req in requests:

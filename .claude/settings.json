@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "fluent-korean": {
+      "source": {
+        "source": "github",
+        "repo": "snflkd/fluent-korean"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "fluent-korean@fluent-korean": true
+  }
+}

@@ -71,6 +71,10 @@ public class SearchService {
     /** 급증 판정 배수 — 창 평균의 2배 이상(계약 §10). */
     static final int SPIKE_MULTIPLE = 2;
 
+    /** 0건 제안이 "요즘"으로 보는 창과 개수(FR-009, 계약 §8). */
+    static final int SUGGESTION_RECENT_DAYS = 7;
+    static final int SUGGESTIONS = 3;
+
     private final SearchRepository searchRepository;
     private final CompanyShortcutLookup companyShortcutLookup;
     private final CompanyTopicRepository companyTopicRepository;
@@ -156,8 +160,26 @@ public class SearchService {
         List<SearchResponse.DailyPoint> daily = keywordIds.isEmpty() ? List.of()
                 : toDaily(searchRepository.findDailyCounts(keywordIdCsv, TREND_DAYS, filters.today()));
 
+        // ── 0건 제안 (FR-009) — 두 종류의 0건을 가른다 ──
+        //
+        // 필터 때문에 0건이면 **걷어내면 결과가 있다.** 그때 다른 키워드를 제안하면 사용자를
+        // 엉뚱한 곳으로 보낸다 — 필요한 안내는 "필터를 푸세요" 하나다. 화면도 그 분기를 쓴다.
+        //
+        // 반대로 필터가 없는데 0건이면 해제할 것이 없으므로 제안이 유일한 출구다. 계약 §8은 이
+        // 경우를 "매칭 키워드가 아예 없음"으로 적었지만, **키워드는 잡혔는데 연결된 토픽이 없는**
+        // 경우도 같은 처지다(사전에는 있지만 라벨 있는 토픽이 없는 키워드). 그때 제안을 비우면
+        // 빈 화면에 문구만 남아 SC-004("0건 화면 100%에 제안 또는 해제 안내")를 어긴다.
+        // 그래서 조건을 `필터 없이 0건`으로 넓혔다 — 계약 §8에 그 판단을 적어 두었다.
+        List<KeywordChip> suggestions = total == 0 && !filters.any()
+                ? searchRepository.findSpikingKeywords(filters.today(), TREND_DAYS,
+                                SUGGESTION_RECENT_DAYS, SUGGESTIONS)
+                        .stream()
+                        .map(k -> new KeywordChip(k.getId(), k.getTerm()))
+                        .toList()
+                : List.of();
+
         return new SearchResponse(q, total, matchedChips, related, shortcut, items, daily,
-                List.of(), page, hasMore);
+                suggestions, page, hasMore);
     }
 
     /**

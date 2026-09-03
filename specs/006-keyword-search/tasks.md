@@ -145,10 +145,10 @@ description: "Task list for 006-keyword-search implementation"
 
 **Independent Test**: `블록체인`(사전에 없음) → 빈 결과 + 최근 7일 급증 키워드 3개. 필터로 0건 → 제안 없이 필터 해제 안내.
 
-- [ ] T031 [US4] `B/search/SearchRepository` — 급증 키워드 상위 3(FR-009). `최근 7일 doc_count 합 ÷ 90일 일평균` 내림차순. **매칭 0건일 때만 부른다**(R-05의 쿼리 수 상한 — 조건부 쿼리다)
-- [ ] T032 [US4] `B/search/SearchService` — **두 종류의 0건을 가른다**. 매칭 키워드가 아예 없으면 `suggestions` 3개, **필터 때문에 0건이면 `suggestions`는 빈 배열**(화면이 필터·종목 스코프 해제를 안내). 사전에 없는 검색어에 **철자 유사 키워드를 제안하지 않는다**(clarify — 엉뚱한 철자만 나온다)
-- [ ] T033 [P] [US4] `BT/search/SearchEmptyIT.java` — 사전에 없는 검색어 → 제안 3개, 필터 0건 → 빈 배열, 2자 미만 → 400, **블랙리스트 단어 → 자연히 0건 + 제안**(006이 따로 거르지 않는다 — `keyword`에 애초에 없다), 매칭은 됐지만 종목 스코프로 0건
-- [ ] T034 [P] [US4] 프론트 `F/features/search/SearchEmpty.tsx` + `F/app/search/page.tsx` — 빈 상태 UI(`검색 결과가 없습니다` + `요즘 많이 언급된:` 제안 칩), 하단 `최근 3개월 이후 뉴스에서 찾습니다` **상시 표시**(FR-008), 2자 미만 시 `2자 이상 입력하세요`. **⚠️ 담당 미정**
+- [x] T031 [US4] `B/search/SearchRepository` — 급증 키워드 상위 3(FR-009). `최근 7일 doc_count 합 ÷ 90일 일평균` 내림차순. **매칭 0건일 때만 부른다**(R-05의 쿼리 수 상한 — 조건부 쿼리다)
+- [x] T032 [US4] `B/search/SearchService` — **두 종류의 0건을 가른다**. 매칭 키워드가 아예 없으면 `suggestions` 3개, **필터 때문에 0건이면 `suggestions`는 빈 배열**(화면이 필터·종목 스코프 해제를 안내). 사전에 없는 검색어에 **철자 유사 키워드를 제안하지 않는다**(clarify — 엉뚱한 철자만 나온다)
+- [x] T033 [P] [US4] `BT/search/SearchEmptyIT.java` — 사전에 없는 검색어 → 제안 3개, 필터 0건 → 빈 배열, 2자 미만 → 400, **블랙리스트 단어 → 자연히 0건 + 제안**(006이 따로 거르지 않는다 — `keyword`에 애초에 없다), 매칭은 됐지만 종목 스코프로 0건
+- [x] T034 [P] [US4] 프론트 `F/features/search/SearchEmpty.tsx` + `F/app/search/page.tsx` — 빈 상태 UI(`검색 결과가 없습니다` + `요즘 많이 언급된:` 제안 칩), 하단 `최근 3개월 이후 뉴스에서 찾습니다` **상시 표시**(FR-008), 2자 미만 시 `2자 이상 입력하세요`. **⚠️ 담당 미정**
 
 **Checkpoint**: `quickstart.md` §2 US4 항목 18~20 통과. SC-004 — 0건 화면 100%에 제안 또는 해제 안내.
 

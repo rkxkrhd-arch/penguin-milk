@@ -44,33 +44,43 @@ import org.springframework.transaction.annotation.Transactional;
  *   일반 검색(결과 있음)      7
  *   필터 적용                 7
  *   0건(급증 제안 포함)       5
- *   종목 별칭(바로가기 포함)   8   환율이 Redis에 있을 때
- *                           10   Redis가 비어 DB에서 채워 넣을 때
- *                           11   fx_rate가 아예 비어 채울 값조차 없을 때
+ *   종목 별칭(바로가기 포함)  10   그중 3은 company 위임 몫, search 몫은 7
+ *                            8   위임 몫이 1로 줄어드는 상태에서 잰 값
  * </pre>
  *
  * <h4>종목 별칭 경로는 위임 비용을 빼고 센다</h4>
- * 위 표가 이유다. 그 경로만 {@code CompanyDetailService}에 위임하고 거기서 환율·시세 계층을
- * 거치는데, <b>그 계층의 조회 수가 캐시와 표의 상태에 따라 달라진다.</b> 환율이 Redis에 있으면
- * 값을 사 오지 않고, 없으면 {@code fx_rate} 최신 행을 읽으며, 신선도 판정은 캐시 뒤에 있어
- * {@code market_calendar}가 비어 있으면 <b>매 호출마다</b> 조회가 더 나간다.
+ * 그 경로만 {@code CompanyDetailService}에 위임하고 거기서 환율·시세 계층을 거치는데,
+ * <b>그 계층의 조회 수가 환율 캐시 상태에 따라 1에서 3까지 달라진다.</b> 환율이 Redis에 있으면
+ * {@code fx_rate}를 읽지 않고, 없으면 최신 행을 한 번 읽어 캐시를 채운다. 그리고 신선도 판정
+ * ({@code RedisFxGate.isStale})은 <b>캐시 히트에서도 도므로</b> 시장 달력 조회가 매 호출 나간다.
  *
- * <p>그 계층은 001 소유이고 006이 늘린 조회가 아니다. 그대로 절대값으로 묶으면 006 빌드가 다른
- * 스펙의 테스트 위생에 매인다 — 실제로 그렇게 됐다. 이 테스트를 <b>혼자 돌리면 8로 통과하고
- * 전체 스위트에서는 10으로 실패</b>했는데,
- * {@code FxGateCacheConsistencyIT}·{@code FxGateStaleIT}·{@code Nf01FxConsistencyIT}가
- * {@code @AfterEach}에서 {@code delete from fx_rate}와 Redis 키를 지우면서 seed 상태를 되돌리지
- * 않기 때문이다({@code PostgresRedisContainers}가 {@code price:*}에 대해 이미 요구하는 규약과
- * 같은 성질의 문제다). {@code market_calendar}까지 비어 있어서 이 클래스에서 seed를 복원하려면
- * seed 파일을 다시 돌리는 일에 가까워진다.
+ * <p>그 계층은 001 소유이고 006이 늘린 조회가 아니다. 그대로 절대값으로 묶으면 006 빌드가 그
+ * 계층의 캐시 상태에 매인다 — 실제로 그렇게 됐다. 이 테스트를 <b>혼자 돌리면 8로 통과하고 전체
+ * 스위트에서는 10으로 실패</b>했다.
  *
  * <p>그래서 {@link #theAliasPathAddsOnlyItsOwnQueries}는 <b>위임 비용을 직접 재서 뺀다.</b>
  * {@code CompanyShortcutLookup}을 같은 진입점으로 한 번 호출해 그 몫을 재고, 별칭 검색 전체에서
  * 그것을 빼면 남는 것이 {@code search}의 몫이다. 환율 상태가 어떻든 두 측정에 똑같이 들어가므로
- * <b>차이는 상태에 독립적</b>이고, 그러면서 숫자를 놓지 않는다.
+ * <b>차이는 상태에 독립적</b>이고, 그러면서 숫자를 놓지 않는다. 실측으로 전체 10 − 위임 3 = 7이고
+ * 일반 검색 7과 같다.
  *
- * <p>후속: 저 세 클래스가 seed 상태를 복원하도록 고치면 별칭 경로도 전체 값으로 묶을 수 있다.
- * 001 소유 파일이라 006 MR에 섞지 않았다({@code S15P21E103-128}).
+ * <h4>정정 — 원인을 fx 테스트로 지목한 것은 틀렸다 (2026-09-03)</h4>
+ * 처음에는 {@code FxGateCacheConsistencyIT}·{@code FxGateStaleIT}·{@code Nf01FxConsistencyIT}가
+ * {@code @AfterEach}에서 {@code delete from fx_rate}와 Redis 키를 지우면서 <b>seed 상태를 되돌리지
+ * 않는 것</b>을 원인으로 적었다. {@code market_calendar}까지 비어 있다고도 적었다.
+ *
+ * <p><b>둘 다 사실이 아니다.</b> 전체 스위트가 도는 동안 이 시점의 상태를 직접 재 보니
+ * {@code fx_rate}는 1행, {@code market_calendar}는 730행으로 <b>seed 그대로였다.</b> 저 세
+ * 클래스는 {@code @BeforeEach}에서 자기 픽스처를 만들고 {@code @AfterEach}에서 거두므로 seed를
+ * 망가뜨리지 않는다.
+ *
+ * <p>그때 "달력이 비어 있다"고 본 것은 복원용으로 써 본 {@code insert ... select max(cal_date)
+ * ... where not exists (select 1 from fx_rate)}가 실패한 것을 잘못 읽은 결과다. 집계 함수가 있는
+ * 쿼리는 {@code where}가 아무 행도 맞히지 못해도 <b>{@code null} 한 행을 돌려주므로</b>, 그
+ * 실패는 달력이 비었다는 뜻이 아니라 {@code fx_rate}에 행이 <b>이미 있었다</b>는 뜻이었다.
+ *
+ * <p>위임 차감이라는 방법 자체는 그대로 옳다 — 원인이 캐시 상태든 다른 무엇이든 위임 몫에
+ * 똑같이 들어가기 때문이다. 다만 근거를 다른 스펙의 결함으로 적어 둔 것은 고쳐야 한다.
  */
 @SpringBootTest
 @AutoConfigureMockMvc

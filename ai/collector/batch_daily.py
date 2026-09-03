@@ -6,8 +6,9 @@
   aware datetime — 서머타임은 TIMESTAMPTZ가 흡수한다(001 스키마 주석).
 - daily_price: 종목별 일봉 (기본 550일 ≈ 1.5년). --mock = 시드 고정 랜덤워크.
 - macro_daily: 금리·유가·환율·금값 4변수, change_pct = 직전 관측일 대비 %(첫날 NULL).
-  실모드(T063, S15P21E103-129 결정 2): rate·oil·gold = 한국은행 ECOS StatisticSearch,
-  fx = 수출입은행(collector.fx_koreaexim 재사용, searchdate 소급).
+  실모드 원천이 셋이다 — rate = 한국은행 ECOS(국고채 3년 일별),
+  oil·gold = KIS 해외 ETF 일봉(USO·GLD, T065), fx = 수출입은행(fx_koreaexim 재사용).
+  전부 **일별**이어야 한다: ADR-0002의 σ₂₀ 대비 정규화가 일간 변동 분포를 전제한다.
 - 멱등: 전부 자연키 upsert (ON CONFLICT DO UPDATE) — 재실행 안전 (FR-027).
 
 daily_price 실데이터 원천(KIS 일봉)은 키·계약 확정 후 — --mock만 동작.
@@ -27,6 +28,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from collector.fx_koreaexim import fetch_rate
+from collector.price_kis import KisClient, fetch_overseas_daily
 from common import config, pg
 
 log = logging.getLogger("batch_daily")
@@ -64,8 +66,20 @@ FX_CALL_SLEEP = 0.1  # 수출입은행 일 1,000회 한도 — 550콜이면 여�
 # 다른 축이다.
 ECOS_SERIES = {
     "rate": ("817Y002", "D", "010200000"),  # 시장금리(일별) > 국고채(3년)
-    "oil": ("902Y003", "M", "010102"),      # 국제상품가격 > 원유-Dubai (월별)
-    "gold": ("902Y003", "M", "040101"),     # 국제상품가격 > 금 (월별)
+}
+
+# 유가·금값 — KIS 해외 ETF 일봉 (T065 결정, 007 오너 2026-09-03).
+#
+# ECOS 국제상품가격(902Y003)은 **월별이 최소 단위**이고 관측도 2개월 지연된다. 그러면
+# `sensitivity.csv`에서 가장 큰 계수인 `oil,oil=0.8`이 월 1회만 발동한다. EIA 무료 키는
+# WTI·Brent만 주고 금이 없다. stooq는 JS 챌린지라 서버 배치에서 못 쓴다.
+#
+# ETF는 현물이 아니다 — USO는 롤오버 비용이, GLD는 보수가 절대가에 낀다. 그러나 우리가
+# 쓰는 값은 절대가가 아니라 `change_pct`와 σ₂₀ 대비 크기(ADR-0002)라 추종 오차가 판정에
+# 들어오지 않는다. 앱키도 이미 있고 price_kis가 KIS를 말할 줄 안다.
+KIS_MACRO_SYMBOLS = {
+    "oil": "USO",    # United States Oil Fund — WTI 근월물 추종
+    "gold": "GLD",   # SPDR Gold Shares — 금 현물 추종
 }
 
 UPSERT_CALENDAR = """
@@ -257,6 +271,9 @@ def with_change_pct(series: dict[str, list[tuple[date, float]]]) -> list[dict]:
 
 
 def real_macro_rows(end: date, days: int) -> list[dict]:
+    """4변수를 각자의 원천에서 받아 macro_daily 행으로. 원천이 셋이다:
+    ECOS(rate) · KIS 해외 ETF(oil·gold) · 수출입은행(fx).
+    """
     ecos_key = os.environ.get("ECOS_API_KEY")
     if not ecos_key:
         raise SystemExit(
@@ -268,8 +285,25 @@ def real_macro_rows(end: date, days: int) -> list[dict]:
         raise SystemExit(
             "KOREAEXIM_API_KEY 없음 — 수출입은행 오픈API에서 발급 후 주입, 또는 --mock으로 실행"
         )
+    app_key, app_secret = os.environ.get("KIS_APP_KEY"), os.environ.get("KIS_APP_SECRET")
+    if not app_key or not app_secret:
+        raise SystemExit(
+            "KIS_APP_KEY/KIS_APP_SECRET 없음 — 유가·금값 일봉 원천이다(T065). "
+            "또는 --mock으로 실행"
+        )
+
     start = end - timedelta(days=days)
     series = {v: fetch_ecos_series(ecos_key, v, start, end) for v in ECOS_SERIES}
+
+    client = KisClient(app_key, app_secret)
+    for variable, symbol in KIS_MACRO_SYMBOLS.items():
+        points = fetch_overseas_daily(client, symbol, start, end)
+        if not points:
+            raise RuntimeError(
+                f"KIS {variable}({symbol}) {start}~{end} 0건 — 티커·거래소 코드를 확인하라"
+            )
+        series[variable] = points
+
     series["fx"] = fetch_fx_series(exim_key, start, end)
     return with_change_pct(series)
 

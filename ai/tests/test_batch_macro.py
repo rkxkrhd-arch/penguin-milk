@@ -13,17 +13,20 @@ from collector import batch_daily
 D = date
 
 
-def test_ecos_series_codes_are_verified():
-    """2026-09-03 실호출로 확인한 사실을 고정한다.
+def test_macro_sources_are_all_daily():
+    """2026-09-03 실호출로 확인한 사실을 고정한다. **4변수 전부 일별이어야 한다** —
+    ADR-0002의 σ₂₀ 대비 정규화가 일간 변동 분포를 전제하기 때문이다.
 
     - `rate`는 **기준금리가 아니라 국고채(3년)**다. 기준금리는 400일 중 2일만 움직여
-      ADR-0002의 2σ 식이 이진값이 된다(임계 통과 0.5% vs 국고채 17.4%).
-    - `oil`·`gold`는 ECOS에 **일별 계열이 없다** — 국제상품가격은 월별이 최소 단위다.
-      주기를 D로 두면 `INFO-200 해당 데이터 없음`이 온다.
+      2σ 식이 이진값이 된다(임계 통과 0.5% vs 국고채 17.4%).
+    - `oil`·`gold`는 ECOS를 쓰지 않는다 — 국제상품가격은 월별이 최소 단위고 관측도
+      2개월 지연된다. KIS 해외 ETF 일봉으로 간다(T065).
     """
-    assert batch_daily.ECOS_SERIES["rate"] == ("817Y002", "D", "010200000")
-    assert batch_daily.ECOS_SERIES["oil"] == ("902Y003", "M", "010102")
-    assert batch_daily.ECOS_SERIES["gold"] == ("902Y003", "M", "040101")
+    assert batch_daily.ECOS_SERIES == {"rate": ("817Y002", "D", "010200000")}
+    assert batch_daily.KIS_MACRO_SYMBOLS == {"oil": "USO", "gold": "GLD"}
+    # 4변수가 빠짐없이 어느 원천에든 배정돼 있어야 한다 (fx는 수출입은행)
+    covered = {*batch_daily.ECOS_SERIES, *batch_daily.KIS_MACRO_SYMBOLS, "fx"}
+    assert covered == set(batch_daily.MACRO_VARIABLES)
     # 조회 구간 문자열도 주기 자릿수를 따라야 한다 — 아니면 0건이 온다
     assert batch_daily.CYCLE_TIME_FORMAT["D"] == "%Y%m%d"
     assert batch_daily.CYCLE_TIME_FORMAT["M"] == "%Y%m"
@@ -131,7 +134,7 @@ def test_empty_series_raises_instead_of_silently_returning_nothing(monkeypatch):
 
     monkeypatch.setattr(batch_daily.urllib.request, "urlopen", lambda *a, **k: FakeResponse())
     with pytest.raises(RuntimeError, match="INFO-200"):
-        batch_daily.fetch_ecos_series("key", "oil", D(2026, 1, 1), D(2026, 9, 1))
+        batch_daily.fetch_ecos_series("key", "rate", D(2026, 1, 1), D(2026, 9, 1))
 
 
 def test_empty_row_list_also_raises(monkeypatch):
@@ -147,4 +150,4 @@ def test_empty_row_list_also_raises(monkeypatch):
 
     monkeypatch.setattr(batch_daily.urllib.request, "urlopen", lambda *a, **k: FakeResponse())
     with pytest.raises(RuntimeError, match="0건"):
-        batch_daily.fetch_ecos_series("key", "gold", D(2026, 1, 1), D(2026, 9, 1))
+        batch_daily.fetch_ecos_series("key", "rate", D(2026, 1, 1), D(2026, 9, 1))

@@ -18,6 +18,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from common import kafka, pg
@@ -28,6 +29,10 @@ BASE_URL = os.environ.get("KIS_BASE_URL", "https://openapi.koreainvestment.com:9
 US_DELAY_SECONDS = 15 * 60  # 무료 시세 15분 지연 (FR-001) — asOf에 반영
 RATE_LIMIT_CODE = "EGW00201"  # 초당 거래건수 초과
 MAX_RETRIES = 5
+
+# 해외 기간별시세(일봉). 1콜 100행 상한은 2026-09-03 실측 — BYMD로 과거 페이징한다.
+OVERSEAS_DAILY_PATH = "/uapi/overseas-price/v1/quotations/dailyprice"
+OVERSEAS_DAILY_TR_ID = "HHDFS76240000"
 
 
 class KisClient:
@@ -125,6 +130,63 @@ def fetch_quote(client: KisClient, market: str, code: str) -> dict | None:
             return None
         as_of = int(time.time()) - US_DELAY_SECONDS  # 15분 지연 시세 (FR-024 기준 시각)
     return {"market": market, "code": code, "price": price, "prevClose": prev_close, "asOf": as_of}
+
+
+def _overseas_exchanges() -> list[str]:
+    """거래소 코드 후보. USO·GLD는 NYSE Arca 상장이고 KIS에서는 `AMS`다(2026-09-03 실측)."""
+    return os.environ.get("KIS_US_EXCHANGES", "AMS,NAS,NYS").split(",")
+
+
+def fetch_overseas_daily(
+    client: KisClient, symbol: str, start: date, end: date
+) -> list[tuple[date, float]]:
+    """해외 종목 일봉 → [(날짜, 종가)] 오름차순, `start`~`end` 양끝 포함.
+
+    1콜당 100행이라 `BYMD`(조회 기준일)를 과거로 밀며 페이징한다. 응답이 비거나 더
+    과거로 가지 못하면(상장 이전) 멈춘다 — 무한 루프 방지.
+
+    T065에서 매크로 원천으로 쓴다: ECOS 국제상품가격은 월별이 최소 단위라 유가·금값의
+    간접 매핑이 월 1회만 발동했다. USO·GLD는 현물이 아니라 ETF지만, 우리가 쓰는 값은
+    절대가가 아니라 **일간 변동률과 σ₂₀ 대비 크기**라 추종 오차가 판정에 들어오지 않는다.
+    """
+    exchange = None
+    points: dict[date, float] = {}
+    cursor = end
+
+    while cursor >= start:
+        rows: list[dict] = []
+        for candidate in [exchange] if exchange else _overseas_exchanges():
+            data = client.get(OVERSEAS_DAILY_PATH, OVERSEAS_DAILY_TR_ID, {
+                "AUTH": "", "EXCD": candidate, "SYMB": symbol,
+                "GUBN": "0", "BYMD": cursor.strftime("%Y%m%d"), "MODP": "1",
+            })
+            rows = data.get("output2") or []
+            if rows:
+                exchange = candidate  # 한 번 찾으면 이후 페이지는 그 거래소로만
+                break
+        if not rows:
+            break
+
+        oldest = cursor
+        for row in rows:
+            raw_date, raw_close = row.get("xymd"), row.get("clos")
+            if not raw_date or not raw_close:
+                continue
+            try:
+                observed = datetime.strptime(raw_date, "%Y%m%d").date()
+            except ValueError:
+                continue
+            oldest = min(oldest, observed)
+            if start <= observed <= end:
+                points[observed] = float(raw_close)
+
+        if oldest <= start:   # 요청 구간 시작을 지났다 — 더 받을 이유가 없다
+            break
+        if oldest >= cursor:  # 더 과거로 못 간다 — 상장 이전이거나 응답이 한 지점뿐
+            break
+        cursor = oldest - timedelta(days=1)
+
+    return sorted(points.items())
 
 
 def load_companies(codes_arg: str | None) -> list[tuple[str, str]]:

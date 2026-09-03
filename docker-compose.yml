@@ -309,6 +309,26 @@ services:
     entrypoint: ["tail", "-f", "/dev/null"]
     mem_limit: 512m
 
+  # data 프로파일 — 새벽 배치 스케줄러 (008 FR-012, T025b)
+  # 잡을 직접 실행하지 않고 Docker 소켓으로 다른 컨테이너에 docker exec한다(arch/infra.md §1).
+  # 체인·시각은 infra/scheduler/{pipeline-daily.sh,crontab} 참고.
+  scheduler:
+    build: ./infra/scheduler
+    profiles: ["data", "full"]
+    environment:
+      # docker exec 대상 컨테이너 이름을 <project>-<service>-1로 조립한다.
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-s15p21e103}
+      PIPELINE_LOG_DIR: /data/pipeline-logs
+    volumes:
+      # 잡을 부르는 유일한 통로. 이 컨테이너는 소켓 외에 아무것도 필요 없다.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # 배치 로그는 릴리스가 아니라 공유 데이터에 남는다 — 배포해도 이어진다.
+      - ./data:/data
+    depends_on:
+      kafka:
+        condition: service_healthy
+    mem_limit: 256m
+
   # ── full 프로파일 — 관측 (008 US4·FR-018, T033) ───────────────────────────
   # 전부 pm에만 둔다. pma는 관측 컨테이너 없이 사설망으로 원격 scrape된다(adr/0001 2026-09-02).
   prometheus:

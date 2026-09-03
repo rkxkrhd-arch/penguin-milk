@@ -1,8 +1,12 @@
 # 007 파이프라인 공용 이미지 — ai-batch · collector-stream · collector-batch · quality
 #
-# report-generate는 이 이미지를 쓰지 않는다. `anthropic` SDK가 그 컨테이너에만 있어야
-# 하기 때문이다(헌법 IV) — ai/report/Dockerfile이 따로 있고, 여기에는 SDK가 없어서
-# 실수로 임포트하는 코드를 써도 빌드가 아니라 실행에서 즉시 터진다.
+# report-generate는 이 이미지를 쓰지 않는다 — LLM을 부르는 컨테이너를 하나로 묶어
+# 두는 것이 헌법 IV의 격리다(ai/report/Dockerfile 참고).
+#
+# 2026-09-03까지는 `anthropic` SDK가 그 이미지에만 설치되는 것이 격리 장치였다. GMS
+# 전환(T067)으로 SDK가 필요 없어져(표준 라이브러리 POST 한 번) 그 근거는 사라졌고,
+# 지금은 `GMS_KEY`를 받는 컨테이너를 분리하는 것과 `ai/tests/test_llm_isolation.py`가
+# 그 자리를 대신한다.
 FROM python:3.12-slim
 
 WORKDIR /app

@@ -25,7 +25,24 @@ CONF_K = _env("CONF_K", 2.0)  # 2σ 정규화 — conf = |민감도| × min(|Δ|
 SIGMA_WINDOW = _env("SIGMA_WINDOW", 20)               # σ 롤링 윈도우 (영업일)
 
 # --- 군집화 (FR-007 · FR-008) ---
-MIN_CLUSTER_SIZE = _env("MIN_CLUSTER_SIZE", 5)
+#
+# MIN_CLUSTER_SIZE 5 → 3 (2026-09-03, T054 실측). 2026-09-01 us 파티션 518건
+# (게이트 통과분)에 e5-small 임베딩으로 스윕한 결과:
+#
+#   mcs   노이즈   군집수   적중 업종
+#     2   38.6%     92      —
+#     3   51.4%     36      6종 전부   ← 채택
+#     4   61.6%     22      —
+#     5   66.6%     13      3종만
+#
+# 5에서는 군집이 13개로 뭉쳐 반도체·금융·정유 3업종만 나왔다. 3으로 내리면 6업종이
+# 전부 잡히고(FR-030 (b) 국가×업종 30셀 채움률의 직접 입력) 노이즈도 66.6% → 51.4%로
+# 줄며, 군집당 평균 문서 수는 약 7건으로 FR-030의 5~50 범위 안에 남는다.
+#
+# ⚠️ **노이즈 ≤30% 목표(arch §8)는 실데이터에서 도달 불가다** — mcs=2에서도 38.6%다.
+# 실뉴스는 대부분 짝이 없는 단발 기사라 파라미터로 해결되지 않는다. 목표치 자체를
+# 고칠지는 T060 오너 판정 대상으로 남긴다.
+MIN_CLUSTER_SIZE = _env("MIN_CLUSTER_SIZE", 3)
 MERGE_SIM_THRESHOLD = _env("MERGE_SIM_THRESHOLD", 0.95)  # 후병합: 중심 코사인 유사도
 TOP_KEYWORDS = _env("TOP_KEYWORDS", 8)                   # 대표 키워드 수
 
@@ -35,7 +52,20 @@ CONTAM_MIN_ARTICLES = _env("CONTAM_MIN_ARTICLES", 20)    # 매체 기사 수 하
 
 # --- 재현성 (FR-028) ---
 RANDOM_SEED = _env("RANDOM_SEED", 42)
-EMBED_MODEL_ID = _env("EMBED_MODEL_ID", "intfloat/multilingual-e5-small")  # research R1 기본값
+# e5-small **확정** (2026-09-03, T054 — research R1 기본값을 실측으로 확인).
+# 2026-09-01 us 파티션 518건, MiniLM-L12-v2와 대조:
+#
+#            처리량        노이즈(mcs=3)   군집   적중 업종
+#   e5-small   15.4 건/초      51.4%        36    6종 전부
+#   MiniLM     59.7 건/초      52.3%        38    5종 (renewable 없음)
+#
+# MiniLM이 4배 빠르지만 **다국어 병합에서 진다.** 같은 사건(미국-베네수엘라 원유
+# 합의)을 e5는 영어·스페인어 기사 8건 한 군집으로 묶었고, MiniLM은 스페인어 4건을
+# 따로 떼어 냈다(`acuerdo petrolero`·`delcy rodriguez`). 5개국 뉴스를 다루는
+# 파이프라인에서 이건 다국어 모델을 쓰는 이유 자체다.
+# 속도 차이는 문제가 아니다 — 하루 4,400건에 e5가 약 4.8분이라 1시간 게이트(SC-001)에
+# 여유가 크다. CPU 기준이고 GPU를 붙이면 더 준다.
+EMBED_MODEL_ID = _env("EMBED_MODEL_ID", "intfloat/multilingual-e5-small")
 
 # --- 접속 정보 (기본값 없음 — 컨테이너 환경 변수로 주입, 008 FR-017) ---
 KAFKA_BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP", "")

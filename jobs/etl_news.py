@@ -49,8 +49,34 @@ def dedup_key(url: str) -> str:
     return normalize(url)
 
 
+def jdbc_options(pg_dsn: str) -> dict:
+    """psycopg DSN → Spark JDBC 옵션(url·user·password·driver).
+
+    `PG_DSN`은 파이썬 드라이버 형식(`postgresql://user:pass@host:port/db`)이고 Spark는
+    `jdbc:postgresql://host:port/db` + 자격증명 분리를 요구한다. 접속 정보를 두 벌로
+    두면 반드시 어긋나므로 **하나에서 변환한다.**
+
+    이 함수가 없던 동안 `spark.read.jdbc(url=None, ...)`이 그대로 남아 있었고,
+    그대로 실행하면 첫 파티션에서 죽는다(2026-09-03 발견).
+    """
+    from urllib.parse import unquote, urlparse
+
+    if not pg_dsn:
+        raise ValueError("PG_DSN 없음 — market_calendar를 읽을 수 없다(FR-004 거래일 귀속)")
+    parsed = urlparse(pg_dsn)
+    if not parsed.hostname or not parsed.path.lstrip("/"):
+        raise ValueError(f"PG_DSN 형식이 아니다: 호스트·DB가 없다 ({pg_dsn.split('@')[-1]})")
+    port = parsed.port or 5432
+    return {
+        "url": f"jdbc:postgresql://{parsed.hostname}:{port}{parsed.path}",
+        "user": unquote(parsed.username or ""),
+        "password": unquote(parsed.password or ""),
+        "driver": "org.postgresql.Driver",
+    }
+
+
 def _demo() -> None:
-    """자체 점검 — 거래일 귀속·URL 병합 키(PySpark 없이 도는 순수 로직만)."""
+    """자체 점검 — 거래일 귀속·URL 병합 키·JDBC 변환(PySpark 없이 도는 순수 로직만)."""
     trading = {date(2026, 8, 28), date(2026, 8, 31)}  # 금·월만 거래일(주말 낀 3일 연휴 흉내)
     friday = datetime(2026, 8, 28, 10, 0, tzinfo=UTC)
     assert attribute_trading_day(friday, "kr", trading) == date(2026, 8, 28)  # 거래일 당일
@@ -59,10 +85,38 @@ def _demo() -> None:
 
     assert dedup_key("https://a.example/x?utm=1") == dedup_key("https://a.example/x?utm=2")
 
+    opts = jdbc_options("postgresql://pm:se%40cret@postgres:5432/penguinmilk")
+    assert opts["url"] == "jdbc:postgresql://postgres:5432/penguinmilk"
+    assert opts["user"] == "pm"
+    assert opts["password"] == "se@cret"  # 퍼센트 인코딩 복원 — 안 하면 인증이 조용히 실패
+    assert jdbc_options("postgresql://pm:x@postgres/penguinmilk")["url"].endswith(":5432/penguinmilk")
+    for bad in ("", "postgresql://postgres:5432", "not-a-dsn"):
+        try:
+            jdbc_options(bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"거절했어야 한다: {bad!r}")
 
-def run(spark, date_str: str, kafka_bootstrap: str, warehouse_root: str) -> None:
+
+def run(spark, date_str: str, kafka_bootstrap: str, warehouse_root: str, pg_dsn: str) -> None:
     from pyspark.sql import functions as F
     from pyspark.sql.types import StringType
+
+    jdbc = jdbc_options(pg_dsn)
+    # market_calendar는 국가별 루프 밖에서 **한 번만** 읽는다 — 5개국이 같은 테이블을
+    # 보는데 파티션마다 다시 읽으면 JDBC 왕복이 5배가 된다.
+    calendar = (
+        spark.read.format("jdbc")
+        .options(**jdbc, dbtable="market_calendar")
+        .load()
+        .filter(F.col("is_trading_day"))
+        .select("market", "cal_date")
+        .collect()
+    )
+    trading_by_market: dict[str, set] = {}
+    for row in calendar:
+        trading_by_market.setdefault(row.market, set()).add(row.cal_date)
 
     normalize_udf = F.udf(dedup_key, StringType())
 
@@ -90,13 +144,12 @@ def run(spark, date_str: str, kafka_bootstrap: str, warehouse_root: str) -> None
     )
 
     for country, market in COUNTRY_MARKET.items():
-        calendar_rows = (
-            spark.read.jdbc(url=None, table="market_calendar")  # 008이 JDBC 접속 정보 주입
-            .filter((F.col("market") == market) & (F.col("is_trading_day")))
-            .select("cal_date")
-            .collect()
-        )
-        trading_days = {row.cal_date for row in calendar_rows}
+        trading_days = trading_by_market.get(market, set())
+        if not trading_days:
+            raise ValueError(
+                f"market_calendar에 {market} 거래일이 없다 — collector-batch의 "
+                f"calendar 적재가 먼저다(FR-004)"
+            )
         attribute = F.udf(
             lambda ts, _country=country, _days=trading_days: attribute_trading_day(
                 ts, _country, _days
@@ -146,7 +199,7 @@ def main() -> int:
     from common import config
 
     spark = SparkSession.builder.appName("etl_news").getOrCreate()
-    run(spark, args.date, config.KAFKA_BOOTSTRAP, config.WAREHOUSE_ROOT)
+    run(spark, args.date, config.KAFKA_BOOTSTRAP, config.WAREHOUSE_ROOT, config.PG_DSN)
     return 0
 
 

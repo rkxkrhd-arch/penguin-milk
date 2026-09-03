@@ -13,21 +13,34 @@ from collections import Counter, defaultdict
 from common import config
 from common.dictionaries import Dictionaries
 
-# 영어·독일어 불용어 최소 세트 — 튜닝 값이 아니라 언어 상수. 보강은 블랙리스트(FR-013)로.
+# 영어·독일어 불용어 — 튜닝 값이 아니라 언어 상수(닫힌 품사: 관사·전치사·대명사·조동사·
+# 의문사). 여기 없는 잡음(일반 동사·언론사명·월 이름)은 블랙리스트(FR-013)로 보강한다.
 _STOPWORDS = {
     "en": frozenset(
         "a an and are as at be but by for from has have in is it its of on or that the this "
         "to was were will with not no he she they we you i said says after over under new "
-        "more most than then their there its his her our your".split()
+        "more most than then their there its his her our your "
+        # 실측 보강(2026-09-01 GDELT) — 'what we know about' 류가 대표 키워드로 샜다
+        "about above across against all amid among any because been being both can could "
+        "despite did do does done during each few had here if into just may might must now "
+        "off only other out own same should so some such through until up very what when "
+        "where which while who whom why would "
+        "here's there's it's what's that's i'm we're they're you're don't doesn't didn't "
+        "isn't aren't won't can't".split()
     ),
     "de": frozenset(
         "der die das den dem des ein eine einer eines und oder aber ist sind war waren im in "
         "am an auf für von zu mit bei nach über nicht auch als wie sich hat haben "
-        "wird werden".split()
+        "wird werden "
+        # 실측 보강 — 'entscheidet jetzt'·'alles' 류
+        "alles aus bis dass doch durch er es gegen ich jetzt kann man mehr noch nur ohne "
+        "schon sein seit sie so soll um vor wenn wieder wir worden wurde zum zur".split()
     ),
 }
 
-_WORD_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9\-']+|[가-힣]{2,}|\d{2,}[a-zA-Z%]+")
+# 라틴 문자는 발음 부호까지 한 단어로 — ASCII만 받으면 Grünheide가 'gr'·'nheide'로 쪼개진다.
+_LATIN = r"a-zA-ZÀ-ÖØ-öø-ɏ"
+_WORD_RE = re.compile(rf"[{_LATIN}][{_LATIN}0-9\-']+|[가-힣]{{2,}}|\d{{2,}}[a-zA-Z%]+")
 _CJK_RE = re.compile(r"[一-鿿぀-ヿ]{2,}")
 
 
@@ -60,6 +73,8 @@ def passed_entities(article: dict, excluded: dict[str, set[str]]) -> list[str]:
 
 
 def _tokenize(text: str, lang: str) -> list[str]:
+    """원문 순서 그대로의 토큰. 불용어 제거는 하지 않는다 — n-gram이 원문 인접성을
+    보려면 여기서 빼면 안 된다(_grams 참조)."""
     text = text.lower()
     if lang == "ko":
         return _kiwi_nouns(text)
@@ -67,8 +82,25 @@ def _tokenize(text: str, lang: str) -> list[str]:
         # ponytail: CJK는 전용 분절기 없이 연속 문자 런 단위 — 커버리지 실측(T048) 후
         # 필요하면 jieba/fugashi 도입
         return _CJK_RE.findall(text)
-    stop = _STOPWORDS.get(lang, _STOPWORDS["en"])
-    return [t for t in _WORD_RE.findall(text) if t not in stop]
+    return _WORD_RE.findall(text)
+
+
+def _grams(tokens: list[str], lang: str) -> list[str]:
+    """유니그램 + 바이그램. 불용어는 유니그램에서 빼고, 바이그램은 불용어가 한쪽이라도
+    끼면 만들지 않는다.
+
+    불용어를 먼저 걸러낸 뒤 이어 붙이면 원문에 붙어 있지도 않던 조합이 생긴다 —
+    'what we know about' → 'what know'·'know about'(2026-09-01 실측에서 관측).
+    ko·zh·ja는 분절기가 이미 명사만 주므로 불용어 집합이 비어 있다.
+    """
+    stop = frozenset() if lang in ("ko", "zh", "ja") else _STOPWORDS.get(lang, _STOPWORDS["en"])
+    grams = [t for t in tokens if t not in stop]
+    grams += [
+        f"{a} {b}"
+        for a, b in zip(tokens, tokens[1:], strict=False)
+        if a not in stop and b not in stop
+    ]
+    return grams
 
 
 _kiwi = None
@@ -100,10 +132,8 @@ def extract_candidates(
     """
     lang = article["lang"]
     text = f"{article.get('title', '')} {article.get('summary', '')}"
-    tokens = _tokenize(text, lang)
     # 통계적 추출 — 유니그램 + 바이그램 (제목·요약은 짧아 상위 선별 불필요)
-    grams = list(tokens)
-    grams += [f"{a} {b}" for a, b in zip(tokens, tokens[1:], strict=False)]
+    grams = _grams(_tokenize(text, lang), lang)
     # ponytail: KeyBERT류 임베딩 정제(FR-006 "의미 유사도 정제")는 생략 —
     # c-TF-IDF가 변별을 맡는다. 품질 실측(T048) 후 필요하면 추가.
     entities = passed_entities(article, excluded)

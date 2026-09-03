@@ -88,10 +88,13 @@ public class SearchService {
 
     @Transactional(readOnly = true)
     public SearchResponse search(String q, int page, SearchFilters filters) {
+        SearchResponse.DailyWindow window =
+                SearchResponse.DailyWindow.of(filters.today(), TREND_DAYS);
+
         List<Word> words = KeywordMatcher.normalize(q);
         if (words.isEmpty()) {
             // 컨트롤러가 이미 막았어야 한다. 여기 오면 계약(minLength: 2)과 어긋난 것이라 빈 응답이 안전하다.
-            return SearchResponse.empty(q, page);
+            return SearchResponse.empty(q, page, window);
         }
 
         // ── 1단계 — 매칭 키워드 확정 (R-04) ──
@@ -183,7 +186,7 @@ public class SearchService {
                 : List.of();
 
         return new SearchResponse(q, total, matchedChips, related, shortcut, items, daily,
-                suggestions, page, hasMore);
+                window, suggestions, page, hasMore);
     }
 
     /**

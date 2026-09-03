@@ -1,7 +1,6 @@
 "use client";
 
 import type { CountryCode } from "@/api/news";
-import { ViewOnlyBadge } from "./ViewOnlyBadge";
 
 const FLAG: Record<string, string> = {
   kr: "🇰🇷",
@@ -25,7 +24,7 @@ export function CountryFallbackList({
   selected,
   onSelect,
 }: {
-  countries: { code: CountryCode; name: string; viewOnly: boolean; topicCount: number | null }[];
+  countries: { code: CountryCode; name: string; topicCount: number | null }[];
   selected: CountryCode | null;
   onSelect: (code: CountryCode) => void;
 }) {
@@ -53,7 +52,6 @@ export function CountryFallbackList({
               <span className={"num " + (active ? "text-white/80" : "text-ink-faint")}>
                 {country.topicCount === null ? "—" : country.topicCount}
               </span>
-              {country.viewOnly && !active && <ViewOnlyBadge />}
             </button>
           </li>
         );

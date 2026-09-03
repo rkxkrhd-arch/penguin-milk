@@ -1880,7 +1880,7 @@ export interface components {
                 /** @description 검색어를 포함한 근거 기사 제목 1줄(FR-011, SHOULD) */
                 articleHighlight: string | null;
             })[];
-            /** @description 매칭 키워드 일별 문서 수 합, 최근 90일(FR-007) */
+            /** @description 매칭 키워드 일별 문서 수 합, 최근 90일(FR-007). 집계가 없는 날은 항목이 없다 — 0으로 채우면 "그날 뉴스가 0건"이라는 없는 사실을 주장하게 된다. 창의 범위는 dailyWindow가 알려 준다 */
             daily: {
                 /** Format: date */
                 date: string;
@@ -1888,6 +1888,19 @@ export interface components {
                 /** @description 90일 평균의 2배 이상 */
                 spike: boolean;
             }[];
+            /** @description daily[]가 담고 있는 창(FR-007). 화면은 시간축의 양 끝을 이 값으로 잡는다. daily[]의 첫·마지막 날짜로 잡으면 창 앞뒤의 빈 구간이 사라져, 90일 중 하루만 집계된 키워드가 막대 하나로 전체 너비를 채우고 그것이 창의 언제인지 알 수 없다. 브라우저 시각으로 대신하지 않는 이유는 to가 서버에서 KST로 고정한 값이기 때문이다 — 클라이언트가 계산하면 결과 목록과 그래프의 기준일이 갈린다 */
+            dailyWindow: {
+                /**
+                 * Format: date
+                 * @description 창의 첫날. to - 89일
+                 */
+                from: string;
+                /**
+                 * Format: date
+                 * @description 기준일. 서버가 KST로 고정한 오늘
+                 */
+                to: string;
+            };
             /** @description 0건일 때만. 최근 7일 급증 키워드(FR-009). 필터 때문에 0건이면 빈 배열(화면은 필터 해제 안내) */
             suggestions: components["schemas"]["KeywordChip"][];
             page: number;

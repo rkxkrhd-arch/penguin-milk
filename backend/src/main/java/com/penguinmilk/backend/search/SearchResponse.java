@@ -20,6 +20,8 @@ import java.util.List;
  * @param matchedKeywords 결과 상단 칩(FR-004). 최대 10
  * @param relatedKeywords `함께 언급된` 제안(FR-015). 3개 미만이면 <b>빈 배열</b> → 화면이 줄을 숨긴다
  * @param company 검색어가 종목 별칭일 때만(FR-016). 아니면 null
+ * @param daily 집계가 있는 날만 담는다. 없는 날을 0으로 채우지 않는다
+ * @param dailyWindow {@code daily}가 담고 있는 창. 화면이 시간축의 양 끝을 이 값으로 잡는다
  * @param suggestions 0건일 때만(FR-009). 필터 때문에 0건이면 빈 배열
  */
 public record SearchResponse(String q, long total,
@@ -28,8 +30,33 @@ public record SearchResponse(String q, long total,
         CompanyShortcut company,
         List<Item> items,
         List<DailyPoint> daily,
+        DailyWindow dailyWindow,
         List<CompanyTopicService.KeywordChip> suggestions,
         int page, boolean hasMore) {
+
+    /**
+     * 계약 {@code dailyWindow} — {@code daily[]}가 담고 있는 창(FR-007).
+     *
+     * <p><b>왜 응답에 실어야 하는가.</b> {@code daily[]}는 집계가 있는 날만 담는다. 화면이 시간축의
+     * 양 끝을 그 배열의 첫·마지막 날짜로 잡으면 <b>창 앞뒤의 빈 구간이 사라진다</b> — 90일 중
+     * 하루만 집계된 키워드가 막대 하나로 전체 너비를 채우고, 그것이 3개월 전인지 어제인지
+     * 그래프만 보고는 알 수 없다({@code S15P21E103-128} ③).
+     *
+     * <p><b>클라이언트가 계산하면 안 된다.</b> {@code to}는 서버가 KST로 고정한 기준일이다
+     * ({@link SearchFilters#today()}). 브라우저 시각으로 대신하면 결과 목록과 그래프의 기준일이
+     * 갈려, KST 00~09시에 그래프만 어제까지 보인다. 존을 고정하는 곳은 컨트롤러 하나다.
+     *
+     * @param from 창의 첫날. {@code to} 기준 {@code days - 1}일 전이다 —
+     *     조회 조건이 {@code obs_date > today - days}이므로 그날은 창에 들어오지 않는다
+     * @param to 기준일
+     */
+    public record DailyWindow(LocalDate from, LocalDate to) {
+
+        /** @param days 창 길이. 006 계약 §10의 90 */
+        public static DailyWindow of(LocalDate today, int days) {
+            return new DailyWindow(today.minusDays(days - 1L), today);
+        }
+    }
 
     /**
      * 계약 {@code items[]} = {@code allOf [TopicRow, { articleHighlight }]}.
@@ -85,8 +112,12 @@ public record SearchResponse(String q, long total,
     }
 
     /** 검색을 실행하지 않은 경우는 없다 — 2자 미만은 컨트롤러가 400으로 막는다(FR-001). */
-    public static SearchResponse empty(String q, int page) {
-        return new SearchResponse(q, 0, List.of(), List.of(), null, List.of(), List.of(), List.of(),
-                page, false);
+    /**
+     * @param window 창은 검색어와 무관하게 정해지므로 빈 응답에도 싣는다. 계약이 필수로 두었고,
+     *     화면이 그래프를 그리지 않는 경우에도 필드가 빠지면 클라이언트 파싱이 갈린다
+     */
+    public static SearchResponse empty(String q, int page, DailyWindow window) {
+        return new SearchResponse(q, 0, List.of(), List.of(), null, List.of(), List.of(), window,
+                List.of(), page, false);
     }
 }

@@ -27,6 +27,23 @@ import { TrendBars } from "./TrendBars";
  *
  * <p>범위 안내는 항상 보인다(FR-008) — 결과가 있든 없든. "왜 안 나오지"의 답이 대부분 이것이다.
  */
+/**
+ * 날짜 때문에 0건일 때의 사유. <b>보이는 안내와 라이브 리전이 같은 문장을 쓴다.</b>
+ *
+ * <p>두 곳에 따로 적어 두면 한쪽만 고쳤을 때 화면을 보는 사용자와 스크린리더 사용자가 서로
+ * 다른 설명을 받는다(코드리뷰 2026-09-03 3회차 지적). 문구가 왜 이 형태인지는
+ * {@link NoResultForDate} docblock에 있다 — 두 값이 다른 것을 센다는 사실만 말하고 단정하지
+ * 않는다.
+ */
+const DATE_MISMATCH_REASON =
+  "추이 막대는 그 키워드가 기사에 언급된 횟수이고, 결과는 기사들을 묶은 뉴스입니다. "
+  + "두 날짜는 다를 수 있습니다";
+
+/** 라이브 리전이 읽는 한 문장. 보이는 안내의 제목과 설명을 이어 붙인 것이다. */
+function dateMismatchNotice(date: string): string {
+  return date + "로 묶인 뉴스가 없습니다. " + DATE_MISMATCH_REASON;
+}
+
 export function SearchScreen({
   initialQuery = "",
   initialCompanyId = null,
@@ -126,6 +143,12 @@ export function SearchScreen({
 
         오류는 여기서 말하지 않는다 — `RetryCard`가 이미 `role="status"`다. 두 곳에서
         말하면 같은 고장을 두 번 알린다.
+
+        **0건의 이유도 여기서 말한다**(`S15P21E103-142`). 막대를 눌러 0건이 된 경우 화면은
+        이유를 설명하는 안내(`NoResultForDate`)를 보여 주는데, 그것은 결과 영역 안이라 위에 적은
+        이유로 라이브 리전이 될 수 없다. 이 리전이 말하지 않으면 **화면을 보는 사용자만 이유를
+        알게 된다** — 이 변경의 핵심이 그 이유를 전달하는 것이므로 그러면 절반만 고친 셈이다
+        (코드리뷰 2026-09-03 지적).
       */}
       {canSearch && (
         <p role="status" aria-live="polite" className="sr-only">
@@ -133,7 +156,9 @@ export function SearchScreen({
             ? "검색 중"
             : result
               ? result.total === 0
-                ? `${submitted} 검색 결과가 없습니다`
+                ? filters.date !== null
+                  ? dateMismatchNotice(filters.date)
+                  : `${submitted} 검색 결과가 없습니다`
                 : `${submitted} 검색 결과 ${result.total}건`
               : ""}
         </p>
@@ -196,16 +221,27 @@ export function SearchScreen({
           onRetry={refetch}
         >
           {/*
-            0건에는 **두 가지**가 있고 안내가 달라야 한다(FR-009).
+            0건에는 **세 가지**가 있고 안내가 달라야 한다(FR-009).
 
             필터 때문에 0건이면 걷어내면 결과가 있다 — 그때 다른 키워드를 제안하면 엉뚱한 곳을
             가리키는 안내가 된다. 반대로 필터가 없는데 0건이면 그 말이 사전에 없는 것이므로
             해제할 필터가 없다. US1에서는 `total === 0 && matchedKeywords 비어 있음`만 빈 화면으로
             보내서, **필터로 0건이 된 경우 아무 안내 없이 빈 목록**이 남았다. 서버는 이미 두 경우를
             갈라 `suggestions`를 비워 보내지만(계약 §8) 화면이 그것을 쓰지 않았다.
+
+            **세 번째가 막대를 눌러 0건이 된 경우다**(`S15P21E103-142`). 그것을 그냥 "조건에 맞는
+            결과가 없습니다"로 덮으면 사용자는 버그로 읽는다 — 방금 그 막대에 10건이라고 적혀
+            있는 것을 보고 눌렀기 때문이다. 그래서 그 경우만 따로 갈라 이유를 말한다.
           */}
           {result &&
-            (result.total === 0 && hasFilters(filters) ? (
+            (result.total === 0 && filters.date !== null ? (
+              <NoResultForDate
+                date={filters.date}
+                onClearDate={() => setFilters({ ...filters, date: null })}
+                onClearAll={() => setFilters({ ...NO_FILTERS })}
+                hasOtherFilters={hasFilters({ ...filters, date: null })}
+              />
+            ) : result.total === 0 && hasFilters(filters) ? (
               <NoResultForFilters onClear={() => setFilters({ ...NO_FILTERS })} />
             ) : result.total === 0 ? (
               <EmptyState suggestions={result.suggestions} onPick={run} />
@@ -225,6 +261,90 @@ export function SearchScreen({
       {canSearch && (
         <p className="text-xs text-ink-dim">최근 3개월 이후 뉴스에서 찾습니다</p>
       )}
+    </div>
+  );
+}
+
+/**
+ * 막대를 눌러 하루로 좁혔더니 0건일 때 — {@code S15P21E103-142}.
+ *
+ * <h2>왜 따로 갈라야 하는가</h2>
+ * 사용자는 <b>방금 그 막대에 적힌 건수를 보고</b> 눌렀다. 그런데 결과가 0건이면 "조건에 맞는
+ * 결과가 없습니다"라는 말은 설명이 아니라 모순으로 읽힌다. 화면이 스스로 어긋난 것처럼 보인다.
+ *
+ * <h2>실제로 왜 0건이 되는가</h2>
+ * 추이 막대와 결과 목록이 <b>서로 다른 것을 센다.</b> 막대는 그 키워드가 <b>기사에 언급된</b>
+ * 일별 횟수({@code keyword_daily}, 007이 기사 단위로 채운다)이고, 결과는 그 키워드로 잡힌
+ * <b>토픽</b>({@code topic}, 기사들을 묶은 군집)이다.
+ *
+ * <p>키워드는 거의 매일 언급되지만 군집은 드물게 만들어진다. 목 데이터에서 {@code 반도체}는
+ * 막대가 90일 전부에 있는데 토픽은 6일에만 있다 — 나머지 84일을 누르면 0건이다. 실데이터에서도
+ * 같다. 언급이 있어도 그날 그 키워드를 대표 키워드로 가진 군집이 없을 수 있고,
+ * {@code topic.occurred_on}은 거래일 귀속이라 주말 기사가 다음 거래일로 밀리기도 한다.
+ *
+ * <p>즉 <b>데이터가 그러한 것이고 버그가 아니다.</b> 그래서 고치는 방향은 결과를 억지로 만드는
+ * 것이 아니라 이유를 말해 주는 것이다.
+ *
+ * <h2>단정하지 않는다</h2>
+ * 말할 수 있는 것은 "두 값이 다른 것을 센다"까지다. <b>"묶인 뉴스가 다른 날짜에 있다"고
+ * 단정하면 그것이 새로운 허위 안내가 된다</b> — 응답에 그 근거가 없고, 그 키워드의 토픽이 어느
+ * 날짜에도 없거나 함께 걸린 필터 때문에 날짜를 풀어도 0건일 수 있다.
+ *
+ * <p>"그날 언급된 기사는 있다"도 단정할 수 없다. {@code count: 0}인 막대도 누를 수 있기
+ * 때문이다({@link TrendBars} — 높이가 0이면 클릭 대상이 사라지므로 최소 높이를 준다). 그
+ * 막대를 누르면 그 문장이 막대의 0건 표시와 정면으로 어긋난다.
+ *
+ * <h2>날짜만 푸는 버튼을 따로 준다</h2>
+ * 다른 필터(기간·국가·업종·종목 스코프)가 함께 걸려 있을 수 있다. "필터 모두 해제"만 주면
+ * 사용자가 공들여 좁힌 것까지 함께 날아간다. 방금 누른 막대 하나만 되돌리는 것이 그 조작에
+ * 대응하는 되돌리기다.
+ *
+ * @param hasOtherFilters 날짜 말고 걸린 것이 또 있는가. 없으면 "모두 해제"는 같은 일을 두 번
+ *     하는 버튼이 되므로 감춘다
+ */
+function NoResultForDate({ date, onClearDate, onClearAll, hasOtherFilters }: {
+  date: string;
+  onClearDate: () => void;
+  onClearAll: () => void;
+  hasOtherFilters: boolean;
+}) {
+  return (
+    <div className="flex flex-col items-start gap-2" data-testid="no-result-date">
+      <p className="text-sm">
+        <span className="num">{date}</span>로 묶인 뉴스가 없습니다
+      </p>
+      {/*
+        두 값이 다른 것을 센다는 사실만 말하고 **단정하지 않는다.**
+
+        처음에는 "그날 언급된 기사는 있지만 하나로 묶인 뉴스는 다른 날짜에 있습니다"라고 썼는데
+        둘 다 보장할 수 없다(코드리뷰 2026-09-03 2회차 지적).
+
+        ① **다른 날짜에 있다고 단정할 수 없다.** 응답에는 그 근거가 없다 — 그 키워드의 토픽이
+           어느 날짜에도 없을 수 있고, 함께 걸린 국가·업종·종목 필터 때문에 날짜를 풀어도 0건일
+           수 있다. 모순되는 안내를 없애려다 다른 허위 안내를 만드는 셈이 된다.
+        ② **언급된 기사가 있다고도 단정할 수 없다.** 추이는 count가 0인 막대도 누를 수 있게
+           그려 둔다(TrendBars — 높이가 0이면 클릭 대상이 사라지므로 최소 높이를 준다).
+           그 막대를 누르면 "언급된 기사는 있지만"이 막대의 0건 표시와 정면으로 어긋난다.
+      */}
+      <p className="text-xs text-ink-dim">{DATE_MISMATCH_REASON}</p>
+      <div className="flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          onClick={onClearDate}
+          className="rounded-full border border-line-faint px-2.5 py-1 text-xs text-ink-dim hover:text-ink"
+        >
+          날짜 해제
+        </button>
+        {hasOtherFilters && (
+          <button
+            type="button"
+            onClick={onClearAll}
+            className="rounded-full border border-line-faint px-2.5 py-1 text-xs text-ink-dim hover:text-ink"
+          >
+            필터 모두 해제
+          </button>
+        )}
+      </div>
     </div>
   );
 }

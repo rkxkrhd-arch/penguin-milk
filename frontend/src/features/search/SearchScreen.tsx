@@ -106,6 +106,39 @@ export function SearchScreen({
 
       {tooShort && <p className="text-xs text-ink-dim">{MIN_QUERY_LENGTH}자 이상 입력하세요</p>}
 
+      {/*
+        검색 결과를 **소리로도 알린다**(T037).
+
+        `N건`은 결과 목록 위에 보이지만, 검색을 실행하거나 필터를 눌렀을 때 스크린리더는
+        아무 말도 하지 않았다. 화면을 보는 사용자는 목록이 바뀌는 것을 눈으로 알지만 그렇지
+        않은 사용자에게는 **버튼을 눌렀는데 아무 일도 일어나지 않은 것과 구별되지 않는다.**
+        검색은 결과 건수가 전부인 화면이라 이것이 1급 정보다.
+
+        리전을 결과 영역 안이 아니라 **여기**에 두는 이유: 라이브 리전은 이미 DOM에 있는
+        노드의 내용이 바뀔 때 읽힌다(`app/stocks/page.tsx` 스켈레톤 주석과 같은 규칙).
+        보이는 `N건`을 그대로 `role="status"`로 만들면 0건 화면이나 오류 화면으로 넘어갈 때
+        그 노드가 통째로 사라져 **전환이 읽히지 않는다.** 검색하는 동안 계속 살아 있는 자리는
+        결과 영역 밖이다.
+
+        보이는 `N건`과 겹치기는 한다 — 화면을 순서대로 읽으면 건수를 두 번 듣는다. 그래도
+        이렇게 두는데, 겹쳐 읽히는 비용은 짧은 한 마디이고 반대쪽 비용은 세 가지 상태 전환
+        가운데 둘이 아예 안 읽히는 것이다.
+
+        오류는 여기서 말하지 않는다 — `RetryCard`가 이미 `role="status"`다. 두 곳에서
+        말하면 같은 고장을 두 번 알린다.
+      */}
+      {canSearch && (
+        <p role="status" aria-live="polite" className="sr-only">
+          {isLoading
+            ? "검색 중"
+            : result
+              ? result.total === 0
+                ? `${submitted} 검색 결과가 없습니다`
+                : `${submitted} 검색 결과 ${result.total}건`
+              : ""}
+        </p>
+      )}
+
       {/* 필터는 검색을 실행한 뒤에만 보인다 — 결과가 없는 화면에서 좁힐 것은 없다 */}
       {canSearch && <SearchFilterBar filters={filters} onChange={setFilters} />}
 
@@ -221,8 +254,10 @@ function NoResultForFilters({ onClear }: { onClear: () => void }) {
 }
 
 /**
- * 사전에 없는 검색어라 0건일 때 — 제안은 US4가 채운다(`S15P21E103-127`). 그때까지 서버가
- * `suggestions`를 빈 배열로 보내므로 안내 문구만 보인다.
+ * 사전에 없는 검색어라 0건일 때 — 요즘 많이 언급된 키워드를 3개 제안한다(US4 · FR-009).
+ * 서버가 최근 7일 합을 90일 일평균으로 나눈 비율로 골라 3개를 보낸다(`SearchService`).
+ * 필터 때문에 0건인 경우에는 서버가 이 배열을 비워 보내고 화면도 {@link NoResultForFilters}로
+ * 갈라진다 — 걷어내면 결과가 있는데 다른 키워드를 권하면 엉뚱한 곳을 가리키게 된다(계약 §8).
  *
  * <p>여기서 철자가 비슷한 키워드를 제안하지 않는다 — 사전에 없는 말에 문자열 유사 제안을 하면
  * 엉뚱한 철자만 나온다(clarify 2026-08-28).
@@ -235,7 +270,17 @@ function EmptyState({ suggestions, onPick }: {
     <div className="flex flex-col gap-2">
       <p className="text-sm">검색 결과가 없습니다</p>
       {suggestions.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        /*
+          줄에 이름을 준다(T037). 이 화면에도 이름 없는 버튼이 여러 개 나란히 서므로,
+          `SearchResults`의 `Chips`가 이미 해결해 둔 것과 같은 문제다 — 스크린리더는
+          "관세 버튼, 금리 버튼"만 듣고 그것이 무엇을 하는 버튼인지 알 수 없다. 보이는
+          라벨(`요즘 많이 언급된:`)은 옆에 놓인 `span`일 뿐 버튼과 이어지지 않는다.
+        */
+        <div
+          role="group"
+          aria-label="요즘 많이 언급된 키워드"
+          className="flex flex-wrap items-center gap-1.5 text-xs"
+        >
           <span className="text-ink-dim">요즘 많이 언급된:</span>
           {suggestions.map((chip) => (
             <button

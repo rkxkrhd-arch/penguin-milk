@@ -158,11 +158,12 @@ description: "Task list for 006-keyword-search implementation"
 
 **Purpose**: 스토리 전부 끝난 뒤의 진입점·성능·검증.
 
-- [ ] T035 진입점 배선(FR-014) — `F/app/search/page.tsx`가 `?q=`·`?companyId=` 쿼리로 열린 상태를 받는다. 링크를 만드는 쪽은 005 토픽 카드·레포트의 키워드 칩(`F/features/news/`)과 **002 종목 상세의 키워드 칩**(`F/features/company/`)이고, 후자는 키워드 + 그 종목 스코프로 연다. 스코프는 진입 시에만 걸리고 필터에서 해제 가능. **링크 생성은 005·002 파일이라 그 스펙 담당자와 협의**한다 — 006이 받는 쪽만 구현한다
-- [ ] T036 `BT/search/SearchQueryShapeIT.java` — **R-05의 성능 게이트**. ① 한 번의 `/api/search`가 날리는 쿼리 수 ≤ 8(Hibernate 통계 또는 프록시 DataSource) ② `EXPLAIN`으로 `keyword`·`topic_keyword`에 seq scan 없음 ③ **R-06이 기댄 토픽 규모 가정** — `topic` 행 수를 단언하고, 주석에 재검토 조건을 적는다: **`topic`이 50,000행을 넘거나 제목 매칭이 예산의 20%를 넘으면 `topic.title` trigram 인덱스를 다시 검토한다**(그때는 `S15P21E103-123`이 먼저 끝나 있어야 한다). ④ 시간 단언은 **1초로 느슨하게** — p95 0.3초를 CI에서 단언하면 흔들리고, 흔들리는 테스트는 꺼진다
-- [ ] T037 [P] 프론트 접근성·반응형 — `F/features/search/` 전체와 `F/app/search/page.tsx`. `screens.md §8` 모바일(390px), 키보드로 필터·칩 조작, 스크린리더가 건수와 결과 행을 읽는가(001 `Header.tsx`의 `sr-only` 선례처럼 `aria-label`로 금액·건수를 덮지 않는다). **⚠️ 담당 미정**
+- [x] T035 진입점 배선(FR-014) — **006이 받는 쪽은 끝났다**(`page.tsx`가 `?q=`·`?companyId=`를 받고 `key`로 재마운트한다). 링크를 만드는 005·002 파일은 그 스펙 담당자 몫이라 여기서 손대지 않았다. — `F/app/search/page.tsx`가 `?q=`·`?companyId=` 쿼리로 열린 상태를 받는다. 링크를 만드는 쪽은 005 토픽 카드·레포트의 키워드 칩(`F/features/news/`)과 **002 종목 상세의 키워드 칩**(`F/features/company/`)이고, 후자는 키워드 + 그 종목 스코프로 연다. 스코프는 진입 시에만 걸리고 필터에서 해제 가능. **링크 생성은 005·002 파일이라 그 스펙 담당자와 협의**한다 — 006이 받는 쪽만 구현한다
+- [x] T036 `BT/search/SearchQueryShapeIT.java` — **R-05의 성능 게이트**. ① 한 번의 `/api/search`가 날리는 쿼리 수 ≤ 8(Hibernate 통계 또는 프록시 DataSource) ② `EXPLAIN`으로 `keyword`·`topic_keyword`에 seq scan 없음 ③ **R-06이 기댄 토픽 규모 가정** — `topic` 행 수를 단언하고, 주석에 재검토 조건을 적는다: **`topic`이 50,000행을 넘거나 제목 매칭이 예산의 20%를 넘으면 `topic.title` trigram 인덱스를 다시 검토한다**(그때는 `S15P21E103-123`이 먼저 끝나 있어야 한다). ④ 시간 단언은 **1초로 느슨하게** — p95 0.3초를 CI에서 단언하면 흔들리고, 흔들리는 테스트는 꺼진다
+- [x] T037 [P] 프론트 접근성·반응형 — `F/features/search/` 전체와 `F/app/search/page.tsx`. `screens.md §8` 모바일(390px), 키보드로 필터·칩 조작, 스크린리더가 건수와 결과 행을 읽는가(001 `Header.tsx`의 `sr-only` 선례처럼 `aria-label`로 금액·건수를 덮지 않는다). **⚠️ 담당 미정**
 - [ ] T038 [선택] `B/search/SearchService`·`SearchRepository` — `articleHighlight` 실제 구현(FR-011, SHOULD). 결과 행의 `topic_article.title` 중 검색어를 포함한 것 1줄. **1차 필수가 아니다** — 시간이 남을 때만. 이미 뽑힌 결과 행의 후처리 강조이며 **검색 대상 확장이 아니다**(clarify)
-- [ ] T039 `quickstart.md` 전체 실행 — §1 자동 · §2 화면 25항목 · §3 성능 실측(p95 0.3초). 005·002 미구현 항목은 라우트 이동까지. 결과를 Jira `-124`~`-127` 코멘트에 기록
+  - **하지 않기로 했다(2026-09-03).** T036이 쿼리 예산을 실측하면서 값이 드러났다: 일반 검색이 이미 7개이고 예산은 8이다. 결과 토픽들의 기사 제목을 배치로 한 번 더 읽으면 8이 되어 **여유가 사라진다**. 예산 안에서 넣으려면 조회를 더하지 말고 `findTopics`의 공유 조건(`MATCH_WHERE`)에 lateral join으로 접어 넣어야 하는데, 그 상수는 목록과 건수가 함께 쓰는 것이라 손대면 두 곳의 계획이 같이 바뀐다. SHOULD 항목에 그만한 위험을 지불할 이유가 없다. 넣게 되면 그때 T036의 예산도 함께 다시 정한다
+- [x] T039 `quickstart.md` §1 실행 — 백엔드 `cleanTest check` 770건 통과, 프론트 `test`(384건)·`lint`·`build` 통과(2026-09-03). **§2 화면 25항목과 §3 p95 실측은 사람이 브라우저에서 해야 하므로 남아 있다** — 결과는 Jira `-124`~`-127` 코멘트에 기록한다
 
 ---
 

@@ -647,3 +647,135 @@ describe("추이 그래프 배선 (006 US3)", () => {
     expect(routes.called).not.toContain(`${BASE}&page=0`);
   });
 });
+/*
+  ── 접근성 (T037) ──────────────────────────────────────────────────────────
+  검색은 **결과 건수가 전부**인 화면이다. 눈으로 보는 사용자는 목록이 바뀌는 것으로 검색이
+  됐다는 것을 알지만, 그렇지 않은 사용자에게는 아무 신호가 없으면 "버튼이 안 먹었다"와
+  구별되지 않는다. 그래서 건수·전환·포커스 세 가지를 여기서 고정한다.
+*/
+describe("접근성 (T037)", () => {
+  const BASE = "/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&page=0";
+
+  it("검색이 끝나면 건수를 소리로 알린다", async () => {
+    routes.map.set(BASE, result({ total: 14 }));
+    renderScreen("반도체");
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toContain("반도체 검색 결과 14건"),
+    );
+  });
+
+  /** 0건도 결과다 — 알리지 않으면 조회가 끝났는지조차 알 수 없다. */
+  it("0건이면 결과가 없다고 알린다", async () => {
+    routes.map.set(
+      "/api/search?q=%EB%B8%94%EB%A1%9D%EC%B2%B4%EC%9D%B8&page=0",
+      result({ q: "블록체인", total: 0, matchedKeywords: [], items: [], suggestions: [] }),
+    );
+    renderScreen("블록체인");
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toContain("검색 결과가 없습니다"),
+    );
+  });
+
+  /**
+   * 필터를 눌렀을 때가 이 리전이 꼭 필요한 자리다. 검색어는 그대로이므로 화면에서 바뀌는
+   * 것은 목록과 건수뿐이고, 그 변화를 알리는 다른 장치가 없다.
+   */
+  it("필터를 바꾸면 새 건수를 다시 알린다", async () => {
+    routes.map.set(BASE, result({ total: 14 }));
+    routes.map.set("/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&country=kr&page=0", result({ total: 3 }));
+    renderScreen("반도체");
+
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("14건"));
+
+    await userEvent.click(screen.getByRole("button", { name: "대한민국" }));
+
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("3건"));
+  });
+
+  /**
+   * 제안 칩은 이름 없는 버튼 세 개가 나란히 서는 자리다. 보이는 라벨은 옆에 놓인 `span`일
+   * 뿐이라 버튼과 이어지지 않는다 — 줄에 이름이 있어야 무엇을 하는 버튼인지 전달된다.
+   */
+  it("제안 칩 줄에 이름이 있다", async () => {
+    routes.map.set(
+      "/api/search?q=%EB%B8%94%EB%A1%9D%EC%B2%B4%EC%9D%B8&page=0",
+      result({
+        q: "블록체인",
+        total: 0,
+        matchedKeywords: [],
+        items: [],
+        suggestions: [{ id: 12, term: "관세" }],
+      }),
+    );
+    renderScreen("블록체인");
+
+    const group = await screen.findByRole("group", { name: "요즘 많이 언급된 키워드" });
+    expect(group).toContainElement(screen.getByRole("button", { name: "관세" }));
+  });
+
+  /**
+   * 마지막 페이지를 불러오면 `더 보기`가 사라지고, 그 버튼에 있던 포커스는 `<body>`로
+   * 되돌아간다 — 20건을 더 불러왔는데 문서 맨 위로 밀려난다. 새로 붙은 첫 행으로 옮긴다.
+   */
+  it("`더 보기` 뒤 포커스가 새 행으로 옮겨간다", async () => {
+    routes.map.set(BASE, result({ total: 21, hasMore: true }));
+    routes.map.set(
+      "/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&page=1",
+      result({
+        total: 21,
+        page: 1,
+        hasMore: false,
+        items: [{ ...result().items[0], id: 11, title: "AI 칩 수요 급증" }],
+      }),
+    );
+    renderScreen("반도체");
+
+    await userEvent.click(await screen.findByRole("button", { name: "더 보기" }));
+
+    await waitFor(() => expect(screen.getAllByTestId("result-row")).toHaveLength(2));
+    expect(screen.getAllByTestId("result-row")[1]).toHaveFocus();
+  });
+  /**
+   * 반대 경우를 고정한다. 기다리는 동안 사용자가 다른 곳으로 갔으면 <b>그 선택을 덮지
+   * 않는다.</b> 비동기 완료가 사용자의 조작을 밀어내면, 고친 것보다 나쁜 문제가 된다.
+   *
+   * <p>응답을 미해결 프로미스로 넣어 지연시킨다. 목 `api.get`이 `routes.map`의 값을 그대로
+   * 반환하므로 값 자리에 프로미스를 넣으면 그대로 대기 상태가 된다.
+   *
+   * <p>이 테스트가 없으면 완료 시점의 `document.activeElement` 검사를 지워도 통과한다
+   * (코드리뷰 2026-09-03 2회차 지적).
+   */
+  it("기다리는 동안 다른 곳으로 옮겼으면 포커스를 빼앗지 않는다", async () => {
+    routes.map.set(BASE, result({ total: 21, hasMore: true }));
+
+    let deliverPage1: (value: unknown) => void = () => {};
+    routes.map.set(
+      "/api/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&page=1",
+      new Promise((resolve) => {
+        deliverPage1 = resolve;
+      }),
+    );
+    renderScreen("반도체");
+
+    await userEvent.click(await screen.findByRole("button", { name: "더 보기" }));
+
+    const searchBox = screen.getByLabelText("검색어");
+    searchBox.focus();
+    expect(searchBox).toHaveFocus();
+
+    deliverPage1(
+      result({
+        total: 21,
+        page: 1,
+        hasMore: false,
+        items: [{ ...result().items[0], id: 11, title: "AI 칩 수요 급증" }],
+      }),
+    );
+
+    await waitFor(() => expect(screen.getAllByTestId("result-row")).toHaveLength(2));
+    expect(searchBox).toHaveFocus();
+  });
+});
+

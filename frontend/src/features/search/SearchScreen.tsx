@@ -153,6 +153,7 @@ export function SearchScreen({
       {canSearch && result && (
         <TrendBars
           daily={result.daily}
+          window={result.dailyWindow}
           selectedDate={filters.date}
           onPickDate={(date) => setFilters({ ...filters, date })}
         />

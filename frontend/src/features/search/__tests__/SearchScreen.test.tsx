@@ -47,6 +47,8 @@ function result(overrides: Record<string, unknown> = {}) {
       },
     ],
     daily: [],
+    // 계약이 필수로 두었다. daily가 비어 있어도 서버는 창을 보낸다 — 창은 검색어와 무관하다
+    dailyWindow: { from: "2026-06-01", to: "2026-08-29" },
     suggestions: [],
     page: 0,
     hasMore: false,
@@ -504,8 +506,15 @@ describe("추이 그래프 배선 (006 US3)", () => {
     { date: "2026-06-02", count: 9, spike: true },
   ];
 
+  /**
+   * 창을 데이터 범위에 딱 맞춘다. 이 describe가 보는 것은 <b>배선</b>이고(그래프가 보이는지,
+   * 막대를 누르면 날짜가 걸리는지) 축의 폭은 {@code TrendBars.test.tsx}가 따로 본다. 창을 넓게
+   * 두면 빈 칸이 섞여 막대 수를 세는 기존 단언이 흔들린다.
+   */
+  const DAILY_WINDOW = { from: "2026-06-01", to: "2026-06-02" };
+
   it("추이가 있으면 그래프가 보인다", async () => {
-    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY }));
+    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY, dailyWindow: DAILY_WINDOW }));
     renderScreen("반도체");
 
     expect(await screen.findByTestId("trend-bars")).toBeInTheDocument();
@@ -522,8 +531,8 @@ describe("추이 그래프 배선 (006 US3)", () => {
 
   /** 막대 클릭이 `date`로 재조회를 일으켜야 한다 — 안 그러면 그림만 있고 동작이 없다. */
   it("막대를 누르면 그 하루로 다시 조회한다", async () => {
-    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY }));
-    routes.map.set(`${BASE}&date=2026-06-02&page=0`, result({ daily: DAILY, total: 3 }));
+    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY, dailyWindow: DAILY_WINDOW }));
+    routes.map.set(`${BASE}&date=2026-06-02&page=0`, result({ daily: DAILY, dailyWindow: DAILY_WINDOW, total: 3 }));
     renderScreen("반도체");
 
     await userEvent.click((await screen.findAllByTestId("trend-bar"))[1]);
@@ -540,9 +549,9 @@ describe("추이 그래프 배선 (006 US3)", () => {
    * 필터 바는 날짜가 걸린 동안 기간 칩을 꺼서 지금 무엇이 적용 중인지를 정확히 보인다.
    */
   it("기간이 걸려 있어도 막대를 누른 날로 좁힌다", async () => {
-    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY }));
-    routes.map.set(`${BASE}&period=1w&page=0`, result({ daily: DAILY }));
-    routes.map.set(`${BASE}&period=1w&date=2026-06-02&page=0`, result({ daily: DAILY, total: 1 }));
+    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY, dailyWindow: DAILY_WINDOW }));
+    routes.map.set(`${BASE}&period=1w&page=0`, result({ daily: DAILY, dailyWindow: DAILY_WINDOW }));
+    routes.map.set(`${BASE}&period=1w&date=2026-06-02&page=0`, result({ daily: DAILY, dailyWindow: DAILY_WINDOW, total: 1 }));
     renderScreen("반도체");
 
     await userEvent.click(await screen.findByRole("button", { name: "1주" }));
@@ -561,9 +570,9 @@ describe("추이 그래프 배선 (006 US3)", () => {
 
   /** 날짜를 풀면 고른 기간으로 되돌아간다 — 기간을 지우지 않고 남겨 두는 이유가 이것이다. */
   it("날짜를 풀면 고른 기간으로 돌아간다", async () => {
-    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY }));
-    routes.map.set(`${BASE}&period=1w&page=0`, result({ daily: DAILY }));
-    routes.map.set(`${BASE}&period=1w&date=2026-06-02&page=0`, result({ daily: DAILY }));
+    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY, dailyWindow: DAILY_WINDOW }));
+    routes.map.set(`${BASE}&period=1w&page=0`, result({ daily: DAILY, dailyWindow: DAILY_WINDOW }));
+    routes.map.set(`${BASE}&period=1w&date=2026-06-02&page=0`, result({ daily: DAILY, dailyWindow: DAILY_WINDOW }));
     renderScreen("반도체");
 
     await userEvent.click(await screen.findByRole("button", { name: "1주" }));
@@ -580,9 +589,9 @@ describe("추이 그래프 배선 (006 US3)", () => {
 
   /** 기간 칩을 다시 누르면 날짜가 풀린다 — 둘이 함께 걸리면 화면과 결과가 어긋난다. */
   it("기간 칩을 누르면 선택된 날짜가 풀린다", async () => {
-    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY }));
-    routes.map.set(`${BASE}&date=2026-06-02&page=0`, result({ daily: DAILY }));
-    routes.map.set(`${BASE}&period=1m&page=0`, result({ daily: DAILY }));
+    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY, dailyWindow: DAILY_WINDOW }));
+    routes.map.set(`${BASE}&date=2026-06-02&page=0`, result({ daily: DAILY, dailyWindow: DAILY_WINDOW }));
+    routes.map.set(`${BASE}&period=1m&page=0`, result({ daily: DAILY, dailyWindow: DAILY_WINDOW }));
     renderScreen("반도체");
 
     await userEvent.click((await screen.findAllByTestId("trend-bar"))[1]);
@@ -598,8 +607,8 @@ describe("추이 그래프 배선 (006 US3)", () => {
    * 잃는다 — 그래서 그래프를 결과 영역 밖에 뒀다.
    */
   it("하루로 좁혀 0건이 되어도 그래프는 남는다", async () => {
-    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY }));
-    routes.map.set(`${BASE}&date=2026-06-01&page=0`, result({ daily: DAILY, total: 0, items: [] }));
+    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY, dailyWindow: DAILY_WINDOW }));
+    routes.map.set(`${BASE}&date=2026-06-01&page=0`, result({ daily: DAILY, dailyWindow: DAILY_WINDOW, total: 0, items: [] }));
     renderScreen("반도체");
 
     await userEvent.click((await screen.findAllByTestId("trend-bar"))[0]);
@@ -615,7 +624,7 @@ describe("추이 그래프 배선 (006 US3)", () => {
    * 것을 기억하지 못한다. 코드리뷰 2026-09-02 3회차 지적.
    */
   it("칩으로 다른 키워드를 검색하면 고른 날짜가 풀린다", async () => {
-    const withChip = result({ daily: DAILY, relatedKeywords: [{ id: 9, term: "환율" }] });
+    const withChip = result({ daily: DAILY, dailyWindow: DAILY_WINDOW, relatedKeywords: [{ id: 9, term: "환율" }] });
     const other = "/api/search?q=%ED%99%98%EC%9C%A8";
     routes.map.set(`${BASE}&page=0`, withChip);
     routes.map.set(`${BASE}&date=2026-06-02&page=0`, withChip);
@@ -633,8 +642,8 @@ describe("추이 그래프 배선 (006 US3)", () => {
 
   /** 같은 말을 다시 제출한 것은 "이 결과를 그대로 다시"다 — 골라 둔 날짜를 지우지 않는다. */
   it("같은 검색어를 다시 제출하면 날짜가 유지된다", async () => {
-    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY }));
-    routes.map.set(`${BASE}&date=2026-06-02&page=0`, result({ daily: DAILY }));
+    routes.map.set(`${BASE}&page=0`, result({ daily: DAILY, dailyWindow: DAILY_WINDOW }));
+    routes.map.set(`${BASE}&date=2026-06-02&page=0`, result({ daily: DAILY, dailyWindow: DAILY_WINDOW }));
     renderScreen("반도체");
 
     await userEvent.click((await screen.findAllByTestId("trend-bar"))[1]);

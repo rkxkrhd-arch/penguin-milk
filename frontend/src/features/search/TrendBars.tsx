@@ -4,11 +4,12 @@ import { useRef, useState, type KeyboardEvent } from "react";
 import type { SearchResult } from "@/lib/search";
 
 type DailyPoint = SearchResult["daily"][number];
+type DailyWindow = SearchResult["dailyWindow"];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * 받은 점들을 **달력 위에 펼친다.** 집계가 없는 날은 `null` 자리로 남는다.
+ * 받은 점들을 **창 위에 펼친다.** 집계가 없는 날은 `null` 자리로 남는다.
  *
  * <p><b>왜 필요한가</b>: 서버는 `keyword_daily`에 행이 없는 날을 응답에서 뺀다 — 0으로 채우면
  * "그날 뉴스가 0건"이라는 없는 사실을 주장하기 때문이다(`SearchRepository.findDailyCounts`).
@@ -16,42 +17,47 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * 3개월에 걸친 데이터가 사흘로 압축되면 "언제 떴는지"(US3의 전부)가 거짓이 된다.
  * 코드리뷰 2026-09-02 지적.
  *
- * <p><b>축의 양 끝은 데이터의 양 끝</b>이다. `오늘`을 축의 오른쪽으로 삼지 않는다 — 응답에
- * 오늘이 없고, 브라우저 시각으로 대신하면 방금 서버에서 고친 존 문제를 클라이언트에 다시
- * 들이는 셈이다. 양 끝 날짜는 그래프 아래 캡션에 그대로 적혀 있어 사용자가 span을 읽을 수 있다.
+ * <p><b>축의 양 끝은 서버가 쓴 창이다</b>(`dailyWindow`). 데이터의 양 끝으로 잡으면 창 앞뒤의
+ * 빈 구간이 사라져, 90일 중 하루만 집계된 키워드가 막대 하나로 전체 너비를 채우고 그것이
+ * 3개월 전인지 어제인지 알 수 없다(`S15P21E103-128` ③ — 2026-09-03 해결).
  *
- * <p>서버가 90일 창으로 자르므로 슬롯은 최대 90개다.
+ * <p>브라우저 시각으로 창을 계산하지 않는다. `dailyWindow.to`는 서버가 KST로 고정한 기준일이고
+ * (`SearchFilters.today()`), 클라이언트가 대신 재면 결과 목록과 그래프의 기준일이 갈려
+ * KST 00~09시에 그래프만 어제까지 보인다. 존을 고정하는 곳은 서버 컨트롤러 하나다.
  *
- * <h2>남은 한계 — 앞뒤 공백은 복원하지 못한다 (S15P21E103-128)</h2>
- * 내부 공백은 자리로 남지만 <b>축 밖의 공백</b>은 알 수 없다. 90일 중 80일 전 하루에만
- * 데이터가 있으면 막대 하나가 전체 너비로 그려지고, 그것이 창의 오래된 지점인지 최근인지
- * 그래프만 보고는 알 수 없다(코드리뷰 2026-09-02 3회차 지적).
- *
- * <p>고치려면 서버가 쓴 창(시작일·기준일)이 응답에 있어야 한다. 그런데 계약의 `daily[]`는
- * `{date, count, spike}` 세 필드가 전부이고 필수다 — 창을 실으려면 001 `openapi.yaml`을
- * 바꿔야 하고 그건 코드 MR과 분리된 docs MR이다(헌법 I). 브라우저 시각으로 추론하는 것은
- * 위에 적은 이유로 하지 않는다.
- *
- * <p>지금의 완화: 캡션이 <b>실제 양 끝 날짜를 문자로</b> 보여 준다. 막대 하나뿐이면 두 캡션이
- * 같은 날짜를 가리켜 "이 하루뿐"이 읽힌다 — 위치는 몰라도 <b>날짜는 정확히 전달된다.</b>
- * 계약을 열 때 함께 고친다.
+ * <p>슬롯은 창 길이만큼이고 계약이 90일로 정해 두었다.
  */
-function toCalendarSlots(daily: readonly DailyPoint[]): (DailyPoint | null)[] {
+function toCalendarSlots(
+  daily: readonly DailyPoint[],
+  window: DailyWindow,
+): (DailyPoint | null)[] {
   const byDate = new Map(daily.map((point) => [point.date, point]));
-  const first = Date.parse(daily[0].date);
-  const last = Date.parse(daily[daily.length - 1].date);
-
-  // 날짜가 하나뿐이거나 파싱이 실패하면(계약상 없지만) 받은 것을 그대로 그린다.
-  if (!Number.isFinite(first) || !Number.isFinite(last) || last < first) {
-    return [...daily];
-  }
-
   const slots: (DailyPoint | null)[] = [];
-  for (let time = first; time <= last; time += DAY_MS) {
+  for (let time = Date.parse(window.from); time <= Date.parse(window.to); time += DAY_MS) {
     const date = new Date(time).toISOString().slice(0, 10);
     slots.push(byDate.get(date) ?? null);
   }
   return slots;
+}
+
+/**
+ * 실제로 쓸 창. 서버가 준 창을 읽을 수 없으면 <b>데이터의 양 끝</b>으로 떨어진다.
+ *
+ * <p>계약({@code required: [from, to]}, {@code format: date})상 일어나지 않지만, 축이 좁아지는
+ * 것이 빈 그래프보다 낫다.
+ *
+ * <p><b>축과 캡션이 같은 값을 써야 한다.</b> 떨어지는 판정을 축에서만 하면, 뒤집힌 창이 왔을 때
+ * 막대는 데이터 범위로 그려지는데 캡션은 {@code 06-30 … 06-01}로 역전된 채 남는다 — 그래프와
+ * 글자가 서로 다른 말을 하는 것이고, 이 컴포넌트가 캡션을 창으로 맞춰 둔 이유와 정면으로
+ * 어긋난다(코드리뷰 2026-09-03 2회차 지적). 그래서 판정을 한 곳으로 모았다.
+ */
+function effectiveWindow(daily: readonly DailyPoint[], window: DailyWindow): DailyWindow {
+  const first = Date.parse(window.from);
+  const last = Date.parse(window.to);
+  if (Number.isFinite(first) && Number.isFinite(last) && first <= last) {
+    return window;
+  }
+  return { from: daily[0].date, to: daily[daily.length - 1].date };
 }
 
 /**
@@ -86,11 +92,13 @@ export function TrendBars(props: Props) {
 
 type Props = {
   daily: readonly DailyPoint[];
+  /** 서버가 쓴 창. 시간축의 양 끝이 된다 */
+  window: DailyWindow;
   selectedDate: string | null;
   onPickDate: (date: string | null) => void;
 };
 
-function Graph({ daily, selectedDate, onPickDate }: Props) {
+function Graph({ daily, window, selectedDate, onPickDate }: Props) {
   // 화살표로 옮긴 포커스 위치. 실제 필터(`selectedDate`)와 별개다 — 훑어보는 동안 결과가
   // 계속 다시 조회되면 안 되므로, 옮기는 것과 고르는 것을 나눈다.
   const [focusedDate, setFocusedDate] = useState<string | null>(null);
@@ -99,7 +107,9 @@ function Graph({ daily, selectedDate, onPickDate }: Props) {
   // 가장 높은 막대를 100%로 잡는다. 전부 0이면 0으로 나누게 되므로 1로 막는다.
   const peak = Math.max(1, ...daily.map((point) => point.count));
 
-  const slots = toCalendarSlots(daily);
+  // 축과 캡션이 같은 값을 쓴다 — effectiveWindow docblock 참고
+  const axis = effectiveWindow(daily, window);
+  const slots = toCalendarSlots(daily, axis);
 
   /*
     ── 탭 정지 하나 ─────────────────────────────────────────────────────────
@@ -228,7 +238,8 @@ function Graph({ daily, selectedDate, onPickDate }: Props) {
       {/* text-xs = 12px. `text-[11px]`는 AGENTS.md가 금지한 임의 px다 — 스케일을 우회하면
           화면마다 캡션 크기가 어긋난다(코드리뷰 2026-09-02). */}
       <div className="flex items-center justify-between text-xs text-ink-dim">
-        <span>{daily[0].date}</span>
+        {/* 캡션도 축과 같은 창을 쓴다. 다른 값을 적으면 그래프와 글자가 서로 다른 말을 한다 */}
+        <span>{axis.from}</span>
         {/*
           선택된 날짜를 되돌릴 방법이 그래프 옆에 있어야 한다. 막대를 다시 누르는 것으로도
           풀리지만, 이미 90개 중 어느 것을 눌렀는지 잊은 사용자에게는 찾을 수 없는 방법이다.
@@ -244,7 +255,7 @@ function Graph({ daily, selectedDate, onPickDate }: Props) {
         ) : (
           <span>막대를 누르면 그날로 좁혀집니다</span>
         )}
-        <span>{daily[daily.length - 1].date}</span>
+        <span>{axis.to}</span>
       </div>
     </section>
   );

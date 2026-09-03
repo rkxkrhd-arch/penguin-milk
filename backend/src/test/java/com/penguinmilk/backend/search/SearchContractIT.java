@@ -1,10 +1,16 @@
 package com.penguinmilk.backend.search;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.penguinmilk.backend.fx.FxStaleRule;
 import com.penguinmilk.backend.support.PostgresRedisContainers;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -28,7 +34,7 @@ class SearchContractIT extends PostgresRedisContainers {
     @Autowired
     private MockMvc mvc;
 
-    /** 계약 {@code required}의 열 필드가 전부 있어야 한다 — 하나라도 빠지면 프론트 타입이 깨진다. */
+    /** 계약 {@code required}의 열한 필드가 전부 있어야 한다 — 하나라도 빠지면 프론트 타입이 깨진다. */
     @Test
     @DisplayName("SearchResult의 필수 필드가 전부 있다")
     void requiredFieldsArePresent() throws Exception {
@@ -40,9 +46,50 @@ class SearchContractIT extends PostgresRedisContainers {
                 .andExpect(jsonPath("$.relatedKeywords").isArray())
                 .andExpect(jsonPath("$.items").isArray())
                 .andExpect(jsonPath("$.daily").isArray())
+                .andExpect(jsonPath("$.dailyWindow.from").exists())
+                .andExpect(jsonPath("$.dailyWindow.to").exists())
                 .andExpect(jsonPath("$.suggestions").isArray())
                 .andExpect(jsonPath("$.page").isNumber())
                 .andExpect(jsonPath("$.hasMore").isBoolean());
+    }
+
+    /**
+     * 추이 창이 <b>90일이고 기준일로 끝나는지</b> 본다(계약 §10 · FR-007).
+     *
+     * <p>화면이 시간축의 양 끝을 이 값으로 잡으므로, 폭이 틀리면 막대의 가로 위치가 전부 틀린다.
+     * {@code daily[]}가 집계 있는 날만 담기 때문에 배열만 보고는 그 사실을 알 수 없다
+     * ({@code S15P21E103-128} ③).
+     *
+     * <p>기준일을 {@code LocalDate.now()}로 재지 않는다. 서버가 KST로 고정한 값이므로 테스트도
+     * 같은 존으로 봐야 한다 — UTC 러너에서 KST 00~09시에 하루가 밀린다.
+     *
+     * <p><b>기준일을 한 번만 재면 자정에 흔들린다.</b> 테스트가 날짜를 구한 뒤 서버가 요청을
+     * 처리하면서 다시 구하므로, 그 사이에 KST 날짜가 바뀌면 기대값과 응답이 하루 어긋난다.
+     * 하루에 한 번 있는 좁은 창이지만 실재한다(코드리뷰 2026-09-03 지적). 그래서 요청 <b>전후</b>로
+     * 재고 응답이 그 둘 중 하나인지 본다. {@code Clock}을 고정하는 방법도 있지만 프로퍼티가
+     * 달라져 스프링 컨텍스트가 하나 더 생긴다 — 커넥션 풀 총량이 늘어나는 대가가 이 단언 하나에는
+     * 과하다({@code PostgresRedisContainers} 주석 참고).
+     *
+     * <p>폭은 {@code to}와의 관계로 단언한다. 그러면 기준일이 어느 쪽이든 90일인지를 정확히 본다.
+     */
+    @Test
+    @DisplayName("추이 창이 기준일로 끝나는 90일이다")
+    void theDailyWindowSpansNinetyDaysEndingToday() throws Exception {
+        LocalDate beforeRequest = LocalDate.now(FxStaleRule.KST);
+        String body = mvc.perform(get("/api/search").param("q", "반도체"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        LocalDate afterRequest = LocalDate.now(FxStaleRule.KST);
+
+        JsonNode window = new ObjectMapper().readTree(body).get("dailyWindow");
+        LocalDate to = LocalDate.parse(window.get("to").asText());
+        LocalDate from = LocalDate.parse(window.get("from").asText());
+
+        assertThat(to).as("기준일은 서버가 KST로 고정한 오늘이다")
+                .isIn(beforeRequest, afterRequest);
+        assertThat(from).as("창의 첫날은 기준일에서 %d일 전이다 — 조회 조건이 그날을 넣지 않는다",
+                        SearchService.TREND_DAYS - 1)
+                .isEqualTo(to.minusDays(SearchService.TREND_DAYS - 1L));
     }
 
     /** 결과 행은 계약 {@code TopicRow} + {@code articleHighlight}다. */

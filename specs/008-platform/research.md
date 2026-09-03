@@ -5,6 +5,7 @@ Phase 0. Technical Context의 항목 대부분은 헌법·`arch/infra.md`·`runb
 ## R1. Jenkins 파이프라인 구조
 
 - **Decision**: Declarative Pipeline(`Jenkinsfile`, 레포 루트). 스테이지는 폐기된 `.gitlab-ci.yml`과 동일하게 `build → test → lint → verify(core:boot-check) → deploy`. `verify` 스테이지는 `dev` 브랜치에서만 실행(`when { branch 'dev' }`), `deploy`는 `main`에서만 수동 승인(`input` 스텝).
+- **2026-09-02 현행**: 앞에 `detect changes`(변경 영역 플래그, `scripts/ci/detect-changes.sh`)가 붙고, `verify` 뒤에 **`deploy pm`**(`dev` && 앱 변경 시 pm 자동 배포)이 추가돼 7스테이지다. 전 스테이지가 built-in 한 워크스페이스에서 돈다(연속 빌드 시 `@2` 분리 방지). 계약은 `contracts/ci-pipeline.md`.
 - **Rationale**: 팀이 이미 GitLab CI에서 이 5단계 구조를 검증했다(`runbook/ci-cd-status.md`) — 도구만 바뀌었지 워크플로 자체를 다시 설계할 이유가 없다. Declarative Pipeline은 Scripted보다 Jenkinsfile이 짧고 팀 전원이 읽기 쉽다.
 - **Alternatives considered**: Scripted Pipeline — 유연하지만 이 정도 규모(5 스테이지, 조건 분기 2개)에는 과하다. Multibranch Pipeline 자동 감지 — 브랜치별 Jenkinsfile 트리거는 유용하지만 지금은 `dev`/`main` 두 갈래만 다르게 동작하면 되므로 단일 Jenkinsfile의 `when` 조건으로 충분.
 
@@ -26,7 +27,7 @@ Phase 0. Technical Context의 항목 대부분은 헌법·`arch/infra.md`·`runb
 
 - **Decision**: Jenkins 컨트롤러는 **`pm`(서버 A)에서 실행**한다(EC2 도착 즉시 확정, 2026-08-31). 컨트롤러 내장 노드(`built-in`)를 그대로 실행 노드로 쓴다 — 별도 에이전트 노드 추가 안 함.
 - **Rationale**: GitLab CI 때 인프라 담당 PC에 임시로 Docker 컨테이너로 Jenkins를 띄워 Docker 소켓 마운트 + `docker`/`docker compose` CLI 설치까지 검증한 구성(`runbook/ci-cd-status.md`, 2026-08-29)을 그대로 `pm`으로 옮긴다 — 로컬 PC 의존을 없애는 게 원래 목적이었던 이전이라, EC2가 왔으니 그대로 실행한다.
-- **진행 상태**: `pm`으로의 실제 이전 작업은 진행 중 — 완료 여부는 tasks.md T008·T009 참고(문서 갱신 시점에 완료 단정하지 않음).
+- **진행 상태**: **완료(2026-09-01)** — `pm`의 `infra/jenkins/compose.yml` 컨테이너로 운영 중. GitLab Multibranch Pipeline `penguinmilk` 연결, `dev` 빌드 #60(2026-09-02) 전 스테이지 SUCCESS로 확인. 로컬 PC 의존은 끝났다(tasks.md T008·T009).
 - **Alternatives considered**: 별도 에이전트 노드 추가 — 지금 규모(파이프라인 1개, 담당자 1인)에는 과하다. 컨트롤러가 직접 도는 것으로 충분.
 
 ## R5. Kafka · Spark 이미지 정확한 패치 버전 (analyze 후속 조치, C3)
@@ -49,7 +50,35 @@ Phase 0. Technical Context의 항목 대부분은 헌법·`arch/infra.md`·`runb
 - **체크포인트 위치도 변경**: `spark-stream`(Structured Streaming)의 체크포인트를 기존엔 Docker 볼륨(`streamckpt`)에 뒀는데, 이제 실제 HDFS가 있으니 **HDFS 경로**(`hdfs://172.26.6.120:8020/checkpoints/stream`)에 두는 게 더 자연스럽다 — 컨테이너 재생성과 무관하게 살아남고, Spark Structured Streaming의 정석적인 체크포인트 저장 위치이기도 하다.
 - **Alternatives considered**: Standalone 유지 — 네이티브 YARN을 만든 이유 자체가 없어짐(R3와 정면 모순). Standalone + YARN 둘 다 유지 — 관리 부담만 늘고 실제로 쓸 이유가 없다(단순성, 헌법 V).
 
+## R8. pma 배포 전송 방식 — git archive vs 레포 클론 (2026-09-02)
+
+- **Decision**: `pma`에는 레포를 두지 않는다. Jenkins가 검증한 커밋을 `git archive <sha> | ssh pma "tar -x -C releases/<sha>"`로 스트리밍하고 `.release-complete` 마커를 남긴 뒤 `deploy/deploy-pma.sh`를 원격 실행한다. `pm`도 같은 릴리스 디렉터리 구조(`releases/<sha>` + `current` 심링크 + `shared/.env` 심링크)를 쓴다.
+- **Rationale**: 배포물과 검증된 커밋이 어긋날 수 없다 — pma에서 `git pull`을 하면 검증 안 된 최신 커밋이 배포될 수 있고, GitLab 자격증명도 pma에 둬야 한다. 릴리스가 SHA로 갈리므로 재전송은 멱등이고 롤백은 `current`를 이전 SHA로 돌리는 것으로 끝난다.
+- **Alternatives considered**: 레포 클론 + `git checkout <sha>`(ADR 2026-08-30 원안) — pma에 GitLab 토큰이 필요하고 작업 트리 오염 가능. Docker 이미지 레지스트리 push/pull — 레지스트리 운영이 추가되고 nginx 설정·compose 파일도 어차피 전송해야 해 이점이 적다.
+
+## R9. pma 실시간 경로 — Spark 실행 모드 (2026-09-02)
+
+- **Decision**: `pma` 최종 단계의 `stream-realtime`은 pma의 `spark-client`에서 **`spark-submit --master local[*]`**로 돈다. Kafka B·collector-stream 경량도 pma 로컬. pm의 YARN에는 제출하지 않는다. 1단계(D5)는 이 셋을 두지 않고 `core`만이다.
+- **왜 재검토했나**: ADR 2026-08-31 원문은 "pma에서 collector-stream 경량 → Structured Streaming → Redis B"였는데, R7로 Spark가 YARN 전용이 되면서 pma의 스트림도 pm ResourceManager에 제출하게 됐다 — 발표 중 pma의 랭킹 갱신이 pm 생존에 걸리는 모순이었다.
+- **Rationale**: 데이터량(시세 약 2만 행, 종목 48개)에 분산은 필요 없다. `local[*]`는 같은 `stream_realtime.py`를 마스터 URL만 바꿔 돌릴 수 있어 007 코드 변경이 거의 없다. 체크포인트는 pma 로컬 볼륨(HDFS는 pm 것). 메모리는 core 3G + Kafka 1G + spark 1G + NodeManager 캡 2G ≈ 7G로 15G 안.
+- **Alternatives considered**: core only가 최종 — 현재가가 영구히 목값이라 "실시간 모의투자"라는 1차 정의(`spec/plan.md §7`)와 어긋난다. pm YARN 제출 유지 — 위 모순. pm의 스트림이 pma Redis에 직접 쓰기 — 서버 간 실시간 공유 금지(ADR) 위반.
+
+## R10. 관측 위치 (2026-09-02)
+
+- **Decision**: Prometheus·Grafana는 `pm`에만(`full`). pma 백엔드는 pm Prometheus가 사설망(172.26.x)으로 원격 scrape. 배치·수집 컨테이너는 Pushgateway(`PUSHGATEWAY_URL`).
+- **Rationale**: 대시보드 4장 중 시스템·파이프라인·데이터 품질 3장이 pm 데이터다. pma에 관측을 두면 파이프라인 지표를 거꾸로 원격 수집해야 한다. ufw는 이미 상호 허용. 서비스·통화 대시보드만 서버 라벨로 pm/pma를 구분한다.
+- **남은 결정**: pma 백엔드 메트릭 경로 노출 방식(현재 18080/18081은 127.0.0.1 바인딩) — T033에서 nginx 내부 location 또는 사설 IP 바인딩 중 택일.
+
 ## 해결됨 (참고용 — 상세는 spec.md·tasks.md)
+
+**서버 배치·배포 경로 확정 2026-09-02** (spec.md Clarifications, FR-024·FR-025, `adr/0001` 개정):
+- pma 프로파일 단계적(1단계 core → 최종 core + Kafka B + collector 경량 + `local[*]` 스트림) — R9
+- `order.placed` 컨슈머 1차 폐기 — FR-001·infra §1·§3·data-model에서 제거
+- pm→pma 스냅샷: 발표 전 수동 1회 필수, 자동 선택, 파이프라인 테이블만 — FR-020
+- 관측은 pm 통합, pma 원격 scrape — R10, FR-018
+- 첫 pma 배포는 dev→main 머지 후 Jenkins 승인으로만 — FR-025
+- Jenkins pm 이전 완료 확인(R4), 전송 방식 git archive(R8)
+
 
 **Clarifications 2026-08-28** (spec.md):
 - HDFS+YARN 포함 확정

@@ -2,23 +2,26 @@
 
 이 스펙의 "엔티티"는 애플리케이션 도메인 객체가 아니라 **실행 자원**이다(spec.md Key Entities). 아래는 `arch/infra.md`를 이 스펙의 FR에 맞게 정리한 참조 모델이며, 원본이 바뀌면 이 표도 따라 바뀐다.
 
-## 1. 서비스(컨테이너) — 18종, 프로파일 3종 (HDFS+YARN 4종은 네이티브, 아래 별도 절)
+## 1. 서비스(컨테이너) — 17종, 프로파일 3종 (HDFS+YARN 4종은 네이티브, 아래 별도 절)
 
-| 서비스 | 이미지 계열 | 포트 | 볼륨 | 프로파일 |
+| 서비스 | 이미지 계열 | 포트(호스트) | 볼륨 | 프로파일 · 서버 |
 | --- | --- | --- | --- | --- |
-| `nginx` | `nginx:1.27.x` | 80, 443 | `./nginx/conf.d` | core·data·full |
-| `backend-blue` | 자체 빌드(Spring Boot 3) | 18080 | — | core·data·full |
-| `backend-green` | 자체 빌드(Spring Boot 3) | 18081 | — | core·data·full |
-| `frontend` | 자체 빌드(Next.js) | — (컨테이너 3000, 호스트 미공개) | — | core·data·full |
-| `postgres` | `postgres:16.x` | 5432 | `pgdata` | core·data·full |
-| `redis` | `redis:7.x` | 6379 | `redisdata` | core·data·full |
-| `kafka` | `apache/kafka:3.9.2`(KRaft, research.md R5) | 9092 | `kafkadata` | data·full |
-| `spark-client` | `apache/spark:3.5.7-scala2.12-java17-python3-r-ubuntu`(research.md R5) | — | `./jobs`, `pm`의 `/opt/hadoop/etc/hadoop`(RO 마운트) | data·full — `spark-submit --master yarn`만 실행(research.md R7), Standalone `spark-master`/`spark-worker`/`spark-stream` 3종 폐기 |
-| `ai-batch` | 자체 빌드(Python) | — | `./models`, `./data` | data·full |
-| `report-generate` | 자체 빌드(Python) | — | `./data` | data·full — **`ANTHROPIC_API_KEY` 유일 보유** |
-| `collector-stream`/`collector-batch` | 자체 빌드 | — | `./data` | data·full |
-| `consumer`/`scheduler` | 자체 빌드 | — | `./jobs` | data·full |
-| `prometheus`/`grafana` | `prom/prometheus`, `grafana/grafana` | 9090, 3001 | `promdata`, `grafanadata` | full |
+| `nginx` | `nginx:1.27.5` | 80, 443 | `./nginx/conf.d`(로컬) 또는 `./nginx/{pm,pma}/*.conf`(서버 오버레이), `nginxstate` | core·data·full · pm·pma |
+| `nginx-config-init` | `nginx:1.27.5` | — | `nginxstate` | core·data·full — 최초 1회 활성 색상(blue) 기록 |
+| `backend-blue` | 자체 빌드(Spring Boot 3) | 18080 (서버: 127.0.0.1) | `./seed:ro` | core·data·full · pm·pma |
+| `backend-green` | 자체 빌드(Spring Boot 3) | 18081 (서버: 127.0.0.1) | `./seed:ro` | core·data·full · pm·pma |
+| `frontend` | 자체 빌드(Next.js 15 standalone) | 3100 → 컨테이너 3000 (서버: 127.0.0.1) | — | core·data·full · pm·pma |
+| `postgres` | `postgres:16.15` | 5432 (서버: 127.0.0.1) | `pgdata` | core·data·full · pm·pma(독립) |
+| `redis` | `redis:7.4.11` | 6379 (서버: 127.0.0.1) | `redisdata` | core·data·full · pm·pma(독립) |
+| `kafka` / `kafka-init` | `apache/kafka:3.9.2`(KRaft, research.md R5) | 9092 | `kafkadata` | data·full · pm(2026-09-02 미기동, T046) · pma 최종 단계 |
+| `spark-client` | `apache/spark:3.5.7-scala2.12-java17-python3-r-ubuntu`(research.md R5) | — | `./jobs`, `pm`의 `/opt/hadoop/etc/hadoop`(RO 마운트) | data·full · pm(`--master yarn`) · pma 최종 단계(`--master local[*]`, R9) |
+| `ai-batch` | 자체 빌드(Python, `./ai` 단일 Dockerfile) | — | `./ai`, `./models`, `./data` | data·full · pm만 |
+| `report-generate` | 자체 빌드(Python, `./ai`) | — | `./ai`, `./data` | data·full · pm만 — **`ANTHROPIC_API_KEY` 유일 보유** |
+| `collector-stream` | 자체 빌드(Python, `./ai`) | — | `./ai` | data·full · pm · pma 최종 단계(경량) |
+| `collector-batch` | 자체 빌드(Python, `./ai`) | — | `./ai`, `./data` | data·full · pm만 |
+| ~~`consumer`~~ | — | — | — | **1차 폐기**(Clarifications 2026-09-02) |
+| `scheduler` | 자체 빌드 | — | `./jobs` | data·full · pm만 — **미구현**(FR-012) |
+| `prometheus`/`grafana` | `prom/prometheus`, `grafana/grafana` | 9090, 3001 | `promdata`, `grafanadata` | full · **pm만**(pma는 원격 scrape, R10) |
 
 **프로파일 관계**: `core` ⊂ `data` ⊂ `full`. `core` 밖 서비스에 대한 기동 의존은 금지(FR-002) — Jenkins `verify` 스테이지가 이를 검사한다.
 
@@ -36,7 +39,7 @@
 
 `spark-client`(컨테이너, `pm`에서 실행)는 `core-site.xml`/`hdfs-site.xml`/`yarn-site.xml`을 마운트해 `spark-submit --master yarn`으로 이 네이티브 클러스터에 job을 제출한다(tasks.md T022, research.md R7 — Standalone `spark-master`/`spark-worker` 폐기). `ai-batch`·`report-generate`는 Spark/YARN 밖 단일 노드라 이 클러스터와 무관(`arch/ai-pipeline.md §0`) — `pma`가 워커로 참여해도 이 둘은 계속 `pm`에서만 돈다.
 
-방화벽: `pm`·`pma` 사설 IP 간 상호 개방 필요(tasks.md T018) — **AWS 보안그룹이 아니라 `ufw`**였다(두 서버 다 웹 콘솔 미제공, SSH 전용이라 AWS 보안그룹은 애초에 못 만짐; 실측상 AWS 계층은 이미 통과, 각 서버 OS의 `ufw` 기본 정책이 막고 있었음). `sudo ufw allow from <상대 사설 IP>`로 해결(완료, 2026-08-31).
+방화벽(`ufw`): 절차·규칙의 원본은 Cushion `runbook/hadoop-native-cluster-setup.md §1·§11`. 2026-09-02 현재 pm = 22·80·443 + pma 사설 IP + Docker 브리지 2개, pma = 22·80·443 + pm 사설 IP.
 
 ## 2. Kafka 채널 — 5개 (FR-006)
 
@@ -46,7 +49,7 @@
 | `ingest.price.us` | 3 | 3d | 티커 | 미국 시세 수집기 → Spark Streaming |
 | `ingest.price.kr` | 3 | 3d | 티커 | 국내 시세 수집기 → Spark Streaming |
 | `ingest.fx` | 1 | 7d | — | 환율 수집기 → Spark Streaming |
-| `order.placed` | 3 | 30d | `userId` | Backend → 이벤트 컨슈머 |
+| `order.placed` | 3 | 30d | `userId` | Backend → **(1차 소비자 없음** — 004가 체결 직후 동기 갱신, 컨슈머 폐기 2026-09-02. 2차 대비 감사 로그) |
 
 컨슈머 그룹은 처리 완료 후 수동 오프셋 커밋(재시작 시 유실 방지). 개발 `replication.factor=1`.
 
@@ -81,7 +84,18 @@
 
 ## 6. 환경 변수 — 카테고리 (FR-017)
 
-DB·Redis·Kafka 접속 정보, 구글 OAuth 3종, 세션 시크릿, 환율(`KOREAEXIM_API_KEY`), **LLM(`ANTHROPIC_API_KEY` — `report-generate` 전용, 다른 어떤 컨테이너에도 주입 금지)**, AI 배치, 뉴스(NAVER), 재무(DART·EDGAR), 시세(KIS 3종 공용), 시드(`SEED_KRW`). 실제 값은 `.env`(git 제외), 저장소에는 `.env.example`만.
+DB·Redis·Kafka 접속 정보, Spark on YARN(`HADOOP_CONF_HOST_DIR`), 구글 OAuth 3종(`GOOGLE_REDIRECT_URI`는 백엔드가 읽지 않음 — 콘솔 등록이 진실), 세션 시크릿, 환율(`KOREAEXIM_API_KEY`), **LLM(`ANTHROPIC_API_KEY` — `report-generate` 전용, 다른 어떤 컨테이너에도 주입 금지)**, AI 배치, 뉴스(NAVER), 재무(DART·EDGAR), 시세(KIS 3종 공용), 시드(`SEED_KRW`), 관측(`PUSHGATEWAY_URL`), **서버 호스트 전용**(`*_PUBLISHED_PORT` 7종, `PM_NGINX_CONF`/`PMA_NGINX_CONF`). 실제 값은 `.env`(git 제외) 또는 서버의 `shared/.env`, 저장소에는 `.env.example`만. 전체 표는 `arch/infra.md §7`.
+
+## 8. 서버 배치 (FR-024, `adr/0001` 2026-09-02)
+
+| | `pm` 172.26.6.120 · j15e103.p.ssafy.io | `pma` 172.26.7.47 · j15e103a.p.ssafy.io |
+| --- | --- | --- |
+| 브랜치 · 배포 | `dev` → Jenkins `deploy pm`(자동, 로컬 소켓) | `main` → Jenkins `deploy`(승인, `git archive \| ssh`) |
+| 컨테이너 | `full` = core + kafka·spark-client·ai-batch·report-generate·collector-*·scheduler + prometheus·grafana | 1단계 `core`. 최종 + kafka · collector-stream 경량 · spark-client(`local[*]` stream-realtime) |
+| 네이티브 | Jenkins(컨테이너) · NameNode·ResourceManager·DataNode1·NodeManager1 | DataNode2·NodeManager2(2048MB/1vcore 캡) |
+| 데이터 | PostgreSQL A · Redis A · Kafka A · HDFS | PostgreSQL B · Redis B (독립). pm에서 발표 전 수동 1회 파이프라인 테이블 스냅샷(FR-020) |
+| 릴리스 | `/home/ubuntu/penguinmilk-deploy/{releases/<sha>,current,shared/.env}` · 프로젝트 `s15p21e103` | 같은 구조 · 프로젝트 `s15p21e103-pma` |
+| TLS | 발급 완료, certbot.timer + reload hook | 첫 core 기동 뒤 발급 |
 
 ## 7. 상태 전이 — Blue-Green
 

@@ -5,7 +5,7 @@
 
 **Created**: 2026-08-26
 
-**Status**: Draft
+**Status**: Active — 구현 진행 중 (2026-09-02, 서버 배치 확정)
 
 **Input**: User description: "003-trading … 008까지 순서대로" — 런북 `runbook/sdd-guide.md` **부록 B의 008-platform 프롬프트**를 기능 설명으로 삼았다.
 참고 문서(Cushion `penguin-milk`): `arch/infra.md` 전체, `spec/features.md NF`, `arch/architecture.md §4·§5`, `runbook/sdd-guide.md §6·§9-3`, `constitution.md IV·V·VI·IX·추가 제약`.
@@ -25,6 +25,16 @@
 
 - Q: EC2 2대가 도착했다 — 서버 실명과 HDFS+YARN 배치를 어떻게 확정할까요? → A: **서버 실명 = `pm`(서버 A, 스테이징·Jenkins) / `pma`(서버 B, 발표·실서버). HDFS+YARN은 컨테이너(舊 D0 결정 7/2026-08-28 결정)가 아니라 `pm`+`pma` 네이티브 2노드 분산으로 재확정** — `pma`는 YARN 자원 캡(리소스 제한 워커)으로 참여해 Blue-Green 데모 안정성을 지킨다. 실질적 성능·용량 이득은 적으나, 물리적으로 분리된 두 서버가 네트워크로 통신하는 분산 구조를 의도적으로 설계·문서화하는 것이 목적이다. 근거는 Cushion `adr/0001-server-topology.md`. **네이티브 클러스터는 실제로 구축·검증 완료**(`hdfs dfsadmin -report`에 `Live datanodes (2)`, `yarn node -list`에 `Total Nodes:2` 확인) — 절차는 `runbook/hadoop-native-cluster-setup.md`.
 - Q: Spark를 이 네이티브 YARN 클러스터에서 실제로 쓰려면 어떻게 배치해야 할까요? → A: **Spark를 YARN 모드로 확정** — `spark-master`/`spark-worker`(Standalone)를 없애고 `spark-client` 컨테이너 1개로 대체, `spark-submit --master yarn`으로 제출한다. Standalone으로 두면 방금 만든 YARN 클러스터(특히 `pma` 워커)가 전혀 안 쓰이는 모순이 있어 정정했다. Structured Streaming 체크포인트도 Docker 볼륨(`streamckpt`) 대신 HDFS 경로를 쓴다. 근거는 `research.md` R7.
+
+### Session 2026-09-02
+
+문서(ADR·infra)·코드(compose 오버레이·Jenkinsfile)·서버 실상(pm·pma SSH 스냅샷)을 대조한 정합성 감사에서 드러난 충돌 5개를 오너가 확정했다. 근거·트레이드오프는 Cushion `adr/0001-server-topology.md` 2026-09-02 개정.
+
+- Q: `pma`의 최종 프로파일은 무엇인가? ADR은 "full에 준함(오프라인 배치 제외)", 코드는 "core only"였다. → A: **단계적.** **1단계(D5까지) = `core`만.** **최종(D7 전) = `core` + `kafka`(Kafka B) + `collector-stream` 경량 + `stream-realtime`을 pma의 `spark-client`에서 `--master local[*]`로 실행(YARN 비의존).** 1단계에서 pma의 현재가는 SeedRunner 목값이고 랭킹은 004 백엔드 트리거(가입·체결·매시 스냅샷·자가 복구)로 갱신된다 — "실시간 시세"가 아니라 "실시간 체결·랭킹" 데모임을 발표에서 숨기지 않는다. pma의 스트림을 pm YARN에 제출하는 안은 기각(발표 시 pma가 pm에 의존하면 환경 쌍 원칙이 깨진다). 근거 `research.md` R9.
+- Q: `order.placed` 이벤트 컨슈머(`consumer` 서비스)는 누가 만드나? 003은 "004 소관", 004 문서에는 없고 004는 체결 직후 동기 갱신으로 구현됐다. → A: **1차에서 삭제.** `order.placed`는 백엔드가 발행만 하고 2차 대비 감사 로그로 남긴다. FR-001의 서비스 목록에서 `consumer`를 뺀다(헌법 V).
+- Q: ADR의 "pm → pma 매일 09:00 pg_dump 동기화"는 필수인가? → A: **발표 전 수동 1회는 필수, 매일 자동은 선택.** 덤프 대상은 **파이프라인 산출 테이블만**(`topic`·`topic_article`·`keyword*`·`financial_*`·`daily_price`·`market_calendar`·매크로). **사용자·주문·지갑·랭킹 스냅샷 테이블은 절대 포함하지 않는다** — pma의 계정·거래 데이터가 원본이다. FR-020에 반영.
+- Q: Prometheus·Grafana(`full`)는 어디에 두나? US4는 "full = 발표", c1 자료는 "전부 pm"이었다. → A: **`pm`에 하나로 통합.** pma 백엔드 지표는 pm Prometheus가 사설망으로 원격 scrape한다. 대시보드 4장 중 3장이 pm 데이터다. FR-018·US4에 반영.
+- Q: `main` 브랜치에 Jenkinsfile이 없어(마지막 main 머지 08-28, Jenkinsfile은 08-30 추가) Jenkins가 main 잡을 만들지 못한다. pma 첫 배포를 어떻게 시작하나? → A: **수동 부트스트랩 없이 dev→main 머지 후 Jenkins 승인 버튼으로만 배포한다.** main 3회(D1·D5·D7) 원칙의 1회를 여기에 쓴다.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -55,7 +65,7 @@
 
 **Acceptance Scenarios**:
 
-1. **Given** data 프로파일 기동, **Then** kafka(KRaft)·spark-client·ai-batch·report-generate·collector-stream·collector-batch·consumer·scheduler가 추가로 뜬다. HDFS+YARN(namenode·datanode·resourcemanager·nodemanager)은 이 기동이 띄우지 않는다 — `pm`·`pma`에 네이티브로 상시 설치돼 있어야 하며, `spark-client`가 `spark-submit --master yarn`으로 그 클러스터에 job을 제출한다(Clarifications 2026-08-31, research.md R7).
+1. **Given** data 프로파일 기동, **Then** kafka(KRaft)·spark-client·ai-batch·report-generate·collector-stream·collector-batch·scheduler가 추가로 뜬다(`consumer`는 1차 폐기 — Clarifications 2026-09-02). HDFS+YARN(namenode·datanode·resourcemanager·nodemanager)은 이 기동이 띄우지 않는다 — `pm`·`pma`에 네이티브로 상시 설치돼 있어야 하며, `spark-client`가 `spark-submit --master yarn`으로 그 클러스터에 job을 제출한다(Clarifications 2026-08-31, research.md R7).
 2. **Given** 메시지 채널, **Then** `ingest.news`·`ingest.price.us`·`ingest.price.kr`·`ingest.fx`·`order.placed` 5개가 지정 파티션·보존 기간으로 존재하고, 시세는 종목 키, 주문은 사용자 키로 파티션된다.
 3. **Given** 컨테이너별 환경 변수, **Then** `ANTHROPIC_API_KEY`는 report-generate에만 있고 backend·ai-batch·frontend·그 외 어디에도 없다.
 4. **Given** 스트림 처리 컨테이너 재시작, **Then** HDFS 체크포인트 경로에서 이어 읽어 유실·중복이 없다. 컨슈머는 처리 완료 후 위치를 기록한다.
@@ -78,12 +88,13 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 3. **Given** 활성 blue, **When** green에 새 버전 배포 → `/health` 통과 → 프록시 전환, **Then** 전환 동안 사용자 요청 실패 0건. 이전 blue는 다음 배포의 대기로 남는다.
 4. **Given** DB 마이그레이션, **Then** 두 버전이 동시에 동작 가능한 앞뒤 호환 변경만 허용된다. 컬럼 삭제는 사용 중지 배포 → 다음 배포에서 삭제, 2단계.
 5. **Given** 저장소, **Then** `.env.example`만 커밋되고 실제 `.env`는 커밋되지 않는다.
+6. **Given** `dev` 머지, **Then** `pm`의 Jenkins가 검사 통과 직후 `pm` 자신에게 자동 배포한다(변경된 서비스만, backend는 Blue-Green 전환). **Given** `main` 머지, **Then** Jenkins가 사람의 승인을 기다린 뒤 검증된 커밋만 `git archive`로 `pma`에 전송해 배포한다 — `pma`에는 레포도 Jenkins도 없다(Clarifications 2026-09-02, FR-025).
 
 ---
 
 ### User Story 4 - 운영자는 대시보드와 백업을 본다 (Priority: P2)
 
-`full` 프로파일에는 관측(수집기 + 대시보드 4장)이 포함된다 — 시스템 / 파이프라인 / **데이터 품질** / **서비스·통화**. 데이터베이스는 하루 1회 백업되고 언어 모델 생성물이 포함된다. 랭킹 저장소는 디스크에 기록되고 축출되지 않도록 설정된다.
+`full` 프로파일에는 관측(수집기 + 대시보드 4장)이 포함된다 — 시스템 / 파이프라인 / **데이터 품질** / **서비스·통화**. 관측은 **`pm`에 하나만** 두고 `pma` 백엔드 지표는 사설망으로 원격 수집한다(Clarifications 2026-09-02). 데이터베이스는 하루 1회 백업되고 언어 모델 생성물이 포함된다. 랭킹 저장소는 디스크에 기록되고 축출되지 않도록 설정된다.
 
 **Why this priority**: NF-07. 데이터 품질 대시보드(군집 노이즈·근거 ID 통과율)가 이 프로젝트의 차별점이다. 랭킹 ZSET이 캐시와 함께 증발하면 정확성이 무너진다.
 
@@ -128,6 +139,8 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 - 이미지 패치 버전 고정 전(1주차): 메이저 계열 태그 허용, 1주차 말까지 고정. `latest`는 처음부터 금지.
 - 디스크 부족으로 백업 실패: 알림 + 이전 백업 보존.
 - HDFS+YARN이 트랙 요구사항이 아니라고 확정될 경우: Spark 단독 모드로 축소(Assumptions).
+- `pma` 1단계(core only)에서 시세 화면: 현재가는 SeedRunner 목값(`daily_price` 종가)이다. 체결·랭킹은 실시간이지만 시세는 아니다 — 시연 대본에 명시하고, 최종 단계(Kafka B + collector 경량 + `local[*]` 스트림)에서 실시간으로 바뀐다(Clarifications 2026-09-02).
+- `pm` 스냅샷을 `pma`에 복원할 때 사용자·주문·지갑 테이블이 덤프에 섞임: pma의 계정·거래 데이터가 덮어써진다. 덤프는 파이프라인 산출 테이블만 `-t`로 지정하고, 복원 전 테이블 목록을 검사해 금지 테이블이 있으면 중단한다(FR-020).
 
 ## Requirements *(mandatory)*
 
@@ -135,7 +148,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 **Compose · 프로파일**
 
-- **FR-001** (NF-11): Docker Compose 단일 기동. 프로파일 3종 — `core`(postgres·redis·backend blue/green·frontend(Next.js + React + Tailwind CSS)·nginx, 약 3GB), `data`(+ kafka·spark·ai-batch·report-generate·수집기·컨슈머·스케줄러 — HDFS+YARN은 제외, 아래 FR-007 참고), `full`(전부 + prometheus·grafana).
+- **FR-001** (NF-11): Docker Compose 단일 기동. 프로파일 3종 — `core`(postgres·redis·backend blue/green·frontend(Next.js + React + Tailwind CSS)·nginx, 약 3GB), `data`(+ kafka·spark-client·ai-batch·report-generate·수집기 2종·스케줄러 — HDFS+YARN은 제외, 아래 FR-007 참고. `consumer`는 1차 폐기, Clarifications 2026-09-02), `full`(전부 + prometheus·grafana).
 - **FR-002** (헌법 추가 제약): `core`만으로 프론트/백엔드 개발·기동이 된다. core 밖 서비스에 대한 기동 의존은 dev 머지 검사가 차단한다.
 - **FR-003**: 이미지는 패치 버전으로 고정. `latest` 금지. 1주차 말까지 고정 완료.
 - **FR-004**: 리소스 가이드(`arch/infra.md §2`)를 서비스별 메모리 제한으로 반영. 컨테이너 합계 약 9~11GB(HDFS+YARN은 네이티브라 별도, `pm`·`pma` 자체 자원 사용).
@@ -160,13 +173,15 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 - **FR-014** (NF-06): Nginx Blue-Green — 대기 쪽 배포 → `/health` 통과 → upstream 교체·reload → 이전 활성은 대기로. 전환 중 요청 실패 0.
 - **FR-015**: DB 마이그레이션은 앞뒤 호환. 컬럼 삭제는 2회 배포로 분리.
 - **FR-016** (NF-12): dev 대상 MR마다 빌드 + 테스트 자동 실행. NF-01 환율 일관성 테스트 실패는 머지 차단(헌법 IX). dev 머지마다 core 기동 검사.
-- **FR-017**: `.env.example`만 저장소에. 실제 값은 `.env`(git 제외). 환경 변수 목록은 `arch/infra.md §7`.
+- **FR-017**: `.env.example`만 저장소에. 실제 값은 `.env`(git 제외). 환경 변수 목록은 `arch/infra.md §7`. 서버에서는 `/home/ubuntu/penguinmilk-deploy/shared/.env` 한 벌을 모든 릴리스가 심링크로 공유한다.
+- **FR-024** (서버 배치, Clarifications 2026-09-02, `adr/0001`): 서버 2대는 환경 쌍이다. **`pm`** = `dev` 추적 · `full`에 준함(data + 관측) · Jenkins 컨트롤러 · Hadoop 마스터+로컬 워커. **`pma`** = `main` 추적 · **1단계 `core`만, 최종 `core` + `kafka` + `collector-stream` 경량 + `stream-realtime`(`local[*]`)** · 독립 PostgreSQL/Redis · Hadoop 자원 캡 워커. `pma`에 두지 않는 것: ai-batch · report-generate · collector-batch · scheduler · prometheus · grafana · Jenkins. 서버별 차이는 `deploy/compose.pm.yml`·`deploy/compose.pma.yml` 오버레이와 `nginx/pm/*`·`nginx/pma/*`로만 표현하고 `docker-compose.yml` 본체는 공용이다.
+- **FR-025** (배포 경로, Clarifications 2026-09-02): `dev` 머지마다 `pm`의 Jenkins가 `deploy/deploy-pm.sh`로 `pm` 자신에게 자동 배포한다(로컬 Docker 소켓, SSH 없음). `main` 머지는 Jenkins `input` 승인 뒤 `git archive <sha> | ssh pma`로 검증된 커밋만 전송하고 `deploy/deploy-pma.sh`를 원격 실행한다. 두 경로 모두 릴리스를 `releases/<sha>`에 풀고 `current` 심링크를 바꾸며, backend 갱신은 `deploy/switch-blue-green.sh`(FR-014) 공용이다. 첫 pma 배포도 이 경로로만 한다(수동 부트스트랩 금지).
 
 **관측 · 백업**
 
-- **FR-018** (NF-07): Prometheus 수집 대상 — 백엔드(요청·p95·에러율·검색 지연·환율 캐시 히트율), Kafka 컨슈머 랙, Spark/ai-batch 잡 성공·실패·소요, PostgreSQL 커넥션·슬로우 쿼리, Redis 메모리·히트율·ZSET 크기.
+- **FR-018** (NF-07): Prometheus 수집 대상 — 백엔드(요청·p95·에러율·검색 지연·환율 캐시 히트율, **`pm`·`pma` 양쪽**), Kafka 컨슈머 랙, Spark/ai-batch 잡 성공·실패·소요(Pushgateway), PostgreSQL 커넥션·슬로우 쿼리, Redis 메모리·히트율·ZSET 크기. Prometheus·Grafana는 **`pm`에만** 두고 `pma` 백엔드는 사설망으로 원격 scrape한다(Clarifications 2026-09-02, `arch/infra.md §9`).
 - **FR-019**: Grafana 대시보드 4장 — 시스템 / 파이프라인 / 데이터 품질(null·중복·군집 노이즈 비율·블랙리스트 히트율·근거 ID 검증 통과율) / 서비스·통화(응답 지연·에러율·환율 stale 횟수·랭킹 갱신 주기).
-- **FR-020**: 백업 — PostgreSQL `pg_dump` 일 1회 볼륨 외부(언어 모델 생성물 포함). Redis는 AOF + 랭킹 스냅샷. HDFS raw·Spark 산출물은 백업하지 않는다(재수집·재계산).
+- **FR-020**: 백업 — PostgreSQL `pg_dump` 일 1회 볼륨 외부(언어 모델 생성물 포함), **`pm`·`pma` 각각**. Redis는 AOF + 랭킹 스냅샷. HDFS raw·Spark 산출물은 백업하지 않는다(재수집·재계산). **`pm` → `pma` 스냅샷**(Clarifications 2026-09-02): 발표 전 수동 1회 필수, 매일 자동은 선택. 덤프는 파이프라인 산출 테이블만(`topic`·`topic_article`·`keyword*`·`financial_*`·`daily_price`·`market_calendar`·매크로) `-t`로 지정하고, **사용자·주문·지갑·랭킹 스냅샷 테이블은 금지**. 양쪽 Flyway 버전이 같을 때만 복원한다.
 
 **성능 · 검증**
 
@@ -178,7 +193,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 애플리케이션 엔티티를 만들지 않는다. 이 스펙의 대상은 **실행 자원**이다.
 
-- 서비스(컨테이너) 16종과 프로파일 3종 — `arch/infra.md §1`. HDFS+YARN 4종은 컨테이너가 아니라 `pm`+`pma` 네이티브 2노드(Clarifications 2026-08-31, `data-model.md` 네이티브 인프라 절 참고). Spark는 `spark-client` 단일 컨테이너로 YARN에 제출(舊 `spark-master`/`spark-worker`/`spark-stream` 3종 폐기, research.md R7).
+- 서비스(컨테이너) 17종(`nginx-config-init`·`kafka-init` 포함, `consumer` 폐기)과 프로파일 3종 — `arch/infra.md §1`. 서버 오버레이 2종(`deploy/compose.pm.yml`·`deploy/compose.pma.yml`)과 nginx 설정 4종(`nginx/{pm,pma}/{http,https}.conf`) — FR-024. HDFS+YARN 4종은 컨테이너가 아니라 `pm`+`pma` 네이티브 2노드(Clarifications 2026-08-31, `data-model.md` 네이티브 인프라 절 참고). Spark는 `spark-client` 단일 컨테이너로 YARN에 제출(舊 `spark-master`/`spark-worker`/`spark-stream` 3종 폐기, research.md R7).
 - Kafka 채널 5개, Redis 키 10종, PostgreSQL 인덱스 12개, Docker 볼륨(pgdata·redisdata·kafkadata·promdata·grafanadata). Structured Streaming 체크포인트는 Docker 볼륨이 아니라 HDFS 경로(`data-model.md §5`).
 - 환경 변수 목록(`arch/infra.md §7`), 대시보드 4장, 백업 아티팩트.
 
@@ -200,10 +215,11 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 - **HDFS + YARN**: 포함 확정(Clarifications 2026-08-28, 舊 D0 결정 7). **배치 방식은 2026-08-31 재확정** — 컨테이너가 아니라 `pm`(서버 A)+`pma`(서버 B) 네이티브 2노드 분산. `pma`는 YARN 자원 캡(`yarn.nodemanager.resource.memory-mb`·`cpu-vcores` 하향 고정)으로 참여해 Blue-Green 데모 자원과 공존한다. 근거·트레이드오프는 `adr/0001-server-topology.md`.
 - Backend 언어·프레임워크(D0 결정 1, 기본 Spring Boot 3)는 plan Technical Context에서 확정. 이 스펙은 컨테이너 경계만 정한다.
-- Frontend 스택은 **Next.js + React + Tailwind CSS**로 확정(Clarifications 2026-08-28). `runbook/sdd-guide.md 부록 E`의 공통 Technical Context(`TypeScript 5 / React 18 / Vite`)와 `arch/infra.md §1`의 `frontend` 행은 이 결정에 맞춰 갱신해야 한다(Cushion 원본, 별도 docs MR).
-- 발표용 서버는 **2026-08-31 도착 완료** — EC2 2대, 서버 실명 `pm`(서버 A)·`pma`(서버 B) 확정(Clarifications 2026-08-31). 사양(vCPU·RAM 등)은 실제 인스턴스 확인 후 `arch/infra.md`에 반영 예정.
-- 랭킹 ZSET 갱신 주기는 5초 마이크로배치로 확정(Clarifications 2026-08-28). 스트림 지연 30초 목표에 여유를 둔다.
-- CI 실행 환경은 Jenkins(전환 결정 2026-08-28 — 기존 GitLab CI `.gitlab-ci.yml` 폐기, `runbook/ci-cd-status.md` 참고). 잡 정의는 plan 단계.
+- Frontend 스택은 **Next.js 15 + React 19 + Tailwind CSS 4**로 확정(Clarifications 2026-08-28). `arch/infra.md §1`의 `frontend` 행은 2026-09-01·09-02 개정으로 갱신됨(컨테이너 3000, 호스트 기본 3100). `runbook/sdd-guide.md 부록 E`의 `React 18 / Vite`는 아직 낡은 채다.
+- 발표용 서버는 **2026-08-31 도착 완료** — EC2 2대, 서버 실명 `pm`(서버 A)·`pma`(서버 B). 사양 실측 **4 vCPU · 15GB RAM · 309GB, Ubuntu 24.04, 웹 콘솔 없음(SSH 전용)** — `adr/0001` 배경에 반영(2026-09-02).
+- 랭킹 ZSET 갱신 주기는 5초 마이크로배치로 확정(Clarifications 2026-08-28). 스트림 지연 30초 목표에 여유를 둔다. `pma` 1단계에서는 스트림이 없어 004 백엔드 트리거로만 갱신된다(Clarifications 2026-09-02).
+- CI 실행 환경은 Jenkins — **`pm`의 컨테이너에서 운영 중**(2026-09-01 이전 완료, `research.md` R4). GitLab Multibranch Pipeline `penguinmilk`, 스테이지 계약은 `contracts/ci-pipeline.md`, 운영 상태는 `runbook/ci-cd-status.md`.
+- 서버 배치의 진실 원본은 Cushion `adr/0001-server-topology.md`다. 이 스펙의 FR-024·FR-025는 그 결정을 요구사항으로 옮긴 것이고, 설명용 다이어그램(HTML 등)은 파생물이다.
 - 의존: 없음(플랫폼). 001~007 전부가 이 위에서 실행된다. 007의 스케줄·채널·저장소 요구를 이 스펙이 제공한다.
 - FR-021의 "조회 p95 200ms·검색 p95 300ms"는 001·006의 백엔드/DB 쿼리 코드가 있어야 측정 가능하다(analyze finding C7, 2026-08-28) — 008은 그 코드를 만들지 않으므로(Out of Scope), 인프라로 직접 보장 가능한 항목(스트림 지연 30초·일일 배치 1시간·환율 캐시 히트 1ms)만 008 tasks.md에서 다루고 나머지 두 항목은 001·006 완료 후 US5에서 함께 측정한다.
 
@@ -212,4 +228,5 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 - 애플리케이션 로직 전부 (001~007)
 - Kubernetes·클라우드 관리형 서비스·오토스케일링 (4~5주 규모에 과함, `arch/architecture.md §5`)
 - Elasticsearch (헌법 V 금지)
-- 발표용 서버 정확한 사양(vCPU·RAM) 확인 — 조달은 완료(2026-08-31, `pm`·`pma`), 사양 확인만 남음
+- `order.placed` 이벤트 컨슈머 — 1차 폐기(Clarifications 2026-09-02). 2차에서 필요해지면 그때 스펙에 추가
+- `pm` → `pma` 매일 자동 스냅샷 cron — 선택 사항(FR-020). 수동 1회 절차가 안정된 뒤 붙여도 된다

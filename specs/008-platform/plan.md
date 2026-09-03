@@ -1,12 +1,12 @@
 # Implementation Plan: 펭귄밀크 실행 플랫폼과 운영 (008-platform)
 
-**Branch**: `docs-S15P21E103-8-008-platform-clarify` | **Date**: 2026-08-28 | **Spec**: [spec.md](./spec.md)
+**Branch**: `docs-S15P21E103-8-008-platform-clarify` → `docs-S15P21E103-8-008-server-topology` | **Date**: 2026-08-28, 개정 2026-09-02 | **Spec**: [spec.md](./spec.md)
 
 **Input**: Feature specification from `/specs/008-platform/spec.md`
 
 ## Summary
 
-1차 MVP가 돌아가는 실행 자원 전체를 정의한다. Docker Compose 3-프로파일(`core`/`data`/`full`)로 인프라를 계층화해 프론트/백엔드 개발자는 `core`만으로 5분·3GB 안에 개발을 시작하고, 데이터 개발자는 `data`로 파이프라인을 돌린다. Nginx Blue-Green으로 무중단 배포하고, Jenkins CI/CD(2026-08-28 GitLab CI 폐기·전환 결정)가 빌드·테스트·NF-01 환율 일관성 게이트·`core` 기동검사를 매 `dev` 머지마다 자동 실행한다. 랭킹 ZSET은 Spark Structured Streaming 5초 마이크로배치로 재계산하고(Clarifications 2026-08-28), LLM 키는 `report-generate` 컨테이너에만 격리한다(헌법 IV).
+1차 MVP가 돌아가는 실행 자원 전체를 정의한다. Docker Compose 3-프로파일(`core`/`data`/`full`)로 인프라를 계층화해 프론트/백엔드 개발자는 `core`만으로 5분·3GB 안에 개발을 시작하고, 데이터 개발자는 `data`로 파이프라인을 돌린다. Nginx Blue-Green으로 무중단 배포하고, Jenkins CI/CD(2026-08-28 GitLab CI 폐기·전환 결정)가 빌드·테스트·NF-01 환율 일관성 게이트·`core` 기동검사를 매 `dev` 머지마다 자동 실행한다. 랭킹 ZSET은 Spark Structured Streaming 5초 마이크로배치로 재계산하고(Clarifications 2026-08-28), LLM 키는 `report-generate` 컨테이너에만 격리한다(헌법 IV). 서버는 환경 쌍이다 — `pm`(스테이징·Jenkins·데이터·관측)은 `dev` 머지마다 Jenkins가 자기 자신에게 자동 배포하고, `pma`(발표)는 `main` 머지 후 수동 승인을 거쳐 `git archive | ssh`로 배포한다. `pma`는 1단계 `core`, 최종 `core` + Kafka + collector 경량 + `local[*]` 스트림이다(Clarifications 2026-09-02, FR-024·FR-025).
 
 ## Technical Context
 
@@ -20,7 +20,7 @@
 
 **Testing**: Backend 단위+통합 — 실제 PostgreSQL·Redis 컨테이너 대상(Testcontainers, `research.md` R2). Frontend 컴포넌트 테스트는 최소. 돈 경로(주문 체결·지갑·환율 환산·랭킹·손익 분해)를 바꾸는 MR은 그 경로의 테스트를 구현보다 먼저 포함해야 머지 가능(헌법 IX). NF-01 환율 일관성 테스트 실패는 CI가 머지를 막는다.
 
-**Target Platform**: Docker Compose(`core`/`data`/`full` 프로파일), Nginx Blue-Green, Jenkins CI/CD(2026-08-28 전환 — `runbook/ci-cd-status.md`), 개발 16GB 노트북 / `pm`(서버 A·스테이징)·`pma`(서버 B·발표, EC2 2026-08-31 도착) — 서버 실명 확정, HDFS+YARN은 `pm`+`pma` 네이티브 2노드(`adr/0001-server-topology.md`)
+**Target Platform**: Docker Compose(`core`/`data`/`full` 프로파일 + 서버 오버레이 `deploy/compose.{pm,pma}.yml`), Nginx Blue-Green + Let's Encrypt(webroot, certbot.timer), Jenkins CI/CD(`pm` 컨테이너, GitLab Multibranch — `runbook/ci-cd-status.md`), 개발 16GB 노트북 / `pm`(스테이징·CI·데이터·관측, `dev`)·`pma`(발표, `main`) — 각 4 vCPU·15GB Ubuntu 24.04. HDFS+YARN은 `pm`+`pma` 네이티브 2노드(`adr/0001-server-topology.md`). 서버 배치·배포 경로는 FR-024·FR-025
 
 **Project Type**: web application — `backend/`·`frontend/`·인프라 실행 자원(`infra/`·`deploy/`·`nginx/`). 이 스펙 자체가 그 실행 플랫폼이라 "애플리케이션 로직"은 없다(Out of Scope).
 
@@ -28,7 +28,7 @@
 
 **Constraints**: 기준 통화 KRW · 환율 환산은 `getUsdKrwRate()` 단일 게이트만 통과(헌법 III) · LLM은 `report-generate`에만, 서빙 경로 호출 금지(헌법 IV) · Elasticsearch·MSA 금지(헌법 V) · `core` 프로파일만으로 프론트/백엔드 기동·개발, core 밖 서비스 기동 의존 금지 · 이미지 패치 버전 고정, `latest` 금지(FR-003) · CI/CD 도구 = Jenkins(Clarifications 2026-08-28)
 
-**Scale/Scope**: 유저 수백 명 · 종목 48개 · 토픽 일 30건 + 백필 2,700건 · 시세 약 2만 행 · 서비스(컨테이너) 16종(Spark는 `spark-client` 단일 컨테이너로 YARN 제출, research.md R7) + 네이티브 HDFS+YARN 2노드(`pm`+`pma`) + 프로파일 3종 · Kafka 채널 5개 · Redis 키 10종 · PostgreSQL 핵심 인덱스 12개
+**Scale/Scope**: 유저 수백 명 · 종목 48개 · 토픽 일 30건 + 백필 2,700건 · 시세 약 2만 행 · 서비스(컨테이너) 17종(`consumer` 폐기, `nginx-config-init`·`kafka-init` 포함. Spark는 `spark-client` 단일 컨테이너로 YARN 제출, research.md R7) + 네이티브 HDFS+YARN 2노드(`pm`+`pma`) + 프로파일 3종 · Kafka 채널 5개 · Redis 키 10종 · PostgreSQL 핵심 인덱스 12개
 
 ## Constitution Check
 
@@ -75,18 +75,34 @@ backend/                 # Spring Boot 3, Java 21, Gradle Kotlin DSL
 ├── src/main/java/com/penguinmilk/backend/
 └── Dockerfile
 
-frontend/                 # Next.js + React + Tailwind CSS (마이그레이션 대상 — 현재 Vite 스텁)
+frontend/                 # Next.js 15 + React 19 + Tailwind CSS 4 (standalone, 컨테이너 3000)
 ├── package.json
 ├── src/
 └── Dockerfile
 
-infra/                    # data/full 프로파일 인프라 정의 — Kafka·Spark·Prometheus/Grafana compose 조각, Jenkinsfile 보조 스크립트 (현재 골격만). HDFS+YARN은 여기 없음 — pm·pma 네이티브 설치(2026-08-31)
-ai/                        # ai-batch·report-generate Python 컨테이너 소스 (현재 골격만)
-deploy/                   # switch-blue-green.sh 등 배포 스크립트 (Jenkins가 호출, CI 도구 무관하게 재사용)
-nginx/conf.d/              # Blue-Green 진입점 설정
-docker-compose.yml          # core/data/full 프로파일 정의
-.env.example                 # 커밋되는 환경 변수 예시 (실제 값은 .env, git 제외)
-Jenkinsfile                  # (신규, Phase 1/tasks 대상) — 빌드·테스트·lint·core 기동검사·배포 스테이지
+infra/
+└── jenkins/              # pm의 Jenkins 컨트롤러 — compose.yml · Dockerfile(docker CLI·Node·pnpm 고정) · plugins.txt · init.groovy.d(1 executor)
+                          # prometheus/ · grafana/ · backup/ · nf-tests/ 는 T033~T040에서 추가. HDFS+YARN은 여기 없음 — pm·pma 네이티브(2026-08-31)
+ai/                       # ai-batch·report-generate·collector-* Python 소스 — 단일 Dockerfile(007이 구현)
+jobs/                     # spark-client가 제출하는 Spark 잡(etl_news · financial_normalize · stream_realtime — 007)
+deploy/
+├── compose.pm.yml        # pm 오버레이 — TLS 볼륨 + Jenkins 네트워크
+├── compose.pma.yml       # pma 오버레이 — TLS 볼륨 (Jenkins 없음, 1단계 core)
+├── deploy-pm.sh          # dev→pm: 릴리스 디렉터리 · 변경 서비스만 갱신 (Jenkins deploy pm)
+├── deploy-pma.sh         # main→pma: Jenkins가 git archive로 넣은 릴리스를 기동 (레포 없음)
+├── switch-blue-green.sh  # pm/pma 공용 Blue-Green 전환·롤백
+├── enable-pm-https.sh    # 최초 TLS 발급 → https.conf 전환 (pma 지원 일반화 예정)
+└── reload-nginx-after-cert-renewal.sh  # certbot deploy hook
+nginx/
+├── conf.d/default.conf   # 로컬 개발용 진입점
+├── pm/{http,https}.conf  # pm — ACME · /jenkins/ 프록시 · TLS
+└── pma/{http,https}.conf # pma — ACME · TLS (Jenkins 없음)
+scripts/
+├── ci/detect-changes.sh  # 변경 영역 플래그(BACKEND/FRONTEND/AI/DATA/PLATFORM/APP)
+└── check-image-tags.sh   # FR-003 lint
+docker-compose.yml        # core/data/full 프로파일 정의 (서버 공용 본체)
+.env.example              # 커밋되는 환경 변수 예시 (실제 값은 .env / 서버 shared/.env)
+Jenkinsfile               # detect changes · build · test · lint · verify(dev) · deploy pm(dev) · deploy(main, 승인)
 ```
 
 **Structure Decision**: Web application 구조를 그대로 쓴다(`backend/` + `frontend/`). 이 스펙 고유의 실행 자원은 애플리케이션 코드 트리 밖의 `infra/`·`ai/`·`deploy/`·`nginx/`·루트 `docker-compose.yml`/`Jenkinsfile`에 둔다 — 헌법 추가 제약(`core` 밖 서비스 기동 의존 금지)을 지키려면 이 자원들이 코드가 아니라 컴포즈 프로파일·CI 스테이지로만 조건부 활성화돼야 한다.

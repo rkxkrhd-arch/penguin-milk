@@ -110,6 +110,20 @@
 
 ---
 
+## 시나리오 6 — 표에 없는 사람을 찾아 라이벌로 등록한다 (US6, P3)
+
+1. 사용자 25명 픽스처(`u001`~`u025`, seed 3명보다 부유) → `penguin1`은 28등. `GET /api/ranking` → `top` 10 + `around` 7. **`u020`은 어디에도 없다.**
+2. `GET /api/ranking/suggest?q=u02` → `items` 5명(`u020`~`u024`), 닉네임 오름차순. 응답에 `rank`·`totalAssetKrw`·`checkRatePct`·`isRival`이 **없다**(FR-025).
+3. `GET /api/ranking/search?q=u020` → `total: 1`, `items[0].rank`가 **전체 랭킹의 순위**(20)와 같다. 같은 사용자의 `totalAssetKrw`가 `GET /api/ranking`의 값과 원 단위까지 같다 — SC-010.
+4. `POST /api/rivals {userId: u020}` → `201` → `GET /api/ranking?tab=rivals`에 `u020`이 나온다. 표에 없던 사람을 등록한 것이다(FR-010·024).
+5. `GET /api/ranking/search?q=u0` → `total: 25`, `items` 20개. 화면은 `20명만 보여 줍니다 · 검색어를 좁혀 보세요`(FR-024).
+6. 대소문자·부분 일치: `?q=ENGUIN2` → `penguin2` 1건. `?q=enguin` → seed 3명.
+7. 0건: `?q=고래` → `200`, `total: 0`, `items: []`. 화면 `그 닉네임을 가진 사용자가 없습니다`. **오류가 아니다.**
+8. 검증: `?q=p` → `400 VALIDATION`. `?q=` (공백만) → `400`. `q` 누락 → `400`. 비로그인 → `401 UNAUTHENTICATED`(FR-005).
+9. 화면(SC-011): 닉네임 네 글자를 연달아 입력 → **검색 조회 0건**, 제안 조회는 입력이 멎은 뒤 1건. 엔터 → 검색 조회 1건. `frontend`의 `src/app/ranking/__tests__/page.test.tsx`가 호출 수를 센다.
+
+---
+
 ## 계약 · 헌법 검사
 
 ```

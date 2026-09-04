@@ -22,6 +22,14 @@
 # 이 규칙과 무관하게 붙는다.
 #
 # 실행: sudo ./docker-postgres-allowlist.sh [apply|status|remove]
+#
+# ## 실행 비트가 필수다
+#
+# `docker-postgres-allowlist.service`의 `ExecStart`가 이 파일을 직접 부른다. git에
+# 실행 비트가 없으면 릴리스에도 없고, 유닛이 `status=203/EXEC`로 실패한다 —
+# **규칙이 재부팅 후 복원되지 않아 5432·9094·7078~7081이 사설망에 그대로 열린다.**
+# 2026-09-04에 pm에서 실제로 그 상태였다(T054 배포 중 발견). 수동 실행이 성공해서
+# 겉으로는 멀쩡해 보이는 것이 함정이다 — `systemctl restart`로 확인해야 드러난다.
 set -euo pipefail
 
 EXT_IF="${EXT_IF:-ens5}"

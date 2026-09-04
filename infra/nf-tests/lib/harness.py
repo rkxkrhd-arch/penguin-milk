@@ -242,3 +242,18 @@ def run_rps_keepalive(url: str, rps: int, seconds: int, cookie: str = "",
         for f in futures:
             res.add(f.result())
     return res
+
+
+def run_load_keepalive(url: str, total: int, concurrency: int, cookie: str = "",
+                       label: str = "", warmup: int = 6) -> Result:
+    """동시 concurrency개로 total건, 연결 재사용. 워밍업 몇 건은 버린다.
+
+    평시와 부하중을 비교하는 자리에서는 특히 중요하다 — 한쪽만 핸드셰이크를 더 하면
+    그 차이가 부하 영향으로 잘못 읽힌다.
+    """
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        list(pool.map(lambda _: fetch_keepalive(url, cookie), range(warmup)))
+        res = Result(label or url)
+        for s in pool.map(lambda _: fetch_keepalive(url, cookie), range(total)):
+            res.add(s)
+    return res

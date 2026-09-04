@@ -18,7 +18,9 @@
 
 ## 백엔드의 답을 어디서 읽는가
 
-주문 프리뷰(`POST /api/orders/preview`)의 `marketInfo`가 매매 가부를 담는다. 프리뷰는
+주문 프리뷰(`POST /api/orders/preview`)의 **HTTP 코드**가 매매 가부다 — 장중이면 200,
+장외면 `409 MARKET_CLOSED`. 응답 본문의 `marketInfo`는 상태 플래그가 아니라 안내 문구
+배열이므로("한국시간 밤 22:30–05:00에 거래됩니다" 따위) 판정에 쓰지 않는다. 프리뷰는
 상태를 바꾸지 않아 반복해도 안전하다. 세션이 없으면 캘린더 대조까지만 한다.
 
 실행: python3 market_boundary.py [--watch 3] [--interval 60]
@@ -129,6 +131,10 @@ def backend_says(base: str, cookie: str, company_id: int) -> tuple[str, str]:
         info = json.loads(body).get("marketInfo") or {}
     except ValueError:
         return "파싱 실패", body[:120]
+    if not info:
+        # 프리뷰가 200이면 주문이 받아들여지는 상태다 — marketInfo 키 이름이 달라도
+        # 그 사실은 바뀌지 않는다. 200 자체를 판정 근거로 쓴다.
+        return "프리뷰 200(주문 가능)", ""
     return json.dumps(info, ensure_ascii=False), ""
 
 

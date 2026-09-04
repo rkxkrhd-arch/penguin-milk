@@ -74,11 +74,15 @@ def post(url: str, body: dict, cookie: str, token: str,
         "Cookie": cookie,
         "X-XSRF-TOKEN": token,
     })
+    # 본문을 자르지 않는다. 200자로 자르면 프리뷰 JSON이 깨져 파싱이 실패하고,
+    # place_order가 확정 단계에 가지 못한 채 프리뷰의 200을 성공으로 되돌린다 —
+    # 2026-09-03 AC3 첫 실행에서 "주문 100건 전부 200"이 그렇게 나왔고 실제 주문은 0건이었다.
+    # 자르는 것은 출력하는 자리에서만 한다.
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=_CTX) as r:
-            return r.status, r.read().decode()[:200]
+            return r.status, r.read().decode()
     except urllib.error.HTTPError as e:
-        return e.code, e.read().decode()[:200]
+        return e.code, e.read().decode()
     except Exception as e:
         return 0, type(e).__name__
 
@@ -110,21 +114,26 @@ def place_order(base: str, cookie: str, token: str) -> tuple[int, str]:
                 {**ORDER_BASE, "clientOrderId": cid, "saw": SAW}, cookie, token)
 
 
-def market_open(base: str, cookie: str) -> tuple[bool, str]:
-    """프리뷰 한 번으로 주문이 받아들여질 상태인지 본다. 프리뷰는 상태를 바꾸지 않는다."""
+def preflight(base: str, cookie: str) -> tuple[bool, str]:
+    """프리뷰 한 번으로 주문을 시도할 수 있는 상태인지 본다. 상태를 바꾸지 않는다.
+
+    판정은 **HTTP 코드**로 한다 — 장중 200, 장외 `409 MARKET_CLOSED`. 2026-09-03
+    US 개장 경계에서 22:29에 409, 22:30에 200으로 바뀌는 것을 관측했다.
+
+    응답 본문의 `marketInfo`를 읽으려던 첫 판을 버렸다. 그것은 상태 플래그가 아니라
+    **안내 문구 배열**이다(["한국시간 밤 22:30–05:00에 거래됩니다", ...]) — dict로
+    다루면 `AttributeError`로 죽고, 죽지 않게 고쳐도 장 상태를 알려주지 않는다.
+    """
     token, merged = csrf_token(base, cookie)
-    code, body = preview(base, merged, token)
-    if code == 200:
-        # marketInfo가 장 상태를 담는다. 닫혀 있으면 확정에서 409로 거절된다.
-        try:
-            info = json.loads(body).get("marketInfo") or {}
-        except ValueError:
-            info = {}
-        closed = info.get("open") is False or info.get("isOpen") is False
-        if closed:
-            return False, "프리뷰는 200이지만 marketInfo가 장 마감을 알린다: %s" % info
-        return True, body[:160]
-    return False, "HTTP %d %s" % (code, body)
+    code, body = post(base + "/api/orders/preview", dict(ORDER_BASE), merged, token)
+    if code != 200:
+        return False, "프리뷰 HTTP %d %s" % (code, body[:160])
+    try:
+        d = json.loads(body)
+    except ValueError:
+        return False, "프리뷰 응답이 JSON이 아니다: %s" % body[:160]
+    return True, "%s %s %s주 · 예상 결제 %s원" % (
+        d.get("company", {}).get("code"), d.get("side"), d.get("qty"), d.get("settleKrw"))
 
 
 def ac4(base: str, cookie: str, rps: int, seconds: int, url: str = "") -> harness.Result:
@@ -144,8 +153,8 @@ def ac3(base: str, cookie: str, orders: int, read_samples: int) -> dict:
     """주문 orders건을 동시에 던지고, 그 시간대의 조회 p95를 평시와 비교한다."""
     token, merged = csrf_token(base, cookie)
 
-    baseline = harness.run_load(base + "/api/companies", read_samples, 4, merged,
-                                "AC3 조회 평시")
+    baseline = harness.run_load_keepalive(base + "/api/companies", read_samples, 4,
+                                          merged, "AC3 조회 평시")
     harness.emit("AC3 조회 — 평시", {
         "요청": baseline.n, "p50(ms)": "%.1f" % baseline.p50,
         "p95(ms)": "%.1f" % baseline.p95,
@@ -158,12 +167,13 @@ def ac3(base: str, cookie: str, orders: int, read_samples: int) -> dict:
             pool.submit(place_order, base, merged, token)
             for _ in range(orders)
         ]
-        read_fut = pool.submit(harness.run_load, base + "/api/companies",
+        read_fut = pool.submit(harness.run_load_keepalive, base + "/api/companies",
                                read_samples, 4, merged, "AC3 조회 부하중")
         reasons: dict[str, int] = {}
         for f in order_futs:
             code, body = f.result()
             codes[code] = codes.get(code, 0) + 1
+            # 201 신규 체결 · 200 중복 도착(계약). 그 밖은 거절이다.
             if code not in (200, 201):
                 key = body[:60]
                 reasons[key] = reasons.get(key, 0) + 1
@@ -175,14 +185,22 @@ def ac3(base: str, cookie: str, orders: int, read_samples: int) -> dict:
         "주문 응답": ", ".join("%d×%d" % (c, n) for c, n in sorted(codes.items())),
     })
 
+    placed = codes.get(201, 0) + codes.get(200, 0)
+    closed = sum(n for c, n in codes.items() if c == 409)
     degrade = ((read_under.p95 / baseline.p95 - 1) * 100) if baseline.p95 else float("nan")
+    if placed == 0:
+        # 하나도 들어가지 않았으면 쓰기 부하가 없었다는 뜻이다 — 지연 비교는 의미가 없다.
+        verdict = "SKIP — 주문 0건 체결(장 마감 %d건)" % closed
+    else:
+        verdict = "PASS" if degrade < 20 else "FAIL"
     return {
+        "orders_placed": placed,
         "baseline_p95_ms": round(baseline.p95, 1),
         "under_load_p95_ms": round(read_under.p95, 1),
         "degradation_pct": round(degrade, 1),
         "order_codes": {str(k): v for k, v in codes.items()},
-        "order_reject_reasons": reasons,
-        "verdict": "PASS" if degrade < 20 else "FAIL",
+        "order_reject_reasons": {k[:80]: v for k, v in reasons.items()},
+        "verdict": verdict,
     }
 
 
@@ -194,12 +212,16 @@ def main() -> int:
     ap.add_argument("--seconds", type=int, default=10)
     ap.add_argument("--orders", type=int, default=100)
     ap.add_argument("--read-samples", type=int, default=60)
+    ap.add_argument("--side", default="buy", choices=("buy", "sell"),
+                    help="쓰기 부하의 방향. 매도도 지갑·보유·주문을 같은 모양으로 "
+                         "건드리므로 부하는 같고, 매수로 만든 보유를 되돌릴 수 있다")
     ap.add_argument("--company-id", type=int, default=0,
                     help="주문 대상 종목. 잔액 안에 드는 저가 종목을 고른다")
     ap.add_argument("--ranking-url", default="",
                     help="AC4가 때릴 주소를 직접 지정(예: http://backend-blue:8080/api/ranking)")
     args = ap.parse_args()
 
+    ORDER_BASE["side"] = args.side
     if args.company_id:
         ORDER_BASE["companyId"] = args.company_id
 
@@ -234,13 +256,11 @@ def main() -> int:
         }
 
     if args.scenario in ("ac3", "both"):
-        ok, why = market_open(args.base, cookie)
+        ok, why = preflight(args.base, cookie)
+        print("\n프리뷰 확인: %s" % why)
         if not ok:
-            print("\nAC3 건너뜀 — 주문이 받아들여지지 않는 상태다: %s" % why)
-            print("  장이 닫혀 있으면 주문은 즉시 거절되고 DB 쓰기를 만들지 않는다 —")
-            print("  시나리오가 재려는 '쓰기 부하가 읽기에 주는 영향'을 잴 수 없다.")
-            print("  장 시간(KR 09:00~15:30 KST)에 다시 돌린다.")
-            out["ac3"] = {"verdict": "SKIP — 주문 거절", "reason": why}
+            print("  주문을 시도할 수 없는 상태다 — AC3을 건너뛴다.")
+            out["ac3"] = {"verdict": "SKIP — 프리뷰 실패", "reason": why}
         else:
             out["ac3"] = ac3(args.base, cookie, args.orders, args.read_samples)
 

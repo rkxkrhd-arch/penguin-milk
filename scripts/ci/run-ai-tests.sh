@@ -18,6 +18,20 @@
 # `test_emit_falls_back_to_log_without_gateway`가 그 값을 주워 실패한다. CI 결과가
 # 서버 설정에 따라 달라져서는 안 된다.
 #
+# 왜 PG_DSN도 비우는가: 같은 함정인데 방향이 반대다. 여기서 새는 것은 값이 아니라
+# **빈 껍데기**다. compose가 `PG_DSN`을 다섯 조각으로 조립하는데
+# (`postgresql://${POSTGRES_USER}:...@${POSTGRES_HOST}:...`) Jenkins 워크스페이스에는
+# `.env`가 없어 다섯이 모두 빈 문자열이다. 결과는 `postgresql://:@:/` — 쓸모는 없는데
+# **비어 있지도 않다.** `batch/run.py`의 `_load_macro_rows`는 `if pg_dsn:`으로 갈라지므로
+# 이 껍데기가 관문을 통과해 PG 경로로 가고, `--macro-csv` 대체 경로에 닿지 못한다.
+# 그러면 psycopg가 빈 host를 libpq 기본값인 유닉스 소켓으로 해석해
+# `/var/run/postgresql/.s.PGSQL.5432`를 두드리다 죽는다 — 컨테이너에 postgres는 없다
+# (`--no-deps`). dev #96에서 `test_backfill_over_real_partitions` 하나가 이렇게 깨졌다.
+# 319개 중 실제 `process_partition`을 관통하는 유일한 테스트라 그것만 걸렸다.
+# 비우면 CSV 경로로 가고 DB 쓰기도 건너뛴다 — 그 테스트가 원래 의도한 길이다.
+# `test_pg_upsert.py`는 `-m 'not integration'`(ai/pyproject.toml)으로 애초에 빠지므로
+# 이 값에 영향받지 않는다.
+#
 # 왜 pytest를 그 자리에서 설치하는가: 운영 이미지에 테스트 도구를 넣지 않는다는 007 결정
 # (`requirements-dev.txt` 첫 줄)을 존중한다. 받는 것은 pytest·ruff 두 개뿐이라 몇 초다.
 #
@@ -40,6 +54,7 @@ rm -f /tmp/ai-test-services
 exec docker compose --profile data run --rm --no-deps -T \
     --entrypoint sh \
     -e PUSHGATEWAY_URL= \
+    -e PG_DSN= \
     -v "$WORKSPACE:/work" \
     -w /work/ai \
     ai-batch -c 'pip install -q -r requirements-dev.txt && exec python -m pytest -q -p no:cacheprovider --junitxml=/work/ai-test-results.xml'

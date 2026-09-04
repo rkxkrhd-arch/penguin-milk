@@ -9,7 +9,12 @@ import csv
 
 import pytest
 
-from collector.news_gdelt import ECONOMIC_THEME_TAGS, parse_gkg_row, passes_filter
+from collector.news_gdelt import (
+    ECONOMIC_THEME_TAGS,
+    parse_gkg_row,
+    passes_filter,
+    resolve_source_country,
+)
 from collector.news_rss import parse_entry
 
 # ETL이 raw/news Parquet으로 내보내는 컬럼(jobs/etl_news.py의 select).
@@ -94,6 +99,36 @@ def test_entities_from_v1_persons_and_organizations():
     entities = parse_gkg_row(gkg_row())["entities"]
     assert "nvidia" in entities and "commerce department" in entities
     assert "Disney" not in entities  # row[14]는 쓰지 않는다
+
+
+# ── 국가 판정 (T064, 007 오너 결정 2026-09-04) ────────────
+
+
+def test_source_country_from_srclc():
+    """srclc(번역 스트림의 원문 언어)가 1순위 — 도메인이 뭐든 상관없다."""
+    assert resolve_source_country("kor", "x.com") == "kr"
+    assert resolve_source_country("zho", "x.com") == "cn"
+    assert resolve_source_country("jpn", "x.com") == "jp"
+    assert resolve_source_country("deu", "x.com") == "de"
+
+
+def test_source_country_falls_back_to_domain_tld():
+    """srclc가 없으면(영어 원문) 도메인 ccTLD가 2순위."""
+    assert resolve_source_country(None, "yna.co.kr") == "kr"
+    assert resolve_source_country(None, "sueddeutsche.de") == "de"
+    assert resolve_source_country(None, "reuters.com") == "us"  # 최종 기본값
+
+
+def test_source_country_unmapped_language_defaults_to_us():
+    """5개국 스코프 밖 언어(예: 스와힐리)는 도메인도 안 맞으면 us로 수렴한다."""
+    assert resolve_source_country("swa", "example.com") == "us"
+
+
+def test_parse_gkg_row_fills_source_country():
+    """실제 파싱 경로에서도 같은 규칙이 적용된다."""
+    assert parse_gkg_row(gkg_row())["source_country"] == "kr"  # 기본 픽스처 = srclc:kor
+    assert parse_gkg_row(gkg_row(c25="", c3="yna.co.kr"))["source_country"] == "kr"
+    assert parse_gkg_row(gkg_row(c25="", c3="reuters.com"))["source_country"] == "us"
 
 
 # ── 필터 ─────────────────────────────────────────────────

@@ -9,8 +9,10 @@
   1. Kafka `ingest.news` 원시 레코드(GDELT·RSS 혼합, 그날치 누적분) 읽기
   2. 소스별 필터는 수집기 단계(FR-003, T024·T025)에서 이미 적용됨 — 여기서는 재검증 없음
   3. `common.urlnorm.normalize`로 URL 정규화 → 동일 URL 병합(FR-005, 그룹 내 대표 1건)
-  4. 거래일 귀속(FR-004) — market_calendar 기준으로 발행 시각을 해당 거래일에 배정
-  5. `raw/news/country={CC}/date={YYYY-MM-DD}` Parquet + `_SUCCESS`(contracts/parquet-layout.md)
+  4. `source_country`로 국가별 파티션 분리(T064) — 값은 collector가 태깅(RSS는 고정
+     `kr`, GDELT는 `news_gdelt.resolve_source_country`: srclc 1순위·도메인 ccTLD 2순위)
+  5. 거래일 귀속(FR-004) — market_calendar 기준으로 발행 시각을 해당 거래일에 배정
+  6. `raw/news/country={CC}/date={YYYY-MM-DD}` Parquet + `_SUCCESS`(contracts/parquet-layout.md)
 """
 
 import argparse
@@ -103,7 +105,8 @@ def run(spark, date_str: str, kafka_bootstrap: str, warehouse_root: str) -> None
         )
 
         country_df = (
-            deduped.filter(F.col("lang").isNotNull())  # 국가 판정은 collector가 태깅(향후 확정)
+            deduped.filter(F.col("lang").isNotNull())
+            .filter(F.col("source_country") == country)  # T064 — collector가 태깅한 값 그대로
             .withColumn("attributed_date", attribute(F.col("published_at")))
             .filter(F.col("attributed_date") == date_str)
         )

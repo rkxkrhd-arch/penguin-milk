@@ -57,10 +57,26 @@ ECONOMIC_THEME_TAGS = frozenset({"TRADE", "MARKET", "BUSINESS", "MANUFACTURING",
 
 _PAGE_TITLE_RE = re.compile(r"<PAGE_TITLE>(.*?)</PAGE_TITLE>", re.S)
 _SRCLC_RE = re.compile(r"srclc:(\w+)")
-# GDELT 번역 스트림의 3자리 언어 코드 → 우리가 쓰는 2자리. 목록 밖 언어도 그대로 흘리고
-# (lang은 NULL이 아니어야 한다 — ETL이 그걸로 거른다) 국가 판정은 하지 않는다.
+# GDELT 번역 스트림의 3자리 언어 코드 → 우리가 쓰는 2자리. 목록 밖 언어도 그대로 흘린다
+# (lang은 NULL이 아니어야 한다 — ETL이 그걸로 거른다).
 _LANG3_TO_2 = {"kor": "ko", "zho": "zh", "jpn": "ja", "deu": "de", "spa": "es",
                "ita": "it", "rus": "ru", "fra": "fr", "por": "pt", "tur": "tr"}
+
+# 발행국 판정 (T064, 007 오너 결정 2026-09-04) — srclc(번역 스트림의 원문 언어) 1순위,
+# 도메인 ccTLD 2순위(영어 원문일 때만), 그래도 안 잡히면 'us'로 수렴한다. 5개국
+# 스코프 밖 언어·도메인이 us로 뭉뚱그려지는 건 알고 감수한다 — batch.relevance 게이트가
+# 이미 관련 없는 기사 대부분(T048 실측 98.5%)을 걸러내므로 이 지점의 오분류 비용이 작다.
+_SRCLC_TO_COUNTRY = {"kor": "kr", "zho": "cn", "jpn": "jp", "deu": "de"}
+_DOMAIN_TLD_COUNTRY = {"kr": "kr", "jp": "jp", "cn": "cn", "de": "de"}
+
+
+def resolve_source_country(srclc_code: str | None, domain: str) -> str:
+    """GDELT 기사의 발행국. srclc 우선, 없으면 도메인 ccTLD, 그것도 없으면 'us'."""
+    if srclc_code in _SRCLC_TO_COUNTRY:
+        return _SRCLC_TO_COUNTRY[srclc_code]
+    tld = domain.lower().rsplit(".", 1)[-1] if domain else ""
+    return _DOMAIN_TLD_COUNTRY.get(tld, "us")
+
 
 LOG = metrics.setup_logging("collector-gdelt")
 
@@ -159,7 +175,7 @@ def parse_gkg_row(row: list[str]) -> dict | None:
         "title": title,
         "summary": "",  # GKG는 본문을 주지 않는다
         "source": domain,
-        "source_country": None,  # 국가 판정 규칙 미확정 — T048 후속(오너 결정)
+        "source_country": resolve_source_country(srclc.group(1) if srclc else None, domain),
         "published_at": published_at,
         "lang": lang,
         "tone": tone,
@@ -250,6 +266,7 @@ def _demo() -> None:
     assert parsed["tone"] == -2.5  # row[15] = V1.5Tone (row[14]는 V2EnhancedOrganizations)
     assert parsed["title"] == "삼성전자 & SK"  # PAGE_TITLE 이중 디코딩
     assert parsed["lang"] == "ko" and parsed["published_at"].startswith("2026-09-01T12:30")
+    assert parsed["source_country"] == "kr"  # srclc:kor (T064)
     assert parsed.keys() >= set(parse_entry_keys()), "RSS와 키 집합이 어긋나면 ETL이 버린다"
     assert passes_filter(parsed["themes"], parsed["source"], set())
     assert not passes_filter(parsed["themes"], parsed["source"], {"newspim.com"})

@@ -113,6 +113,28 @@ class RankingControllerIT extends PostgresRedisContainers {
         throw new AssertionError("top에 " + nickname + " 행이 없다: " + board.get("top"));
     }
 
+    /** 배열에서 닉네임으로 행 찾기 — 검색 결과의 순서는 순위 순이라 인덱스로 집지 않는다. */
+    private static JsonNode rowByNickname(JsonNode rows, String nickname) {
+        for (JsonNode row : rows) {
+            if (nickname.equals(row.get("nickname").asText())) {
+                return row;
+            }
+        }
+        throw new AssertionError(nickname + " 행이 없다: " + rows);
+    }
+
+    /** 자동완성 200 본문. */
+    private JsonNode suggest(String q, String googleSub) throws Exception {
+        return board(get("/api/ranking/suggest").param("q", q)
+                .with(oidcLogin().oidcUser(as(googleSub))));
+    }
+
+    /** 검색 200 본문. {@link #board}와 같은 일이지만 부르는 곳에서 무엇을 읽는지 드러나게 이름을 나눴다. */
+    private JsonNode search(String q, String googleSub) throws Exception {
+        return board(get("/api/ranking/search").param("q", q)
+                .with(oidcLogin().oidcUser(as(googleSub))));
+    }
+
     /**
      * seed 3명보다 <b>부유한</b> 사용자 n명 — 그래야 순위 1~n이 픽스처로 채워지고 47등을 지목할 수 있다.
      * 포지션이 없어 평가에 현재가가 필요 없다.
@@ -317,6 +339,160 @@ class RankingControllerIT extends PostgresRedisContainers {
                         .with(oidcLogin().oidcUser(as("mock-sub-1"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION"));
+    }
+
+    // ── 유저 검색 (FR-010·011) ─────────────────────────────────────
+
+    @Test
+    @DisplayName("닉네임 부분 일치 — 접두사만 보지 않는다. seed 셋이 모두 걸린다")
+    void search_matches_anywhere_in_nickname() throws Exception {
+        JsonNode result = search("enguin", "mock-sub-1");
+
+        assertThat(result.get("q").asText()).isEqualTo("enguin");
+        assertThat(result.get("total").asInt()).isEqualTo(3);
+        assertThat(result.get("items")).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("대소문자를 무시한다 — 닉네임 유니크 인덱스가 ci라 사용자에겐 같은 이름이다")
+    void search_ignores_case() throws Exception {
+        JsonNode result = search("PENGUIN2", "mock-sub-1");
+
+        assertThat(result.get("total").asInt()).isEqualTo(1);
+        assertThat(result.get("items").get(0).get("nickname").asText()).isEqualTo("penguin2");
+    }
+
+    @Test
+    @DisplayName("순위는 전체 랭킹의 값 그대로다 — 검색 결과 안에서 다시 매기지 않는다")
+    void search_keeps_global_rank() throws Exception {
+        JsonNode board = board(get("/api/ranking").with(oidcLogin().oidcUser(as("mock-sub-1"))));
+        int rankInBoard = rowOf(board, "penguin1").get("rank").asInt();
+
+        JsonNode found = search("penguin1", "mock-sub-1").get("items").get(0);
+
+        assertThat(found.get("rank").asInt())
+                .as("표에서 본 순위와 검색에서 본 순위가 다르면 사용자는 어느 쪽도 믿지 못한다(NF-01)")
+                .isEqualTo(rankInBoard);
+        assertThat(found.get("totalAssetKrw").asLong())
+                .isEqualTo(rowOf(board, "penguin1").get("totalAssetKrw").asLong());
+    }
+
+    @Test
+    @DisplayName("isRival·isMe는 viewer 기준 — 검색 결과에서 바로 라이벌로 등록할 수 있어야 한다")
+    void search_rows_carry_viewer_relation() throws Exception {
+        JsonNode items = search("penguin", "mock-sub-2").get("items");
+
+        JsonNode me = rowByNickname(items, "penguin2");
+        assertThat(me.get("isMe").asBoolean()).isTrue();
+        assertThat(me.get("isRival").asBoolean()).as("내 행에는 버튼이 없다").isFalse();
+        assertThat(rowByNickname(items, "penguin3").get("isRival").asBoolean()).isTrue();
+        assertThat(rowByNickname(items, "penguin1").get("isRival").asBoolean()).isFalse();
+    }
+
+    @Test
+    @DisplayName("일치가 없으면 200에 빈 목록 — 0건은 오류가 아니다")
+    void search_with_no_match_is_empty_not_error() throws Exception {
+        JsonNode result = search("고래", "mock-sub-1");
+
+        assertThat(result.get("total").asInt()).isZero();
+        assertThat(result.get("items")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("2자 미만은 400 — 한 글자로 전원을 긁어 가지 않는다")
+    void search_rejects_short_query() throws Exception {
+        mvc.perform(get("/api/ranking/search").param("q", "p")
+                        .with(oidcLogin().oidcUser(as("mock-sub-1"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION"));
+    }
+
+    @Test
+    @DisplayName("공백만도 400 — 다듬으면 빈 문자열이고 그대로 통과하면 전원이 일치한다")
+    void search_rejects_blank_query() throws Exception {
+        mvc.perform(get("/api/ranking/search").param("q", "   ")
+                        .with(oidcLogin().oidcUser(as("mock-sub-1"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION"));
+    }
+
+    @Test
+    @DisplayName("q가 없으면 400 — 파라미터 누락도 같은 VALIDATION이다")
+    void search_requires_query_param() throws Exception {
+        mvc.perform(get("/api/ranking/search").with(oidcLogin().oidcUser(as("mock-sub-1"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION"));
+    }
+
+    @Test
+    @DisplayName("검색도 로그인 전용이다 — 비로그인은 401")
+    void search_is_login_only() throws Exception {
+        mvc.perform(get("/api/ranking/search").param("q", "penguin"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    // ── 닉네임 자동완성 (FR-010·011) ───────────────────────────────
+
+    @Test
+    @DisplayName("이름만 준다 — 순위·자산이 응답에 없다. 입력 중에 나가는 요청이라 계산하지 않는다")
+    void suggest_returns_names_only() throws Exception {
+        String body = mvc.perform(get("/api/ranking/suggest").param("q", "penguin")
+                        .with(oidcLogin().oidcUser(as("mock-sub-1"))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body).contains("\"nickname\"").contains("\"id\"");
+        assertThat(body)
+                .doesNotContain("\"rank\"")
+                .doesNotContain("\"totalAssetKrw\"")
+                .doesNotContain("\"checkRatePct\"")
+                .doesNotContain("\"isRival\"");
+    }
+
+    @Test
+    @DisplayName("닉네임 오름차순 최대 5명 — 고르라고 내미는 후보지 결과 목록이 아니다")
+    void suggest_is_capped_and_sorted() throws Exception {
+        givenRicherUsers(8);   // u001~u008
+
+        JsonNode items = suggest("u0", "mock-sub-1").get("items");
+
+        assertThat(items).hasSize(5);
+        List<String> names = new ArrayList<>();
+        items.forEach(item -> names.add(item.get("nickname").asText()));
+        assertThat(names).isSorted().startsWith("u001");
+    }
+
+    @Test
+    @DisplayName("부분 일치·대소문자 무시 — 검색과 같은 규칙이다")
+    void suggest_matches_like_search() throws Exception {
+        JsonNode items = suggest("ENGUIN2", "mock-sub-1").get("items");
+
+        assertThat(items).hasSize(1);
+        assertThat(items.get(0).get("nickname").asText()).isEqualTo("penguin2");
+    }
+
+    @Test
+    @DisplayName("일치가 없으면 빈 배열 — 화면은 목록을 열지 않는다")
+    void suggest_with_no_match_is_empty() throws Exception {
+        assertThat(suggest("고래", "mock-sub-1").get("items")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("2자 미만은 400 — 검색과 같은 하한이다")
+    void suggest_rejects_short_query() throws Exception {
+        mvc.perform(get("/api/ranking/suggest").param("q", "p")
+                        .with(oidcLogin().oidcUser(as("mock-sub-1"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION"));
+    }
+
+    @Test
+    @DisplayName("자동완성도 로그인 전용 — 남의 닉네임을 내미는 경로다")
+    void suggest_is_login_only() throws Exception {
+        mvc.perform(get("/api/ranking/suggest").param("q", "penguin"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
     }
 
     // ── 인증 (FR-005) ──────────────────────────────────────────────

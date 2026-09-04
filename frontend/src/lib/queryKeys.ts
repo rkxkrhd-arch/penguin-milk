@@ -34,6 +34,19 @@ export const qk = {
 
   orders: ["orders", "me"] as const,
   ranking: (scope: "all" | "rivals" = "all") => ["ranking", scope] as const,
+  /**
+   * 닉네임 검색. **`["ranking"]` 아래 둔다.** 라이벌 등록·해제와 체결 후 무효화가
+   * `["ranking"]`을 통째로 지우므로 검색 결과의 `isRival`·자산도 함께 따라온다(SC-006).
+   *
+   * 별도 이름공간에 두면 `+ 라이벌`을 눌러도 검색 결과의 버튼이 그대로 남아,
+   * 같은 사람이 표에서는 라이벌이고 검색에서는 아닌 화면이 된다.
+   */
+  rankingSearch: (q: string) => ["ranking", "search", q] as const,
+  /**
+   * 입력 중 자동완성. 검색과 **다른 키**다 — 응답 모양이 다르고(이름만) 무효화 이유도 다르다.
+   * 닉네임은 체결로 바뀌지 않지만 `["ranking"]` 아래 두어 정리 단위를 하나로 유지한다.
+   */
+  rankingSuggest: (q: string) => ["ranking", "suggest", q] as const,
   portfolio: (userId: number) => ["portfolio", userId] as const,
 
   newsGlobe: ["news", "globe"] as const,

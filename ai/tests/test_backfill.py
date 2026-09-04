@@ -213,39 +213,23 @@ def test_backfill_over_real_partitions(tmp_path, monkeypatch):
     실제 코드다. 백필 루프가 실제 파티션 처리와 맞물리는지 + `_SUCCESS` 재개가
     진짜로 동작하는지를 확인한다 (T047). 실모델 관통은 `data` 프로파일 숙제다.
     """
-    import json
     from functools import partial
     from pathlib import Path
 
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-
     from batch.run import process_partition
-    from common.urlnorm import normalize
-    from tests.test_run_partition import FakeEncoder, _macro_rows, generate
+    from tests.test_run_partition import (
+        FakeEncoder,
+        _macro_rows,
+        generate,
+        write_raw_news_partitions,
+    )
 
     warehouse = tmp_path / "wh"
     end, countries = "2026-08-28", ["kr", "us"]
 
     # Spark ETL 대역 — 목 JSONL을 raw/news 파티션으로
     mock = generate(tmp_path / "mock", days=2, end=end)
-    dates = set()
-    for country in countries:
-        for jf in (mock / "news" / country).iterdir():
-            rows = [json.loads(x) for x in jf.read_text(encoding="utf-8").splitlines() if x]
-            for r in rows:
-                r["article_key"] = normalize(r["url"])
-                r["source_country"] = country
-            part = warehouse / "raw" / "news" / f"country={country}" / f"date={jf.stem}"
-            part.mkdir(parents=True, exist_ok=True)
-            cols = ("article_key", "title", "summary", "source", "source_country",
-                    "published_at", "lang", "tone", "entities", "ingest_source")
-            pq.write_table(
-                pa.Table.from_pylist([{k: r.get(k) for k in cols} for r in rows]),
-                part / "part-0.parquet",
-            )
-            (part / "_SUCCESS").write_text("")
-            dates.add(jf.stem)
+    dates = write_raw_news_partitions(warehouse, mock, countries)
 
     # 매크로는 CSV 경로로 (PG 없음)
     macro_csv = tmp_path / "macro.csv"

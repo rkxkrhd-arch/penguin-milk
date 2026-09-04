@@ -196,3 +196,92 @@ ruff    All checks passed
 | **006 오너** | `keyword_daily.spike_ratio`의 생산자가 미정이라 현재 `None`으로 적재한다. 006 급증 제안이 이 값을 소비하는데, 007 배치 산출인지 006 조회 시 계산인지 결정이 필요하다 (analyze M3) |
 | **008 담당** | ① `pm`에 Jenkins·`data` 프로파일 기동 시점 — 위 미검증 항목 전부가 여기 걸려 있다 ② 단명 배치(ai-batch·report-generate)의 Prometheus 수집 방법 — 현재 `PUSHGATEWAY_URL` 있으면 push, 없으면 로그 폴백으로 짜뒀으나 컨테이너 목록에 pushgateway가 없다 ③ FR-028 "LLM 생성물 백업"이 백업 잡에 실제로 있는지 |
 | **007 오너(자신)** | 사전 6종 완성(T059)이 커버리지 실측(T048)의 유일한 선행 조건이다. 현재 `alias.csv` 등은 시드 몇 행뿐이다 |
+
+---
+
+## 8. T055·T066 검수 시트 (2026-09-04 추가)
+
+T055(실토픽 20건 사람 검수)와 T066(국가 판정 표본 검수)은 같은 표본 20건으로 한 번에 처리한다. 주간 검수의 원칙과 한 건당 3분 판정 절차는 Cushion 런북 `runbook/pipeline-review.md`에 이미 있으므로, 이 절에는 그 런북에 없는 세 가지만 둔다. 국가와 업종으로 층화한 추출 SQL, 두 태스크가 각각 노리는 사각지대를 판정하는 항목, 그리고 조치 열이 있는 기록 양식이다. 백필 데이터가 들어오면 8.1의 SQL을 실행하고 8.3의 표를 채우는 것만으로 검수를 시작할 수 있다.
+
+### 8.1 표본 20건 추출 SQL
+
+런북 §1은 확신 임계와 매핑 경로로 층화한다. 여기서는 국가 5개와 업종 6개로 층화한다. T066은 국가마다 표본이 있어야 오배정 빈도를 말할 수 있고, T055는 업종이 한쪽에 몰리면 제목 품질을 한 업종에 대해서만 재게 되기 때문이다.
+
+방식은 다음과 같다. 국가마다 업종별로 한 건씩 먼저 뽑고(업종 없음도 한 칸으로 센다), 국가당 4건까지 채운다. 어느 국가에 4건이 안 되면(cn·jp·de는 열람 전용국이어서 토픽이 적을 수 있다) 나머지 국가에서 무작위로 채워 20건을 맞춘다. `setseed`로 시드를 고정했으므로 같은 기간을 다시 실행하면 같은 20건이 나온다. 다중 업종 토픽은 같은 `cluster_id`가 업종별 행으로 들어오므로 두 행이 함께 뽑힐 수 있는데, 그때는 둘 다 판정한다.
+
+컬럼명은 `specs/001-foundation/schema.sql` 그대로다. `topic`의 `country_code`·`industry`·`impact`·`confidence`·`title`, `topic_article`의 `title`·`source`·`source_country`·`url`, `topic_company`를 거친 `company`의 `market`·`name`을 쓴다.
+
+```sql
+-- 한 세션에서 순서대로 실행한다. setseed는 같은 세션의 random()에만 적용된다.
+SELECT setseed(0.007);
+
+CREATE TEMP TABLE review_sample AS
+WITH pool AS (
+    SELECT t.id, t.cluster_id, t.country_code, t.industry, t.impact, t.confidence,
+           t.occurred_on, t.title,
+           row_number() OVER (PARTITION BY t.country_code, t.industry ORDER BY random()) AS rn_cell
+    FROM topic t
+    WHERE t.occurred_on BETWEEN DATE '2026-06-01' AND DATE '2026-08-31'  -- 백필 기간으로 바꾼다
+      AND t.title IS NOT NULL   -- T055는 정식 제목이 있는 토픽만 본다 (NULL = 폴백)
+),
+ranked AS (
+    SELECT p.*,
+           row_number() OVER (PARTITION BY country_code ORDER BY rn_cell, random()) AS rn_country
+    FROM pool p
+)
+SELECT id, cluster_id, country_code, industry, impact, confidence, occurred_on, title
+FROM ranked
+ORDER BY (rn_country <= 4) DESC, random()   -- 국가당 4건을 먼저, 부족분은 전체에서 무작위로
+LIMIT 20;
+
+-- 시트 1: 표본 분포. 국가 5개에 고루 들어왔는지 여기서 확인한다.
+SELECT country_code, industry, count(*) FROM review_sample GROUP BY 1, 2 ORDER BY 1, 2;
+
+-- 시트 2: 토픽마다 근거 기사와 직접 매핑 종목. 판정은 이 결과를 보고 한다.
+SELECT s.id AS topic_id, s.country_code, s.industry, s.impact, s.confidence,
+       s.title AS topic_title,
+       a.title AS article_title, a.source, a.source_country, a.published_at, a.url,
+       (SELECT string_agg(c.market || ':' || c.name, ', ' ORDER BY c.market, c.name)
+          FROM topic_company tc JOIN company c ON c.id = tc.company_id
+         WHERE tc.topic_id = s.id) AS companies,
+       -- 직접 매핑인데 기사 제목에 매핑 종목 이름이 하나도 없다 = 본문 개체명으로 통과한 기사 후보 (8.2 항목 4)
+       s.impact = 'direct'
+       AND NOT EXISTS (SELECT 1 FROM topic_company tc JOIN company c ON c.id = tc.company_id
+                        WHERE tc.topic_id = s.id AND a.title ILIKE '%' || c.name || '%')
+           AS name_not_in_title
+FROM review_sample s
+JOIN topic_article a ON a.topic_id = s.id
+ORDER BY s.country_code, s.industry, s.id, a.published_at;
+```
+
+`name_not_in_title`은 `company.name`과 제목을 단순 비교한 힌트일 뿐이다. 영문 기사에 한국어 회사명은 잡히지 않으므로, 이 열이 참인 행을 먼저 열어 보는 순서 정도로만 쓴다.
+
+### 8.2 판정 항목
+
+런북 §2의 세 가지(업종이 맞나, 방향이 맞나, 제목이 기사에 있는 내용인가)는 그대로 본다. 이 표본에서는 다음 네 가지를 추가로 판정한다. "보는 곳"은 시트 2의 열이다.
+
+| # | 항목 | 무엇을 잡는가 | 보는 곳 | 판정 값 |
+| --- | --- | --- | --- | --- |
+| 1 | 제목 적절성 (T055) | 40자 제목이 근거 기사 묶음 전체를 대표하는가. 목표는 20건 중 16건 이상(4/5)이다 | `topic_title`과 그 토픽의 `article_title` 전부 | 적절 / 부적절 |
+| 2 | 근거 기사가 실제로 관련이 있는가 (T055 사각지대) | `validate_evidence`(`ai/report/run.py:44`)는 `evidence_article_ids`가 입력의 부분집합인지만 본다. 입력에 있으나 토픽과 무관한 기사를 근거로 삼아도 통과한다. 예비 A/B에서 `gpt-4.1-nano`가 감미료 기사로 반도체 시황을 지어내고도 이 검증을 통과했다 | `topic_title`과 각 `article_title` | 관련 / 무관(어느 기사인지 적는다) |
+| 3 | 국가 오배정 (T066) | 국가는 ① 매핑 종목의 시장 → ② GKG V1Locations 첫 위치 → ③ 매체 국적 순으로 정한다(`ai/batch/relevance.py` `decide_country`). ②가 첫 위치 하나만 보기 때문에 `rttnews.com`의 "Japanese Market Modestly Lower"가 `de`로 갔다. `country_code`가 기사가 다루는 시장·지역과 다른 건수를 센다 | `country_code`와 `article_title`·`source`·`source_country`·`companies` | 일치 / 오배정(맞는 국가를 적는다) |
+| 4 | 본문 개체명 게이트 오탐 | GDELT는 웹페이지 전체에서 개체명을 뽑으므로, 제목만 보면 무관한 기사가 직접 매핑으로 게이트를 통과한다(`minyu-net.com` 지역 라멘 기사). `topic_article`에 본문이 없어 `url`을 열어 그 회사가 실제로 언급되는지 확인한다 | `name_not_in_title`이 참인 행의 `url` | 실제 언급 / 오탐 |
+
+항목 3에서 V1Locations 값 자체는 DB에 남지 않는다(`topic_article`에 지역 컬럼이 없다). 어느 단계가 국가를 정했는지는 다음과 같이 추정한다. `companies`에 시장이 하나뿐이면 ①이 정한 것이다. `companies`가 비어 있거나 시장이 KR·US 둘 다이면 ②로 내려간 것이고, 이때 `source_country`와 `country_code`가 다르면 ②(첫 위치)가 정한 것이 확실하다. 둘이 같으면 ②와 ③을 구분할 수 없으므로 사유에 "②/③ 불명"이라고 적는다.
+
+### 8.3 기록 양식
+
+한 표에 20행을 채운다. 판정 열 네 개는 8.2의 번호 순서이고, 문제가 없으면 ○, 있으면 ×를 적고 사유 열에 근거를 남긴다.
+
+| 토픽 ID | 국가 / 업종 | ① 제목 | ② 근거 | ③ 국가 | ④ 게이트 | 사유 | 조치 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| (예시) 4821 | de / semiconductor | ○ | ○ | × | ○ | rttnews.com 일본 시황 기사인데 V1Locations 첫 위치가 독일이어서 de로 감. 맞는 국가는 jp | 없음 |
+|  |  |  |  |  |  |  |  |
+
+조치 열에는 다음 셋 중 하나만 쓴다.
+
+- **사전 수정**: `alias.csv`·`foreign_industry.csv`·`ticker_industry.csv` 등 `ai/dictionaries/`를 고쳐 해결되는 오매핑이다. 형식과 금지 규칙은 `contracts/dictionaries.md`에 있다.
+- **블랙리스트**: 특정 키워드가 토픽을 계속 오염시켜 `keyword_blacklist`(FR-013)에 올려야 하는 경우다. 매체 하나에만 붙는 개체명은 §2 ①의 매체 단위 제외가 이미 걸러내므로 여기에 올리지 않는다.
+- **없음**: 기록만 남긴다. 국가 오배정(③)과 게이트 오탐(④)은 개별 건을 고칠 수단이 없고 건수를 모아 규칙을 바꿀지 판단하는 재료이므로 언제나 "없음"이다. 근거 무관(②)이 프롬프트 문제이면 역시 "없음"으로 두고 집계에서 본다.
+
+표 아래에 집계 다섯 줄을 남긴다. 제목 적절 n/20, 근거 무관 n건, 국가 오배정 n건(국가별 내역과 ②가 정한 것으로 확인된 건수), 게이트 오탐 n건, 그리고 T066 판단(개선 여지가 있는 후보는 상위 N개 위치 다수결과 매체 국적 가중이다. 20건 중 오배정이 몇 건 이상이면 손볼지는 첫 검수 결과를 보고 정한다). 기록은 런북 §5 방식대로 `runbook/pipeline-review.md` 아래에 누적한다.

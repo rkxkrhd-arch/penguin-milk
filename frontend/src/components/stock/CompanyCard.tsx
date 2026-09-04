@@ -1,8 +1,13 @@
 import Link from "next/link";
 import { Zap } from "lucide-react";
 import type { components } from "@/api/schema";
-import { formatMetricValue, formatMultiple, formatSignedPct, roundedPct } from "@/lib/format";
-import { DualCurrency } from "./DualCurrency";
+import { formatMetricValue, formatMultiple, formatSignedPct } from "@/lib/format";
+import { DualCurrency } from "@/components/shell/DualCurrency";
+import { Badge } from "@/components/ui/Badge";
+import { Surface } from "@/components/ui/Surface";
+import { companyHref } from "@/lib/routes";
+import { pctTone } from "@/lib/tone";
+
 
 type Card = components["schemas"]["CompanyCard"];
 
@@ -41,13 +46,15 @@ export function CompanyCard({ card }: { card: Card }) {
 
   return (
     <li>
-      <Link
-        href={`/stocks/${company.id}`}
-        /*
-         * 호버 `border-neon-blue` + `scale-[1.02]` — `screens.md S6`.
-         * `glass`는 4단 그림자 램프를 이미 품고 있어 `shadow-*`를 더 얹지 않는다(§2-8).
-         */
-        className="glass block rounded-2xl p-5 transition-transform hover:scale-[1.02] hover:border-neon-blue"
+      {/*
+        호버 `border-neon-blue` + `scale-[1.02]` — `screens.md S6`.
+        `glass`는 4단 그림자 램프를 이미 품고 있어 `shadow-*`를 더 얹지 않는다(§2-8).
+      */}
+      <Surface
+        as={Link}
+        pad="md"
+        href={companyHref(company.id)}
+        className="block transition-transform hover:scale-[1.02] hover:border-neon-blue"
       >
         <div className="flex items-baseline justify-between gap-2">
           <span className="num text-sm font-bold text-ink">{company.code}</span>
@@ -56,10 +63,9 @@ export function CompanyCard({ card }: { card: Card }) {
 
         <div className="mt-3">
           <DualCurrency
-            priceKrw={priceKrw}
-            price={price}
-            currency={company.currency}
-            size="card"
+            krw={priceKrw}
+            usd={company.currency === "USD" ? price : null}
+            variant="card"
           />
         </div>
 
@@ -69,7 +75,7 @@ export function CompanyCard({ card }: { card: Card }) {
         <ChipRow volumeRatio={volumeRatio} newsCount={newsCount} />
 
         {badge && <SortBadge badge={badge} />}
-      </Link>
+      </Surface>
     </li>
   );
 }
@@ -81,9 +87,11 @@ export function CompanyCard({ card }: { card: Card }) {
  * 포맷은 `lib/format`의 `formatSignedPct`를 지난다 — 화면마다 자릿수가 달라지지 않게.
  */
 function ChangePct({ changePct }: { changePct: number }) {
-  const shown = roundedPct(changePct);
-  const tone = shown > 0 ? "text-neon-emerald" : shown < 0 ? "text-neon-pink" : "text-ink-dim";
-  return <p className={`num mt-2 text-sm font-bold ${tone}`}>{formatSignedPct(changePct)}</p>;
+  return (
+    <p className={`num mt-2 text-sm font-bold ${pctTone(changePct)}`}>
+      {formatSignedPct(changePct)}
+    </p>
+  );
 }
 
 /**
@@ -125,7 +133,9 @@ function ChipRow({ volumeRatio, newsCount }: { volumeRatio: number | null; newsC
         </span>
       )}
       {newsCount > 0 && (
-        <span className="num rounded-md bg-void-2 px-2 py-0.5 text-ink-dim">뉴스 {newsCount}건</span>
+        <Badge shape="rounded" className="num">
+          뉴스 {newsCount}건
+        </Badge>
       )}
     </div>
   );

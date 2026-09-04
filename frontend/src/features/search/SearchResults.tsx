@@ -2,21 +2,16 @@
 
 import Link from "next/link";
 import { useEffect, useRef } from "react";
+import { Badge, CountryBadge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Surface } from "@/components/ui/Surface";
+import { Chip } from "@/components/ui/Chip";
 import { industryLabel } from "@/lib/industry";
+import { formatSignedPct } from "@/lib/format";
+import { companyHref, topicHref } from "@/lib/routes";
+import { pctTone } from "@/lib/tone";
+import { directionLabel, directionTone } from "@/lib/topicMeta";
 import type { KeywordChip, SearchItem, SearchResult } from "@/lib/search";
-
-/** 방향 배지 색 — `혼조`는 중립이다(spec Edge Case). 이익/손실 색을 쓰지 않는다. */
-function directionTone(direction: string): string {
-  if (direction === "up") return "bg-neon-emerald/15 text-neon-emerald";
-  if (direction === "down") return "bg-neon-pink/15 text-neon-pink";
-  return "bg-line-faint/30 text-ink-dim";
-}
-
-function directionLabel(direction: string): string {
-  if (direction === "up") return "호재";
-  if (direction === "down") return "악재";
-  return "혼조";
-}
 
 /**
  * 키워드 칩 한 줄.
@@ -39,14 +34,9 @@ function Chips({ label, group, chips, onPick }: {
     <div role="group" aria-label={group} className="flex flex-wrap items-center gap-1.5 text-xs">
       <span className="text-ink-dim">{label}</span>
       {chips.map((chip) => (
-        <button
-          key={chip.id}
-          type="button"
-          onClick={() => onPick(chip.term)}
-          className="rounded-full border border-line-faint px-2 py-0.5 text-ink-dim hover:text-ink"
-        >
+        <Chip key={chip.id} onClick={() => onPick(chip.term)} size="compact" idle="outline">
           {chip.term}
-        </button>
+        </Chip>
       ))}
     </div>
   );
@@ -137,18 +127,20 @@ export function SearchResults({ result, onPick, hasMore, isLoadingMore, onLoadMo
         사용자가 닿을 길이 없다 — 인기 키워드는 3개월 누적이면 수십 건이 넘는다.
       */}
       {hasMore && (
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          size="sm"
+          shape="pill"
           ref={moreButton}
           onClick={() => {
             focusAfterLoad.current = { index: result.items.length, from: moreButton.current };
             onLoadMore();
           }}
           disabled={isLoadingMore}
-          className="self-center rounded-full border border-line-faint px-4 py-2 text-xs text-ink-dim hover:text-ink disabled:opacity-40"
+          className="self-center"
         >
           {isLoadingMore ? "불러오는 중…" : "더 보기"}
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -157,9 +149,11 @@ export function SearchResults({ result, onPick, hasMore, isLoadingMore, onLoadMo
 /** 종목 바로가기 1행(FR-016). 원화 가격은 서버가 환율 게이트를 거쳐 만든 값이다. */
 function CompanyShortcut({ company }: { company: NonNullable<SearchResult["company"]> }) {
   return (
-    <Link
-      href={`/stocks/${company.company.id}`}
-      className="glass flex items-center justify-between rounded-2xl px-4 py-3"
+    <Surface
+      as={Link}
+      pad="none"
+      href={companyHref(company.company.id)}
+      className="flex items-center justify-between px-4 py-3"
       data-testid="company-shortcut"
     >
       {/*
@@ -173,12 +167,9 @@ function CompanyShortcut({ company }: { company: NonNullable<SearchResult["compa
       <span className="num flex shrink-0 items-center gap-2 text-sm">
         {/* 환율 성공값이 한 번도 없으면 priceKrw가 null이다(001 FR-019) — 그때는 원가만 보인다 */}
         {company.priceKrw !== null && <span>₩{company.priceKrw.toLocaleString()}</span>}
-        <span className={company.changePct < 0 ? "text-neon-pink" : "text-neon-emerald"}>
-          {company.changePct > 0 ? "+" : ""}
-          {company.changePct}%
-        </span>
+        <span className={pctTone(company.changePct)}>{formatSignedPct(company.changePct)}</span>
       </span>
-    </Link>
+    </Surface>
   );
 }
 
@@ -191,20 +182,16 @@ function ResultRow({ item, ref }: {
     <li>
       <Link
         ref={ref}
-        href={`/topics/${item.id}`}
+        href={topicHref(item.id)}
         className="flex flex-col gap-1.5 py-3"
         data-testid="result-row"
       >
         <span className="flex flex-wrap items-center gap-2 text-xs text-ink-dim">
           <span className="num">{item.date}</span>
-          <span className="rounded-full border border-line-faint px-1.5 py-0.5">
-            {item.country.name}
-          </span>
+          <CountryBadge code={item.country.code} name={item.country.name} shape="pill" />
           {/* 내부 enum(semiconductor)이 아니라 사람이 읽는 말로 — 공용 변환을 쓴다 */}
           <span>{industryLabel(item.industry)}</span>
-          <span className={`rounded-full px-1.5 py-0.5 ${directionTone(item.direction)}`}>
-            {directionLabel(item.direction)}
-          </span>
+          <Badge tone={directionTone(item.direction)}>{directionLabel(item.direction)}</Badge>
         </span>
 
         <span className="text-sm font-bold">{item.title}</span>
@@ -216,9 +203,8 @@ function ResultRow({ item, ref }: {
 
         <span className="flex flex-wrap gap-1 text-xs text-ink-dim">
           {item.keywords.map((chip) => (
-            <span key={chip.id} className="rounded-full bg-line-faint/30 px-1.5 py-0.5">
-              {chip.term}
-            </span>
+            // `line-faint`는 §2-1이 **비텍스트 전용**으로 정한 토큰이라 칩 바닥으로 쓰지 않는다.
+            <Badge key={chip.id}>{chip.term}</Badge>
           ))}
         </span>
       </Link>

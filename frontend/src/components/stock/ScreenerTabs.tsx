@@ -3,7 +3,7 @@
 import type { ScreenerQuery } from "@/api/stocks";
 import type { components } from "@/api/schema";
 import { INDUSTRY_LABEL, type Industry } from "@/lib/industry";
-import { Chip } from "./Chip";
+import { Chip } from "@/components/ui/Chip";
 
 type Market = components["schemas"]["Market"];
 type Sort = NonNullable<ScreenerQuery["sort"]>;

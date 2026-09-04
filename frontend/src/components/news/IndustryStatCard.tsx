@@ -1,20 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import type { NewsGlobe } from "@/api/news";
 import { useGlobeStore } from "@/lib/globe/store";
+import { industryLabel } from "@/lib/industry";
+import { LinkRow } from "@/components/ui/Row";
+import { Meter } from "@/components/ui/Meter";
+import { screenerHref } from "@/lib/routes";
 import { InsightCard, InsightCardHeader } from "./InsightCardHeader";
 
 type Industry = NonNullable<NewsGlobe["industries"]>[number];
-
-const LABEL: Record<string, string> = {
-  semiconductor: "반도체",
-  auto: "자동차",
-  oil: "석유",
-  finance: "금융",
-  telecom: "통신",
-  renewable: "재생에너지",
-};
 
 /**
  * 업종별 토픽 통계 (T074 · FR-023).
@@ -45,25 +39,22 @@ export function IndustryStatCard({ industries }: { industries: Industry[] }) {
       >
         {industries.map((item) => (
           <li key={item.industry}>
-            <Link
-              href={`/stocks?industry=${item.industry}`}
+            <LinkRow
+              href={screenerHref(item.industry)}
               onMouseEnter={() => highlight(item.countries)}
               onFocus={() => highlight(item.countries)}
               onBlur={() => highlight([])}
-              className="flex items-center gap-2 rounded-lg px-1 py-1 transition-colors hover:bg-void-2"
             >
               <span className="w-16 shrink-0 text-xs text-ink-dim">
-                {LABEL[item.industry] ?? item.industry}
+                {industryLabel(item.industry)}
               </span>
-              {/* 바 자체에 테두리·배경을 주지 않는다 — 카드 안에 카드가 된다(FR-027). */}
-              <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-line-faint/25">
-                <span
-                  className="block h-full rounded-full bg-neon-blue"
-                  style={{ width: `${(item.count / max) * 100}%` }}
-                />
-              </span>
+              {/*
+                바 자체에 테두리·배경을 주지 않는다 — 카드 안에 카드가 된다(FR-027).
+                건수는 바로 옆에 텍스트로 있으므로 막대에 라벨을 주지 않는다(장식이다).
+              */}
+              <Meter percent={(item.count / max) * 100} className="flex-1" />
               <span className="num w-6 shrink-0 text-right text-xs text-ink">{item.count}</span>
-            </Link>
+            </LinkRow>
           </li>
         ))}
       </ul>

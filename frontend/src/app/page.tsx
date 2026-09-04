@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { CountryCode } from "@/api/news";
-import { AreaState } from "@/components/stock/AreaState";
+import { AreaState } from "@/components/shell/AreaState";
 import { BriefingPanel } from "@/components/news/BriefingPanel";
 import { CountryFallbackList } from "@/components/news/CountryFallbackList";
 import { CountryTooltip } from "@/components/news/CountryTooltip";
@@ -12,6 +12,7 @@ import { OverlapCard } from "@/components/news/OverlapCard";
 import { PersonalColumn } from "@/components/news/PersonalColumn";
 import { TodaySummaryRow } from "@/components/news/TodaySummaryRow";
 import { TrendingKeywordCard } from "@/components/news/TrendingKeywordCard";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { getEngine } from "@/lib/globe/engine";
 import { useGlobeStore } from "@/lib/globe/store";
 import { markPanelClick } from "@/lib/perf";
@@ -173,7 +174,7 @@ export default function NewsPage() {
           error={globe.error}
           hasData={globe.data !== undefined}
           onRetry={() => void globe.refetch()}
-          skeleton={<div className="h-8 w-64 animate-pulse rounded-full bg-line-faint/30" />}
+          skeleton={<Skeleton radius="full" className="h-8 w-64" />}
         >
           <CountryFallbackList
             countries={countries}

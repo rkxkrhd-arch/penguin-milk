@@ -2,6 +2,8 @@ import Link from "next/link";
 import { StaleFxBadge } from "@/components/shell/StaleFxBadge";
 import { formatHhmm, formatKrw, formatSignedKrw, formatSignedPct } from "@/lib/format";
 import type { Wallet } from "@/lib/session";
+import { AssetRatio } from "@/components/ui/Meter";
+import { signTone } from "@/lib/tone";
 import { InsightCard, InsightCardHeader } from "./InsightCardHeader";
 
 /**
@@ -19,15 +21,7 @@ import { InsightCard, InsightCardHeader } from "./InsightCardHeader";
  * 사라진다. `sr-only`로 "총 평가자산"을 앞에 두고 금액은 본문 텍스트로 남긴다(AGENTS.md §6).
  */
 
-/** 손익 색 — 이익 emerald · 손실 pink · 본전은 중립(`WalletCard`·`SideNav`와 같은 규칙). */
-function tone(krw: number): string {
-  if (krw === 0) return "text-ink-dim";
-  return krw < 0 ? "text-neon-pink" : "text-neon-emerald";
-}
-
 export function WalletSummaryCard({ wallet }: { wallet: Wallet }) {
-  const stockRatioPct = 100 - wallet.cashRatioPct;
-
   return (
     <InsightCard>
       {/* 힌트는 "언제 것"인지 한 토막이다 — 다른 카드의 `오늘`·`최근 7일`과 같은 자리다. */}
@@ -42,12 +36,12 @@ export function WalletSummaryCard({ wallet }: { wallet: Wallet }) {
         <span className="num font-display text-2xl font-bold text-ink">
           {formatKrw(wallet.totalAssetKrw)}
         </span>
-        <span className={`num text-sm font-semibold ${tone(wallet.pnlKrw)}`}>
+        <span className={`num text-sm font-semibold ${signTone(wallet.pnlKrw)}`}>
           {formatSignedPct(wallet.pnlPct)} ({formatSignedKrw(wallet.pnlKrw)})
         </span>
         <span className="num text-xs text-ink-faint">
           └ 환율 효과{" "}
-          <span className={tone(wallet.fxEffectKrw)}>{formatSignedKrw(wallet.fxEffectKrw)}</span>
+          <span className={signTone(wallet.fxEffectKrw)}>{formatSignedKrw(wallet.fxEffectKrw)}</span>
         </span>
       </Link>
 
@@ -56,24 +50,7 @@ export function WalletSummaryCard({ wallet }: { wallet: Wallet }) {
         지갑 화면처럼 `bg-void-2` 상자로 감싸지 않고 선만 긋는다.
       */}
       <div className="flex flex-col gap-1.5 px-1">
-        <div className="flex items-baseline justify-between text-xs">
-          <span className="text-ink-dim">현금</span>
-          <span className="num text-ink">{wallet.cashRatioPct.toFixed(0)}%</span>
-        </div>
-        <div
-          role="img"
-          aria-label={`현금 ${wallet.cashRatioPct.toFixed(0)}% · 주식 ${stockRatioPct.toFixed(0)}%`}
-          className="h-1.5 overflow-hidden rounded-full bg-line-faint/25"
-        >
-          <div
-            className="h-full rounded-full bg-neon-blue"
-            style={{ width: `${Math.max(0, Math.min(100, wallet.cashRatioPct))}%` }}
-          />
-        </div>
-        <div className="flex items-baseline justify-between text-xs">
-          <span className="text-ink-dim">주식</span>
-          <span className="num text-ink">{stockRatioPct.toFixed(0)}%</span>
-        </div>
+        <AssetRatio cashRatioPct={wallet.cashRatioPct} />
       </div>
 
       {/* 환율 지연은 색이 아니라 아이콘과 문구로 알린다. 매매도 화면도 막지 않는다(AGENTS.md §3). */}

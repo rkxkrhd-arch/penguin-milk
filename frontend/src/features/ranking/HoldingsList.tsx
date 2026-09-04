@@ -1,8 +1,12 @@
 "use client";
 
 import type { Holding } from "@/api/ranking";
-import { formatKrw, formatPct, formatSignedPct, roundedPct } from "@/lib/format";
+import { Badge } from "@/components/ui/Badge";
+import { DataRow } from "@/components/ui/Row";
+import { SectionCard } from "@/components/ui/Surface";
+import { formatKrw, formatPct, formatSignedPct } from "@/lib/format";
 import { industryLabel } from "@/lib/industry";
+import { pctTone } from "@/lib/tone";
 
 /**
  * S9 보유 종목 — 비중·수익률·평가액 (FR-014·015).
@@ -28,46 +32,33 @@ export function HoldingsList({
   cashRatioPct: number;
 }) {
   return (
-    <section className="glass rounded-3xl p-5">
-      <h2 className="mb-3 text-sm font-semibold text-ink-dim">보유 종목</h2>
-
+    <SectionCard title="보유 종목">
       <ul>
         {holdings.map((holding) => (
           <HoldingRow key={holding.company.id} holding={holding} />
         ))}
 
-        <li className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-line-faint/30 py-3">
+        <DataRow divider="top">
           <span className="font-semibold text-ink">현금</span>
           <span className="num ml-auto text-sm text-ink-faint">비중 {formatPct(cashRatioPct)}</span>
-        </li>
+        </DataRow>
       </ul>
-    </section>
+    </SectionCard>
   );
 }
 
 function HoldingRow({ holding }: { holding: Holding }) {
   return (
-    <li className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line-faint/30 py-3">
+    <DataRow>
       <span className="font-semibold text-ink">{holding.company.name}</span>
-      <span className="rounded-lg border border-glass-border px-2 py-0.5 text-xs text-ink-faint">
+      <Badge tone="outline" shape="rounded">
         {industryLabel(holding.company.industry)}
-      </span>
+      </Badge>
       <span className="num text-sm text-ink-dim">비중 {formatPct(holding.weightPct)}</span>
       <span className="num ml-auto text-sm text-ink">{formatKrw(holding.valueKrw)}</span>
-      <span className={`num w-20 text-right text-sm ${tone(holding.returnPct)}`}>
+      <span className={`num w-20 text-right text-sm ${pctTone(holding.returnPct)}`}>
         {formatSignedPct(holding.returnPct)}
       </span>
-    </li>
+    </DataRow>
   );
-}
-
-/**
- * 손익 색 — 이익 emerald · 손실 pink · 본전은 중립.
- * **반올림한 값으로 판정한다**: 원본으로 색을 정하면 `-0.004`가 `0.00%`로 쓰인 채 분홍이 된다
- * (`RankingRow`와 같은 규칙).
- */
-function tone(returnPct: number): string {
-  const shown = roundedPct(returnPct);
-  if (shown === 0) return "text-ink-dim";
-  return shown < 0 ? "text-neon-pink" : "text-neon-emerald";
 }

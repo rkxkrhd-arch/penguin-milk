@@ -3,11 +3,15 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/api/client";
+import { DualCurrency } from "@/components/shell/DualCurrency";
+import { Button } from "@/components/ui/Button";
+import { AmountRow } from "@/components/ui/Stat";
+import { Surface } from "@/components/ui/Surface";
 import { invalidateAfterTrade } from "@/lib/queryKeys";
 import { useRequireLogin } from "@/lib/useRequireLogin";
 import { useOrderPanel } from "@/lib/trade";
 import type { components } from "@/api/schema";
-import { DualCurrency } from "./DualCurrency";
+
 import { TradeConfirmDialog } from "./TradeConfirmDialog";
 import { TradeResultDialog } from "./TradeResultDialog";
 import { useOrderFlow } from "./useOrderFlow";
@@ -60,9 +64,9 @@ export function OrderPanel({
 
   if (!panel) {
     return (
-      <section className="glass rounded-2xl p-4 text-sm text-ink-faint">
+      <Surface as="section" className="text-sm text-ink-faint">
         {panelError ? panelError.message : "주문 정보를 불러오는 중…"}
-      </section>
+      </Surface>
     );
   }
 
@@ -84,7 +88,7 @@ export function OrderPanel({
   const submit = () => requireLogin.run(() => void flow.open(side, qty));
 
   return (
-    <section className="glass flex flex-col gap-4 rounded-2xl p-4">
+    <Surface as="section" className="flex flex-col gap-4">
       {/* 매수 / 매도 */}
       <div className="grid grid-cols-2 gap-1 rounded-xl bg-void-2 p-1">
         {(["buy", "sell"] as const).map((s) => (
@@ -118,47 +122,45 @@ export function OrderPanel({
           value={qty}
           onChange={(e) => setQty(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
           aria-label="수량"
-          className="w-full rounded-xl border border-glass-border bg-glass py-2 text-center font-mono tabular-nums text-ink"
+          className="num w-full rounded-xl border border-glass-border bg-glass py-2 text-center text-ink"
         />
         <Stepper label="수량 늘리기" onClick={() => setQty((n) => n + 1)}>
           +
         </Stepper>
-        <button
-          type="button"
+        <Button
+          variant="outline"
           onClick={() => setQty(Math.max(1, limit))}
           disabled={!loggedIn || limit < 1}
-          className="rounded-xl border border-glass-border px-3 py-2 text-sm font-semibold text-ink-dim disabled:opacity-40"
+          className="font-semibold"
         >
           MAX
-        </button>
+        </Button>
       </div>
 
       {/* 예상 금액 — 원화 크게, 달러 작게(병기는 DualCurrency가 소유한다, AGENTS.md §5) */}
-      <DualCurrency krw={amountKrw} usdAmount={us ? amountLocal : null} layout="stack" />
+      <DualCurrency krw={amountKrw} usd={us ? amountLocal : null} variant="stack" />
 
       {/* 요약 */}
       <dl className="flex flex-col gap-1 text-sm">
-        <Summary label="가용현금" value={loggedIn ? won(panel.cashKrw!) : "—"} />
-        <Summary label="보유수량" value={loggedIn ? `${holding}주` : "—"} />
-        <Summary
+        <AmountRow label="가용현금" value={loggedIn ? won(panel.cashKrw!) : "—"} />
+        <AmountRow label="보유수량" value={loggedIn ? `${holding}주` : "—"} />
+        <AmountRow
           label="최대매수"
           value={loggedIn ? (maxBuyQty > 0 ? `${maxBuyQty}주` : "잔고가 부족합니다") : "—"}
         />
         {panel.quote && (
-          <Summary label="현재가" value={price(panel.quote.price, panel.quote.currency)} />
+          <AmountRow label="현재가" value={price(panel.quote.price, panel.quote.currency)} />
         )}
       </dl>
 
-      <button
-        type="button"
+      <Button
+        variant={side === "sell" ? "danger" : "primary"}
+        size="lg"
         onClick={submit}
         disabled={!canSubmit || flow.pending}
-        className={`rounded-xl px-4 py-3 font-semibold text-white disabled:opacity-40 ${
-          side === "sell" ? "bg-neon-pink" : "bg-neon-blue"
-        }`}
       >
         {side === "buy" ? "매수" : "매도"}
-      </button>
+      </Button>
 
       {!panel.market.open && (
         <p className="text-center text-sm text-ink-faint">
@@ -183,7 +185,7 @@ export function OrderPanel({
         />
       )}
       {flow.result && <TradeResultDialog result={flow.result} onClose={flow.closeResult} />}
-    </section>
+    </Surface>
   );
 }
 
@@ -205,14 +207,5 @@ function Stepper({
     >
       {children}
     </button>
-  );
-}
-
-function Summary({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-baseline justify-between">
-      <dt className="text-ink-faint">{label}</dt>
-      <dd className="font-mono tabular-nums text-ink-dim">{value}</dd>
-    </div>
   );
 }

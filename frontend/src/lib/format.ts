@@ -30,9 +30,8 @@ export function formatRate(rate: number): string {
  * 주문 흐름(S7)뿐이고, **셋이 같은 형식이어야 한다**(FR-026: *"통화 표시는 단일 규칙을
  * 모든 위치에서"*). 그래서 화면 옆이 아니라 여기 둔다.
  *
- * ⚠️ 003이 `features/trade/format.ts`에 같은 일을 하는 `usd()`를 갖고 있다. 그쪽을 이걸로
- * 바꾸는 건 003 오너 판단이라 002가 건드리지 않았다 — 지금은 형식이 같지만 한쪽만 고치면
- * 확인 다이얼로그와 종목 헤더의 달러가 어긋난다.
+ * 003 `features/trade/format.ts`의 `usd`가 이걸 재수출한다(2026-09-04 통합) — 그전에는 같은
+ * 형식을 두 벌로 구현하고 있었고, 한쪽만 고치면 확인 다이얼로그와 종목 헤더의 달러가 어긋났다.
  */
 export function formatUsd(amount: number): string {
   return `$${USD.format(amount)}`;

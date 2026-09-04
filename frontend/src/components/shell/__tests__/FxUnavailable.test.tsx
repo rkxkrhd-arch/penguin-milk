@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { FX_UNAVAILABLE_MESSAGE, FxUnavailable } from "../FxUnavailable";
-import { DualCurrency } from "@/components/stock/DualCurrency";
+import { DualCurrency } from "@/components/shell/DualCurrency";
 
 /**
  * 환율 성공값이 없을 때의 표시 (001 T056, FR-019·020).
@@ -36,7 +36,7 @@ describe("FxUnavailable", () => {
 
 describe("DualCurrency — 환율 없음", () => {
   it("원화 자리에 문구가 들어가고 달러는 그대로 보인다", () => {
-    render(<DualCurrency priceKrw={null} price={412.3} currency="USD" />);
+    render(<DualCurrency krw={null} usd={412.3} />);
 
     expect(screen.getByText(FX_UNAVAILABLE_MESSAGE)).toBeInTheDocument();
     // 달러 줄은 위에서 이미 그린다 — 같은 값이 두 번 나오지 않아야 한다.
@@ -44,14 +44,14 @@ describe("DualCurrency — 환율 없음", () => {
   });
 
   it("국내 종목은 환율과 무관하다 — 원화가 그대로 나온다", () => {
-    render(<DualCurrency priceKrw={71200} price={71200} currency="KRW" />);
+    render(<DualCurrency krw={71200} usd={null} />);
 
     expect(screen.queryByText(FX_UNAVAILABLE_MESSAGE)).toBeNull();
     expect(screen.getByText("₩71,200")).toBeInTheDocument();
   });
 
   it("환율이 있으면 원화가 주, 달러가 보조다", () => {
-    render(<DualCurrency priceKrw={570_000} price={412.3} currency="USD" />);
+    render(<DualCurrency krw={570_000} usd={412.3} />);
 
     expect(screen.getByText("₩570,000")).toBeInTheDocument();
     expect(screen.getByText("$412.30")).toBeInTheDocument();

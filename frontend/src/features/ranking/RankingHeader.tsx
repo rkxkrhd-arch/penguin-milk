@@ -1,6 +1,7 @@
 "use client";
 
 import { FxRateLabel } from "@/components/shell/FxRateLabel";
+import { Chip } from "@/components/ui/Chip";
 import { formatHhmm } from "@/lib/format";
 import type { RankingTab } from "@/api/ranking";
 
@@ -41,43 +42,24 @@ export function RankingHeader({
       </div>
 
       <div className="flex items-center gap-2">
-        {/* `spec/screens.md S8` — rounded-full px-5 py-2. 활성 탭은 흰 글자다(neon-blue 위 검정은 2.33:1) */}
+        {/* `spec/screens.md S8` — rounded-full px-5 py-2(`Chip size="lg"`). 활성 탭은 흰 글자다 */}
         <div role="tablist" aria-label="랭킹 범위" className="flex items-center gap-1">
-          <TabButton current={tab} value="all" label="전체" onSelect={onTabChange} />
-          <TabButton current={tab} value="rivals" label="라이벌" onSelect={onTabChange} />
+          <Chip role="tab" size="lg" active={tab === "all"} onClick={() => onTabChange("all")}>
+            전체
+          </Chip>
+          <Chip
+            role="tab"
+            size="lg"
+            active={tab === "rivals"}
+            onClick={() => onTabChange("rivals")}
+          >
+            라이벌
+          </Chip>
         </div>
         {tab === "rivals" && (
           <span className="num text-xs text-ink-dim">라이벌 {rivalCount}명</span>
         )}
       </div>
     </header>
-  );
-}
-
-function TabButton({
-  current,
-  value,
-  label,
-  onSelect,
-}: {
-  current: RankingTab;
-  value: RankingTab;
-  label: string;
-  onSelect: (tab: RankingTab) => void;
-}) {
-  const active = current === value;
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={() => onSelect(value)}
-      className={
-        "rounded-full px-5 py-2 text-xs transition-colors " +
-        (active ? "bg-neon-blue text-white" : "text-ink-dim hover:text-ink")
-      }
-    >
-      {label}
-    </button>
   );
 }

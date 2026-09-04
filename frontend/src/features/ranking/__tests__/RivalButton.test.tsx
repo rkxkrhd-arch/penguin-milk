@@ -122,7 +122,7 @@ describe("RivalButton", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("거부되면 서버 문구가 버튼 아래에 남는다 — toast·alert를 쓰지 않는다", async () => {
+  it("거부되면 서버 문구가 그 버튼 아래에 남는다 — 어느 행이 거부됐는지 보여야 한다", async () => {
     const alerted = vi.spyOn(window, "alert").mockImplementation(() => {});
     calls.failWith = { message: "라이벌은 20명까지 등록할 수 있습니다" };
 

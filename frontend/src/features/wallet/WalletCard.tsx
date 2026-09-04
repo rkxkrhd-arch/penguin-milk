@@ -2,19 +2,19 @@
 
 import type { components } from "@/api/schema";
 import { RetryCard } from "@/components/shell/RetryCard";
+import { Badge } from "@/components/ui/Badge";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { Surface } from "@/components/ui/Surface";
+import { AssetRatio } from "@/components/ui/Meter";
+import { DataRow } from "@/components/ui/Row";
 import { StaleFxBadge } from "@/components/shell/StaleFxBadge";
-import { formatKrw, formatSignedKrw } from "@/lib/format";
+import { formatKrw, formatSignedKrw, formatSignedPct, formatUsd } from "@/lib/format";
 import { industryLabel } from "@/lib/industry";
 import { useAuth, useWallet } from "@/lib/session";
-import { pct, usd } from "@/features/trade/format";
+import { signTone } from "@/lib/tone";
 
 type Position = components["schemas"]["Position"];
-
-/** 손익 색 — 이익 emerald · 손실 pink · 본전은 중립(헤더 `assetTone`과 같은 규칙). */
-function tone(krw: number): string {
-  if (krw === 0) return "text-ink-dim";
-  return krw < 0 ? "text-neon-pink" : "text-neon-emerald";
-}
 
 /**
  * 지갑 화면(T057, FR-012·013, `screens.md S10`).
@@ -32,9 +32,9 @@ export function WalletCard() {
 
   if (!authLoading && !authenticated) {
     return (
-      <section className="glass mx-auto max-w-2xl rounded-3xl p-8 text-center text-sm text-ink-dim">
-        로그인하면 내 지갑을 볼 수 있어요.
-      </section>
+      <Surface as="section" radius="lg" pad="xl" className="mx-auto max-w-2xl">
+        <EmptyState message="로그인하면 내 지갑을 볼 수 있어요." />
+      </Surface>
     );
   }
 
@@ -46,18 +46,17 @@ export function WalletCard() {
   // 도착 전 가짜 금액은 진짜 데이터로 소리 없이 갈아끼워진다.
   if (isLoading || authLoading || !wallet) {
     return (
-      <section aria-busy="true" className="glass mx-auto flex max-w-2xl flex-col gap-4 rounded-3xl p-8">
-        <div className="h-7 w-24 animate-pulse rounded bg-line-faint/30" />
-        <div className="h-28 animate-pulse rounded-2xl bg-line-faint/30" />
-        <div className="h-20 animate-pulse rounded-2xl bg-line-faint/30" />
-      </section>
+      <Surface as="section" aria-busy="true" radius="lg" pad="xl" className="mx-auto flex max-w-2xl flex-col gap-4">
+        <span className="sr-only">지갑을 불러오는 중</span>
+        <Skeleton className="h-7 w-24" />
+        <Skeleton radius="lg" className="h-28" />
+        <Skeleton radius="lg" className="h-20" />
+      </Surface>
     );
   }
 
-  const stockRatioPct = 100 - wallet.cashRatioPct;
-
   return (
-    <section className="glass mx-auto flex max-w-2xl flex-col gap-6 rounded-3xl p-8">
+    <Surface as="section" radius="lg" pad="xl" className="mx-auto flex max-w-2xl flex-col gap-6">
       <h1 className="font-display text-2xl font-bold">내 지갑</h1>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -67,11 +66,11 @@ export function WalletCard() {
           <p className="num font-display text-3xl font-bold text-ink">
             {formatKrw(wallet.totalAssetKrw)}
           </p>
-          <p className={`num text-sm font-semibold ${tone(wallet.pnlKrw)}`}>
-            {pct(wallet.pnlPct)} ({formatSignedKrw(wallet.pnlKrw)})
+          <p className={`num text-sm font-semibold ${signTone(wallet.pnlKrw)}`}>
+            {formatSignedPct(wallet.pnlPct)} ({formatSignedKrw(wallet.pnlKrw)})
           </p>
           <p className="num text-xs text-ink-faint">
-            └ 환율 효과 <span className={tone(wallet.fxEffectKrw)}>
+            └ 환율 효과 <span className={signTone(wallet.fxEffectKrw)}>
               {formatSignedKrw(wallet.fxEffectKrw)}
             </span>
           </p>
@@ -81,24 +80,7 @@ export function WalletCard() {
         {/* 자산 비율 — 현금/주식. 비율도 서버 값이다 */}
         <div className="flex flex-col gap-2 rounded-2xl bg-void-2 p-5">
           <p className="text-xs text-ink-faint">자산 비율</p>
-          <div className="flex items-baseline justify-between text-sm">
-            <span className="text-ink-dim">현금</span>
-            <span className="num text-ink">{wallet.cashRatioPct.toFixed(0)}%</span>
-          </div>
-          <div
-            role="img"
-            aria-label={`현금 ${wallet.cashRatioPct.toFixed(0)}% · 주식 ${stockRatioPct.toFixed(0)}%`}
-            className="h-2 overflow-hidden rounded-full bg-line-faint/30"
-          >
-            <div
-              className="h-full rounded-full bg-neon-blue"
-              style={{ width: `${Math.max(0, Math.min(100, wallet.cashRatioPct))}%` }}
-            />
-          </div>
-          <div className="flex items-baseline justify-between text-sm">
-            <span className="text-ink-dim">주식</span>
-            <span className="num text-ink">{stockRatioPct.toFixed(0)}%</span>
-          </div>
+          <AssetRatio cashRatioPct={wallet.cashRatioPct} size="md" textClass="text-sm" />
           <p className="num mt-1 text-xs text-ink-faint">
             현금 {formatKrw(wallet.cashKrw)} · 주식 {formatKrw(wallet.stockKrw)}
           </p>
@@ -108,9 +90,10 @@ export function WalletCard() {
       <div className="flex flex-col gap-2">
         <h2 className="text-sm font-semibold text-ink-dim">보유 종목</h2>
         {wallet.positions.length === 0 ? (
-          <p className="rounded-2xl bg-void-2 p-5 text-sm text-ink-faint">
-            아직 보유한 종목이 없습니다.
-          </p>
+          <EmptyState
+            message="아직 보유한 종목이 없습니다."
+            className="rounded-2xl bg-void-2 p-5"
+          />
         ) : (
           <ul className="flex flex-col">
             {wallet.positions.map((position) => (
@@ -119,7 +102,7 @@ export function WalletCard() {
           </ul>
         )}
       </div>
-    </section>
+    </Surface>
   );
 }
 
@@ -134,21 +117,21 @@ export function WalletCard() {
 function PositionRow({ position }: { position: Position }) {
   const us = position.company.currency === "USD";
   return (
-    <li className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line-faint/30 py-3 last:border-0">
+    <DataRow>
       <span className="font-semibold text-ink">{position.company.name}</span>
-      <span className="rounded-lg border border-glass-border px-2 py-0.5 text-xs text-ink-faint">
+      <Badge tone="outline" shape="rounded">
         {industryLabel(position.company.industry)}
-      </span>
+      </Badge>
       <span className="num text-sm text-ink-dim">{position.qty}주</span>
       <span className="num ml-auto text-sm text-ink">{formatKrw(position.valueKrw)}</span>
-      <span className={`num w-20 text-right text-sm ${tone(position.pnlKrw)}`}>
-        {pct(position.pnlPct)}
+      <span className={`num w-20 text-right text-sm ${signTone(position.pnlKrw)}`}>
+        {formatSignedPct(position.pnlPct)}
       </span>
       {us && (
         <span className="num w-full text-right text-xs text-ink-faint">
-          현재가 {usd(position.priceLocal)}
+          현재가 {formatUsd(position.priceLocal)}
         </span>
       )}
-    </li>
+    </DataRow>
   );
 }

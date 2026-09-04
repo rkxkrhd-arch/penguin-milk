@@ -4,9 +4,9 @@ import { useCallback, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { components } from "@/api/schema";
 import { useCompanyMetrics } from "@/lib/stocks";
-import { AreaState } from "./AreaState";
+import { AreaState } from "@/components/shell/AreaState";
 import { MetricTooltip, useEscapeToClose, type TooltipAlign } from "./MetricTooltip";
-import { Skeleton } from "./Skeleton";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { formatMetricValue } from "@/lib/format";
 
 type Metric = components["schemas"]["Metric"];

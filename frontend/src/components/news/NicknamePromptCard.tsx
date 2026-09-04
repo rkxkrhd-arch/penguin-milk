@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { buttonClass } from "@/components/ui/Button";
 import { InsightCard, InsightCardHeader } from "./InsightCardHeader";
 
 /**
@@ -21,10 +22,7 @@ export function NicknamePromptCard() {
         닉네임을 정하면 지갑이 만들어지고 모의투자를 시작할 수 있어요.
       </p>
 
-      <Link
-        href="/onboarding/nickname"
-        className="rounded-full bg-neon-blue px-4 py-2 text-center text-xs text-white"
-      >
+      <Link href="/onboarding/nickname" className={buttonClass({ size: "sm", shape: "pill" })}>
         닉네임 정하러 가기
       </Link>
     </InsightCard>

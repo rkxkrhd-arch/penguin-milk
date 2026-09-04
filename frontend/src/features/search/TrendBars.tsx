@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent } from "react";
+import { Button } from "@/components/ui/Button";
 import type { SearchResult } from "@/lib/search";
 
 type DailyPoint = SearchResult["daily"][number];
@@ -258,13 +259,9 @@ function Graph({ daily, window, selectedDate, onPickDate }: Props) {
           풀리지만, 이미 90개 중 어느 것을 눌렀는지 잊은 사용자에게는 찾을 수 없는 방법이다.
         */}
         {selectedDate ? (
-          <button
-            type="button"
-            onClick={() => onPickDate(null)}
-            className="rounded-full border border-line-faint px-2 py-0.5 hover:text-ink"
-          >
+          <Button variant="outline" size="xs" shape="pill" onClick={() => onPickDate(null)}>
             {selectedDate} 해제
-          </button>
+          </Button>
         ) : (
           <span>막대를 누르면 그날로 좁혀집니다</span>
         )}

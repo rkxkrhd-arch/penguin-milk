@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Surface } from "@/components/ui/Surface";
 
 /**
  * 카드 3장의 **유일한** 헤더 (T073 · `screens.md §5 S1 ③` · `§6`).
@@ -24,5 +25,9 @@ export function InsightCardHeader({ title, hint }: { title: string; hint?: React
  * 카드가 목록이 아니라 카드 묶음이 되고 그림자가 겹친다.
  */
 export function InsightCard({ children }: { children: ReactNode }) {
-  return <section className="glass flex flex-col gap-3 rounded-2xl p-4">{children}</section>;
+  return (
+    <Surface as="section" className="flex flex-col gap-3">
+      {children}
+    </Surface>
+  );
 }

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Button } from "@/components/ui/Button";
 import { useWithdraw } from "@/lib/auth";
 import { DialogShell } from "./DialogShell";
 
@@ -40,24 +41,22 @@ export function WithdrawDialog({ onClose }: { onClose: () => void }) {
       onDismiss={withdraw.isPending ? undefined : onClose}
       footer={
         <>
-          <button
-            type="button"
+          <Button
+            variant="outline"
             onClick={onClose}
             disabled={withdraw.isPending}
-            className="flex-1 rounded-xl border border-line-faint px-4 py-2.5 text-ink-dim
-                       disabled:opacity-50"
+            className="flex-1"
           >
             취소
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="danger"
             onClick={submit}
             disabled={!confirmed || withdraw.isPending}
-            className="flex-1 rounded-xl bg-neon-pink px-4 py-2.5 font-semibold text-white
-                       disabled:opacity-50"
+            className="flex-1"
           >
             {withdraw.isPending ? "처리 중…" : "탈퇴하기"}
-          </button>
+          </Button>
         </>
       }
     >

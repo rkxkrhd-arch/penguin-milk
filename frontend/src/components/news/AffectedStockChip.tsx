@@ -1,5 +1,9 @@
-import Link from "next/link";
 import type { TopicReport } from "@/api/news";
+import { Badge } from "@/components/ui/Badge";
+import { ChipLink } from "@/components/ui/Chip";
+import { formatSignedPct } from "@/lib/format";
+import { companyHref } from "@/lib/routes";
+import { pctTone } from "@/lib/tone";
 
 type Impacted = TopicReport["companies"][number];
 
@@ -19,15 +23,10 @@ export function AffectedStockChip({ item }: { item: Impacted }) {
   const company = item.company;
 
   return (
-    <Link
-      href={`/stocks/${company.id}`}
-      className="inline-flex items-center gap-1.5 rounded-full border border-glass-border bg-void-2 px-2.5 py-1 text-xs transition-colors hover:border-neon-blue"
-    >
+    <ChipLink href={companyHref(company.id)} size="md" idle="filled" className="gap-1.5">
       {item.representative && (
         // 배지 하나로 끝낸다. 툴팁이나 각주에 숨기면 아무도 안 읽는다.
-        <span className="rounded-full bg-void px-1.5 py-0.5 text-[10px] leading-none text-ink-faint">
-          업종 대표
-        </span>
+        <Badge tone="nested">업종 대표</Badge>
       )}
       <span className="text-ink">{company.name}</span>
       {/*
@@ -35,11 +34,8 @@ export function AffectedStockChip({ item }: { item: Impacted }) {
         "오늘 안 움직였다"가 되는데 사실은 자료가 없는 것이다.
       */}
       {change !== null && change !== undefined && (
-        <span className={"num " + (change < 0 ? "text-neon-pink" : "text-neon-emerald")}>
-          {change >= 0 ? "+" : ""}
-          {change.toFixed(2)}%
-        </span>
+        <span className={`num ${pctTone(change)}`}>{formatSignedPct(change)}</span>
       )}
-    </Link>
+    </ChipLink>
   );
 }

@@ -23,7 +23,7 @@ export function NewsArticleCard({ article }: { article: Article }) {
       >
         {article.title}
       </a>
-      <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-faint">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-ink-faint">
         <span>{article.source}</span>
         <span aria-hidden>·</span>
         <span className="num">{formatHhmm(article.publishedAt)}</span>

@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import type { RankingTab } from "@/api/ranking";
-import { AreaState } from "@/components/stock/AreaState";
-import { Skeleton } from "@/components/stock/Skeleton";
+import { AreaState } from "@/components/shell/AreaState";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { RankingDisclaimer } from "@/components/shell/RankingDisclaimer";
 import { RequireAuth } from "@/components/shell/RequireAuth";
 import { RankingHeader } from "@/features/ranking/RankingHeader";

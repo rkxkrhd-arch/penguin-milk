@@ -1,7 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { AreaState } from "@/components/stock/AreaState";
+import { AreaState } from "@/components/shell/AreaState";
+import { Button } from "@/components/ui/Button";
+import { Chip } from "@/components/ui/Chip";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Surface } from "@/components/ui/Surface";
 import {
   MAX_QUERY_LENGTH,
   MIN_QUERY_LENGTH,
@@ -112,13 +116,9 @@ export function SearchScreen({
           maxLength={MAX_QUERY_LENGTH}
           className="glass flex-1 rounded-full px-4 py-2.5 text-sm outline-none"
         />
-        <button
-          type="submit"
-          className="rounded-full bg-neon-blue px-4 py-2.5 text-sm text-white disabled:opacity-40"
-          disabled={draft.trim().length < MIN_QUERY_LENGTH}
-        >
+        <Button type="submit" shape="pill" disabled={draft.trim().length < MIN_QUERY_LENGTH}>
           검색
-        </button>
+        </Button>
       </form>
 
       {tooShort && <p className="text-xs text-ink-dim">{MIN_QUERY_LENGTH}자 이상 입력하세요</p>}
@@ -190,19 +190,22 @@ export function SearchScreen({
         "이 키워드에 뉴스가 이것뿐"으로 잘못 읽는다.
       */}
       {canSearch && filters.companyId !== null && (
-        <div
-          className="glass flex items-center justify-between rounded-xl px-3 py-2 text-xs"
+        <Surface
+          radius="sm"
+          pad="none"
+          className="flex items-center justify-between px-3 py-2 text-xs"
           data-testid="company-scope"
         >
           <span className="text-ink-dim">이 종목과 관련된 뉴스만 보고 있습니다</span>
-          <button
-            type="button"
+          <Button
+            variant="outline"
+            size="xs"
+            shape="pill"
             onClick={() => setFilters({ ...filters, companyId: null })}
-            className="rounded-full border border-line-faint px-2 py-0.5 text-ink-dim hover:text-ink"
           >
             전체 뉴스에서 보기
-          </button>
-        </div>
+          </Button>
+        </Surface>
       )}
 
       {/*
@@ -244,7 +247,7 @@ export function SearchScreen({
             ) : result.total === 0 && hasFilters(filters) ? (
               <NoResultForFilters onClear={() => setFilters({ ...NO_FILTERS })} />
             ) : result.total === 0 ? (
-              <EmptyState suggestions={result.suggestions} onPick={run} />
+              <NoResultForQuery suggestions={result.suggestions} onPick={run} />
             ) : (
               <SearchResults
                 result={result}
@@ -308,44 +311,42 @@ function NoResultForDate({ date, onClearDate, onClearAll, hasOtherFilters }: {
   onClearAll: () => void;
   hasOtherFilters: boolean;
 }) {
+  /*
+   * `hint`(=`DATE_MISMATCH_REASON`)는 **두 값이 다른 것을 센다는 사실만 말하고 단정하지 않는다.**
+   *
+   * 처음에는 "그날 언급된 기사는 있지만 하나로 묶인 뉴스는 다른 날짜에 있습니다"라고 썼는데
+   * 둘 다 보장할 수 없다(코드리뷰 2026-09-03 2회차 지적).
+   *
+   * ① **다른 날짜에 있다고 단정할 수 없다.** 응답에는 그 근거가 없다 — 그 키워드의 토픽이
+   *    어느 날짜에도 없을 수 있고, 함께 걸린 국가·업종·종목 필터 때문에 날짜를 풀어도 0건일
+   *    수 있다. 모순되는 안내를 없애려다 다른 허위 안내를 만드는 셈이 된다.
+   * ② **언급된 기사가 있다고도 단정할 수 없다.** 추이는 count가 0인 막대도 누를 수 있게
+   *    그려 둔다(TrendBars — 높이가 0이면 클릭 대상이 사라지므로 최소 높이를 준다).
+   *    그 막대를 누르면 "언급된 기사는 있지만"이 막대의 0건 표시와 정면으로 어긋난다.
+   */
   return (
-    <div className="flex flex-col items-start gap-2" data-testid="no-result-date">
-      <p className="text-sm">
-        <span className="num">{date}</span>로 묶인 뉴스가 없습니다
-      </p>
-      {/*
-        두 값이 다른 것을 센다는 사실만 말하고 **단정하지 않는다.**
-
-        처음에는 "그날 언급된 기사는 있지만 하나로 묶인 뉴스는 다른 날짜에 있습니다"라고 썼는데
-        둘 다 보장할 수 없다(코드리뷰 2026-09-03 2회차 지적).
-
-        ① **다른 날짜에 있다고 단정할 수 없다.** 응답에는 그 근거가 없다 — 그 키워드의 토픽이
-           어느 날짜에도 없을 수 있고, 함께 걸린 국가·업종·종목 필터 때문에 날짜를 풀어도 0건일
-           수 있다. 모순되는 안내를 없애려다 다른 허위 안내를 만드는 셈이 된다.
-        ② **언급된 기사가 있다고도 단정할 수 없다.** 추이는 count가 0인 막대도 누를 수 있게
-           그려 둔다(TrendBars — 높이가 0이면 클릭 대상이 사라지므로 최소 높이를 준다).
-           그 막대를 누르면 "언급된 기사는 있지만"이 막대의 0건 표시와 정면으로 어긋난다.
-      */}
-      <p className="text-xs text-ink-dim">{DATE_MISMATCH_REASON}</p>
-      <div className="flex flex-wrap gap-1.5">
-        <button
-          type="button"
-          onClick={onClearDate}
-          className="rounded-full border border-line-faint px-2.5 py-1 text-xs text-ink-dim hover:text-ink"
-        >
-          날짜 해제
-        </button>
-        {hasOtherFilters && (
-          <button
-            type="button"
-            onClick={onClearAll}
-            className="rounded-full border border-line-faint px-2.5 py-1 text-xs text-ink-dim hover:text-ink"
-          >
-            필터 모두 해제
-          </button>
-        )}
-      </div>
-    </div>
+    <EmptyState
+      align="start"
+      data-testid="no-result-date"
+      message={
+        <>
+          <span className="num">{date}</span>로 묶인 뉴스가 없습니다
+        </>
+      }
+      hint={DATE_MISMATCH_REASON}
+      actions={
+        <>
+          <Button variant="outline" size="xs" shape="pill" onClick={onClearDate}>
+            날짜 해제
+          </Button>
+          {hasOtherFilters && (
+            <Button variant="outline" size="xs" shape="pill" onClick={onClearAll}>
+              필터 모두 해제
+            </Button>
+          )}
+        </>
+      }
+    />
   );
 }
 
@@ -360,17 +361,17 @@ function NoResultForDate({ date, onClearDate, onClearAll, hasOtherFilters }: {
  */
 function NoResultForFilters({ onClear }: { onClear: () => void }) {
   return (
-    <div className="flex flex-col items-start gap-2" data-testid="no-result-filters">
-      <p className="text-sm">조건에 맞는 결과가 없습니다</p>
-      <p className="text-xs text-ink-dim">필터를 해제하면 더 많은 뉴스를 볼 수 있습니다</p>
-      <button
-        type="button"
-        onClick={onClear}
-        className="rounded-full border border-line-faint px-2.5 py-1 text-xs text-ink-dim hover:text-ink"
-      >
-        필터 모두 해제
-      </button>
-    </div>
+    <EmptyState
+      align="start"
+      data-testid="no-result-filters"
+      message="조건에 맞는 결과가 없습니다"
+      hint="필터를 해제하면 더 많은 뉴스를 볼 수 있습니다"
+      actions={
+        <Button variant="outline" size="xs" shape="pill" onClick={onClear}>
+          필터 모두 해제
+        </Button>
+      }
+    />
   );
 }
 
@@ -383,13 +384,12 @@ function NoResultForFilters({ onClear }: { onClear: () => void }) {
  * <p>여기서 철자가 비슷한 키워드를 제안하지 않는다 — 사전에 없는 말에 문자열 유사 제안을 하면
  * 엉뚱한 철자만 나온다(clarify 2026-08-28).
  */
-function EmptyState({ suggestions, onPick }: {
+function NoResultForQuery({ suggestions, onPick }: {
   suggestions: { id: number; term: string }[];
   onPick: (term: string) => void;
 }) {
   return (
-    <div className="flex flex-col gap-2">
-      <p className="text-sm">검색 결과가 없습니다</p>
+    <EmptyState align="start" message="검색 결과가 없습니다">
       {suggestions.length > 0 && (
         /*
           줄에 이름을 준다(T037). 이 화면에도 이름 없는 버튼이 여러 개 나란히 서므로,
@@ -404,17 +404,12 @@ function EmptyState({ suggestions, onPick }: {
         >
           <span className="text-ink-dim">요즘 많이 언급된:</span>
           {suggestions.map((chip) => (
-            <button
-              key={chip.id}
-              type="button"
-              onClick={() => onPick(chip.term)}
-              className="rounded-full border border-line-faint px-2 py-0.5 text-ink-dim hover:text-ink"
-            >
+            <Chip key={chip.id} onClick={() => onPick(chip.term)} size="compact" idle="outline">
               {chip.term}
-            </button>
+            </Chip>
           ))}
         </div>
       )}
-    </div>
+    </EmptyState>
   );
 }

@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { LogIn } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { useFx } from "@/lib/fx";
 import { useLoginHref } from "@/lib/loginHref";
 import { markShellReady } from "@/lib/perf";
 import { useAuth } from "@/lib/session";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { AccountMenu } from "./AccountMenu";
+import { LoginIconLink } from "./LoginIconLink";
 import { NAV_ITEMS, isActive } from "./navItems";
 
 /**
@@ -107,7 +108,7 @@ export function SideNav() {
       <div className="flex shrink-0 flex-col items-center gap-2 pt-4">
         {authLoading ? (
           // 로그인 버튼을 먼저 그리지 않는다 — 로그인 사용자에게 깜빡임이 보인다(AGENTS.md §3).
-          <span className="size-9 animate-pulse rounded-full bg-line-faint/30" aria-hidden />
+          <Skeleton radius="full" className="size-9" />
         ) : authenticated ? (
           /*
            * 프로필 자리. **구글 프로필 이미지가 아니다** — 헌법 VII과 001 FR-005가 표시를
@@ -115,14 +116,7 @@ export function SideNav() {
            */
           <AccountMenu nickname={user?.nickname} />
         ) : (
-          <a
-            href={loginHref}
-            aria-label="로그인"
-            className="flex size-9 items-center justify-center rounded-full bg-neon-blue text-white
-                       transition-colors hover:bg-neon-blue/90"
-          >
-            <LogIn aria-hidden className="size-[18px]" />
-          </a>
+          <LoginIconLink href={loginHref} />
         )}
       </div>
     </nav>

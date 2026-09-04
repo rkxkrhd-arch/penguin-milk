@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { DEFAULT_RANGE, type ChartRange } from "@/api/stocks";
 import { useCompanyTopics } from "@/lib/stocks";
+import { Surface } from "@/components/ui/Surface";
 import { ChartSection } from "./ChartSection";
 import { OverlapCaption } from "./OverlapCaption";
 import { PriceHeader } from "./PriceHeader";
@@ -79,10 +80,10 @@ export function StockDetailBody({ companyId }: { companyId: number }) {
        * 줄여 버린다(358 → 내용 폭). 열 방향에서는 `stretch`가 맞다.
        */}
       <div className="mt-6 flex flex-col gap-4 xl:flex-row xl:items-start">
-        <section aria-label="이 종목 관련 뉴스" className="glass min-w-0 grow rounded-2xl p-5">
+        <Surface as="section" aria-label="이 종목 관련 뉴스" pad="md" className="min-w-0 grow">
           <h2 className="text-xs text-ink-faint">이 종목 관련 뉴스</h2>
           <RelatedNewsList companyId={companyId} range={range} />
-        </section>
+        </Surface>
 
         {/* ── 3급 · 참고 지표 (T054·T055) — 단일 컨테이너, 카드형 금지(헌법 II) ── */}
         <MetricStrip companyId={companyId} />

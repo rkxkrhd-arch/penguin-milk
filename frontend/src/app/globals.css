@@ -154,10 +154,42 @@ body {
   animation: slow-spin 90s linear infinite;
 }
 
+/*
+ * 체결 컷인 — §2-8이 이름과 값까지 정해 둔 공용 키프레임이다. **1.2초 1회.**
+ *
+ * 003 `CutInLayer`가 컴포넌트 안 `<style>`로 `penguin-cut-in`을, 002 `TopicPin`이 같은 방식으로
+ * `penguin-pulse-ring`을 정의하고 있었다. 접두사는 *"키프레임 이름은 전역이라 다른 스펙이 같은
+ * 이름으로 자기 것을 정의하면 나중에 로드된 쪽이 이긴다"*를 피하려던 것인데, **전역 파일에
+ * 한 번 두면 그 위험 자체가 없어진다.** 두 파일 다 "두 번째 소비처가 생기면 globals.css로
+ * 올린다"고 적어 두었고, `pulse-ring`은 그 사이 005가 이미 여기 올려 두었다.
+ *
+ * ⚠️ 값은 §2-8 표를 따랐다 — 인라인 판(`translateX(-24%)`)과 다르다. 스펙이 이긴다(헌법 I).
+ */
+@keyframes cut-in {
+  0% {
+    opacity: 0;
+    transform: translateX(-120%) scale(0.9);
+  }
+  18%,
+  82% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-120%) scale(0.9);
+  }
+}
+
+@utility animate-cut-in {
+  animation: cut-in 1.2s var(--ease-out-expo) 1 forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-slide-in,
   .animate-pulse-ring,
-  .animate-slow-spin {
+  .animate-slow-spin,
+  .animate-cut-in {
     animation: none;
   }
 }

@@ -143,7 +143,10 @@ fi
 
 if [ "${AI_CHANGED:-false}" = true ]; then
   if has_line ai-batch "$DATA_SERVICES"; then
-    ai_services="ai-batch report-generate collector-stream collector-batch"
+    # 스케줄러가 docker exec로 부르는 잡 컨테이너들이다(대기 entrypoint).
+    # 상시 수집기 4종과 stream-realtime은 여기가 아니라 아래 상주 루프가 맡는다 —
+    # ai/가 안 바뀐 배포에서도 떠 있어야 하기 때문이다(008 T054).
+    ai_services="ai-batch report-generate collector-batch"
     docker compose --profile data build $ai_services
     docker compose --profile data up -d --no-deps $ai_services
 
@@ -159,7 +162,13 @@ fi
 # 관측(prometheus·grafana·pushgateway·exporter 4종)과 배치 스케줄러는 배포 내용과 무관하게
 # 상시 떠 있어야 한다(008 FR-012·FR-018). --no-deps를 쓰지 않아 의존 서비스도 함께 보장된다.
 # 서비스가 이 커밋에 없으면 조용히 건너뛴다 — 과거 릴리스 배포 시 실패하지 않게.
-for svc in prometheus grafana pushgateway node-exporter postgres-exporter redis-exporter kafka-exporter scheduler; do
+#
+# 상시 수집기 4종과 stream-realtime도 여기 있다(008 T054, FR-008). 여기 둔 이유:
+#  1. AI_CHANGED에 걸어 두면 ai/가 안 바뀐 배포에서 이전 릴리스 디렉터리를 마운트한
+#     채로 남거나, 아예 뜨지 않은 상태가 이어진다 — 그것이 2026-09-04까지의 상태였다.
+#  2. 상주 정책(restart)은 compose.pm.yml에 있지만, 한 번도 뜨지 않은 컨테이너는
+#     restart 정책으로도 살아나지 않는다. 배포마다 한 번은 `up -d`가 필요하다.
+for svc in prometheus grafana pushgateway node-exporter postgres-exporter redis-exporter kafka-exporter scheduler            collector-news-gdelt collector-news-rss collector-price collector-fx stream-realtime; do
   if has_line "$svc" "$FULL_SERVICES"; then
     # scheduler는 자체 빌드라 --build가 필요하다. 이미지 기반 서비스에는 무해하다.
     docker compose --profile full up -d --build "$svc"

@@ -1,4 +1,6 @@
-# 007 파이프라인 공용 이미지 — ai-batch · collector-stream · collector-batch · quality
+# 007 파이프라인 공용 이미지 — ai-batch · 상시 수집기 4종 · collector-batch · quality
+# (상시 수집기 = collector-news-gdelt · collector-news-rss · collector-price · collector-fx.
+#  舊 collector-stream 한 서비스를 2026-09-04에 데몬별로 갈랐다 — 008 T054)
 #
 # report-generate는 이 이미지를 쓰지 않는다 — LLM을 부르는 컨테이너를 하나로 묶어
 # 두는 것이 헌법 IV의 격리다(ai/report/Dockerfile 참고).

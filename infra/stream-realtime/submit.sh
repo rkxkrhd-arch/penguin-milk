@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# 008 T054 — 상시 스트림 잡 `stream-realtime`의 실행 주체 (FR-008·FR-012, SC-007)
+#
+# 이 스크립트가 컨테이너의 PID 1이 되고, 마지막 줄의 `exec`로 spark-submit JVM에
+# 자리를 넘긴다. `exec`가 중요하다 — 쉘이 PID 1로 남으면 SIGTERM이 JVM에 닿지 않아
+# `docker stop`이 10초 타임아웃까지 기다리고 `restart` 정책의 판정도 흐려진다.
+#
+# 상시 잡이라 cron이 부르지 않는다. 죽으면 Docker의 `restart: unless-stopped`가
+# 되살리고, 이어 읽기는 체크포인트가 보장한다(SC-007). 상주 정책은 이 파일이 아니라
+# 서버 오버레이(deploy/compose.{pm,pma}.yml)에 있다 — 이유는 그 파일 주석.
+#
+# 새벽 배치 체인(infra/scheduler/pipeline-daily.sh)과 형제 스크립트다. 플래그 조립
+# 방식이 거의 같은데 합치지 않은 이유는 셋이 다르기 때문이다:
+#   1. 배치는 잡마다 죽고 살지만 이쪽은 한 번 떠서 계속 돈다(awaitTermination).
+#   2. 드라이버 포트가 달라야 한다 — 겹치면 새벽 배치와 충돌한다.
+#   3. 필요한 jar가 Kafka 커넥터 하나뿐이다(아래 참고).
+set -euo pipefail
+
+MASTER="${STREAM_MASTER:?STREAM_MASTER 없음 — yarn 또는 local[*]}"
+CHECKPOINT="${STREAM_CHECKPOINT:?STREAM_CHECKPOINT 없음}"
+JOB="${STREAM_JOB:-/opt/spark-jobs/stream_realtime.py}"
+
+# Kafka 커넥터만 받는다. 새벽 배치는 PostgreSQL JDBC도 받지만 이 잡은 **JDBC를 쓰지
+# 않는다** — 쓰기가 foreachBatch 안의 psycopg(드라이버 프로세스)로 나간다. 안 쓰는
+# 패키지를 받으면 재시작마다 ivy 해석만 길어진다.
+# 버전은 이미지의 Spark·Scala와 정확히 맞아야 한다(3.5.7 / 2.12).
+JARS="--packages org.apache.spark:spark-sql-kafka-0-10_${SPARK_SCALA_VERSION:-2.12}:${SPARK_VERSION:-3.5.7}"
+# ivy 캐시를 공유 데이터에 둬서 재시작마다 다시 받지 않는다. spark-client와 같은 볼륨을
+# 쓰지만 파일이 겹치지 않는다 — ivy는 좌표별 디렉터리로 나눠 담는다.
+JARS="${JARS} --conf spark.jars.ivy=/opt/ivy"
+
+# 컨테이너 안 드라이버를 YARN이 되찾아올 수 있게 하는 conf. 아무 설정 없이 제출하면
+# 드라이버가 자기 호스트명을 컨테이너 ID로 알려 주고 ApplicationMaster가 그것을
+# 해석하지 못해 죽는다(`UnknownHostException`, 2026-09-03 배치에서 먼저 겪었다).
+# 포트는 **새벽 배치의 7078/7079와 달라야 한다**(Clarifications 2026-09-04).
+# 주소가 없으면 아무것도 붙이지 않는다 — `local[*]`로 도는 pma·로컬에서는 필요 없다.
+NET=""
+if [ -n "${STREAM_DRIVER_HOST:-}" ]; then
+    NET="--conf spark.driver.host=${STREAM_DRIVER_HOST}"
+    NET="${NET} --conf spark.driver.bindAddress=0.0.0.0"
+    NET="${NET} --conf spark.driver.port=${STREAM_DRIVER_PORT_INTERNAL:-7080}"
+    NET="${NET} --conf spark.driver.blockManager.port=${STREAM_BLOCKMANAGER_PORT_INTERNAL:-7081}"
+fi
+
+# executor가 쓸 파이썬. PySpark는 드라이버와 워커의 마이너 버전이 같아야 돈다
+# (`PYTHON_VERSION_MISMATCH`). 이 잡은 파이썬 UDF가 없어 executor에 파이썬 워커가
+# 뜨지 않을 수도 있지만, 뜨는 경우를 배치와 같은 방식으로 막아 둔다(008 T062).
+PY=""
+if [ -n "${SPARK_EXECUTOR_PYTHON:-}" ]; then
+    PY="--conf spark.pyspark.python=${SPARK_EXECUTOR_PYTHON}"
+fi
+
+echo "stream-realtime 제출: master=${MASTER} checkpoint=${CHECKPOINT}"
+
+# shellcheck disable=SC2086  # JARS·NET·PY는 여러 인자다 — 일부러 나눠 넘긴다
+exec /opt/spark/bin/spark-submit --master "$MASTER" $JARS $NET $PY \
+    "$JOB" --checkpoint "$CHECKPOINT"

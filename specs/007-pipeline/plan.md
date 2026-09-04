@@ -78,7 +78,7 @@ specs/007-pipeline/
 
 ```text
 ai/                              # Python 컨테이너 소스 (008 구조 그대로 — 골격 존재)
-├── collector/                   #   collector-stream · collector-batch 진입점
+├── collector/                   #   상시 수집기 4종 · collector-batch 진입점 (008 T054)
 │   ├── news_gdelt.py            #   GDELT 15분 폴링 → ingest.news
 │   ├── news_rss.py              #   RSS 6피드 → ingest.news
 │   ├── price_kis.py             #   KIS 시세 → ingest.price.{us,kr}

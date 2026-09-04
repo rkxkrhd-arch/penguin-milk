@@ -343,8 +343,31 @@ services:
     entrypoint: ["tail", "-f", "/dev/null"]
     mem_limit: 512m
 
-  # 15분 폴링 — GDELT · 국내 RSS 6피드 · KIS 시세 · 수출입은행 환율 → Kafka ingest.*
-  collector-stream:
+  # ── 상시 수집기 4종 (008 FR-008·T054, Clarifications 2026-09-04) ──────
+  # 舊 `collector-stream` 한 서비스가 `entrypoint: tail -f /dev/null`로 떠 있고 안에서
+  # 아무 프로세스도 돌지 않았다. 그래서 Kafka 다섯 토픽이 비어 있었고, 그것이 새벽
+  # 배치 체인 단계 ②의 마지막 막힘이었다(T050 · T054, 2026-09-04). 컨테이너가 healthy인
+  # 것과 안에서 수집이 도는 것은 별개다 — 그 둘이 갈라져 있던 것이 결함의 본질이다.
+  #
+  # **데몬마다 서비스를 가른 이유.** 넷을 한 컨테이너에 몰면 하나가 죽어도 컨테이너는
+  # 살아 있어 조용히 반쪽이 된다 — 위와 똑같은 결함이 재발한다. 갈라 두면 `docker ps`
+  # 상태·로그·재시작이 데몬 하나에 걸린다. 상태 파일도 서로 다르다(GDELT는 처리한
+  # 파일명 오프셋, RSS는 피드별 ETag).
+  #
+  # **상주 정책(`restart:`)은 여기 두지 않는다.** 서버 오버레이
+  # (`deploy/compose.pm.yml`·`deploy/compose.pma.yml`)에서만 켠다 — 로컬에는 KIS 앱키가
+  # 없어 `collector-price`가 기동을 거부하는데(D0 결정 8), 본체에 restart를 달면 무한
+  # 재시작 루프가 되어 "data 프로파일이 깨졌다"로 읽힌다(008 FR-002).
+  # 로컬에서 한 번만 돌려 볼 때는 `--once`를 쓴다:
+  #   docker compose run --rm collector-news-gdelt python -m collector.news_gdelt --once
+  #
+  # **상태를 `./data`에 둔다.** `news_gdelt`의 `--offset-file`·`news_rss`의 `--state-dir`
+  # 기본값은 상대 경로라 `./ai` 마운트 안(= 릴리스 디렉터리 안)에 떨어진다. 배포마다
+  # 릴리스가 바뀌므로 그대로 두면 오프셋이 초기화되고, GDELT의 "놓친 폴링 자동 회수"가
+  # 배포 때마다 끊긴다. 스케줄러 로그·백업과 같은 이유로 공유 데이터에 둔다.
+
+  # GDELT GKG 2.1 — 15분마다 새 파일. 마지막 처리 파일명이 오프셋이다(007 FR-027).
+  collector-news-gdelt:
     build:
       context: ./ai
       dockerfile: Dockerfile
@@ -354,16 +377,130 @@ services:
         condition: service_healthy
     environment:
       KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
+    volumes:
+      - ./ai:/app
+      - ./data/collector-state:/state
+    command: ["python", "-m", "collector.news_gdelt", "--offset-file", "/state/gdelt_offset.txt"]
+    mem_limit: 512m
+
+  # 국내 RSS 확정 6피드 — 조건부 GET(ETag/Last-Modified) 상태가 피드별로 남는다.
+  collector-news-rss:
+    build:
+      context: ./ai
+      dockerfile: Dockerfile
+    profiles: ["data", "full"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
+    volumes:
+      - ./ai:/app
+      - ./data/collector-state:/state
+    command: ["python", "-m", "collector.news_rss", "--state-dir", "/state/rss"]
+    mem_limit: 512m
+
+  # KIS 현재가 — 국내·미국(15분 지연). 종목 목록을 `company` 테이블에서 읽어 PG_DSN이
+  # 필요하다(네 수집기 중 이것만 DB를 본다). 앱키가 없으면 기동을 거부한다(D0 결정 8).
+  collector-price:
+    build:
+      context: ./ai
+      dockerfile: Dockerfile
+    profiles: ["data", "full"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
       PG_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
       PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
-      KIS_APP_KEY: ${KIS_APP_KEY:-}                          # 미발급이면 빈 값 — 목 시세로 돈다
+      KIS_APP_KEY: ${KIS_APP_KEY:-}
       KIS_APP_SECRET: ${KIS_APP_SECRET:-}
       KIS_ACCOUNT_NO: ${KIS_ACCOUNT_NO:-}
+    volumes:
+      - ./ai:/app
+    command: ["python", "-m", "collector.price_kis", "--interval", "${PRICE_POLL_INTERVAL:-60}"]
+    mem_limit: 512m
+
+  # 수출입은행 고시환율 — 매 영업일 11:00 KST 데몬. 일 1,000회 제한이라 폴링이 아니다.
+  collector-fx:
+    build:
+      context: ./ai
+      dockerfile: Dockerfile
+    profiles: ["data", "full"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
       KOREAEXIM_API_KEY: ${KOREAEXIM_API_KEY:-}
     volumes:
       - ./ai:/app
-    entrypoint: ["tail", "-f", "/dev/null"]
+    command: ["python", "-m", "collector.fx_koreaexim"]
     mem_limit: 512m
+
+  # data 프로파일 — 상시 스트림 (008 FR-008·FR-012, T054)
+  # `spark-client`와 **다른 서비스**다. 같은 컨테이너에 두면 새벽 배치 드라이버와
+  # 드라이버 포트(7078/7079)가 겹친다 — 그래서 7080/7081을 쓴다(Clarifications 2026-09-04).
+  # cron이 부르지 않는다. FR-012의 잡 목록에 있지만 스케줄러 소관이 아니다 — 상시 잡은
+  # cron으로 표현할 수 없다. 죽으면 Docker가 되살리고 이어 읽기는 체크포인트가 맡는다.
+  # 이미지를 따로 빌드하는 이유는 `infra/stream-realtime/Dockerfile` 주석에 있다.
+  stream-realtime:
+    build: ./infra/stream-realtime
+    profiles: ["data", "full"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      HADOOP_CONF_DIR: /opt/hadoop-conf
+      YARN_CONF_DIR: /opt/hadoop-conf
+      # 기본값은 로컬 개발용이다. `pm`은 오버레이에서 `yarn`으로, `pma`는 `local[*]`를
+      # 그대로 쓴다(008 FR-024 — pma의 스트림은 pm YARN에 의존하지 않는다).
+      STREAM_MASTER: ${STREAM_MASTER:-local[*]}
+      # `pm`은 오버레이에서 HDFS 경로로 바꾼다(FR-008 — YARN 실행에서는 HDFS 필수).
+      # 로컬·pma는 공유 데이터의 경로다. 이름 붙인 볼륨을 쓰지 않는 이유는 spark-ivy와
+      # 같다 — 볼륨은 root 소유로 만들어져 컨테이너 사용자(uid 185)가 쓰지 못한다.
+      STREAM_CHECKPOINT: ${STREAM_CHECKPOINT:-/checkpoint/stream_realtime}
+      STREAM_DRIVER_HOST: ${STREAM_DRIVER_HOST:-}
+      # HDFS가 보는 신원. 이 이미지는 uid 185(`spark`)로 도는데 pm의 HDFS 루트는
+      # `ubuntu:supergroup` 소유의 drwxr-xr-x다(실측 2026-09-04) — 그대로 두면 드라이버가
+      # 체크포인트 디렉터리를 만들지 못해 첫 마이크로배치에서 죽는다. HDFS는 OS 계정이
+      # 아니라 클라이언트가 알려 준 이름으로 권한을 보므로 이 한 줄이면 서버에서 mkdir·
+      # chown을 손으로 할 필요가 없다. `local[*]`(로컬·pma)에서는 아무 영향이 없다.
+      HADOOP_USER_NAME: ${HADOOP_USER_NAME:-ubuntu}
+      # **여기가 spark-client와 갈리는 자리다.** 이 잡은 Kafka만 executor에서 읽고,
+      # PostgreSQL·Redis 쓰기는 foreachBatch 안에서 **드라이버 프로세스**로 나간다
+      # (jobs/stream_realtime.py §process_batch). 그래서 브로커 주소만 executor가 닿는
+      # 것이어야 하고, PG·Redis는 Docker 네트워크 이름으로 충분하다 — spark-client는
+      # JDBC가 executor로 전달돼 PG_DSN까지 호스트 주소여야 했다.
+      KAFKA_BOOTSTRAP: ${SPARK_KAFKA_BOOTSTRAP:-kafka:9092}
+      PG_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
+      REDIS_URL: redis://${REDIS_HOST}:${REDIS_PORT}
+      SPARK_EXECUTOR_PYTHON: ${SPARK_EXECUTOR_PYTHON:-}
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
+    ports:
+      # 배치(7078/7079)와 겹치지 않는 쌍. 루프백으로 둘 수 없다 — `--master yarn`일 때
+      # pma의 NodeManager가 여기 붙는다. 출처 제한은 `infra/firewall/`이 맡는다.
+      - "${STREAM_DRIVER_PORT:-127.0.0.1:7080}:7080"
+      - "${STREAM_BLOCKMANAGER_PORT:-127.0.0.1:7081}:7081"
+    volumes:
+      - ./jobs:/opt/spark-jobs
+      - ./ai:/opt/ai:ro
+      # 스크립트를 이미지에 넣지 않고 마운트한다 — 수정이 재빌드 없이 반영된다
+      # (infra/backup을 scheduler에 붙이는 것과 같은 이유).
+      - ./infra/stream-realtime:/opt/stream:ro
+      - ./data/spark-ivy:/opt/ivy
+      - ./data/stream-checkpoint:/checkpoint
+      - ${HADOOP_CONF_HOST_DIR:-/opt/hadoop/etc/hadoop}:/opt/hadoop-conf:ro
+    entrypoint: ["/bin/bash", "/opt/stream/submit.sh"]
+    mem_limit: 1g
 
   # 일별 배치 — EDGAR·DART 공시 · 매크로 4변수 · 시장 캘린더 · 일봉
   collector-batch:

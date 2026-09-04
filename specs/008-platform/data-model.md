@@ -17,7 +17,12 @@
 | `spark-client` | `apache/spark:3.5.7-scala2.12-java17-python3-r-ubuntu`(research.md R5) | — | `./jobs`, `pm`의 `/opt/hadoop/etc/hadoop`(RO 마운트) | data·full · pm(`--master yarn`) · pma 최종 단계(`--master local[*]`, R9) |
 | `ai-batch` | 자체 빌드(Python, `./ai` 단일 Dockerfile) | — | `./ai`, `./models`, `./data` | data·full · pm만 |
 | `report-generate` | 자체 빌드(Python, `./ai`) | — | `./ai`, `./data` | data·full · pm만 — **`ANTHROPIC_API_KEY` 유일 보유** |
-| `collector-stream` | 자체 빌드(Python, `./ai`) | — | `./ai` | data·full · pm · pma 최종 단계(경량) |
+| `collector-news-gdelt` | 자체 빌드(Python, `./ai`) | — | `./ai`, `./data/collector-state` | data·full · pm만 |
+| `collector-news-rss` | 자체 빌드(Python, `./ai`) | — | `./ai`, `./data/collector-state` | data·full · pm만 |
+| `collector-price` | 자체 빌드(Python, `./ai`) | — | `./ai` | data·full · pm · pma 최종 단계(경량) |
+| `collector-fx` | 자체 빌드(Python, `./ai`) | — | `./ai` | data·full · pm · pma 최종 단계(경량) |
+| `stream-realtime` | 자체 빌드(`infra/stream-realtime` — Spark 이미지 + psycopg·redis) | 7080·7081(드라이버·블록매니저) | `./jobs`, `./ai`, `./infra/stream-realtime`, `./data/spark-ivy`, `./data/stream-checkpoint`, Hadoop conf | data·full · pm(`--master yarn`) · pma 최종 단계(`local[*]`) |
+| ~~`collector-stream`~~ | — | — | — | **2026-09-04 폐기** — 한 컨테이너에 데몬 4개를 몰아 두고 `tail -f /dev/null`로 떠 있어 아무것도 수집하지 않았다. 위 4종으로 갈랐다(T054) |
 | `collector-batch` | 자체 빌드(Python, `./ai`) | — | `./ai`, `./data` | data·full · pm만 |
 | ~~`consumer`~~ | — | — | — | **1차 폐기**(Clarifications 2026-09-02) |
 | `scheduler` | 자체 빌드 | — | `./jobs` | data·full · pm만 — **미구현**(FR-012) |
@@ -97,7 +102,7 @@ DB·Redis·Kafka 접속 정보, Spark on YARN(`HADOOP_CONF_HOST_DIR`), 구글 OA
 | | `pm` 172.26.6.120 · j15e103.p.ssafy.io | `pma` 172.26.7.47 · j15e103a.p.ssafy.io |
 | --- | --- | --- |
 | 브랜치 · 배포 | `dev` → Jenkins `deploy pm`(자동, 로컬 소켓) | `main` → Jenkins `deploy`(승인, `git archive \| ssh`) |
-| 컨테이너 | `full` = core + kafka·spark-client·ai-batch·report-generate·collector-*·scheduler + prometheus·grafana | 1단계 `core`. 최종 + kafka · collector-stream 경량 · spark-client(`local[*]` stream-realtime) |
+| 컨테이너 | `full` = core + kafka·spark-client·`stream-realtime`·ai-batch·report-generate·collector-*(상시 4종 + 배치 1종)·scheduler + prometheus·grafana | 1단계 `core`. 최종 + kafka · 상시 수집기 경량(`collector-price`·`collector-fx`) · `stream-realtime`(`local[*]`) |
 | 네이티브 | Jenkins(컨테이너) · NameNode·ResourceManager·DataNode1·NodeManager1 | DataNode2·NodeManager2(2048MB/1vcore 캡) |
 | 데이터 | PostgreSQL A · Redis A · Kafka A · HDFS | PostgreSQL B · Redis B (독립). pm에서 발표 전 수동 1회 파이프라인 테이블 스냅샷(FR-020) |
 | 릴리스 | `/home/ubuntu/penguinmilk-deploy/{releases/<sha>,current,shared/.env}` · 프로젝트 `s15p21e103` | 같은 구조 · 프로젝트 `s15p21e103-pma` |

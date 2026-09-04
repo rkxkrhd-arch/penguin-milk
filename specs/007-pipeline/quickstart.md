@@ -27,7 +27,9 @@ docker compose exec report-generate python -m report.run --date 2026-08-28   # �
 ## US2 — 시세·환율 스트림 (P1)
 
 ```bash
-docker compose exec collector-stream python -m collector.mock_price --code NVDA --price 130.00   # 목 시세 주입
+docker compose exec collector-price python -m collector.mock_price --code NVDA --price 130.00   # 목 시세 주입
+# 舊 `collector-stream`은 2026-09-04 폐기 — 상시 수집기가 데몬별 서비스로 갈렸다(008 T054):
+#   collector-news-gdelt · collector-news-rss · collector-price · collector-fx
 ```
 
 - 30초 안에 Redis `price:us:NVDA` 갱신 + NVDA 보유 목 유저의 `ranking:live` 점수 변동(SC-006).

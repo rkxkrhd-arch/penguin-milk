@@ -27,7 +27,10 @@ vi.mock("@/api/client", () => ({
       if (!routes.map.has(path)) throw new Error(`404 ${path}`);
       return routes.map.get(path);
     },
-    post: async () => undefined,
+    post: async (path: string) => {
+      routes.called.push(path);
+      return undefined;
+    },
     delete: async () => undefined,
   },
 }));
@@ -41,11 +44,14 @@ function renderNav() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <SideNav />
-    </QueryClientProvider>,
-  );
+  return {
+    queryClient,
+    ...render(
+      <QueryClientProvider client={queryClient}>
+        <SideNav />
+      </QueryClientProvider>,
+    ),
+  };
 }
 
 const nav = () => screen.getByRole("navigation", { name: "전역" });
@@ -298,5 +304,69 @@ describe("SideNav — 계정 메뉴가 레일 밖으로 펼쳐진다 (001 FR-012
 
     expect(scroller).not.toBeNull();
     expect(scroller).not.toBe(nav());
+  });
+});
+
+/**
+ * 로그아웃하면 레일에서 회원 정보가 **즉시** 사라져야 한다 (001 FR-008·012).
+ *
+ * <p><b>여기서 붙잡는 것은 `queryClient.clear()`가 만든 고아 관찰자다.</b> 캐시에서 쿼리를
+ * 지우면 화면에 붙어 있던 관찰자가 지워진 객체를 계속 가리킨 채 마지막 데이터를 들고 있고,
+ * 재조회를 걸 대상도 없어진다. 그래서 로그아웃한 뒤에도 아바타가 남고 `GET /api/auth/me`가
+ * 한 번도 다시 나가지 않았다. `SideNav`는 `layout.tsx`에 있어 라우트를 옮겨도 언마운트되지
+ * 않으므로 스스로 회복하지 못한다.
+ */
+describe("SideNav — 로그아웃 직후 (001 FR-008)", () => {
+  beforeEach(() => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: true,
+      user: { id: 1, nickname: "펭귄" },
+    });
+    routes.map.set("/api/wallet", { totalAssetKrw: 10_240_000, cashRatioPct: 40 });
+  });
+
+  it("★ 아바타가 즉시 사라지고 로그인 링크가 그 자리에 선다", async () => {
+    renderNav();
+    await screen.findByRole("button", { name: "계정 메뉴" });
+
+    await userEvent.click(screen.getByRole("button", { name: "계정 메뉴" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "로그아웃" }));
+
+    await waitFor(() => expect(routes.called).toContain("/api/auth/logout"));
+    // 서버 왕복을 기다리지 않는다. 답을 이미 알고 있으므로 이 프레임에서 바뀌어야 한다.
+    await waitFor(() =>
+      expect(within(nav()).queryByRole("link", { name: "로그인" })).not.toBeNull(),
+    );
+    expect(screen.queryByRole("button", { name: "계정 메뉴" })).toBeNull();
+  });
+
+  it("★ 다시 묻지 않는다 — 서버가 로그아웃을 확인해 주었으므로 답을 안다", async () => {
+    renderNav();
+    await screen.findByRole("button", { name: "계정 메뉴" });
+
+    await userEvent.click(screen.getByRole("button", { name: "계정 메뉴" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "로그아웃" }));
+    await waitFor(() =>
+      expect(within(nav()).queryByRole("link", { name: "로그인" })).not.toBeNull(),
+    );
+
+    expect(routes.called.filter((path) => path === "/api/auth/me")).toHaveLength(1);
+  });
+
+  it("★ 지갑은 남기지 않는다 — 다음 사람이 같은 브라우저에서 남의 잔고를 보면 안 된다", async () => {
+    const { queryClient } = renderNav();
+    await screen.findByRole("button", { name: "계정 메뉴" });
+    queryClient.setQueryData(["wallet"], { totalAssetKrw: 10_240_000 });
+
+    await userEvent.click(screen.getByRole("button", { name: "계정 메뉴" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "로그아웃" }));
+    await waitFor(() =>
+      expect(within(nav()).queryByRole("link", { name: "로그인" })).not.toBeNull(),
+    );
+
+    expect(queryClient.getQueryData(["wallet"])).toBeUndefined();
+    // 환율은 세션에 딸린 값이 아니다. 지우면 레일의 관찰자만 고아가 된다.
+    expect(queryClient.getQueryData(["fx", "usdkrw"])).not.toBeUndefined();
   });
 });

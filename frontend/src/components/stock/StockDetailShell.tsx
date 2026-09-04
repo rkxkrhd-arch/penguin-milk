@@ -2,22 +2,27 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { MobileOrderBar } from "@/features/trade/MobileOrderBar";
 import { OrderPanel } from "@/features/trade/OrderPanel";
+import { PriceHeader } from "./PriceHeader";
 import { StockDetailBody } from "./StockDetailBody";
 
 /**
  * S5 종목 상세의 **바깥 배치** (T010·T027·T037 · `spec/screens.md S5`·§7 · FR-025·028).
  *
  * 서버 컴포넌트다 — 첫 페인트를 서버에서 내보내고(plan.md 기술 접근 4), **조회하는 영역만**
- * 클라이언트로 내려간다. 이 파일이 갖는 것은 뒤로가기 링크·좌우 2열·003 주문 패널 자리뿐이고
- * 조회를 하지 않으므로 서버에 남는다.
+ * 클라이언트로 내려간다. 이 파일이 갖는 것은 뒤로가기 링크·현재가 헤더 자리·좌우 2열·003 주문
+ * 패널 자리뿐이고 조회를 하지 않으므로 서버에 남는다.
  *
  * > **머지 기록 (2026-09-02)** — 002 US2와 003 `-29`가 이 파일을 같은 날 고쳐 import 블록에서
  * > 충돌했다. 002는 본문 열을 `StockDetailBody`로 위임하고, 003은 `<aside>`에 `OrderPanel`과
  * > 하단 `MobileOrderBar`를 붙였다. **둘은 다른 자리라 내용 충돌이 아니었다** — `ChartSection`·
  * > `PriceHeader`·`Skeleton` import가 `StockDetailBody`로 옮겨간 것만 정리하면 됐다.
  *
- * 본문(헤더·차트·핀·캡션·뉴스·지표)은 `StockDetailBody`가 갖는다 — 기간 탭 하나가 그 셋을
+ * 본문(차트·핀·캡션·뉴스·지표)은 `StockDetailBody`가 갖는다 — 기간 탭 하나가 그 셋을
  * 함께 갱신해야 해서(FR-015) 클라이언트 경계가 거기 있다.
+ *
+ * > **배치 변경 (2026-09-04)** — 현재가 헤더가 본문 열에서 **2열 행 위로** 올라오고, 주문
+ * > 패널이 `sticky`가 됐다. 둘은 같은 요구 하나에서 나왔다: *"주문 패널이 스크롤에 따라
+ * > 사라지지 않고, 기본 위치는 옆 차트 박스 상단과 맞는다."* 근거는 아래 두 곳의 주석에 있다.
  *
  * 채워지는 순서:
  * | 영역 | 태스크 | 상태 |
@@ -27,7 +32,7 @@ import { StockDetailBody } from "./StockDetailBody";
  * | 토픽 핀 · 겹침 캡션 | T034 `TopicPin` · T036 `OverlapCaption` | ✅ US2 |
  * | 관련 뉴스 | T035 `RelatedNewsList` | ✅ US2 |
  * | 참고 지표 | T054 `MetricStrip` | US4 |
- * | 주문 패널 | 003 T079 `OrderPanel` | ✅ `lg:` 우측 열. 모바일 CTA 바는 003 T081 |
+ * | 주문 패널 | 003 T079 `OrderPanel` | ✅ `lg:` 우측 sticky 열. 모바일 CTA 바는 003 T081 |
  */
 export function StockDetailShell({ companyId }: { companyId: number }) {
   return (
@@ -42,10 +47,24 @@ export function StockDetailShell({ companyId }: { companyId: number }) {
         목록으로
       </Link>
 
-      {/* `h1`은 `PriceHeader`가 갖는다 — 여기에도 두면 문서에 `h1`이 둘이 된다 */}
+      {/*
+       * 현재가 헤더 — **2열 행 밖, 전체 폭**이다(2026-09-04).
+       *
+       * 본문 열 안에 두면 열의 첫 요소가 헤더가 되고, 우측 주문 패널은 그 헤더 옆에서
+       * 시작한다. 그러면 패널 상단이 차트 박스 상단보다 헤더 높이만큼 위에 놓이는데,
+       * 헤더 높이는 **조회 중/도착·미국 종목(기준환율 줄)/국내 종목·52주 유무마다 다르다.**
+       * 여백 상수로 맞추면 어느 한 경우에만 맞고 나머지에서 어긋난다 — 그래서 위로 뺐다.
+       * 이제 차트와 패널이 **같은 flex 행의 두 열**이라 상단이 언제나 같은 y에 있다.
+       *
+       * `h1`은 `PriceHeader`가 갖는다 — 여기에도 두면 문서에 `h1`이 둘이 된다.
+       */}
+      <div className="mt-4">
+        <PriceHeader companyId={companyId} />
+      </div>
 
       {/* lg: 이상은 차트 우측에 주문 패널 320px 고정 열 (screens.md S5 · §8) */}
-      <div className="mt-4 flex flex-col gap-6 lg:flex-row">
+      {/* `mt-6`은 예전에 `ChartSection`이 갖고 있던 값이다 — 헤더와 차트 사이 간격은 그대로다 */}
+      <div className="mt-6 flex flex-col gap-6 lg:flex-row">
         {/*
          * 본문 열은 통째로 `StockDetailBody`가 갖는다(T037). 기간 탭 하나가 차트·핀·뉴스를
          * 함께 갱신해야 해서(FR-015) 그 셋 위에 클라이언트 경계가 필요했다.
@@ -65,8 +84,32 @@ export function StockDetailShell({ companyId }: { companyId: number }) {
          * 숨긴 조상 안의 버튼은 **스크린리더에는 안 보이면서 Tab으로는 잡힌다**(WCAG 4.1.2).
          *
          * `lg:` 미만은 이 열을 감추고 하단 고정 CTA 바 → 바텀시트로 간다(T081, 아래).
+         *
+         * ### 스크롤을 따라온다 (2026-09-04)
+         *
+         * 차트·뉴스·지표를 읽으려 내려가면 패널이 화면 위로 빠져나가고, 주문을 하려면 다시
+         * 맨 위로 올라와야 했다. `lg:sticky lg:top-6`으로 뷰포트 상단 24px에 붙는다 —
+         * 24px은 `layout.tsx` 콘텐츠 영역의 `py-6`과 같은 값이라 처음 위치와 붙은 위치의
+         * 상단 여백이 같다. 스크롤은 문서가 소유하므로(`layout.tsx`) 별도 컨테이너가 없다.
+         *
+         * ⚠️ **`lg:self-start`가 없으면 `sticky`가 아무 일도 하지 않는다.** flex 행의 기본
+         * `align-items: stretch`가 이 열을 본문 열 높이(차트+뉴스+지표)만큼 늘려 버리고,
+         * 자기 컨테이너와 높이가 같은 요소는 움직일 여지가 없다.
+         *
+         * ⚠️ **이 열에 `overflow`를 걸지 않는다.** 짧은 창에서 패널이 넘칠 때를 대비해
+         * `lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto`를 붙였다가 되돌렸다 —
+         * `overflow`가 `visible`이 아닌 조상은 **backdrop root**가 되고, 그 안의
+         * `backdrop-filter`(`glass`)가 조상의 **모서리가 각진 사각형**을 패널 뒤에 그린다.
+         * 둥근 패널 뒤로 각진 상자가 비쳐 보인다(2026-09-04 사용자 보고).
+         *
+         * 그래서 넘침은 막지 않는다. 패널은 400px 남짓이라 `lg:`(1024) 화면에서 뷰포트를
+         * 넘는 경우가 사실상 없다. 넘치는 상황이 생기면 `overflow`가 아니라 **패널 내용을
+         * 줄이는 쪽**으로 푼다 — 유리 표면 위에서 스크롤 컨테이너를 만들 수 없다.
          */}
-        <aside className="hidden lg:block lg:w-[320px] lg:shrink-0" data-company-id={companyId}>
+        <aside
+          className="hidden lg:sticky lg:top-6 lg:block lg:w-[320px] lg:shrink-0 lg:self-start"
+          data-company-id={companyId}
+        >
           <OrderPanel companyId={companyId} />
         </aside>
       </div>

@@ -25,10 +25,50 @@ export function RankingTable({
   const gap = hasGap(board);
 
   return (
+    <RankingRowsTable
+      caption={`총 평가자산 내림차순 순위. 상위 ${board.top.length}명과 내 주변을 함께 보여 준다.`}
+    >
+      {board.top.map((row) => (
+        <RankingRow key={row.userId} row={row} rivalSlot={slotFor(row, rivalSlot)} />
+      ))}
+
+      {gap && (
+        <tr data-testid="ranking-gap" className="grid sm:table-row">
+          <td colSpan={6} className="num block px-3 py-1 text-center text-ink-faint sm:table-cell">
+            ···
+          </td>
+        </tr>
+      )}
+
+      {board.around.map((row) => (
+        <RankingRow key={row.userId} row={row} rivalSlot={slotFor(row, rivalSlot)} />
+      ))}
+    </RankingRowsTable>
+  );
+}
+
+/**
+ * 표의 틀 — 머리글과 접근성 설명만 갖고, 행은 받는다.
+ *
+ * <p><b>닉네임 검색 결과가 이 틀을 함께 쓴다</b>({@link UserSearchResults}). 검색 결과의 한 줄은
+ * 랭킹 표의 한 줄과 같은 것이라(계약 `UserSearch.items`도 `RankingRow[]`다) 머리글도 같아야
+ * 하는데, 각자 `thead`를 그리면 `확인율` 열 하나가 한쪽에만 남는 식으로 갈라진다.
+ *
+ * <p>`caption`을 props로 받는 이유: 화면마다 <b>무엇의 목록인지</b>가 다르다. 스크린리더 사용자는
+ * 표에 들어서는 순간 이 문장만 듣는다 — "순위표"와 "검색 결과"가 같은 말이면 안 된다.
+ */
+export function RankingRowsTable({
+  caption,
+  children,
+}: {
+  /** 표 전체의 설명. 화면에는 보이지 않고 스크린리더가 읽는다 */
+  caption: string;
+  /** `<tr>`들. `RankingRow`가 만든다 */
+  children: ReactNode;
+}) {
+  return (
     <table className="w-full border-collapse text-sm">
-      <caption className="sr-only">
-        총 평가자산 내림차순 순위. 상위 {board.top.length}명과 내 주변을 함께 보여 준다.
-      </caption>
+      <caption className="sr-only">{caption}</caption>
       {/* 모바일에서는 행이 2줄 그리드라 6칸 머리글이 맞지 않는다 — 대신 각 셀이 sr-only 라벨을
           갖는다(RankingRow). 표 자체의 설명은 위 `caption`이 한다. */}
       <thead className="hidden sm:table-header-group">
@@ -41,23 +81,7 @@ export function RankingTable({
           <th scope="col" className="px-3 py-2" />
         </tr>
       </thead>
-      <tbody className="block sm:table-row-group">
-        {board.top.map((row) => (
-          <RankingRow key={row.userId} row={row} rivalSlot={slotFor(row, rivalSlot)} />
-        ))}
-
-        {gap && (
-          <tr data-testid="ranking-gap" className="grid sm:table-row">
-            <td colSpan={6} className="num block px-3 py-1 text-center text-ink-faint sm:table-cell">
-              ···
-            </td>
-          </tr>
-        )}
-
-        {board.around.map((row) => (
-          <RankingRow key={row.userId} row={row} rivalSlot={slotFor(row, rivalSlot)} />
-        ))}
-      </tbody>
+      <tbody className="block sm:table-row-group">{children}</tbody>
     </table>
   );
 }

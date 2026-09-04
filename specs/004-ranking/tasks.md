@@ -743,3 +743,29 @@ Task: "RankingTable.test.tsx in frontend/src/features/ranking/__tests__/RankingT
 `docker compose --profile core up` 후 `/ranking`·`/portfolio/me` **수동 화면 확인**과
 SC-003(30초 반영, 007 `data` 프로파일 필요)·SC-009 화면 진입 p95다.
 두 화면이 로그인 전용이라 **구글 OAuth 자격증명**이 있어야 한다.
+
+---
+
+## Phase 10: User Story 6 — 표에 없는 사람을 찾아 라이벌로 등록한다 (P3)
+
+**2026-09-04에 구현하고 뒤늦게 적는다.** 기능이 MR !175로 먼저 나갔고 스펙이 그것을 따라왔다(`S15P21E103-151`) — 순서가 거꾸로였다는 사실을 지우지 않는다(헌법 I).
+
+- [X] T074 001 `openapi.yaml`에 `GET /api/ranking/search`·`GET /api/ranking/suggest`와 `UserSearch`·`UserSuggest` 스키마를 더한다 — 구현 전 계약이 먼저다(FR-027). `contracts/README.md` 소유 경로 표도 7개로
+- [X] T075 [P] `ranking/RankingSearch.java` — 순수 함수. 닉네임 부분 일치(대소문자 무시)·상한 20·`total`은 자르기 전 수. **결과 안에서 순위를 다시 매기지 않는다**(FR-024)
+- [X] T076 [P] `ranking/RankingSearchTest.java` — 단위 7개. 부분 일치·대소문자·전체 순위 유지·순위 오름차순·0건·상한·`total`
+- [X] T077 `RankingService.search(viewerUserId, q)` — `rankedAll()`을 걸러 낸다(사용자 테이블 재조회 금지 — FR-008). `isRival`·`isMe`는 viewer 기준. 검색어 2~12자 검증은 `VALIDATION`
+- [X] T078 `UserRepository.findTop5ByNicknameContainingIgnoreCaseOrderByNicknameAsc` + `RankingService.suggest(q)` — **순위 자료가 아니라 닉네임 인덱스를 본다**(FR-025). 응답은 `UserRef`(id·닉네임)뿐
+- [X] T079 `RankingController` 두 경로. `q`는 필수 — 누락은 Spring이 던지고 `GlobalExceptionHandler`가 같은 `VALIDATION`으로 바꾼다
+- [X] T080 `RankingControllerIT` 확장 15개 — 검색 9(부분 일치·대소문자·전체 순위 유지·viewer 관계·0건·2자 미만·공백·`q` 누락·비로그인) + 자동완성 6(이름만·상한·정렬·부분 일치·0건·비로그인)
+- [X] T081 `RankingContractTest.OWNED`에 두 경로 추가(7개) — 계약과 구현이 갈리면 빌드가 빨개진다
+- [X] T082 [P] 프론트 데이터 계층 — `api/ranking.ts`의 `searchUsers`·`suggestUsers`, `lib/ranking.ts`의 `useUserSearch`·`useUserSuggest`, `qk.rankingSearch`·`qk.rankingSuggest`. 키를 `["ranking"]` **아래** 둔다 — 라이벌 등록 후 무효화가 검색 결과의 `isRival`까지 끌고 온다(SC-006)
+- [X] T083 [P] `lib/useDebounced.ts` — 001 닉네임 검사가 쓰던 훅을 공용으로 꺼낸다. 두 벌이면 지연이 갈려 같은 서비스에서 반응 속도가 달라진다
+- [X] T084 `features/ranking/UserSearchBox.tsx` — 콤보박스(ARIA 1.2). 제안 목록은 `absolute`로 떠 있고(레이아웃을 밀지 않는다) ↑↓·엔터·Escape, 포커스는 입력칸(`aria-activedescendant`). **제출 버튼과 하단 안내 문구를 두지 않는다**
+- [X] T085 `features/ranking/UserSearchResults.tsx` + `RankingTable`에서 표 틀(`RankingRowsTable`) 분리 — 결과가 순위표와 **같은 머리글·같은 행**을 쓴다. 0건·잘림·조회 실패 처리는 `AreaState`
+- [X] T086 `features/ranking/RankingHeader.tsx` — 탭 두 개를 한 알약 박스(`glass rounded-full p-1`)로 묶고 맞은편에 검색 슬롯(`justify-between`). `app/ranking/page.tsx`가 확정된 검색어를 들고 무엇을 그릴지 정한다
+- [X] T087 [P] 프론트 테스트 22개 — `UserSearchBox` 8 · `UserSearchResults` 9 · `app/ranking/page.test.tsx` 5. 페이지 테스트는 **호출 수를 센다**(SC-011): 타이핑 중 검색 0건, 엔터에 1건
+- [X] T088 Cushion 스펙 반영 — `spec/features.md §8` RK-16·17, `spec/screens.md` S8 화면·§6 인벤토리·§7 상태 3종
+
+**검증 결과** — 백엔드 129 pass / 0 fail(Testcontainers), 프론트 478 pass · tsc 0 · eslint 0 · `next build` 통과. 가드 파괴 확인: 디바운스를 지우면 T087의 2개, `change`에서도 검색을 확정하면 4개가 실패한다.
+
+**남은 것** — SC-010·011의 **화면 수동 확인**이 T070과 같은 이유로 남아 있다(구글 OAuth 자격증명 필요). API 응답 경로는 T080이 seed 사용자로 덮는다.

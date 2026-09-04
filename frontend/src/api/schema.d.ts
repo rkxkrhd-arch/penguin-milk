@@ -863,6 +863,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ranking/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 닉네임으로 유저 찾기 — 랭킹 표와 같은 행
+         * @description 부분 일치·대소문자 무시. 순위·자산·수익률·확인율은 **전체 랭킹에서의 값 그대로**이고 결과 안에서 다시 매기지 않는다 — 같은 사람이 표와 검색에서 다른 순위로 보이면 안 된다(NF-01).
+         *     랭킹 목록에 없는 사용자는 검색에도 없다(등재 전·평가 실패). 두 화면의 모집단을 하나로 두기 위해서다.
+         *     상위 20명까지만 준다. `total`이 그보다 크면 검색어를 좁히라는 뜻이다 — 라이벌로 등록할 한 사람을 찾는 화면이지 목록을 훑는 화면이 아니라 페이지네이션을 두지 않았다.
+         *     등록·해제는 `/api/rivals`가 그대로 받는다(행에 `isRival`·`isMe`가 있다).
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description 닉네임 일부. 앞뒤 공백을 다듬은 뒤 2~12자여야 한다(`Nickname` 자체가 2~12자다) */
+                    q: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 성공. 일치가 없으면 `items`는 빈 배열이고 `total`은 0이다 — 0건은 오류가 아니다 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["UserSearch"];
+                    };
+                };
+                /** @description `VALIDATION` — 다듬은 뒤 2자 미만이거나 12자 초과 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["NicknameRequired"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ranking/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 닉네임 제안 — 입력 중 자동완성
+         * @description 타이핑하는 동안(디바운스) 부르는 **가벼운** 경로. 닉네임만 돌려주고 순위·자산·확인율은 계산하지 않는다 — 그 값이 필요한 순간은 사용자가 사람을 고른 뒤이고, 그때는 `/api/ranking/search`가 답한다.
+         *     부분 일치·대소문자 무시, 닉네임 오름차순 최대 5명. 고르라고 내미는 목록이지 결과 목록이 아니라 더 주지 않는다.
+         *     `users`를 본다 — 순위표(ZSET)에 아직 오르지 않은 사람도 제안에는 나올 수 있고, 그 사람을 골라 검색하면 잠시 0건일 수 있다(등재 직전). 반대로 두면 방금 가입한 사람이 자동완성에서 통째로 사라진다.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description 닉네임 일부. `/api/ranking/search`와 같은 규칙 — 다듬은 뒤 2~12자 */
+                    q: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 성공. 일치가 없으면 `items`는 빈 배열이다 — 화면은 목록을 열지 않는다 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["UserSuggest"];
+                    };
+                };
+                /** @description `VALIDATION` — 다듬은 뒤 2자 미만이거나 12자 초과 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["NicknameRequired"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/rivals": {
         parameters: {
             query?: never;
@@ -1756,6 +1868,20 @@ export interface components {
             checkRatePct: number | null;
             isRival: boolean;
             isMe: boolean;
+        };
+        UserSearch: {
+            /** @description 서버가 앞뒤 공백을 다듬은 검색어. 화면의 `"펭귄" 3명` 문구가 이 값을 쓴다 */
+            q: string;
+            /** @description 일치한 사용자 수. `items`보다 클 수 있다 — 그때 화면은 좁히라고 안내한다 */
+            total: number;
+            /** @description 순위 오름차순. 행 모양이 `RankingRow`와 같아서 랭킹 표와 같은 컴포넌트로 그린다 */
+            items: components["schemas"]["RankingRow"][];
+        };
+        UserSuggest: {
+            /** @description 서버가 앞뒤 공백을 다듬은 검색어 */
+            q: string;
+            /** @description 닉네임 오름차순. 순위·자산이 없는 것이 이 스키마의 요점이다 — 제안은 고르라고 내미는 이름일 뿐이다 */
+            items: components["schemas"]["UserRef"][];
         };
         Portfolio: {
             /** Format: int64 */

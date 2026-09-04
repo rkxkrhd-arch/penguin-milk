@@ -26,6 +26,27 @@ export type RankingTab = NonNullable<
  */
 export type RankingRow = Ranking["top"][number];
 
+/**
+ * `GET /api/ranking/search` 200 — 닉네임 부분 일치 (FR-010·011).
+ *
+ * `items`가 `RankingRow[]`인 것이 요점이다 — 검색 결과는 랭킹 표의 한 줄과 <b>같은 것</b>이라
+ * 같은 컴포넌트로 그리고 `+ 라이벌` 버튼도 그대로 붙는다.
+ */
+export type UserSearch =
+  paths["/api/ranking/search"]["get"]["responses"]["200"]["content"]["application/json"];
+
+/**
+ * `GET /api/ranking/suggest` 200 — 입력 중 닉네임 자동완성 (FR-010·011).
+ *
+ * 행이 `UserRef`(id·닉네임)뿐인 것이 요점이다 — 타이핑하는 동안 나가는 요청이라 서버가
+ * 순위·자산을 계산하지 않는다. 그 값은 사람을 고른 뒤 `UserSearch`가 준다.
+ */
+export type UserSuggest =
+  paths["/api/ranking/suggest"]["get"]["responses"]["200"]["content"]["application/json"];
+
+/** 제안 한 줄. 화면이 목록에 그리는 단위다. */
+export type SuggestedUser = UserSuggest["items"][number];
+
 /** `GET /api/users/{userId|me}/portfolio` 200 (FR-014). */
 export type Portfolio =
   paths["/api/users/{userId}/portfolio"]["get"]["responses"]["200"]["content"]["application/json"];
@@ -50,6 +71,20 @@ export type RivalCount =
 export const rankingApi = {
   /** 상위 N + 내 주변 ±3. 로그인 전용이라 비로그인은 401이 온다(FR-005). */
   board: (tab: RankingTab) => api.get<Ranking>(`/api/ranking?tab=${tab}`),
+
+  /**
+   * 닉네임으로 사람 찾기 (FR-010·011). 표 밖에 있는 사람을 라이벌로 등록할 유일한 경로다.
+   *
+   * **검색어를 인코딩한다.** `tab`처럼 고정 enum이 아니라 사용자가 친 문자열이고 한글이 들어온다 —
+   * 그대로 붙이면 `?`·`&`·`#`이 들어왔을 때 쿼리가 통째로 어긋난다.
+   */
+  searchUsers: (q: string) => api.get<UserSearch>(`/api/ranking/search?q=${encodeURIComponent(q)}`),
+
+  /**
+   * 입력 중 닉네임 자동완성 (FR-010·011). `searchUsers`와 **같은 화면의 다른 순간**이다 —
+   * 이건 치는 동안, 저건 고른 뒤. 그래서 서버도 다른 자원을 본다(닉네임 인덱스 대 순위표).
+   */
+  suggestUsers: (q: string) => api.get<UserSuggest>(`/api/ranking/suggest?q=${encodeURIComponent(q)}`),
 
   /**
    * 라이벌 등록 (FR-010). **멱등이다** — 이미 등록된 상대여도 201에 같은 수가 온다.

@@ -234,7 +234,16 @@ description: "Task list for 001-foundation implementation"
   커밋 전이면 실패가 롤백으로 이어져 "세션이 끊긴 멀쩡한 계정"만 남는다(다시 로그인하면 된다). `WithdrawCascadeIT`가 이 순서를 지킨다
 - [x] T072 [US5] `B/auth/AuthController.java` — `POST /api/auth/logout`(현재 세션 무효화, 204) · `B/user/UserController.java`에 `DELETE /api/users/me`(204) 추가 (FR-008·009)
 - [X] T073 [P] [US5] `F/components/shell/AccountMenu.tsx`(헤더 `⋮` — 로그아웃 · 탈퇴) + `F/components/shell/WithdrawDialog.tsx`("되돌릴 수 없습니다" 확인 단계 → `DELETE /api/users/me` → `/`로) (US5-1·3)
-- [X] T074 [US5] `F/lib/auth.ts` — 로그아웃 후 `auth/me` 재조회로 헤더가 `로그인` 버튼으로 바뀌는 흐름, 탭 간 상태 동기(`storage` 이벤트)
+- [X] T074 [US5] `F/lib/auth.ts` — 로그아웃 후 계정 자리가 `로그인`으로 바뀌는 흐름, 탭 간 상태 동기(`storage` 이벤트)
+  - 2026-09-04 — 이 줄은 원래 **"`auth/me` 재조회로 헤더가 바뀌는 흐름"**이었는데 두 군데가 사실과
+    달랐다. 첫째, 헤더는 2026-09-03 셸 개편으로 없어졌고 그 자리는 좌측 레일과 하단 탭 바다.
+    둘째, **재조회로 하지 않는다.** 재조회를 걸려면 인증 쿼리가 캐시에 있어야 하는데
+    `queryClient.clear()`가 그것까지 지워서, 화면에 붙어 있던 관찰자가 고아가 된 채 옛 데이터를
+    들고 있었다. 로그아웃해도 아바타가 사라지지 않은 원인이 이것이다(`S15P21E103-147`).
+    **서버가 로그아웃을 확인해 주었으므로 답을 이미 안다** — 다시 묻지 않고 인증 쿼리에 그 답을
+    제자리에서 넣는다. 왕복이 늘지 않고, 지갑을 다시 불러 401 → 로그인 다이얼로그가 뜨는 일도
+    없다(FR-007). **탭 간 동기는 다르다** — 그 탭은 로그아웃인지 로그인인지 모르므로 답을 넣을 수
+    없고, 세션에 딸린 것을 지운 뒤 인증만 무효화해 서버에 다시 묻는다.
 
 **Checkpoint**: quickstart US5 1~4 통과. SC-006.
 

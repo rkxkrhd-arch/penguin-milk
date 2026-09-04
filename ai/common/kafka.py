@@ -1,12 +1,13 @@
 """Kafka 유틸 (T017, FR-027 · 008 FR-006).
 
 채널 이름은 여기 상수만 쓴다 — 도메인 `토픽`과 구분해 항상 풀어쓴다(헌법 VIII).
-컨슈머는 처리 완료 후 수동 커밋 — 재시작 시 유실 없음, 중복은 하류 멱등이 흡수.
+여기는 프로듀서 유틸만 있다. 소비는 Spark가 한다 — 배치 ETL은 보존 기간(7일) 안 전량을
+읽고 날짜 파티션 덮어쓰기로 멱등, 상시 스트림은 HDFS 체크포인트로 위치를 기록한다(FR-027, T073).
 confluent_kafka는 지연 임포트 — 브로커 없는 단위 테스트 환경에서 이 모듈을
 임포트해도 터지지 않는다.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 
 from common import config
 
@@ -29,28 +30,3 @@ def produce_json(producer, channel: str, payloads: Iterable[bytes], key: str | N
         producer.produce(channel, value=payload, key=key)
     producer.flush()
 
-
-def consume_forever(channel: str, group_id: str, handle: Callable[[bytes], None]) -> None:
-    """메시지 하나 처리 성공 → 커밋. handle이 예외를 내면 커밋하지 않는다(재전달)."""
-    from confluent_kafka import Consumer
-
-    consumer = Consumer(
-        {
-            "bootstrap.servers": config.KAFKA_BOOTSTRAP,
-            "group.id": group_id,
-            "enable.auto.commit": False,  # 수동 커밋 (FR-027)
-            "auto.offset.reset": "earliest",
-        }
-    )
-    consumer.subscribe([channel])
-    try:
-        while True:
-            msg = consumer.poll(1.0)
-            if msg is None:
-                continue
-            if msg.error():
-                raise RuntimeError(f"kafka 채널 {channel}: {msg.error()}")
-            handle(msg.value())
-            consumer.commit(msg)  # 처리 완료 후에만
-    finally:
-        consumer.close()

@@ -36,7 +36,7 @@
 | 환율·현재가·캘린더·일봉 | `FxGate`·`QuoteService`·`MarketCalendarRepository`·`DailyPriceRepository`(001) 직접 호출. `fx_rate`·`price:*` 직접 접근 없음(ArchUnit) |
 | Redis | `ranking:live`(기존) + **`ranking:updated_at`(신규 1키)** — `backend.ranking`만 만진다 |
 | 스키마 | **변경 0.** `V1__baseline.sql`이 `ranking_snapshot`·`rival`·`orders.scored_*`·`idx_order_unscored`·`idx_ranksnap_*` 전부 보유 |
-| HTTP 계약 | `specs/001-foundation/contracts/openapi.yaml`에 **이미 정의됨**(`GET /api/ranking`·`POST/DELETE /api/rivals`·`GET /api/users/{id}/portfolio`·`GET /api/users/me/orders`). 004는 구현 + 정합 2건 요청 |
+| HTTP 계약 | `specs/001-foundation/contracts/openapi.yaml`에 **이미 정의됨**(`GET /api/ranking`·`GET /api/ranking/search`·`GET /api/ranking/suggest`·`POST/DELETE /api/rivals`·`GET /api/users/{id}/portfolio`·`GET /api/users/me/orders`). 004는 구현 + 정합 2건 요청. 뒤의 검색 두 경로는 2026-09-04에 더했다(FR-024·025 · `S15P21E103-150`) |
 | 프론트 | `app/ranking/page.tsx` 스텁 교체 + `app/portfolio/[userId]/page.tsx` 신규. `RankingDisclaimer`·`FxRateLabel`·`StaleFxBadge`·`RetryCard`·`AreaState`·`CutInLayer`·`qk.ranking/portfolio/orders`·`invalidateAfterTrade` **전부 이미 있음** — 배치·조립만 |
 
 ## Technical Context
@@ -125,13 +125,14 @@ backend/src/main/java/com/penguinmilk/backend/
 ├── ranking/                          ← 001이 RankingBoard 하나로 시작한 패키지. 004가 주인
 │   ├── RankingBoard                  # (001) 확장: all()·putAll()·updatedAt() + put이 ranking:updated_at SET (R-01·R-03)
 │   ├── RankingService                # ZSET 전량 + users·확인율 조인 → 정렬(자산↓·확인율↓·닉네임↑) → top/around/me · 라이벌 필터 · 복원 (R-02·R-06)
-│   ├── RankingController             # GET /api/ranking?tab=
+│   ├── RankingController             # GET /api/ranking?tab= · /search?q= · /suggest?q= (FR-024·025)
+│   ├── RankingSearch                 # 순수 함수 — 닉네임 부분 일치·상한 20. 순위는 다시 매기지 않는다 (FR-024)
 │   ├── RankingRefresher              # refresh(userId)·refreshAll() — valuate() → RankingBoard.put. 실패는 로그, 이전 점수 유지 (R-01)
 │   ├── RankingSnapshotJob            # @Scheduled 매시·KR 15:31·US 16:01 — 락 → refreshAll → snapshot INSERT (R-06)
 │   ├── RankingSnapshot · RankingSnapshotRepository   # ranking_snapshot 매핑(테이블 기존) + tryLockSnapshotJob (네이티브 1개)
 │   ├── RivalService · RivalController                # POST/DELETE /api/rivals — 자기 자신·20 상한·멱등 (R-07)
 │   ├── PortfolioService · PortfolioController        # GET /api/users/{id|me}/portfolio — valuate() 깎기 · 성적표 · 컷인 ③⑤⑥⑦ (R-08·R-09·R-10)
-│   └── dto/                          # RankingResponse·RankingRowDto·PortfolioResponse·ScorecardDto·CutInDto — openapi 스키마와 1:1
+│   └── dto/                          # RankingResponse·RankingRowDto·UserSearchResponse·UserSuggestResponse·PortfolioResponse·ScorecardDto·CutInDto — openapi 스키마와 1:1
 ├── scoring/                          ← 004 신규 — 채점 엔진 단일 모듈 (SC-01, 헌법 VI). Redis 접근 없음
 │   ├── ScoringEngine                 # scoreT1(): 미채점 → 시장 현지 날짜 → 다음 거래일 → daily_price → 네이티브 UPDATE (R-05)
 │   ├── T1ScoringTrigger              # @Scheduled(fixedDelay ${penguin.scoring.interval:PT10M}) → engine (트리거만)
@@ -204,7 +205,7 @@ jobs/stream_realtime.py               # (007) process_batch() 끝 ranking:update
 산출물: [data-model.md](./data-model.md), [contracts/README.md](./contracts/README.md), [contracts/internal.md](./contracts/internal.md), [quickstart.md](./quickstart.md).
 
 - **data-model.md** — **스키마 변경 0.** (1) 테이블·Redis 키별 004의 읽기/쓰기와 근거 컬럼 (2) 001·003 파일에 더하는 additive 코드(`RankingBoard` 확장, `OrderRepository` 쿼리 4+1, `UserRepository`·`RivalRepository` 1개씩, `OrderService` 1줄, `MyOrderResponse` 삭제, `CutInLayer` 훅, `SchedulingConfig`) (3) `RankingSnapshot` 매핑 (4) 쓰기 규칙(ZSET 4경로·스냅샷·T+1·라이벌) (5) 파생 값 식 표 (6) seed 픽스처 대조표(penguin1 확인율 66.67%, 스냅샷 목 = 복원 기대값).
-- **contracts/README.md** — 004 HTTP 표면은 001 `openapi.yaml` 5 operation. **정합 요청**: ① `POST /api/rivals` 409 "이미 등록됨" 삭제(멱등 201) ② `Ranking.fx` nullable(`Wallet.fx`와 같은 규칙 — 환율 성공값 전무 시 국내 보유자 랭킹이 죽지 않게) ③(선택) `503` 선언. `RankingContractTest`로 검증.
+- **contracts/README.md** — 004 HTTP 표면은 001 `openapi.yaml` 7 operation(2026-09-04 검색 2경로 추가). **정합 요청**: ① `POST /api/rivals` 409 "이미 등록됨" 삭제(멱등 201) ② `Ranking.fx` nullable(`Wallet.fx`와 같은 규칙 — 환율 성공값 전무 시 국내 보유자 랭킹이 죽지 않게) ③(선택) `503` 선언. `RankingContractTest`로 검증.
 - **contracts/internal.md** — `ranking:live`·`ranking:updated_at` 쓰기 주체 계약(007 1줄 포함), 스케줄 잡 2개(cron·락·멱등), 컷인 localStorage 키, 컷인 ③⑤⑥⑦ 판정 입력, 상수 위치.
 - **quickstart.md** — US1~US5 절차 + NF-01(`RankingConsistencyIT`) + 복원 + 검산 벡터 표.
 

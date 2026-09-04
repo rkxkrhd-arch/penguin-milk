@@ -305,7 +305,11 @@ def parse_entry_keys() -> set[str]:
     """RSS 수집기가 내는 키 집합 — 두 수집기의 스키마 일치를 검증하기 위한 참조."""
     from collector.news_rss import parse_entry
 
-    sample = parse_entry({"link": "https://a.example/1", "title": "t"}, "s")
+    sample = parse_entry(
+        {"link": "https://a.example/1", "title": "t",
+         "published_parsed": (2026, 9, 4, 2, 45, 0, 0, 0, 0)},
+        "s",
+    )
     return set(sample)
 
 

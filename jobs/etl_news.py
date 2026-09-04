@@ -9,7 +9,9 @@
   1. Kafka `ingest.news` 원시 레코드(GDELT·RSS 혼합, 그날치 누적분) 읽기
   2. 소스별 필터는 수집기 단계(FR-003, T024·T025)에서 이미 적용됨 — 여기서는 재검증 없음
   3. `common.urlnorm.normalize`로 URL 정규화 → 동일 URL 병합(FR-005, 그룹 내 대표 1건)
-  4. 거래일 귀속(FR-004) — market_calendar 기준으로 발행 시각을 해당 거래일에 배정
+  4. 거래일 귀속(FR-004) — market_calendar 기준으로 발행 시각을 해당 거래일에 배정.
+     `published_at`은 두 수집기 모두 ISO 8601 UTC 문자열 계약(`parse_published_at`이
+     이 계약에만 기댄다) — Spark가 JSON에서 string으로 읽으므로 UDF 안에서 직접 판다
   5. `raw/news/country={CC}/date={YYYY-MM-DD}` Parquet + `_SUCCESS`(contracts/parquet-layout.md)
 """
 
@@ -52,6 +54,18 @@ def dedup_key(url: str) -> str:
     return normalize(url)
 
 
+def parse_published_at(raw: str) -> datetime:
+    """Kafka JSON의 `published_at`(ISO 8601 UTC 문자열, 두 수집기 공통 포맷) → datetime.
+
+    Spark의 JSON 스키마 추론이 이 컬럼을 string으로 잡아서(2026-09-04 실측 —
+    `attribute_trading_day`에 문자열이 그대로 들어가 `'str' object has no
+    attribute 'date'`로 stage 7이 죽었다) UDF 안에서 직접 파싱해야 한다.
+    `F.to_timestamp`는 오프셋 포함 ISO 문자열을 세션 시간대로 잘못 해석할 수 있어
+    쓰지 않는다 — 이쪽이 정확하고, GDELT·RSS 둘 다 이 포맷으로 낸다는 계약에만 기댄다.
+    """
+    return datetime.fromisoformat(raw)
+
+
 def jdbc_options(pg_dsn: str) -> dict:
     """psycopg DSN → Spark JDBC 옵션(url·user·password·driver).
 
@@ -87,6 +101,10 @@ def _demo() -> None:
     assert attribute_trading_day(saturday_night, "kr", trading) == date(2026, 8, 31)  # 다음 거래일
 
     assert dedup_key("https://a.example/x?utm=1") == dedup_key("https://a.example/x?utm=2")
+
+    assert parse_published_at("2026-09-04T02:45:00+00:00") == datetime(
+        2026, 9, 4, 2, 45, tzinfo=timezone.utc
+    )
 
     opts = jdbc_options("postgresql://pm:se%40cret@postgres:5432/penguinmilk")
     assert opts["url"] == "jdbc:postgresql://postgres:5432/penguinmilk"
@@ -155,7 +173,7 @@ def run(spark, date_str: str, kafka_bootstrap: str, warehouse_root: str, pg_dsn:
             )
         attribute = F.udf(
             lambda ts, _country=country, _days=trading_days: attribute_trading_day(
-                ts, _country, _days
+                parse_published_at(ts), _country, _days
             ),
             StringType(),
         )

@@ -20,6 +20,21 @@ MASTER="${STREAM_MASTER:?STREAM_MASTER 없음 — yarn 또는 local[*]}"
 CHECKPOINT="${STREAM_CHECKPOINT:?STREAM_CHECKPOINT 없음}"
 JOB="${STREAM_JOB:-/opt/spark-jobs/stream_realtime.py}"
 
+# 스킴은 있고 authority가 빈 URI(`hdfs:///...`)를 앞에서 막는다. Hadoop은 이때
+# `fs.defaultFS`로 폴백하지 않고 첫 마이크로배치에서야 죽는다 — 드라이버가 뜨고
+# YARN 앱이 RUNNING까지 간 뒤라 원인이 멀리서 보인다(2026-09-04에 그렇게 겪었다).
+# `HDFS_NAMENODE`가 비어 있으면 오버레이의 `hdfs://${HDFS_NAMENODE}/...`가 정확히
+# 그 꼴이 되므로, 여기서 즉시 세운다.
+case "$CHECKPOINT" in
+    /*) ;;                          # 스킴 없는 절대 경로 — defaultFS로 해소된다(로컬·pma)
+    *://[!/]*) ;;                   # scheme://권한부/... — 통과
+    *)
+        echo "!! STREAM_CHECKPOINT에 권한부가 없다: $CHECKPOINT" >&2
+        echo "   hdfs://<namenode>:<port>/경로 꼴로 준다. HDFS_NAMENODE가 비었는지 확인한다." >&2
+        exit 2
+        ;;
+esac
+
 # Kafka 커넥터만 받는다. 새벽 배치는 PostgreSQL JDBC도 받지만 이 잡은 **JDBC를 쓰지
 # 않는다** — 쓰기가 foreachBatch 안의 psycopg(드라이버 프로세스)로 나간다. 안 쓰는
 # 패키지를 받으면 재시작마다 ivy 해석만 길어진다.

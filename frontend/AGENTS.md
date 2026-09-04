@@ -37,6 +37,23 @@
 | 구분선 있는 목록 행 | **`DataRow`** | `divider` bottom·top |
 | 카드 안 링크 행 | **`LinkRow`** | `align` center·baseline |
 | 확인 항목 4개 | **`SawChecklist`** | — |
+| 호버·포커스에 뜨는 말 | **`Tooltip`** | `placement` top·right / `variant` line·block / `open`(위가 열림을 가질 때) |
+| 커서를 따라다니는 말 | **`CursorTooltip`** | `variant`. 붙을 **요소**가 없을 때만 — 지금은 지구본 국가 툴팁 하나 |
+
+**툴팁은 직접 조립하지 않는다 — `overflow`에 잘린다.** `Tooltip`은 `#tooltip-root`(z-40, §7)로
+포털하고 뷰포트를 보고 자리를 정한다. 트리거 옆에 `absolute`로 붙이면 조상 중 하나만
+`overflow-*`여도 잘리고, **`position: fixed`로도 못 빠져나온다** — `backdrop-filter`를 쓰는
+조상(`glass`)이 fixed 자손의 컨테이닝 블록을 만든다(`screens.md §3` ⚠️).
+
+**보조 기술 배선은 `children`의 모양이 정한다.** 이미 트리거의 이름인 말을 눈에 보이게만
+할 때는 노드를 넘긴다(패널이 `aria-hidden`이 된다 — 이으면 "랭킹 랭킹"으로 두 번 읽힌다).
+이름에 **없는 정보**를 줄 때는 함수 `(id) => 노드`를 넘겨 받은 id를 트리거의
+`aria-describedby`에 건다. 플래그를 따로 두지 않은 것은 *"함수를 쓰면서 플래그를 안 켠"*
+조합에서 `aria-describedby`가 조용히 빠지는 것을 막기 위해서다.
+
+**툴팁 표면은 서비스에 하나다.** 둘은 붙는 방식만 다르고 `glass rounded-xl`·포털·z·포인터
+규칙은 같은 것을 쓴다(§2-6). **`rounded-full` 알약 툴팁을 다시 만들지 않는다** — 2026-09-04까지
+지구본 국가 툴팁만 알약이었고, 같은 서비스에서 툴팁 모양이 둘이었다.
 
 ### `components/shell/` — 문구·훅을 아는 것
 

@@ -8,9 +8,10 @@ import { useLoginHref } from "@/lib/loginHref";
 import { markShellReady } from "@/lib/perf";
 import { useAuth } from "@/lib/session";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { AccountMenu } from "./AccountMenu";
 import { LoginIconLink } from "./LoginIconLink";
-import { NAV_ITEMS, isActive } from "./navItems";
+import { LOCKED_HINT, NAV_ITEMS, isActive } from "./navItems";
 
 /**
  * 좌측 세로 내비 (001 FR-010·012·030~033 · `screens.md §3`).
@@ -37,6 +38,13 @@ import { NAV_ITEMS, isActive } from "./navItems";
  *
  * <p><b>레일 자체는 잘라 내지 않는다.</b> 스크롤 상자는 항목 목록까지만이다 —
  * 이유는 아래 목록 위 주석에 있다.
+ *
+ * <p><b>여기 있는 것은 전부 아이콘뿐이라 이름이 눈에 보이지 않는다</b>(`screens.md §3` —
+ * *"아이콘만 두고 이름은 보조 기술에 준다"*). 보조 기술은 `sr-only`로 받지만 <b>마우스 사용자는
+ * 받을 곳이 없었다.</b> 그래서 레일의 모든 항목이 호버·포커스에 {@link Tooltip}으로 이름을
+ * 내놓는다. 툴팁은 `#tooltip-root`로 포털한다 — 아래 목록이 `overflow-y-auto`라 안에서 그리면
+ * 레일 폭 64px에서 가로로 잘리고, 레일의 `glass`(`backdrop-filter`) 때문에 `position: fixed`로도
+ * 빠져나오지 못한다(`screens.md §3` ⚠️ — 계정 메뉴가 그 경계에서 사라졌던 그 문제다).
  *
  * <p>640px 미만에서는 {@link MobileTabBar}가 대신한다. 둘 다 `aria-label="전역"`이지만
  * 감춰진 쪽은 `display:none`이라 접근성 트리에서 빠지므로 한 번에 하나만 노출된다.
@@ -78,15 +86,17 @@ export function SideNav() {
         `#dialog-root`(z-40)로 보내면 다이얼로그 층에 드롭다운이 섞인다.
       */}
       <div className="flex w-full min-h-0 flex-1 flex-col items-center gap-2 overflow-y-auto">
-        <Link
-          href="/"
-          aria-label="펭귄밀크 홈"
-          className="flex size-10 shrink-0 items-center justify-center rounded-2xl text-lg
-                     transition-colors hover:bg-void-2"
-        >
-          {/* 이모지를 아이콘으로 쓰지 않는다는 규칙의 유일한 예외 — 브랜드 마크다(AGENTS.md §6). */}
-          <span aria-hidden>🐧</span>
-        </Link>
+        <Tooltip content="펭귄밀크 홈" placement="right">
+          <Link
+            href="/"
+            aria-label="펭귄밀크 홈"
+            className="flex size-10 shrink-0 items-center justify-center rounded-2xl text-lg
+                       transition-colors hover:bg-void-2"
+          >
+            {/* 이모지를 아이콘으로 쓰지 않는다는 규칙의 유일한 예외 — 브랜드 마크다(AGENTS.md §6). */}
+            <span aria-hidden>🐧</span>
+          </Link>
+        </Tooltip>
 
         <ul className="mt-2 flex w-full flex-col items-center gap-1">
           {NAV_ITEMS.map((item) => (
@@ -113,10 +123,19 @@ export function SideNav() {
           /*
            * 프로필 자리. **구글 프로필 이미지가 아니다** — 헌법 VII과 001 FR-005가 표시를
            * 금지하고, 계약의 `UserRef`에도 이미지가 없다. 닉네임에서 만든 아바타가 채운다.
+           *
+           * 툴팁을 `AccountMenu` 안이 아니라 **여기서** 씌운다. 그 컴포넌트는 레일과 탭 바
+           * 양쪽에 붙는데(001 FR-012) 툴팁이 뜨는 방향은 자리마다 다르다 — 어느 쪽인지 아는
+           * 것은 배치하는 이쪽이다. 안에 넣으면 방향을 prop으로 받아야 하고, 그건 컴포넌트가
+           * 자기가 어디 있는지 알아야 한다는 뜻이다.
            */
-          <AccountMenu nickname={user?.nickname} />
+          <Tooltip content="계정 메뉴" placement="right">
+            <AccountMenu nickname={user?.nickname} />
+          </Tooltip>
         ) : (
-          <LoginIconLink href={loginHref} />
+          <Tooltip content="로그인" placement="right">
+            <LoginIconLink href={loginHref} />
+          </Tooltip>
         )}
       </div>
     </nav>
@@ -142,15 +161,26 @@ function NavLink({
   const Icon = item.icon;
 
   if (disabled) {
+    /*
+     * 잠긴 이유는 **`sr-only`에 항상 있다.** 예전에는 네이티브 `title` 속성이 들고 있었는데
+     * 그러면 마우스 사용자에게만 보인다 — 이 `<span>`은 포커스를 받지 못하므로 키보드로는
+     * 닿을 방법이 아예 없었고, 스크린리더의 `title` 처리도 제각각이다.
+     *
+     * 그래서 이름 옆에 이유를 붙여 두고, 툴팁은 그 말을 **눈에 보이게** 하는 역할만 한다
+     * (`children`이 노드라 패널은 `aria-hidden`이다 — 이으면 같은 말이 두 번 읽힌다).
+     */
     return (
-      <span
-        aria-disabled="true"
-        title="닉네임을 정한 뒤에 쓸 수 있어요"
-        className="flex size-10 cursor-not-allowed items-center justify-center rounded-2xl text-ink-faint opacity-50"
-      >
-        <Icon aria-hidden className="size-[18px]" />
-        <span className="sr-only">{item.label}</span>
-      </span>
+      <Tooltip content={`${item.label} · ${LOCKED_HINT}`} placement="right">
+        <span
+          aria-disabled="true"
+          className="flex size-10 cursor-not-allowed items-center justify-center rounded-2xl text-ink-faint opacity-50"
+        >
+          <Icon aria-hidden className="size-[18px]" />
+          <span className="sr-only">
+            {item.label} · {LOCKED_HINT}
+          </span>
+        </span>
+      </Tooltip>
     );
   }
 
@@ -162,18 +192,20 @@ function NavLink({
           className="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-r-full bg-neon-blue"
         />
       )}
-      <Link
-        href={item.href}
-        aria-current={active ? "page" : undefined}
-        className={
-          "flex size-10 items-center justify-center rounded-2xl transition-colors " +
-          (active ? "bg-neon-blue text-white" : "text-ink-dim hover:bg-void-2 hover:text-ink")
-        }
-      >
-        <Icon aria-hidden className="size-[18px]" />
-        {/* 아이콘만 있는 링크의 이름 — `aria-label`로 덮지 않고 내용으로 준다(AGENTS.md §6). */}
-        <span className="sr-only">{item.label}</span>
-      </Link>
+      <Tooltip content={item.label} placement="right">
+        <Link
+          href={item.href}
+          aria-current={active ? "page" : undefined}
+          className={
+            "flex size-10 items-center justify-center rounded-2xl transition-colors " +
+            (active ? "bg-neon-blue text-white" : "text-ink-dim hover:bg-void-2 hover:text-ink")
+          }
+        >
+          <Icon aria-hidden className="size-[18px]" />
+          {/* 아이콘만 있는 링크의 이름 — `aria-label`로 덮지 않고 내용으로 준다(AGENTS.md §6). */}
+          <span className="sr-only">{item.label}</span>
+        </Link>
+      </Tooltip>
     </>
   );
 }

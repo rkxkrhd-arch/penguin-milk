@@ -5,7 +5,7 @@ import { ChevronRight } from "lucide-react";
 import type { components } from "@/api/schema";
 import { useCompanyMetrics } from "@/lib/stocks";
 import { AreaState } from "@/components/shell/AreaState";
-import { MetricTooltip, useEscapeToClose, type TooltipAlign } from "./MetricTooltip";
+import { MetricTooltip, useEscapeToClose } from "./MetricTooltip";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatMetricValue } from "@/lib/format";
 
@@ -129,12 +129,10 @@ export function MetricStrip({ companyId }: { companyId: number }) {
         >
           {/* FR-018 — 7개를 줄바꿈으로 **3열**. 데스크톱 380px·모바일 326px 모두 3열 */}
           <dl className="mt-3 grid grid-cols-3 gap-x-3 gap-y-3">
-            {visible.map((metric, index) => (
+            {visible.map((metric) => (
               <MetricCell
                 key={metric.metric}
                 metric={metric}
-                /* 3열 그리드에서 몇 번째 칸인가 — 툴팁이 컨테이너를 넘지 않게 */
-                align={ALIGNS[index % 3]}
                 open={pinned === metric.metric || hovered === metric.metric}
                 onHoverChange={(on) => setHovered(on ? metric.metric : null)}
                 onToggle={() => setPinned((cur) => (cur === metric.metric ? null : metric.metric))}
@@ -146,9 +144,6 @@ export function MetricStrip({ companyId }: { companyId: number }) {
     </section>
   );
 }
-
-/** 3열 그리드의 칸 위치 → 툴팁 정렬. */
-const ALIGNS: readonly TooltipAlign[] = ["start", "center", "end"];
 
 /**
  * FR-023a — **업종 평균이 없으면 렌더하지 않는다.**
@@ -179,13 +174,11 @@ const LABEL: Record<string, string> = {
  */
 function MetricCell({
   metric,
-  align,
   open,
   onHoverChange,
   onToggle,
 }: {
   metric: Metric;
-  align: TooltipAlign;
   open: boolean;
   onHoverChange: (hovered: boolean) => void;
   onToggle: () => void;
@@ -201,7 +194,6 @@ function MetricCell({
         <MetricTooltip
           label={label}
           help={metric.help}
-          align={align}
           open={open}
           onHoverChange={onHoverChange}
           onToggle={onToggle}

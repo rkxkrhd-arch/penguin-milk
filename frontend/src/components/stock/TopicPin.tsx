@@ -5,6 +5,7 @@ import type { components } from "@/api/schema";
 import { formatMonthDay } from "@/lib/format";
 import { lookup } from "@/lib/lookup";
 import { topicHref } from "@/lib/routes";
+import { Tooltip } from "@/components/ui/Tooltip";
 
 type TopicRow = components["schemas"]["TopicRow"];
 type Bar = components["schemas"]["Bar"];
@@ -118,15 +119,37 @@ export function TopicPinLane({ groups }: { groups: readonly PinGroup[] }) {
   );
 }
 
+/**
+ * 핀 하나.
+ *
+ * ### 자리를 잡는 것이 `<Link>`가 아니라 바깥 상자다
+ *
+ * ⚠️ 예전에는 `<Link>`가 직접 `absolute`였다. {@link Tooltip}으로 감싸면서 바꿔야 했다 —
+ * 툴팁은 **감싼 상자를 재서** 붙을 자리를 정하는데, 그 안이 통째로 `absolute`면 상자가 흐름에서
+ * 빠져 **0×0이 된다.** 그러면 핀은 제자리에 보이는데 툴팁만 레인 왼쪽 끝에 뜬다.
+ *
+ * 그래서 `absolute left -translate-x-1/2`를 바깥 상자로 올리고 링크는 흐름 안에 둔다.
+ * 상자 크기가 곧 핀 크기(12px)라 클릭 면적도 예전과 같다.
+ *
+ * ### 툴팁이 `title`을 대신한다
+ *
+ * `title` 속성이 하던 일이다. 그걸 걷어낸 이유는 셋이다 — 브라우저가 **약 1초 뒤에야** 띄우고,
+ * 모양을 우리가 정할 수 없고, 스크린리더의 처리가 제각각이다. `MetricTooltip`이 `title`을
+ * 거부한 것도 같은 이유다(002 코드리뷰 2026-09-02).
+ *
+ * <p>내용은 `aria-label`과 **같은 문자열**이다. 그래서 `children`을 노드로 넘긴다 —
+ * `ui/Tooltip`이 패널을 `aria-hidden`으로 두어 같은 말이 두 번 읽히지 않는다.
+ *
+ * <p>`variant="block"`인 것은 토픽 **제목**이 들어가기 때문이다. `line`은 `whitespace-nowrap`
+ * 이라 긴 제목에서 패널이 화면 폭을 넘도록 늘어난다.
+ */
 function TopicPin({ group }: { group: PinGroup }) {
   const target = group.topics[0];
   const count = group.topics.length;
+  const label = pinLabel(group);
 
   return (
-    <Link
-      href={topicHref(target.id)}
-      aria-label={pinLabel(group)}
-      title={pinLabel(group)}
+    <div
       /*
        * `left`만 인라인이다 — 나머지 스타일은 전부 클래스다.
        * `-translate-x-1/2`로 중심을 맞춘다: 그러지 않으면 핀이 날짜보다 오른쪽에 선다.
@@ -134,23 +157,27 @@ function TopicPin({ group }: { group: PinGroup }) {
       style={{ left: `${group.leftPct}%` }}
       className="pointer-events-auto absolute top-0 -translate-x-1/2"
     >
-      <span className="relative flex size-3 items-center justify-center">
-        {/*
-          pulse-ring — §2-4는 핀에 `pulse-ring` @55%를 요구한다. 키프레임은 `globals.css`가
-          소유한다(005가 올려 두었다). `opacity-55`는 **모션을 끈 사용자**를 위한 것이다 —
-          `prefers-reduced-motion`에서 애니메이션이 꺼지면 이 값이 그대로 남는다.
-        */}
-        <span
-          className={`animate-pulse-ring absolute inset-0 rounded-full opacity-55 ${pinColor(group)}`}
-        />
-        <span className={`relative size-2 rounded-full ${pinColor(group)}`} />
-        {count > 1 && (
-          <span className="num absolute -top-1 left-3 text-xs leading-none text-ink-dim">
-            {count}
+      <Tooltip content={label} placement="top" variant="block">
+        <Link href={topicHref(target.id)} aria-label={label}>
+          <span className="relative flex size-3 items-center justify-center">
+            {/*
+              pulse-ring — §2-4는 핀에 `pulse-ring` @55%를 요구한다. 키프레임은 `globals.css`가
+              소유한다(005가 올려 두었다). `opacity-55`는 **모션을 끈 사용자**를 위한 것이다 —
+              `prefers-reduced-motion`에서 애니메이션이 꺼지면 이 값이 그대로 남는다.
+            */}
+            <span
+              className={`animate-pulse-ring absolute inset-0 rounded-full opacity-55 ${pinColor(group)}`}
+            />
+            <span className={`relative size-2 rounded-full ${pinColor(group)}`} />
+            {count > 1 && (
+              <span className="num absolute -top-1 left-3 text-xs leading-none text-ink-dim">
+                {count}
+              </span>
+            )}
           </span>
-        )}
-      </span>
-    </Link>
+        </Link>
+      </Tooltip>
+    </div>
   );
 }
 

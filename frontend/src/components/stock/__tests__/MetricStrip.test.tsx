@@ -75,6 +75,8 @@ beforeEach(() => {
   routes.called.length = 0;
   routes.items = ALL;
   routes.fail = false;
+  // 툴팁은 `#tooltip-root`로 포털한다(layout.tsx가 실제로 그린다). 없으면 아무것도 안 뜬다.
+  document.body.innerHTML = '<div id="tooltip-root"></div>';
 });
 
 describe("MetricStrip — 표시 규칙", () => {
@@ -352,25 +354,25 @@ describe("MetricStrip — 툴팁 (FR-021 · SC-002)", () => {
   });
 
   /**
-   * 3열 그리드에서 **3번째 칸 툴팁이 컨테이너를 넘어갔다** — 전부 `left-0`이었다.
-   * 칸 위치에 따라 안쪽으로 붙인다(코드리뷰 2026-09-02).
+   * ★ **패널은 스트립 밖에 그려진다.**
+   *
+   * 예전에는 스트립 안에 `absolute`로 붙었고, 그래서 3열 그리드의 칸 번호를 받아 정렬을
+   * 골라야 했다(전부 `left-0`이던 시절 3번째 칸 패널이 컨테이너를 ~160px 넘어갔다 —
+   * 코드리뷰 2026-09-02). 이제 `#tooltip-root`로 포털하므로 **컨테이너가 무엇을 하든**
+   * 잘리지 않고, 넘칠 자리는 `placeTooltip()`이 뷰포트를 보고 정한다.
+   *
+   * 이 단언이 지키는 것: 누군가 포털을 걷어내고 다시 `absolute`로 되돌리면 깨진다.
+   * 정렬 클래스를 단언하던 예전 테스트는 그 메커니즘이 사라져 여기로 대체했다.
    */
-  it("★ 칸 위치에 따라 툴팁 정렬이 달라진다 — 컨테이너를 넘지 않게", async () => {
+  it("★ 툴팁 패널이 스트립 컨테이너 밖에 그려진다 — overflow로 잘리지 않는다", async () => {
     renderStrip();
 
-    // 계약 순서 = PER · PBR · 매출 / 영익 · 영익률 · 부채 / 현금흐름 → 3열 그리드
-    await userEvent.click(await screen.findByRole("button", { name: "PER 설명" })); // 1열
-    expect(screen.getByRole("tooltip").className).toContain("left-0");
+    await userEvent.click(await screen.findByRole("button", { name: "PER 설명" }));
 
-    await userEvent.click(screen.getByRole("button", { name: "PBR 설명" })); // 2열 — 가운데
-    expect(screen.getByRole("tooltip").className).toContain("-translate-x-1/2");
-
-    await userEvent.click(screen.getByRole("button", { name: "매출 설명" })); // 3열 — 오른쪽 붙임
-    expect(screen.getByRole("tooltip").className).toContain("right-0");
-
-    // 둘째 줄 첫 칸은 다시 왼쪽이다
-    await userEvent.click(screen.getByRole("button", { name: "영익 설명" }));
-    expect(screen.getByRole("tooltip").className).toContain("left-0");
+    const strip = screen.getByRole("region", { name: "참고 지표" });
+    const tooltip = screen.getByRole("tooltip");
+    expect(strip.contains(tooltip)).toBe(false);
+    expect(document.getElementById("tooltip-root")!.contains(tooltip)).toBe(true);
   });
 });
 

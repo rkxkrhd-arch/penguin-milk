@@ -83,6 +83,21 @@ export default function RootLayout({
           {/* 다이얼로그 포털 — LoginDialog·거래 다이얼로그가 여기로 포털한다. */}
           <div id="dialog-root" className="relative z-40" />
 
+          {/*
+            툴팁 포털 — `ui/Tooltip`이 여기로 포털한다. z는 다이얼로그와 같은 40이다(§3).
+
+            **`#dialog-root` 뒤에 있어야 한다.** 같은 층에서는 나중에 그려지는 쪽이 위이고,
+            다이얼로그 안의 트리거에도 툴팁이 붙는다. 앞에 두면 그 툴팁이 시트 밑으로 들어간다.
+
+            **잘리는 상자 밖이라는 것이 이 자리의 전부다.** 좌측 레일의 항목 목록은
+            `overflow-y-auto`라 안에서 그린 툴팁을 가로로 잘라 내고, 레일의 `glass`가 쓰는
+            `backdrop-filter`가 fixed 자손의 컨테이닝 블록을 만들어 `position: fixed`로도
+            빠져나오지 못한다(§3 ⚠️).
+
+            포인터를 가로채지 않는다 — 툴팁이 그 아래 트리거의 호버를 끊으면 깜빡인다(§3).
+          */}
+          <div id="tooltip-root" className="pointer-events-none relative z-40" />
+
           {/* 전역에 하나. `auth:required`를 듣는 유일한 구독자다(FR-007) —
               003 주문 패널·004 랭킹·포트폴리오가 쏘는 이벤트가 여기로 모인다. */}
           <LoginDialog />

@@ -38,7 +38,13 @@ services:
       # HDFS 경로여야 한다 — 컨테이너 로컬 경로를 쓰면 executor가 있는 호스트에서
       # 그 경로를 볼 수 없다. `pma`는 `local[*]`라 이 오버라이드가 없다(FR-024).
       STREAM_MASTER: yarn
-      STREAM_CHECKPOINT: hdfs:///checkpoints/stream_realtime
+      # **`hdfs:///`(빈 authority)로 쓰면 안 된다.** Hadoop이 `fs.defaultFS`로 폴백하는 것은
+      # 스킴이 **없을** 때뿐이고, 스킴이 있고 authority만 빈 URI는 그대로 실패한다 —
+      # `IllegalArgumentException: Uri without authority: hdfs:/checkpoints/stream_realtime`
+      # 으로 첫 마이크로배치에서 죽었다(2026-09-04 첫 배포에서 확인). 같은 잡의 YARN
+      # 스테이징은 defaultFS로 잘 올라가서 더 헷갈렸다 — 그건 스킴 없는 경로였다.
+      # 그래서 네임노드 권한부를 명시한다. 값은 서버마다 달라 `.env`가 갖는다.
+      STREAM_CHECKPOINT: hdfs://${HDFS_NAMENODE}/checkpoints/stream_realtime
       # 새벽 배치 드라이버와 **같은 호스트 IP**다(둘 다 pm 컨테이너에서 돈다). 포트만
       # 다르다 — 배치 7078/7079, 스트림 7080/7081. 이 값이 비어 있으면 드라이버가
       # 컨테이너 ID를 호스트명으로 알려 줘 ApplicationMaster가 되붙지 못한다.

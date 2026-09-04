@@ -61,8 +61,16 @@ export function AssetRatio({
   /** 라벨 크기 — 카드는 `text-xs`, 지갑 화면은 `text-sm`. */
   textClass?: string;
 }) {
-  const cash = cashRatioPct.toFixed(0);
-  const stock = (100 - cashRatioPct).toFixed(0);
+  /*
+   * ⚠️ **한 번만 반올림하고 나머지는 뺀다.** 둘을 각자 반올림하면 합이 100이 되지 않는다 —
+   * `cashRatioPct`가 50.5면 현금 51%, 주식 50%로 **101%**가 쓰인다(49.5·2.5도 같다).
+   * 돈을 다루는 화면에서 비율 두 개가 100을 넘으면 사용자는 숫자를 믿지 않는다.
+   * 막대는 `cashRatioPct` 원본을 쓰므로 라벨과 1% 미만 어긋날 수 있지만, 그건 눈에 보이지
+   * 않는 차이이고 여기서 지켜야 하는 것은 **쓰인 두 수의 합**이다.
+   */
+  const cashPct = Math.round(Math.max(0, Math.min(100, cashRatioPct)));
+  const cash = String(cashPct);
+  const stock = String(100 - cashPct);
 
   return (
     <>

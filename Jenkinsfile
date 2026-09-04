@@ -68,8 +68,14 @@ pipeline {
                     if (env.AI_CHANGED == 'true') {
                         sh '''
                             if docker compose --profile data config --services | grep -qx ai-batch; then
+                                # 상시 수집기 4종은 ai/ 한 이미지를 공유한다 — 첫 빌드 뒤 나머지는
+                                # 레이어 캐시로 즉시 끝난다(008 T054).
+                                # stream-realtime은 여기서 짓지 않는다: 빌드 컨텍스트가 infra/stream-realtime이고
+                                # AI_CHANGED가 아니라 DATA_CHANGED에 걸리며, deploy-pm.sh의 상주 루프가 --build로 짓는다.
                                 docker compose --profile data build \
-                                    ai-batch report-generate collector-stream collector-batch
+                                    ai-batch report-generate collector-batch \
+                                    collector-news-gdelt collector-news-rss \
+                                    collector-price collector-fx
                                 if docker compose --profile data config --services | grep -qx scheduler; then
                                     docker compose --profile data build scheduler
                                 fi

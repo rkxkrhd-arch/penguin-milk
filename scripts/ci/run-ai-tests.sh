@@ -32,6 +32,22 @@
 # `test_pg_upsert.py`는 `-m 'not integration'`(ai/pyproject.toml)으로 애초에 빠지므로
 # 이 값에 영향받지 않는다.
 #
+# 왜 PYTHONDONTWRITEBYTECODE를 주는가: 이 컨테이너는 **root로 돌고**(ai/Dockerfile에
+# USER가 없다) 워크스페이스를 그대로 마운트한다. 파이썬은 import한 모듈마다
+# `__pycache__/*.pyc`를 원본 옆에 쓰므로, 그 디렉터리가 호스트에 `root:root 0755`로
+# 남는다. Jenkins는 uid 1000이라 그 디렉터리 안의 파일을 지울 수 없고, 다음 빌드의
+# `deleteDir()`가 통째로 실패해 **파이프라인이 첫 스테이지에서 죽는다**
+# (dev #97·#98: `FileSystemException: .../seed/pipeline/__pycache__/... Operation not
+# permitted`). 2026-09-04 pm에서 실측: root 소유 77개가 전부 `__pycache__` 안이었고
+# 시각은 #96의 pytest 실행 시각과 일치했다.
+#
+# 왜 `--user`로 낮추지 않는가: 바로 아래 `pip install -r requirements-dev.txt`가
+# `/usr/local/.../site-packages`에 쓴다 — root가 필요하다. compose의 `user:`는 pm 배포까지
+# 따라가므로 더 나쁘다. 왜 작업 디렉터리를 옮기지 않는가: 위에 적은 대로 테스트가
+# `parents[2]`로 리포 루트를 잡기 때문에 마운트 위치를 바꿀 수 없다. 애초에 파일을
+# 만들지 않는 것이 이 구조에서 가장 작은 수정이다. `-p no:cacheprovider`가
+# `.pytest_cache`에 대해 이미 같은 일을 하고 있다.
+#
 # 왜 pytest를 그 자리에서 설치하는가: 운영 이미지에 테스트 도구를 넣지 않는다는 007 결정
 # (`requirements-dev.txt` 첫 줄)을 존중한다. 받는 것은 pytest·ruff 두 개뿐이라 몇 초다.
 #
@@ -55,6 +71,7 @@ exec docker compose --profile data run --rm --no-deps -T \
     --entrypoint sh \
     -e PUSHGATEWAY_URL= \
     -e PG_DSN= \
+    -e PYTHONDONTWRITEBYTECODE=1 \
     -v "$WORKSPACE:/work" \
     -w /work/ai \
     ai-batch -c 'pip install -q -r requirements-dev.txt && exec python -m pytest -q -p no:cacheprovider --junitxml=/work/ai-test-results.xml'

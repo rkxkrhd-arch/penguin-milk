@@ -46,6 +46,17 @@ if [ -n "${SPARK_EXECUTOR_PYTHON:-}" ]; then
     SPARK_PY="--conf spark.pyspark.python=${SPARK_EXECUTOR_PYTHON}"
 fi
 
+# 007의 `common` 패키지를 executor에도 실어 보낸다. 드라이버는 `./ai` 마운트를
+# PYTHONPATH로 보지만 **executor는 호스트에서 돌아 그 마운트를 못 본다** — UDF가
+# `common.urlnorm.dedup_key`를 부르므로 `ModuleNotFoundError`로 죽는다(2026-09-04).
+# `--py-files`에 넘길 zip을 매번 다시 만든다(멱등이고 1초도 안 걸린다).
+# `/opt/ai`는 읽기 전용이라 쓰기 가능한 ivy 캐시 쪽에 만든다.
+SPARK_COMMON_ZIP="${SPARK_COMMON_ZIP:-/opt/ivy/ai-common.zip}"
+# 담을 패키지. `jobs/`가 실제로 부르는 것만 넣는다 —
+# `etl_news.py`는 `common`, `financial_normalize.py`는 `common`·`collector`를 쓴다.
+SPARK_PY_PACKAGES="${SPARK_PY_PACKAGES:-common collector}"
+PY_FILES=""
+
 SPARK_NET=""
 if [ -n "${SPARK_DRIVER_HOST:-}" ]; then
     SPARK_NET="--conf spark.driver.host=${SPARK_DRIVER_HOST}"
@@ -132,15 +143,38 @@ else
     run collector-batch python -m collector.batch_daily
 fi
 
+# `common`을 담은 zip을 만든다. 실패하면 그 자리에서 체인이 멈춘다 — 조용히 넘어가면
+# 다음 단계가 `ModuleNotFoundError`로 죽고 원인이 한 겹 멀어진다.
+if [ -n "$SPARK_COMMON_ZIP" ]; then
+    run spark-client python3 -c         "import os, zipfile, sys
+zp, root, pkgs = sys.argv[1], '/opt/ai', sys.argv[2].split()
+with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED) as z:
+    n = 0
+    for pkg in pkgs:
+        base = os.path.join(root, pkg)
+        if not os.path.isdir(base):
+            raise SystemExit('%s 가 %s 에 없다' % (pkg, root))
+        for d, _, fs in os.walk(base):
+            if '__pycache__' in d:
+                continue
+            for f in fs:
+                if f.endswith('.py'):
+                    full = os.path.join(d, f)
+                    z.write(full, os.path.relpath(full, root))
+                    n += 1
+print('%s — 패키지 %s · 파일 %d개' % (zp, ','.join(pkgs), n))"         "${SPARK_COMMON_ZIP}" "${SPARK_PY_PACKAGES}"
+    PY_FILES="--py-files ${SPARK_COMMON_ZIP}"
+fi
+
 # ② 뉴스 ETL — Kafka 누적분 → 소스별 필터·URL 정규화 중복 제거 → Parquet (007 FR-003·FR-005)
 #    컨테이너 안 경로는 /opt/spark-jobs다(compose의 ./jobs 마운트 지점).
 # shellcheck disable=SC2086  # SPARK_NET은 여러 인자다 — 일부러 나눠 넘긴다
-run spark-client /opt/spark/bin/spark-submit --master yarn $SPARK_JARS $SPARK_NET $SPARK_PY \
+run spark-client /opt/spark/bin/spark-submit --master yarn $SPARK_JARS $SPARK_NET $SPARK_PY $PY_FILES \
     /opt/spark-jobs/etl_news.py --date "$DATE"
 
 # ③ 재무 정규화 — 업종 평균·지표 (FR-012)
 # shellcheck disable=SC2086  # SPARK_NET은 여러 인자다 — 일부러 나눠 넘긴다
-run spark-client /opt/spark/bin/spark-submit --master yarn $SPARK_JARS $SPARK_NET $SPARK_PY \
+run spark-client /opt/spark/bin/spark-submit --master yarn $SPARK_JARS $SPARK_NET $SPARK_PY $PY_FILES \
     /opt/spark-jobs/financial_normalize.py
 
 # ④ 토픽 생성 — 국가별 순차. 키워드 → 군집 → 업종 매핑.

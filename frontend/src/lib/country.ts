@@ -36,4 +36,32 @@ export function countryLabel(code: string): string {
   return lookup(COUNTRY_LABEL, code, code);
 }
 
+/**
+ * 국기 이모지.
+ *
+ * <p><b>이모지를 아이콘으로 쓰지 않는다는 규칙(`AGENTS.md §6`)의 예외다.</b> `screens.md §2-3`이
+ * 국가 식별색을 두면서 *"미국(orange 25°)과 일본(amber 45°)이 인접해 배지 tint 위에서
+ * 4.27:1 / 4.25:1로 AA 경계다. <b>국기 이모지와 국가명을 항상 병기해</b> 색은 보조 식별"*로
+ * 정했다 — 색이 못 하는 구분을 국기가 맡는 구조라 빼면 대비 근거가 무너진다.
+ *
+ * <p><b>국가명과 반드시 함께 쓴다.</b> 이모지만 두면 `currentColor`를 무시하는 색 폰트 하나가
+ * 유일한 식별 채널이 된다(§6이 금지하는 그 상태다). 이모지에는 `aria-hidden`을 걸고 이름을
+ * 텍스트로 남긴다 — 스크린리더는 국기를 읽지 않는다.
+ *
+ * <p>맵이 <b>네 벌</b>이었다(`ArticleGroup`·`BriefingPanel`·`CountryFallbackList`·
+ * `CountryTooltip`). 계약이 국가를 늘리면 네 곳을 다 고쳐야 했고, 빠뜨린 곳은 🏳로 나온다.
+ */
+const COUNTRY_FLAG: Record<CountryCode, string> = {
+  kr: "🇰🇷",
+  us: "🇺🇸",
+  cn: "🇨🇳",
+  jp: "🇯🇵",
+  de: "🇩🇪",
+};
+
+/** 모르는 코드는 백기다 — 빈 자리를 남기면 줄 정렬이 어긋난다. */
+export function countryFlag(code: string): string {
+  return lookup(COUNTRY_FLAG, code, "🏳");
+}
+
 export { COUNTRY_ORDER, type CountryCode };

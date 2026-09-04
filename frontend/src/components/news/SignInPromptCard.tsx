@@ -1,5 +1,6 @@
 "use client";
 
+import { buttonClass } from "@/components/ui/Button";
 import { useLoginHref } from "@/lib/loginHref";
 import { InsightCard, InsightCardHeader } from "./InsightCardHeader";
 
@@ -28,10 +29,8 @@ export function SignInPromptCard() {
         로그인하면 모의투자와 랭킹을 이용할 수 있어요. 뉴스는 로그인 없이도 볼 수 있어요.
       </p>
 
-      <a
-        href={loginHref}
-        className="rounded-full bg-neon-blue px-4 py-2 text-center text-xs text-white"
-      >
+      {/* 구글로 나가는 하드 내비게이션이라 <a>다 — 그래서 Button이 아니라 buttonClass()다. */}
+      <a href={loginHref} className={buttonClass({ size: "sm", shape: "pill" })}>
         Google로 계속하기
       </a>
     </InsightCard>

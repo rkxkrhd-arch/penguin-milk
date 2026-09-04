@@ -1,6 +1,9 @@
 import Link from "next/link";
 import type { components } from "@/api/schema";
 import { formatKrw, formatSignedPct } from "@/lib/format";
+import { companyHref } from "@/lib/routes";
+import { LinkRow } from "@/components/ui/Row";
+import { signTone } from "@/lib/tone";
 import { InsightCard, InsightCardHeader } from "./InsightCardHeader";
 
 type Position = components["schemas"]["Position"];
@@ -30,10 +33,7 @@ export function HoldingsMiniCard({ positions }: { positions: Position[] }) {
       <ul className="flex flex-col gap-2">
         {top.map((position) => (
           <li key={position.company.id}>
-            <Link
-              href={`/stocks/${position.company.id}`}
-              className="flex items-baseline gap-2 rounded-lg px-1 py-1 transition-colors hover:bg-void-2"
-            >
+            <LinkRow href={companyHref(position.company.id)} align="baseline">
               <span className="min-w-0 flex-1 truncate text-xs text-ink">
                 {position.company.name}
               </span>
@@ -41,18 +41,11 @@ export function HoldingsMiniCard({ positions }: { positions: Position[] }) {
               <span className="num shrink-0 text-xs text-ink">{formatKrw(position.valueKrw)}</span>
               {/* 손익은 색과 부호 둘 다로 알린다 — 색만으로 의미를 전달하지 않는다(AGENTS.md §6). */}
               <span
-                className={
-                  "num w-14 shrink-0 text-right text-xs " +
-                  (position.pnlKrw === 0
-                    ? "text-ink-dim"
-                    : position.pnlKrw < 0
-                      ? "text-neon-pink"
-                      : "text-neon-emerald")
-                }
+                className={`num w-14 shrink-0 text-right text-xs ${signTone(position.pnlKrw)}`}
               >
                 {formatSignedPct(position.pnlPct)}
               </span>
-            </Link>
+            </LinkRow>
           </li>
         ))}
       </ul>

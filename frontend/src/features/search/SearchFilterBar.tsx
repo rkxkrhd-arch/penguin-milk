@@ -1,5 +1,6 @@
 "use client";
 
+import { Chip } from "@/components/ui/Chip";
 import { INDUSTRY_LABEL } from "@/lib/industry";
 import { COUNTRY_LABEL, COUNTRY_ORDER } from "@/lib/country";
 import {
@@ -97,24 +98,17 @@ function FilterRow<T extends string>({
   return (
     <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
       <span className="w-8 shrink-0 text-xs text-ink-dim">{label}</span>
-      {chips.map((chip) => {
-        const active = selected === chip.value;
-        return (
-          <button
-            key={chip.value ?? "all"}
-            type="button"
-            aria-pressed={active}
-            onClick={() => onSelect(chip.value)}
-            className={`rounded-full border px-2 py-0.5 text-xs transition-colors ${
-              active
-                ? "border-neon-blue bg-neon-blue/15 text-ink"
-                : "border-line-faint text-ink-dim hover:text-ink"
-            }`}
-          >
-            {chip.label}
-          </button>
-        );
-      })}
+      {chips.map((chip) => (
+        <Chip
+          key={chip.value ?? "all"}
+          active={selected === chip.value}
+          onClick={() => onSelect(chip.value)}
+          size="compact"
+          idle="outline"
+        >
+          {chip.label}
+        </Chip>
+      ))}
     </div>
   );
 }

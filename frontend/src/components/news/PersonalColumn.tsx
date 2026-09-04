@@ -3,6 +3,8 @@
 import type { ReactNode } from "react";
 import { useEffect } from "react";
 import { RetryCard } from "@/components/shell/RetryCard";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { Surface } from "@/components/ui/Surface";
 import { markAssetReady } from "@/lib/perf";
 import { useAuth, useWallet } from "@/lib/session";
 import { HoldingsMiniCard } from "./HoldingsMiniCard";
@@ -134,11 +136,11 @@ function Column({
 /** 그럴듯한 값을 먼저 그리지 않는다 — 도착 전 가짜 금액은 소리 없이 갈아끼워진다(AGENTS.md §3). */
 function CardSkeleton() {
   return (
-    <div aria-busy="true" className="glass flex flex-col gap-3 rounded-2xl p-4">
+    <Surface aria-busy="true" className="flex flex-col gap-3">
       <span className="sr-only">지갑을 불러오는 중</span>
-      <div className="h-4 w-20 animate-pulse rounded bg-line-faint/30" />
-      <div className="h-8 w-36 animate-pulse rounded bg-line-faint/30" />
-      <div className="h-12 animate-pulse rounded bg-line-faint/30" />
-    </div>
+      <Skeleton className="h-4 w-20" />
+      <Skeleton className="h-8 w-36" />
+      <Skeleton className="h-12" />
+    </Surface>
   );
 }

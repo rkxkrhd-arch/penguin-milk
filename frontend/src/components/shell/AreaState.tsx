@@ -2,10 +2,15 @@
 
 import type { ReactNode } from "react";
 import { ApiError } from "@/api/client";
-import { RetryCard } from "@/components/shell/RetryCard";
+import { RetryCard } from "./RetryCard";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 /**
  * 영역별 상태 3종 — 스켈레톤 / 오류 / 빈 상태 (T011 · 002 FR-028).
+ *
+ * <p><b>`components/stock/`에서 여기로 올렸다</b>(2026-09-04). 002가 만들었지만 지금은
+ * 004 랭킹·포트폴리오, 005 뉴스·브리핑 패널, 006 검색까지 <b>열 곳</b>이 쓴다 — 화면 하나가
+ * 아니라 전역이 공유하는 것은 `components/shell/`이다(`AGENTS.md §10`).
  *
  * **한 영역이 실패해도 나머지는 산다**(001 FR-029). 상세 화면은 헤더·차트·뉴스·지표가
  * 각각 조회하므로(`@/lib/stocks`), 실패를 화면 전체로 올리면 지표 하나 때문에 차트가 사라진다.
@@ -13,7 +18,6 @@ import { RetryCard } from "@/components/shell/RetryCard";
  * ⚠️ **오류 문구를 002가 다시 쓰지 않는다.** 001 `shell/RetryCard`를 감싸기만 한다 —
  * `일시적으로 불러올 수 없습니다 · 다시 시도`는 `RETRY_MESSAGE` 상수 하나가 소유하며,
  * 화면마다 다른 말이 나오면 사용자는 다른 고장으로 읽는다(FR-029 · AGENTS.md §3).
- * toast·alert를 쓰지 않는 이유도 같다 — 전역 오버레이는 **어느 영역이 죽었는지를 지운다**.
  *
  * ### 왜 `error`·`hasData`를 통째로 받는가
  *
@@ -63,11 +67,7 @@ export function AreaState({
   if (isPending) return <>{skeleton ?? null}</>;
 
   if (empty?.when) {
-    return (
-      <p className="py-6 text-center text-sm text-ink-dim">
-        {empty.message}
-      </p>
-    );
+    return <EmptyState message={empty.message} />;
   }
 
   return <>{children}</>;
@@ -75,5 +75,6 @@ export function AreaState({
 
 /*
  * `Skeleton`을 여기서 재수출하지 않는다 — 이 모듈이 `"use client"`라서 재수출만 해도
- * 서버 컴포넌트가 클라이언트 참조를 잡는다. 쓰는 쪽이 `./Skeleton`에서 직접 가져온다.
+ * 서버 컴포넌트가 클라이언트 참조를 잡는다. 쓰는 쪽이 `@/components/ui/Skeleton`에서
+ * 직접 가져온다.
  */

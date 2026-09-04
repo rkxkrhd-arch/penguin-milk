@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AreaState } from "@/components/stock/AreaState";
+import { AreaState } from "@/components/shell/AreaState";
 import { CompanyCard } from "@/components/stock/CompanyCard";
 import {
   IndustryTabs,
@@ -10,7 +10,8 @@ import {
   type Market,
   type Sort,
 } from "@/components/stock/ScreenerTabs";
-import { Skeleton } from "@/components/stock/Skeleton";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { Surface } from "@/components/ui/Surface";
 import { formatSignedPct } from "@/lib/format";
 import { INDUSTRY_LABEL, type Industry } from "@/lib/industry";
 import { useScreener } from "@/lib/stocks";
@@ -148,13 +149,13 @@ function ScreenerSkeleton() {
       <Skeleton className="mt-6 h-5 w-56" />
       <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: 6 }, (_, i) => (
-          <div key={i} className="glass rounded-2xl p-5">
+          <Surface key={i} pad="md">
             <Skeleton className="h-4 w-24" />
             <Skeleton className="mt-3 h-4 w-16" />
             <Skeleton className="mt-1 h-7 w-32" />
             <Skeleton className="mt-2 h-4 w-16" />
             <Skeleton className="mt-2 h-3 w-40" />
-          </div>
+          </Surface>
         ))}
       </div>
     </div>

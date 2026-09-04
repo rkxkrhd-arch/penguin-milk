@@ -2,12 +2,13 @@
 
 import type { ChartRange } from "@/api/stocks";
 import { useCompanyChart, useCompanyTopics } from "@/lib/stocks";
-import { AreaState } from "./AreaState";
+import { Surface } from "@/components/ui/Surface";
+import { AreaState } from "@/components/shell/AreaState";
 import { ChartGridOnly, PRICE_GRID_LINES, VOLUME_GRID_LINES } from "./ChartGrid";
 import { PRICE_H, PRICE_PAD, VOLUME_H } from "./chartScale";
 import { PriceChart } from "./PriceChart";
 import { RangeTabs } from "./RangeTabs";
-import { Skeleton } from "./Skeleton";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { groupTopicsByBar, TopicPinLane } from "./TopicPin";
 import { VolumeChart } from "./VolumeChart";
 
@@ -55,7 +56,7 @@ export function ChartSection({
   const pinGroups = groupTopicsByBar(topics?.items ?? [], bars);
 
   return (
-    <section aria-label="차트" className="glass mt-6 rounded-3xl p-6">
+    <Surface as="section" aria-label="차트" radius="lg" pad="lg" className="mt-6">
       <div className="flex items-center justify-end">
         <RangeTabs value={range} onChange={onRangeChange} />
       </div>
@@ -104,7 +105,7 @@ export function ChartSection({
           )}
         </AreaState>
       </div>
-    </section>
+    </Surface>
   );
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ChartRange } from "@/api/stocks";
-import { Chip } from "./Chip";
+import { Chip } from "@/components/ui/Chip";
 
 /**
  * 기간 탭 — `1M / 3M / 6M / 1Y` (T024 · 002 FR-009 · `spec/screens.md S5`).

@@ -2,8 +2,8 @@
 
 import type { ChartRange } from "@/api/stocks";
 import { useCompanyTopics } from "@/lib/stocks";
-import { AreaState } from "./AreaState";
-import { Skeleton } from "./Skeleton";
+import { AreaState } from "@/components/shell/AreaState";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { TopicRow } from "./TopicRow";
 
 /**

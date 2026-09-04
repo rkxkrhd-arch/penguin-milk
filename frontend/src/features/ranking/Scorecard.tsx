@@ -2,6 +2,9 @@
 
 import type { Scorecard as ScorecardData } from "@/api/ranking";
 import { formatPct, formatSignedPct, roundedPct } from "@/lib/format";
+import { Stat } from "@/components/ui/Stat";
+import { SectionCard } from "@/components/ui/Surface";
+import { pctTone } from "@/lib/tone";
 
 /**
  * 누적 성적표 (FR-022, `spec.md` — 내 포트폴리오 하단).
@@ -16,12 +19,10 @@ import { formatPct, formatSignedPct, roundedPct } from "@/lib/format";
  */
 export function Scorecard({ scorecard }: { scorecard: ScorecardData }) {
   return (
-    <section className="glass rounded-3xl p-5">
-      <h2 className="mb-3 text-sm font-semibold text-ink-dim">누적 성적표</h2>
-
+    <SectionCard title="누적 성적표">
       <dl className="flex flex-wrap gap-x-8 gap-y-3">
         <Stat label="누적 수익률">
-          <span className={`num ${tone(scorecard.cumulativeReturnPct)}`}>
+          <span className={`num ${pctTone(scorecard.cumulativeReturnPct)}`}>
             {formatSignedPct(scorecard.cumulativeReturnPct)}
           </span>
         </Stat>
@@ -48,7 +49,7 @@ export function Scorecard({ scorecard }: { scorecard: ScorecardData }) {
             {scorecard.contributions.map((row) => (
               <li key={row.company.id} className="flex items-baseline gap-3 text-sm">
                 <span className="text-ink">{row.company.name}</span>
-                <span className={`num ml-auto ${tone(row.pctPoints)}`}>
+                <span className={`num ml-auto ${pctTone(row.pctPoints)}`}>
                   {formatSignedPct(row.pctPoints)}p
                 </span>
               </li>
@@ -59,22 +60,6 @@ export function Scorecard({ scorecard }: { scorecard: ScorecardData }) {
           </p>
         </>
       )}
-    </section>
+    </SectionCard>
   );
-}
-
-function Stat({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <dt className="text-xs text-ink-faint">{label}</dt>
-      <dd className="text-base">{children}</dd>
-    </div>
-  );
-}
-
-/** 손익 색 — 반올림한 값으로 판정한다(`RankingRow`·`HoldingsList`와 같은 규칙). */
-function tone(pct: number): string {
-  const shown = roundedPct(pct);
-  if (shown === 0) return "text-ink-dim";
-  return shown < 0 ? "text-neon-pink" : "text-neon-emerald";
 }

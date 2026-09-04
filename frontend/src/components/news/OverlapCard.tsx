@@ -1,5 +1,8 @@
-import Link from "next/link";
 import type { NewsOverlaps } from "@/api/news";
+import { formatMultiple, formatSignedPct } from "@/lib/format";
+import { LinkRow } from "@/components/ui/Row";
+import { companyHref } from "@/lib/routes";
+import { pctTone } from "@/lib/tone";
 import { InsightCard, InsightCardHeader } from "./InsightCardHeader";
 
 type Overlap = NewsOverlaps["items"][number];
@@ -21,25 +24,16 @@ export function OverlapCard({ items }: { items: Overlap[] }) {
       <ul className="flex flex-col gap-2">
         {items.map((item) => (
           <li key={item.company.id}>
-            <Link
-              href={`/stocks/${item.company.id}`}
-              className="flex items-center gap-2 rounded-lg px-1 py-1 transition-colors hover:bg-void-2"
-            >
+            <LinkRow href={companyHref(item.company.id)}>
               <span className="num shrink-0 text-xs text-ink">{item.company.code}</span>
-              <span
-                className={
-                  "num shrink-0 text-xs " +
-                  (item.changePct < 0 ? "text-neon-pink" : "text-neon-emerald")
-                }
-              >
-                {item.changePct >= 0 ? "+" : ""}
-                {item.changePct.toFixed(2)}%
+              <span className={`num shrink-0 text-xs ${pctTone(item.changePct)}`}>
+                {formatSignedPct(item.changePct)}
               </span>
-              <span className="num ml-auto shrink-0 text-[11px] text-ink-faint">
-                {/* 배수는 소수 1자리면 충분하다 — `3.2×`가 `3.21×`보다 읽힌다. */}
-                거래량 {item.volumeRatio.toFixed(1)}× · 뉴스 {item.topicCount}건
+              <span className="num ml-auto shrink-0 text-xs text-ink-faint">
+                {/* 배수는 소수 1자리 **버림**이다 — `formatMultiple`이 그 이유를 갖는다. */}
+                거래량 {formatMultiple(item.volumeRatio)} · 뉴스 {item.topicCount}건
               </span>
-            </Link>
+            </LinkRow>
           </li>
         ))}
       </ul>

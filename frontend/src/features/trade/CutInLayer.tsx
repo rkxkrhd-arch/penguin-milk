@@ -97,22 +97,18 @@ export function CutInLayer({ cutInKey }: { cutInKey: string | null }) {
     // 0으로 두면 컷인이 1.2초 동안 내비를 통째로 덮는다 — `pointer-events-none`이라 클릭은
     // 통과하지만 보이지 않는 것은 별개 문제다. 컷인의 자리는 화면 좌측이 아니라 콘텐츠 좌측이다.
     <div className="pointer-events-none fixed inset-y-0 left-0 z-[45] flex items-center sm:left-16">
-      <style>{`
-        @keyframes penguin-cut-in {
-          0%   { opacity: 0; transform: translateX(-24%); }
-          18%  { opacity: 1; transform: translateX(0); }
-          78%  { opacity: 1; transform: translateX(0); }
-          100% { opacity: 0; transform: translateX(-16%); }
-        }
-      `}</style>
       {/* eslint-disable-next-line @next/next/no-img-element -- 에셋 부재를 onError로 조용히 삼켜야 한다 */}
       <img
         src={assetSrc(cutInKey)}
         alt=""
         aria-hidden
         width={280}
-        className="w-[280px] select-none"
-        style={{ animation: "penguin-cut-in 1.2s ease-out 1 forwards" }}
+        /*
+          키프레임은 `globals.css`가 소유한다(§2-8이 이름과 값을 정한 공용 애니메이션).
+          컴포넌트 안 `<style>`이던 것을 올렸다 — 전역 이름 충돌 걱정도 함께 사라진다.
+          `prefers-reduced-motion`에서 애니메이션이 꺼지는 것도 그 파일이 한 곳에서 처리한다.
+        */
+        className="animate-cut-in w-[280px] select-none"
         onError={() => setDismissedKey(cutInKey)}
       />
     </div>

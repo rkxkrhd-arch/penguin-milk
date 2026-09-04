@@ -1,8 +1,9 @@
 import Link from "next/link";
 import type { components } from "@/api/schema";
+import { CountryBadge } from "@/components/ui/Badge";
 import { formatMonthDay } from "@/lib/format";
-import { lookup } from "@/lib/lookup";
-import { topicHref } from "./topicLink";
+import { topicHref } from "@/lib/routes";
+import { directionLabel, directionTextTone, impactLabel } from "@/lib/topicMeta";
 
 type Topic = components["schemas"]["TopicRow"];
 
@@ -35,33 +36,6 @@ type Topic = components["schemas"]["TopicRow"];
  * 관련 토픽은 이미 이 종목의 업종으로 걸러져 온 것이라(FR-017) 행마다 반복할 값도 아니다.
  */
 
-/**
- * 국가 배지 tint — §2-8 라이트 규칙이 **10%**다(다크는 18%).
- * 클래스를 문자열로 조립하지 않는다 — Tailwind가 빌드 때 못 본다.
- */
-const COUNTRY_BADGE: Record<string, string> = {
-  kr: "bg-country-kr/10 text-country-kr",
-  us: "bg-country-us/10 text-country-us",
-  cn: "bg-country-cn/10 text-country-cn",
-  jp: "bg-country-jp/10 text-country-jp",
-  de: "bg-country-de/10 text-country-de",
-};
-
-/**
- * 방향 — **의미색이다**(§2-2). 국가색과 다른 축이라 섞지 않는다:
- * 미국 토픽이 호재면 국가 배지는 orange, 방향 배지는 emerald다.
- *
- * `mixed`(혼조)에 의미색을 쓰지 않는다 — 오른 것도 내린 것도 아니다(AGENTS.md §1).
- */
-const DIRECTION_LABEL: Record<string, string> = { up: "호재", down: "악재", mixed: "혼조" };
-const DIRECTION_TONE: Record<string, string> = {
-  up: "text-neon-emerald",
-  down: "text-neon-pink",
-  mixed: "text-ink-dim",
-};
-
-const IMPACT_LABEL: Record<string, string> = { direct: "직접", indirect: "간접" };
-
 export function TopicRow({ topic }: { topic: Topic }) {
   return (
     <li>
@@ -73,15 +47,11 @@ export function TopicRow({ topic }: { topic: Topic }) {
          * 국기 이모지를 쓰지 않는다 — 컬러 이모지는 색 폰트라 `currentColor`를 무시하고
          * OS마다 크기가 다르다(AGENTS.md §6). 국가명 글자 + 국가색 tint로 식별한다.
          */}
-        <span
-          className={`shrink-0 rounded-md px-2 py-0.5 text-xs sm:order-1 ${lookup(
-            COUNTRY_BADGE,
-            topic.country.code,
-            "bg-void-2 text-ink-dim",
-          )}`}
-        >
-          {topic.country.name}
-        </span>
+        <CountryBadge
+          code={topic.country.code}
+          name={topic.country.name}
+          className="shrink-0 sm:order-1"
+        />
 
         <span className="num shrink-0 text-xs text-ink-faint sm:order-1">
           {formatMonthDay(topic.date)}
@@ -92,12 +62,12 @@ export function TopicRow({ topic }: { topic: Topic }) {
          * `ml-auto`가 데스크톱에서 오른쪽 끝으로 밀어 준다.
          */}
         <span className="shrink-0 text-xs sm:order-3 sm:ml-auto">
-          <span className={lookup(DIRECTION_TONE, topic.direction, "text-ink-dim")}>
-            {lookup(DIRECTION_LABEL, topic.direction, topic.direction)}
+          <span className={directionTextTone(topic.direction)}>
+            {directionLabel(topic.direction)}
           </span>
           <span className="text-ink-faint">
             {" · "}
-            {lookup(IMPACT_LABEL, topic.impact, topic.impact)}
+            {impactLabel(topic.impact)}
           </span>
         </span>
 

@@ -4,6 +4,7 @@ import type { ApiError } from "@/api/client";
 import type { components } from "@/api/schema";
 import { StaleFxBadge } from "@/components/shell/StaleFxBadge";
 import { DialogShell } from "@/components/shell/DialogShell";
+import { Button } from "@/components/ui/Button";
 import { FeeBreakdown } from "./FeeBreakdown";
 import { price, rate, won } from "./format";
 
@@ -44,24 +45,17 @@ export function TradeConfirmDialog({
       onDismiss={pending ? undefined : onCancel}
       footer={
         <>
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={pending}
-            className="flex-1 rounded-xl border border-glass-border px-4 py-2.5 font-semibold text-ink-dim disabled:opacity-50"
-          >
+          <Button variant="outline" onClick={onCancel} disabled={pending} className="flex-1">
             취소
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant={sell ? "danger" : "primary"}
             onClick={onConfirm}
             disabled={pending}
-            className={`flex-1 rounded-xl px-4 py-2.5 font-semibold text-white disabled:opacity-50 ${
-              sell ? "bg-neon-pink" : "bg-neon-blue"
-            }`}
+            className="flex-1"
           >
             {pending ? "처리 중…" : sell ? "매도 확정" : "매수 확정"}
-          </button>
+          </Button>
         </>
       }
     >
@@ -92,14 +86,12 @@ export function TradeConfirmDialog({
         <section className="rounded-xl bg-void-2 p-3 text-xs text-ink-faint">
           <div className="flex items-baseline justify-between text-sm text-ink-dim">
             <span>양도차익</span>
-            <span className="font-mono tabular-nums">{won(capitalGains.gainKrw)}</span>
+            <span className="num">{won(capitalGains.gainKrw)}</span>
           </div>
           <div className="mt-1 flex items-baseline justify-between text-sm text-ink-dim">
             <span>양도소득세 (22%)</span>
-            <span className="font-mono tabular-nums">
-              {capitalGains.taxKrw === null
-                ? "해당 없음 (손실 매도)"
-                : won(capitalGains.taxKrw)}
+            <span className="num">
+              {capitalGains.taxKrw === null ? "해당 없음 (손실 매도)" : won(capitalGains.taxKrw)}
             </span>
           </div>
           <ul className="mt-2 flex flex-col gap-1">

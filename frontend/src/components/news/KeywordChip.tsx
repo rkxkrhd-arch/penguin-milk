@@ -1,5 +1,5 @@
-import Link from "next/link";
-import { searchByKeyword } from "./routes";
+import { ChipLink } from "@/components/ui/Chip";
+import { searchByKeyword } from "@/lib/routes";
 
 /**
  * 대표 키워드 칩 (T043 · FR-009).
@@ -9,11 +9,8 @@ import { searchByKeyword } from "./routes";
  */
 export function KeywordChip({ term }: { term: string }) {
   return (
-    <Link
-      href={searchByKeyword(term)}
-      className="inline-flex items-center rounded-full border border-glass-border bg-void-2 px-2 py-0.5 text-[11px] leading-none text-ink-dim transition-colors hover:border-neon-blue hover:text-ink"
-    >
+    <ChipLink href={searchByKeyword(term)} idle="filled">
       {term}
-    </Link>
+    </ChipLink>
   );
 }

@@ -3,6 +3,7 @@
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { AUTH_REQUIRED_EVENT } from "@/api/client";
+import { buttonClass } from "@/components/ui/Button";
 import { DialogShell } from "./DialogShell";
 
 /**
@@ -64,10 +65,7 @@ function LoginDialogInner() {
       </p>
 
       {/* Link가 아니라 a다 — 구글로 나가는 하드 내비게이션이라 클라이언트 라우팅이 아니다. */}
-      <a
-        href={authorizeUrl(returnTo)}
-        className="rounded-xl bg-neon-blue px-4 py-2.5 text-center font-semibold text-white"
-      >
+      <a href={authorizeUrl(returnTo)} className={buttonClass()}>
         구글로 로그인
       </a>
 

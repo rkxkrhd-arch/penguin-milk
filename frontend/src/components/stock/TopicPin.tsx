@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { components } from "@/api/schema";
 import { formatMonthDay } from "@/lib/format";
 import { lookup } from "@/lib/lookup";
-import { topicHref } from "./topicLink";
+import { topicHref } from "@/lib/routes";
 
 type TopicRow = components["schemas"]["TopicRow"];
 type Bar = components["schemas"]["Bar"];
@@ -101,38 +101,16 @@ export function groupTopicsByBar(topics: readonly TopicRow[], bars: readonly Bar
  * `pointer-events-none`을 레인에 걸고 핀에만 `auto`를 준다(AGENTS.md §7) — 레인이 차트 전체를
  * 덮으므로 그러지 않으면 차트 영역의 클릭·텍스트 선택을 전부 막는다.
  *
- * **키프레임 `<style>`은 여기 한 번만 둔다.** 처음에는 핀 안에 있었는데, 그러면 토픽이 30건인
- * `1Y` 구간에서 같은 `<style>`이 30개 삽입되고 기간을 바꿀 때마다 전부 다시 파싱된다
- * (React 19는 `precedence` 없는 `<style>`을 hoist·dedupe하지 않는다).
- * 003 `CutInLayer`도 단일 래퍼 div에 한 번 넣는다 — 그 선례가 원래 이 모양이었다.
+ * **키프레임은 `globals.css`가 소유한다**(2026-09-04). 예전에는 이 레인이 `<style>`로 직접
+ * 정의했는데 — 그전에는 핀마다 갖고 있어서 `1Y` 구간 30건이면 같은 `<style>`이 30개 삽입됐다
+ * (React 19는 `precedence` 없는 `<style>`을 hoist·dedupe하지 않는다) — 전역 파일에 한 번 두면
+ * 삽입도 이름 충돌도 없다. `screens.md §2-8`이 이름까지 정해 둔 공용 애니메이션이다.
  */
 export function TopicPinLane({ groups }: { groups: readonly PinGroup[] }) {
   if (groups.length === 0) return null;
 
   return (
     <div className="pointer-events-none absolute inset-x-0 top-0 h-6">
-      {/*
-       * `pulse-ring` 키프레임은 `screens.md §2-8`이 이름까지 정해 둔 공용 애니메이션인데
-       * **`globals.css`에 없다**(§2-8이 정한 9개 중 하나도 없다). 003이 `CutInLayer.tsx`에서
-       * `penguin-cut-in`을 컴포넌트 안 `<style>`로 정의한 관례를 따랐다 — 공유 파일을 002가
-       * 건드리지 않기 위해서다.
-       *
-       * 접두사 `penguin-`도 그 관례다. 키프레임 이름은 전역이라, 005 지구본 국가 마커가
-       * 같은 이름으로 자기 것을 정의하면 **나중에 로드된 쪽이 이긴다.**
-       * 두 번째 소비처가 생기면 `globals.css`로 올린다(002 문서에 기록 · 요청 ⑪).
-       */}
-      <style>{`
-        @keyframes penguin-pulse-ring {
-          0%   { transform: scale(1);   opacity: 0.55; }
-          70%  { transform: scale(2.4); opacity: 0; }
-          100% { transform: scale(2.4); opacity: 0; }
-        }
-        .penguin-pulse-ring { animation: penguin-pulse-ring 2s ease-out infinite; }
-        @media (prefers-reduced-motion: reduce) {
-          .penguin-pulse-ring { animation: none; opacity: 0.55; }
-        }
-      `}</style>
-
       {groups.map((group) => (
         <TopicPin key={group.barDate} group={group} />
       ))}
@@ -157,8 +135,14 @@ function TopicPin({ group }: { group: PinGroup }) {
       className="pointer-events-auto absolute top-0 -translate-x-1/2"
     >
       <span className="relative flex size-3 items-center justify-center">
-        {/* pulse-ring — §2-4는 핀에 `pulse-ring` @55%를 요구한다 */}
-        <span className={`penguin-pulse-ring absolute inset-0 rounded-full ${pinColor(group)}`} />
+        {/*
+          pulse-ring — §2-4는 핀에 `pulse-ring` @55%를 요구한다. 키프레임은 `globals.css`가
+          소유한다(005가 올려 두었다). `opacity-55`는 **모션을 끈 사용자**를 위한 것이다 —
+          `prefers-reduced-motion`에서 애니메이션이 꺼지면 이 값이 그대로 남는다.
+        */}
+        <span
+          className={`animate-pulse-ring absolute inset-0 rounded-full opacity-55 ${pinColor(group)}`}
+        />
         <span className={`relative size-2 rounded-full ${pinColor(group)}`} />
         {count > 1 && (
           <span className="num absolute -top-1 left-3 text-xs leading-none text-ink-dim">

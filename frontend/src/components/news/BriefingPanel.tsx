@@ -1,19 +1,13 @@
 "use client";
 
 import type { CountryCode } from "@/api/news";
-import { AreaState } from "@/components/stock/AreaState";
+import { AreaState } from "@/components/shell/AreaState";
 import { useEffect } from "react";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { countryFlag } from "@/lib/country";
 import { useCountryTopics } from "@/lib/news";
 import { markPanelReady } from "@/lib/perf";
 import { TopicCard } from "./TopicCard";
-
-const FLAG: Record<string, string> = {
-  kr: "🇰🇷",
-  us: "🇺🇸",
-  cn: "🇨🇳",
-  jp: "🇯🇵",
-  de: "🇩🇪",
-};
 
 /**
  * 브리핑 패널 (T045·T048 · FR-008·009·010 · `screens.md §5 S2`).
@@ -57,7 +51,7 @@ export function BriefingPanel({
       }
     >
       <header className="flex shrink-0 items-center gap-2 border-b border-glass-border px-5 py-4">
-        <span aria-hidden>{FLAG[country.code] ?? "🏳"}</span>
+        <span aria-hidden>{countryFlag(country.code)}</span>
         <h2 className="font-display text-lg font-bold text-ink">{country.name}</h2>
         <span className="num ml-auto text-xs text-ink-faint">
           {/* 건수는 실제로 그려지는 카드 수다 — 지구본 툴팁과 같아야 한다(SC-007). */}
@@ -88,7 +82,8 @@ export function BriefingPanel({
           skeleton={
             <div className="flex flex-col gap-3">
               {[0, 1, 2].map((i) => (
-                <div key={i} className="h-28 animate-pulse rounded-2xl bg-line-faint/20" />
+                // 농도는 `line-faint` 30% 하나다 — 여기만 20%라 같은 화면에서 더 옅었다.
+                <Skeleton key={i} radius="lg" className="h-28" />
               ))}
             </div>
           }

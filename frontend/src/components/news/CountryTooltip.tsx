@@ -1,11 +1,4 @@
-/** 국기 — 국가색만으로 구분하지 않기 위해 항상 병기한다(AGENTS.md §6). */
-const FLAG: Record<string, string> = {
-  kr: "🇰🇷",
-  us: "🇺🇸",
-  cn: "🇨🇳",
-  jp: "🇯🇵",
-  de: "🇩🇪",
-};
+import { countryFlag } from "@/lib/country";
 
 /**
  * 국가 호버 툴팁 (T029 · FR-004).
@@ -43,7 +36,7 @@ export function CountryTooltip({
       className="glass pointer-events-none fixed z-40 flex items-center gap-2 rounded-full px-3 py-1.5 text-xs whitespace-nowrap"
       style={{ left: clientX + 14, top: clientY + 14 }}
     >
-      <span aria-hidden>{FLAG[code] ?? "🏳"}</span>
+      <span aria-hidden>{countryFlag(code)}</span>
       <span className="font-bold text-ink">{name}</span>
       <span className="text-ink-faint">·</span>
       <span className="num text-ink-dim">

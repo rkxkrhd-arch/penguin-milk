@@ -4,7 +4,9 @@ import { useState } from "react";
 import type { components } from "@/api/schema";
 import { useOrderPanel } from "@/lib/trade";
 import { DialogShell } from "@/components/shell/DialogShell";
-import { DualCurrency } from "./DualCurrency";
+import { DualCurrency } from "@/components/shell/DualCurrency";
+import { Button } from "@/components/ui/Button";
+
 import { OrderPanel } from "./OrderPanel";
 
 type Side = components["schemas"]["Side"];
@@ -42,23 +44,21 @@ export function MobileOrderBar({ companyId, saw }: { companyId: number; saw?: Sa
         <div className="min-w-0 grow">
           <p className="text-xs text-ink-faint">현재가</p>
           {panel?.quote ? (
-            <DualCurrency krw={priceKrw} usdAmount={us ? priceLocal : null} />
+            <DualCurrency krw={priceKrw} usd={us ? priceLocal : null} variant="inline" />
           ) : (
             <p className="text-sm text-ink-faint">—</p>
           )}
         </div>
 
         {(["sell", "buy"] as const).map((s) => (
-          <button
+          <Button
             key={s}
-            type="button"
+            variant={s === "sell" ? "danger" : "primary"}
             onClick={() => setSide(s)}
-            className={`shrink-0 rounded-xl px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-40 ${
-              s === "sell" ? "bg-neon-pink" : "bg-neon-blue"
-            }`}
+            className="shrink-0"
           >
             {s === "sell" ? "매도" : "매수"}
-          </button>
+          </Button>
         ))}
       </div>
 

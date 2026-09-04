@@ -1,6 +1,7 @@
 "use client";
 
 import { RotateCw } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 
 /**
  * FR-029 — 조회가 실패해도 화면 전체를 버리지 않는다. 실패한 카드 자리에만 이것이 들어가고
@@ -25,14 +26,10 @@ export function RetryCard({
     >
       <p className="text-sm text-ink-dim">{RETRY_MESSAGE}</p>
       {onRetry && (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="inline-flex items-center gap-1.5 rounded-full border border-glass-border px-4 py-1.5 text-xs text-ink transition-colors hover:bg-void-2"
-        >
+        <Button variant="outline" size="sm" shape="pill" onClick={onRetry}>
           <RotateCw aria-hidden className="size-3.5" />
           다시 시도
-        </button>
+        </Button>
       )}
     </div>
   );

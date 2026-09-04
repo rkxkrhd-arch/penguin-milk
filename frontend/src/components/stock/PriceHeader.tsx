@@ -1,13 +1,16 @@
 "use client";
 
 import { DelayedBadge } from "@/components/shell/DelayedBadge";
+import { DualCurrency } from "@/components/shell/DualCurrency";
+import { Badge } from "@/components/ui/Badge";
 import { FxRateLabel } from "@/components/shell/FxRateLabel";
 import { useCompanyDetail } from "@/lib/stocks";
-import { formatSignedPct, roundedPct } from "@/lib/format";
+import { formatSignedPct } from "@/lib/format";
 import { industryLabel } from "@/lib/industry";
-import { AreaState } from "./AreaState";
-import { DualCurrency } from "./DualCurrency";
-import { Skeleton } from "./Skeleton";
+import { pctTone } from "@/lib/tone";
+import { AreaState } from "@/components/shell/AreaState";
+
+import { Skeleton } from "@/components/ui/Skeleton";
 
 /**
  * S5 헤더 — **1급 정보** (T023 · 002 FR-008·FR-012·FR-013 · `spec/screens.md S5`).
@@ -65,15 +68,15 @@ function HeaderBody({ detail }: { detail: NonNullable<ReturnType<typeof useCompa
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {/* 업종 칩 — 국가 배지와 같은 형태(`screens.md S2`). 업종은 의미색도 국가색도 아니다 */}
-        <span className="rounded-lg border border-glass-border bg-void-2 px-3 py-1 text-xs text-ink-dim">
+        <Badge tone="soft" size="md" shape="rounded">
           {industryLabel(company.industry)}
-        </span>
+        </Badge>
         <span className="num text-lg font-bold text-ink">{company.code}</span>
         <span className="text-lg text-ink-dim">{company.name}</span>
       </div>
 
       <div className="mt-3 flex flex-wrap items-end gap-x-4 gap-y-1">
-        <DualCurrency priceKrw={priceKrw} price={quote.price} currency={company.currency} />
+        <DualCurrency krw={priceKrw} usd={company.currency === "USD" ? quote.price : null} />
         <ChangePct changePct={quote.changePct} />
       </div>
 
@@ -120,10 +123,11 @@ function HeaderBody({ detail }: { detail: NonNullable<ReturnType<typeof useCompa
  * 소수 1자리)도 같은 함수를 지난다. 각자 구현하면 한쪽만 반올림 처리를 놓친다.
  */
 function ChangePct({ changePct }: { changePct: number }) {
-  const shown = roundedPct(changePct);
-  const tone = shown > 0 ? "text-neon-emerald" : shown < 0 ? "text-neon-pink" : "text-ink-dim";
-
-  return <span className={`num text-lg font-bold ${tone}`}>{formatSignedPct(changePct)}</span>;
+  return (
+    <span className={`num text-lg font-bold ${pctTone(changePct)}`}>
+      {formatSignedPct(changePct)}
+    </span>
+  );
 }
 
 /** 도착 후 배치와 같은 높이·순서. 자리가 어긋나면 값이 들어올 때 화면이 튄다. */

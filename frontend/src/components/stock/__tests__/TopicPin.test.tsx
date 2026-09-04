@@ -205,18 +205,26 @@ describe("TopicPinLane", () => {
   });
 
   /**
-   * ★ 키프레임 `<style>`은 레인에 **한 번만** 나온다. 핀 안에 두면 토픽 30건짜리 `1Y`에서
-   * 같은 `<style>`이 30개 삽입되고 기간을 바꿀 때마다 전부 다시 파싱된다
-   * (React 19는 `precedence` 없는 `<style>`을 dedupe하지 않는다).
+   * ★ 키프레임을 **컴포넌트가 삽입하지 않는다.** `globals.css`의 `animate-pulse-ring`을 쓴다
+   * (`screens.md §2-8`이 이름까지 정한 공용 애니메이션이다).
+   *
+   * <p>예전에는 레인이 `<style>`로 직접 정의했고, 그 전에는 핀마다 갖고 있어서 토픽 30건짜리
+   * `1Y`에서 같은 `<style>`이 30개 삽입되고 기간을 바꿀 때마다 전부 다시 파싱됐다
+   * (React 19는 `precedence` 없는 `<style>`을 dedupe하지 않는다). 전역 파일에 한 번 두면
+   * 삽입 자체가 없고 키프레임 이름 충돌도 사라진다.
+   *
+   * <p>`<style>`이 0개인 것만 보면 애니메이션을 **빼 버려도** 초록불이므로, 공용 유틸을
+   * 실제로 걸었는지도 함께 단언한다(`AGENTS.md §9`).
    */
-  it("★ 키프레임 style은 핀 개수와 무관하게 하나다", () => {
+  it("★ 키프레임을 삽입하지 않고 globals.css의 공용 유틸을 쓴다", () => {
     const groups = groupTopicsByBar(
       [topic(1, "2026-08-03", "가"), topic(2, "2026-08-05", "나"), topic(3, "2026-08-07", "다")],
       BARS,
     );
     const { container } = render(<TopicPinLane groups={groups} />);
 
-    expect(container.querySelectorAll("style")).toHaveLength(1);
+    expect(container.querySelectorAll("style")).toHaveLength(0);
+    expect(container.querySelectorAll(".animate-pulse-ring")).toHaveLength(3);
     expect(container.querySelectorAll("a")).toHaveLength(3);
   });
 });

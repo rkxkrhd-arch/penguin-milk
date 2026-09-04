@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { LogIn } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useLoginHref } from "@/lib/loginHref";
 import { useAuth } from "@/lib/session";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { AccountMenu } from "./AccountMenu";
+import { LoginIconLink } from "./LoginIconLink";
 import { NAV_ITEMS, hidesTabBar, isActive } from "./navItems";
 
 /**
@@ -74,18 +75,12 @@ export function MobileTabBar() {
         <div className="flex flex-1 items-center justify-center">
           {authLoading ? (
             // 로그인 버튼을 먼저 그리지 않는다 — 로그인 사용자에게 깜빡임이 보인다(AGENTS.md §3).
-            <span className="size-9 animate-pulse rounded-full bg-line-faint/30" aria-hidden />
+            <Skeleton radius="full" className="size-9" />
           ) : authenticated ? (
             // 구글 프로필 이미지가 아니라 닉네임 아바타다(헌법 VII · 001 FR-005).
             <AccountMenu nickname={user?.nickname} />
           ) : (
-            <a
-              href={loginHref}
-              aria-label="로그인"
-              className="flex size-9 items-center justify-center rounded-full bg-neon-blue text-white"
-            >
-              <LogIn aria-hidden className="size-[18px]" />
-            </a>
+            <LoginIconLink href={loginHref} />
           )}
         </div>
       </nav>

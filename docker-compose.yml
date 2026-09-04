@@ -558,6 +558,8 @@ services:
 networks:
   # 기본은 Spark/Hadoop용 172.18.0.0/16으로 고정한다. Jenkins verify는 pm의 상시
   # 스테이징 네트워크와 겹치지 않도록 COMPOSE_SUBNET=172.28.0.0/16을 주입한다.
+  # Jenkins test(파이썬 테스트)도 같은 이유로 10.201.0.0/16을 주입한다 — 거기는
+  # 프로젝트 이름까지 workspace에서 떼어 고정한다(Jenkinsfile의 그 자리 주석).
   default:
     ipam:
       config:

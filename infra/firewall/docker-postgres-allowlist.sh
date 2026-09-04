@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 008 T063 — 사설망에 공개한 포트(PostgreSQL 5432 · Kafka EXTERNAL 9094)를
-# pma 한 대에만 허용한다.
+# 008 T063 — 사설망에 공개한 포트(PostgreSQL 5432 · Kafka EXTERNAL 9094 ·
+# Spark 드라이버 7078/7079·7080/7081)를 pma 한 대에만 허용한다.
 #
 # ## 왜 ufw로는 안 되는가
 #
@@ -27,7 +27,14 @@ set -euo pipefail
 EXT_IF="${EXT_IF:-ens5}"
 # 공백으로 구분한 목록. 5432 = PostgreSQL, 9094 = Kafka EXTERNAL 리스너.
 # 둘 다 호스트에서 도는 YARN executor 때문에 사설망에 열려 있다(T063).
-PORTS="${PORTS:-5432 9094}"
+#
+# 7078/7079 = 새벽 배치 Spark 드라이버, 7080/7081 = 상시 스트림 드라이버(T054).
+# 넷 다 컨테이너 안 드라이버를 pma의 NodeManager가 되찾아오려고 사설 IP로 공개한
+# 것이라 5432·9094와 사정이 같다. **T063에서 7078/7079가 빠져 있었다** — 스트림
+# 드라이버를 더하면서 같은 구멍이 둘 더 생기므로 넷을 함께 넣는다. 출처는 아래
+# ALLOW_FROM(pma)뿐이고, pm 자신의 NodeManager는 호스트가 만든 패킷이라 FORWARD를
+# 지나지 않아 이 규칙과 무관하게 붙는다(위 "인터페이스로 좁힌다" 참고).
+PORTS="${PORTS:-5432 9094 7078 7079 7080 7081}"
 # 허용할 출처. 공백으로 여러 개 줄 수 있다.
 ALLOW_FROM="${ALLOW_FROM:-172.26.7.47}"
 CHAIN="DOCKER-USER"

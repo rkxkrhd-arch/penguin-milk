@@ -3,9 +3,15 @@
 #
 # pm 오버레이(compose.pm.yml)와 다른 점 두 가지:
 #  1. Jenkins 프록시 네트워크(penguinmilk_jenkins)가 없다 — pma에 Jenkins를 두지 않는다.
-#  2. 1단계(D5)는 core 프로파일만 쓴다. 최종 단계(D7 전)에 kafka·collector-stream 경량·
-#     spark-client(--master local[*] stream-realtime)를 얹는다 — 008 FR-024, tasks T048.
-#     ai-batch·report-generate·collector-batch·scheduler·관측은 끝까지 pm에만 둔다(adr/0001 2026-09-02).
+#  2. 1단계(D5)는 core 프로파일만 쓴다. 최종 단계(D7 전)에 kafka·상시 수집기 경량
+#     (`collector-price`·`collector-fx`만 — `collector-news-*`는 두지 않는다)·`stream-realtime`
+#     (`--master local[*]`, 체크포인트는 pma 로컬)을 얹는다 — 008 FR-024, tasks T048.
+#     ai-batch·report-generate·collector-batch·collector-news-*·scheduler·관측은 끝까지
+#     pm에만 둔다(adr/0001 2026-09-02).
+#
+# T054(2026-09-04)가 `docker-compose.yml`에 그 서비스들을 정의했지만 **이 오버레이와
+# deploy-pma.sh는 아직 core만 다룬다** — pma에서 무엇을 상주시킬지는 T048 소관이다.
+# 여기에 상주 정책을 넣는 것이 T048의 첫 줄이 된다.
 services:
   nginx:
     volumes:

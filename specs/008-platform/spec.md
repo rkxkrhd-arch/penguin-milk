@@ -30,11 +30,20 @@
 
 문서(ADR·infra)·코드(compose 오버레이·Jenkinsfile)·서버 실상(pm·pma SSH 스냅샷)을 대조한 정합성 감사에서 드러난 충돌 5개를 오너가 확정했다. 근거·트레이드오프는 Cushion `adr/0001-server-topology.md` 2026-09-02 개정.
 
-- Q: `pma`의 최종 프로파일은 무엇인가? ADR은 "full에 준함(오프라인 배치 제외)", 코드는 "core only"였다. → A: **단계적.** **1단계(D5까지) = `core`만.** **최종(D7 전) = `core` + `kafka`(Kafka B) + `collector-stream` 경량 + `stream-realtime`을 pma의 `spark-client`에서 `--master local[*]`로 실행(YARN 비의존).** 1단계에서 pma의 현재가는 SeedRunner 목값이고 랭킹은 004 백엔드 트리거(가입·체결·매시 스냅샷·자가 복구)로 갱신된다 — "실시간 시세"가 아니라 "실시간 체결·랭킹" 데모임을 발표에서 숨기지 않는다. pma의 스트림을 pm YARN에 제출하는 안은 기각(발표 시 pma가 pm에 의존하면 환경 쌍 원칙이 깨진다). 근거 `research.md` R9.
+- Q: `pma`의 최종 프로파일은 무엇인가? ADR은 "full에 준함(오프라인 배치 제외)", 코드는 "core only"였다. → A: **단계적.** **1단계(D5까지) = `core`만.** **최종(D7 전) = `core` + `kafka`(Kafka B) + `collector-stream` 경량 + `stream-realtime`을 pma의 `spark-client`에서 `--master local[*]`로 실행(YARN 비의존).** 1단계에서 pma의 현재가는 SeedRunner 목값이고 랭킹은 004 백엔드 트리거(가입·체결·매시 스냅샷·자가 복구)로 갱신된다 — "실시간 시세"가 아니라 "실시간 체결·랭킹" 데모임을 발표에서 숨기지 않는다. pma의 스트림을 pm YARN에 제출하는 안은 기각(발표 시 pma가 pm에 의존하면 환경 쌍 원칙이 깨진다). 근거 `research.md` R9. **(2026-09-04 개정: 여기 적힌 `collector-stream` 경량은 `collector-price`·`collector-fx` 두 서비스로 갈렸다(pm은 뉴스 2종까지 넷). 단계 구분과 `local[*]` 결정은 그대로다 — FR-024 참조.)**
 - Q: `order.placed` 이벤트 컨슈머(`consumer` 서비스)는 누가 만드나? 003은 "004 소관", 004 문서에는 없고 004는 체결 직후 동기 갱신으로 구현됐다. → A: **1차에서 삭제.** `order.placed`는 백엔드가 발행만 하고 2차 대비 감사 로그로 남긴다. FR-001의 서비스 목록에서 `consumer`를 뺀다(헌법 V).
 - Q: ADR의 "pm → pma 매일 09:00 pg_dump 동기화"는 필수인가? → A: **발표 전 수동 1회는 필수, 매일 자동은 선택.** 덤프 대상은 **파이프라인 산출 테이블만**(`topic`·`topic_article`·`keyword*`·`financial_*`·`daily_price`·`market_calendar`·매크로). **사용자·주문·지갑·랭킹 스냅샷 테이블은 절대 포함하지 않는다** — pma의 계정·거래 데이터가 원본이다. FR-020에 반영.
 - Q: Prometheus·Grafana(`full`)는 어디에 두나? US4는 "full = 발표", c1 자료는 "전부 pm"이었다. → A: **`pm`에 하나로 통합.** pma 백엔드 지표는 pm Prometheus가 사설망으로 원격 scrape한다. 대시보드 4장 중 3장이 pm 데이터다. FR-018·US4에 반영.
 - Q: `main` 브랜치에 Jenkinsfile이 없어(마지막 main 머지 08-28, Jenkinsfile은 08-30 추가) Jenkins가 main 잡을 만들지 못한다. pma 첫 배포를 어떻게 시작하나? → A: **수동 부트스트랩 없이 dev→main 머지 후 Jenkins 승인 버튼으로만 배포한다.** main 3회(D1·D5·D7) 원칙의 1회를 여기에 쓴다.
+
+### Session 2026-09-04
+
+T050(새벽 배치 체인)이 단계 ②에서 멈춘 원인을 좇다 드러난 것을 오너가 확정했다: 파이프라인의 **생산자·소비자 양쪽에 실행 주체가 없다**. `collector-stream`은 `tail -f /dev/null`로 떠 있는 유휴 컨테이너였고(내부 프로세스 0개), `jobs/stream_realtime.py`를 띄우는 곳은 compose에도 crontab에도 없었다. T054가 이 둘을 함께 정한다.
+
+- Q: 상시 잡 `stream_realtime.py`를 실제로 띄우고 살려 두는 주체는 무엇인가? → A: **compose 전용 서비스 `stream-realtime` 신설.** `spark-client`와 같은 Spark 이미지에 `command`를 `spark-submit ... jobs/stream_realtime.py`로 두고 `restart: unless-stopped`로 Docker가 감독한다. 드라이버 포트는 배치와 겹치지 않는 별 쌍(7080/7081)을 쓴다 — `pipeline-daily.sh`가 배치 드라이버를 7078/7079로 고정하므로 같은 컨테이너에 상시 드라이버를 함께 두면 새벽 배치와 충돌한다. cron은 상시 잡을 표현할 수 없어 `scheduler` 워치독 안은 기각(죽고 1분 뒤 살아나면 SC-007 판정이 흐려진다), 호스트 systemd 안도 기각(FR-001의 compose 단일 기동과 어긋난다).
+- Q: 생산자 쪽 — `collector-stream`의 상시 데몬 4개(`news_gdelt`·`news_rss`·`price_kis`·`fx_koreaexim`)를 무엇이 띄우고 감독하는가? → A: **수집기별 compose 서비스로 분리한다.** `collector-news-gdelt`·`collector-news-rss`·`collector-price`(KIS)·`collector-fx`(수출입은행) 네 서비스가 각각 단일 프로세스를 `command`로 띄우고 `restart: unless-stopped`·개별 `mem_limit`을 갖는다. `collector-stream`이라는 이름은 없어진다. 이유는 이번에 겪은 결함이 "컨테이너는 healthy인데 안에서 아무 프로세스도 안 돈다"였다는 것이다 — 감독 단위를 데몬별로 갈라야 하나가 죽었을 때 `docker ps`·compose 상태·로그·재시작이 그 하나에 걸린다. 한 컨테이너에 supervisord나 쉘 래퍼를 두는 안은 상태가 밖에서 안 보여 같은 결함이 재발할 수 있어 기각. 뉴스도 GDELT·RSS를 갈랐다 — 상태 파일이 서로 다르고(처리 파일명 오프셋 대 피드별 ETag) 한 서비스로 묶으면 뉴스 쪽에만 상자가 하나 남기 때문이다(구현 시 확인, 2026-09-04). 뉴스 15분 폴링을 `scheduler` cron으로 옮기는 안도 기각(GDELT는 마지막 처리 파일명을 오프셋으로 이어 읽는 상주 데몬이다).
+- Q: 상시 수집기·상시 스트림을 로컬 `data` 프로파일에서도 기본으로 상주시키는가? → A: **아니다 — 상주는 서버 오버레이에서만 켠다.** `docker-compose.yml` 본체에는 서비스 정의만 두고 `restart: unless-stopped`는 `deploy/compose.pm.yml`·`deploy/compose.pma.yml`에서만 붙인다. 로컬 `data`에서는 프로세스가 죽으면 그대로 두고, 개발자는 컨테이너 안에서 `python -m collector.<모듈> --once`로 필요한 것만 돌린다. 이유는 `price_kis`가 앱키 없이는 기동을 거부하기 때문이다(D0 결정 8) — 키 없는 로컬에 상주 정책을 붙이면 무한 재시작 루프가 되어 "data 프로파일이 깨졌다"로 읽힌다. 실키는 `pm`의 `shared/.env`에만 있다. 새 프로파일 `stream` 신설(프로파일 3종 유지가 낫다)과 목 시세 자동 폴백(007 코드·D0 결정 8 재검토가 필요하다)은 기각.
+- Q: 실행 주체가 실제로 붙었다는 것을 무엇으로 통과 판정하는가? → A: **생산자·소비자를 따로 센다.** 생산자 = Kafka 4토픽(`ingest.news`·`ingest.price.kr`·`ingest.price.us`·`ingest.fx`) 오프셋이 **5분 간격 두 측정에서 전부 증가**. 소비자 = `stream-realtime`을 강제 종료·재시작한 전후로 컨슈머 그룹 오프셋이 이어지고 `ranking:live`·`ranking:updated_at` 갱신이 재개. `order.placed`는 백엔드 발행이라 제외한다(Clarifications 2026-09-02). 오프셋 측정 도구는 **`kafka-get-offsets.sh`** 로 고정한다 — `kafka.tools.GetOffsetShell`은 Kafka 3.9에서 클래스 경로가 바뀌어 오류를 내고, 그 오류가 파이프에 삼켜지면 오프셋이 0으로 잘못 읽힌다(2026-09-04 실제 오측정). "컨테이너가 떴다"는 판정 근거가 아니다 — 이번 결함이 정확히 "떠 있지만 아무 프로세스도 안 돈다"였다. SC-007에 반영.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -65,7 +74,7 @@
 
 **Acceptance Scenarios**:
 
-1. **Given** data 프로파일 기동, **Then** kafka(KRaft)·spark-client·ai-batch·report-generate·collector-stream·collector-batch·scheduler가 추가로 뜬다(`consumer`는 1차 폐기 — Clarifications 2026-09-02). HDFS+YARN(namenode·datanode·resourcemanager·nodemanager)은 이 기동이 띄우지 않는다 — `pm`·`pma`에 네이티브로 상시 설치돼 있어야 하며, `spark-client`가 `spark-submit --master yarn`으로 그 클러스터에 job을 제출한다(Clarifications 2026-08-31, research.md R7).
+1. **Given** data 프로파일 기동, **Then** kafka(KRaft)·spark-client·`stream-realtime`·ai-batch·report-generate·상시 수집기 4종(`collector-news-gdelt`·`collector-news-rss`·`collector-price`·`collector-fx`)·collector-batch·scheduler가 추가로 뜬다(`consumer`는 1차 폐기 — Clarifications 2026-09-02. 舊 `collector-stream` 단일 서비스는 2026-09-04 분리로 폐기). **로컬에서는 상시 수집기·`stream-realtime`이 뜨기만 하고 상주 정책은 붙지 않는다** — 상주는 서버 오버레이 소관이다(FR-002). HDFS+YARN(namenode·datanode·resourcemanager·nodemanager)은 이 기동이 띄우지 않는다 — `pm`·`pma`에 네이티브로 상시 설치돼 있어야 하며, `spark-client`가 `spark-submit --master yarn`으로 그 클러스터에 job을 제출한다(Clarifications 2026-08-31, research.md R7).
 2. **Given** 메시지 채널, **Then** `ingest.news`·`ingest.price.us`·`ingest.price.kr`·`ingest.fx`·`order.placed` 5개가 지정 파티션·보존 기간으로 존재하고, 시세는 종목 키, 주문은 사용자 키로 파티션된다.
 3. **Given** 컨테이너별 환경 변수, **Then** 언어 모델 API 키는 report-generate에만 있고 backend·ai-batch·frontend·그 외 어디에도 없다.
 4. **Given** 스트림 처리 컨테이너 재시작, **Then** HDFS 체크포인트 경로에서 이어 읽어 유실·중복이 없다. 컨슈머는 처리 완료 후 위치를 기록한다.
@@ -148,24 +157,24 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 **Compose · 프로파일**
 
-- **FR-001** (NF-11): Docker Compose 단일 기동. 프로파일 3종 — `core`(postgres·redis·backend blue/green·frontend(Next.js + React + Tailwind CSS)·nginx, 약 3GB), `data`(+ kafka·spark-client·ai-batch·report-generate·수집기 2종·스케줄러 — HDFS+YARN은 제외, 아래 FR-007 참고. `consumer`는 1차 폐기, Clarifications 2026-09-02), `full`(전부 + 관측 7종 — prometheus·grafana·pushgateway·node-exporter·postgres-exporter·redis-exporter·kafka-exporter, T033·T034).
-- **FR-002** (헌법 추가 제약): `core`만으로 프론트/백엔드 개발·기동이 된다. core 밖 서비스에 대한 기동 의존은 dev 머지 검사가 차단한다.
+- **FR-001** (NF-11): Docker Compose 단일 기동. 프로파일 3종 — `core`(postgres·redis·backend blue/green·frontend(Next.js + React + Tailwind CSS)·nginx, 약 3GB), `data`(+ kafka·spark-client·`stream-realtime`(FR-008)·ai-batch·report-generate·수집기 5종(상시 `collector-news-gdelt`·`collector-news-rss`·`collector-price`·`collector-fx` + 일별 `collector-batch`, Clarifications 2026-09-04 — 舊 `collector-stream` 단일 서비스 폐기)·스케줄러 — HDFS+YARN은 제외, 아래 FR-007 참고. `consumer`는 1차 폐기, Clarifications 2026-09-02), `full`(전부 + 관측 7종 — prometheus·grafana·pushgateway·node-exporter·postgres-exporter·redis-exporter·kafka-exporter, T033·T034).
+- **FR-002** (헌법 추가 제약): `core`만으로 프론트/백엔드 개발·기동이 된다. core 밖 서비스에 대한 기동 의존은 dev 머지 검사가 차단한다. 상시 수집기 4종과 `stream-realtime`의 **상주 정책(`restart: unless-stopped`)은 `docker-compose.yml` 본체에 두지 않는다** — 서버 오버레이에서만 켜고 로컬 `data`에서는 붙이지 않는다(Clarifications 2026-09-04). 앱키 없는 로컬에서 시세 수집기가 기동을 거부해 무한 재시작하는 것을 막기 위한 것이다.
 - **FR-003**: 이미지는 패치 버전으로 고정. `latest` 금지. 1주차 말까지 고정 완료.
-- **FR-004**: 리소스 가이드(`arch/infra.md §2`)를 서비스별 메모리 제한으로 반영. 컨테이너 합계 약 9~11GB(HDFS+YARN은 네이티브라 별도, `pm`·`pma` 자체 자원 사용).
+- **FR-004**: 리소스 가이드(`arch/infra.md §2`)를 서비스별 메모리 제한으로 반영. 컨테이너 합계 약 9~11GB(HDFS+YARN은 네이티브라 별도, `pm`·`pma` 자체 자원 사용). 상시 수집기 4종은 舊 `collector-stream` 한 벌에 걸려 있던 제한을 나눠 갖고, `stream-realtime`은 상주 Spark 드라이버 몫을 따로 갖는다 — 분리로 합계가 이 범위를 넘지 않는지 T054에서 실측해 확인한다(Clarifications 2026-09-04).
 - **FR-005**: 목 데이터 적재 스크립트로 core 기동 직후 화면이 비어 있지 않게 한다.
 
 **메시지 · 저장소**
 
 - **FR-006**: Kafka(KRaft, ZooKeeper 없음) 채널 5개 — `ingest.news`(3파티션·7일), `ingest.price.us`(3·3일), `ingest.price.kr`(3·3일), `ingest.fx`(1·7일), `order.placed`(3·30일). 파티션 키: 시세 = 종목, 주문 = 사용자. 컨슈머는 처리 완료 후 수동 커밋. 개발 복제 1.
 - **FR-007**: HDFS + YARN — raw 적재·Spark 자원 관리. **`pm`(서버 A) + `pma`(서버 B) 네이티브 2노드**(컨테이너 아님, `docker compose`가 관리하지 않음) — `pm`이 NameNode+ResourceManager+로컬 워커, `pma`가 리소스 캡이 걸린 두 번째 워커로 참여. (포함 확정 — Clarifications 2026-08-28, 배치 방식 재확정 — Clarifications 2026-08-31)
-- **FR-008**: Spark 배치(전처리·재무 정규화) + Structured Streaming(현재가·환율 반영·총 평가자산 재계산, 트리거 5초 마이크로배치 — Clarifications 2026-08-28). `spark-client` 단일 컨테이너가 `spark-submit --master yarn`으로 네이티브 YARN 클러스터에 제출한다(Standalone `spark-master`/`spark-worker` 폐기, Clarifications 2026-08-31, research.md R7). 스트림 체크포인트는 HDFS 경로 필수(Docker 볼륨 아님).
+- **FR-008**: Spark 배치(전처리·재무 정규화) + Structured Streaming(현재가·환율 반영·총 평가자산 재계산, 트리거 5초 마이크로배치 — Clarifications 2026-08-28). `spark-client` 단일 컨테이너가 `spark-submit --master yarn`으로 네이티브 YARN 클러스터에 제출한다(Standalone `spark-master`/`spark-worker` 폐기, Clarifications 2026-08-31, research.md R7). 스트림 체크포인트는 HDFS 경로 필수(Docker 볼륨 아님). **상시 스트림의 실행 주체는 compose 서비스 `stream-realtime`이다**(Clarifications 2026-09-04) — `spark-client`와 같은 이미지에 `command`로 `spark-submit ... jobs/stream_realtime.py`를 두고 `restart: unless-stopped`로 Docker가 감독한다. 드라이버 포트는 새벽 배치(7078/7079)와 겹치지 않는 별 쌍을 쓴다 — 같은 컨테이너에 배치 드라이버와 상시 드라이버를 함께 두지 않는다. `pma`에서는 같은 서비스를 오버레이로 `--master local[*]`·pma 로컬 체크포인트로만 바꿔 재사용한다(FR-024).
 - **FR-009**: PostgreSQL 16 — `pg_trgm` 확장, 핵심 인덱스(키워드 trgm·토픽-키워드·토픽 시각·토픽 국가/업종·일봉·토픽-종목·주문 사용자/지갑·랭킹 스냅샷) + 2차 대비 `financial_fact(company_id, disclosed_at)`. 1차는 파티셔닝 없음.
 - **FR-010**: Redis 7 — AOF 활성, `noeviction`, `maxmemory` 명시. 키·TTL은 `arch/infra.md §5` 표를 따른다. `fx:usdkrw:last`·`ranking:live`는 TTL 없음.
 - **FR-011**: `ai-batch`·`report-generate`는 별도 Python 컨테이너. 언어 모델 API 키는 `report-generate`에만 주입(헌법 IV). **키 이름은 코드가 정한다** — 2026-09-03 현재 `GMS_KEY`(007이 GMS 경유 Gemini로 전환, 구 `ANTHROPIC_API_KEY`는 폐기)이고, 원천이 또 바뀌어도 이 스펙이 깨지지 않도록 이름으로 묶지 않는다. 검증 스크립트가 키 목록을 받아 검사한다(`scripts/check-llm-key-isolation.sh`의 `LLM_KEYS`). 기동 검사가 다른 컨테이너의 키 존재를 실패로 처리.
 
 **배치 · 스케줄**
 
-- **FR-012**: 스케줄러 — 새벽 `spark-etl` → `ai-batch` → `report-generate` 순차, `financial-normalize`, `quality-qa`(매 배치 후), `t1-scoring`(거래일 종가 확정 후), `stream-realtime`(상시), `mini-backfill`(수동 1회).
+- **FR-012**: 스케줄러 — 새벽 `spark-etl` → `ai-batch` → `report-generate` 순차, `financial-normalize`, `quality-qa`(매 배치 후), `t1-scoring`(거래일 종가 확정 후), `mini-backfill`(수동 1회). **`stream-realtime`(상시)은 스케줄러 소관이 아니다**(Clarifications 2026-09-04) — cron은 상시 잡을 표현할 수 없으므로 전용 compose 서비스가 `restart: unless-stopped`로 상주하며, 스케줄러는 이 잡을 띄우지도 되살리지도 않는다(FR-008).
 - **FR-013** (NF-05): 배치 산출물은 날짜 파티션 덮어쓰기(멱등). `report-generate`는 이미 생성된 토픽 건너뜀.
 
 **배포 · CI/CD**
@@ -174,7 +183,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 - **FR-015**: DB 마이그레이션은 앞뒤 호환. 컬럼 삭제는 2회 배포로 분리.
 - **FR-016** (NF-12): dev 대상 MR마다 빌드 + 테스트 자동 실행. NF-01 환율 일관성 테스트 실패는 머지 차단(헌법 IX). dev 머지마다 core 기동 검사.
 - **FR-017**: `.env.example`만 저장소에. 실제 값은 `.env`(git 제외). 환경 변수 목록은 `arch/infra.md §7`. 서버에서는 `/home/ubuntu/penguinmilk-deploy/shared/.env` 한 벌을 모든 릴리스가 심링크로 공유한다.
-- **FR-024** (서버 배치, Clarifications 2026-09-02, `adr/0001`): 서버 2대는 환경 쌍이다. **`pm`** = `dev` 추적 · `full`에 준함(data + 관측) · Jenkins 컨트롤러 · Hadoop 마스터+로컬 워커. **`pma`** = `main` 추적 · **1단계 `core`만, 최종 `core` + `kafka` + `collector-stream` 경량 + `stream-realtime`(`local[*]`)** · 독립 PostgreSQL/Redis · Hadoop 자원 캡 워커. `pma`에 두지 않는 것: ai-batch · report-generate · collector-batch · scheduler · prometheus · grafana · Jenkins. 서버별 차이는 `deploy/compose.pm.yml`·`deploy/compose.pma.yml` 오버레이와 `nginx/pm/*`·`nginx/pma/*`로만 표현하고 `docker-compose.yml` 본체는 공용이다.
+- **FR-024** (서버 배치, Clarifications 2026-09-02, `adr/0001`): 서버 2대는 환경 쌍이다. **`pm`** = `dev` 추적 · `full`에 준함(data + 관측) · Jenkins 컨트롤러 · Hadoop 마스터+로컬 워커. **`pma`** = `main` 추적 · **1단계 `core`만, 최종 `core` + `kafka` + 상시 수집기 경량(`collector-price`·`collector-fx`만 — `collector-news-*`는 두지 않는다, Clarifications 2026-09-04) + `stream-realtime`(`local[*]`)** · 독립 PostgreSQL/Redis · Hadoop 자원 캡 워커. `pma`에 두지 않는 것: ai-batch · report-generate · collector-batch · collector-news-* · scheduler · prometheus · grafana · Jenkins. 서버별 차이는 `deploy/compose.pm.yml`·`deploy/compose.pma.yml` 오버레이와 `nginx/pm/*`·`nginx/pma/*`로만 표현하고 `docker-compose.yml` 본체는 공용이다. **상시 수집기·`stream-realtime`의 상주 정책과 `stream-realtime`의 마스터 URL·체크포인트 경로도 이 오버레이 차이에 포함된다**(`pm` = `--master yarn`·HDFS 체크포인트, `pma` = `--master local[*]`·pma 로컬 볼륨. Clarifications 2026-09-04).
 - **FR-025** (배포 경로, Clarifications 2026-09-02): `dev` 머지마다 `pm`의 Jenkins가 `deploy/deploy-pm.sh`로 `pm` 자신에게 자동 배포한다(로컬 Docker 소켓, SSH 없음). `main` 머지는 Jenkins `input` 승인 뒤 `git archive <sha> | ssh pma`로 검증된 커밋만 전송하고 `deploy/deploy-pma.sh`를 원격 실행한다. 두 경로 모두 릴리스를 `releases/<sha>`에 풀고 `current` 심링크를 바꾸며, backend 갱신은 `deploy/switch-blue-green.sh`(FR-014) 공용이다. 첫 pma 배포도 이 경로로만 한다(수동 부트스트랩 금지).
 
 **관측 · 백업**
@@ -195,7 +204,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 애플리케이션 엔티티를 만들지 않는다. 이 스펙의 대상은 **실행 자원**이다.
 
-- 서비스(컨테이너) 22종(`core` 7 + `data` 8 + `full` 관측 7. `nginx-config-init`·`kafka-init` 포함, `consumer` 폐기)과 프로파일 3종 — `arch/infra.md §1`. 서버 오버레이 2종(`deploy/compose.pm.yml`·`deploy/compose.pma.yml`)과 nginx 설정 4종(`nginx/{pm,pma}/{http,https}.conf`) — FR-024. HDFS+YARN 4종은 컨테이너가 아니라 `pm`+`pma` 네이티브 2노드(Clarifications 2026-08-31, `data-model.md` 네이티브 인프라 절 참고). Spark는 `spark-client` 단일 컨테이너로 YARN에 제출(舊 `spark-master`/`spark-worker`/`spark-stream` 3종 폐기, research.md R7).
+- 서비스(컨테이너) 26종(`core` 7 + `data` 12 + `full` 관측 7. `nginx-config-init`·`kafka-init` 포함, `consumer` 폐기). `data` 12종은 2026-09-04 실행 주체 확정으로 8종에서 늘어난 것이다 — `stream-realtime` 신설(+1)과 `collector-stream` 1종 → 상시 수집기 4종 분리(+3). 프로파일 3종 — `arch/infra.md §1`. 서버 오버레이 2종(`deploy/compose.pm.yml`·`deploy/compose.pma.yml`)과 nginx 설정 4종(`nginx/{pm,pma}/{http,https}.conf`) — FR-024. HDFS+YARN 4종은 컨테이너가 아니라 `pm`+`pma` 네이티브 2노드(Clarifications 2026-08-31, `data-model.md` 네이티브 인프라 절 참고). Spark는 `spark-client` 단일 컨테이너로 YARN에 제출(舊 `spark-master`/`spark-worker`/`spark-stream` 3종 폐기, research.md R7).
 - Kafka 채널 5개, Redis 키 10종, PostgreSQL 인덱스 12개, Docker 볼륨(pgdata·redisdata·kafkadata·promdata·grafanadata). Structured Streaming 체크포인트는 Docker 볼륨이 아니라 HDFS 경로(`data-model.md §5`).
 - 환경 변수 목록(`arch/infra.md §7`), 대시보드 4장, 백업 아티팩트.
 
@@ -209,7 +218,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 - **SC-004**: 언어 모델 API 키가 존재하는 컨테이너 수 = 1. `latest` 태그 이미지 0개.
 - **SC-005**: 성능 목표 7개 항목 전부 충족(FR-021).
 - **SC-006**: 백업 성공률 100%(일 1회), 복원 리허설 1회에서 토픽 제목·요약 손실 0건.
-- **SC-007**: 스트림 컨테이너 재시작 후 유실·중복 0건.
+- **SC-007**: 생산자·소비자 양쪽에 실행 주체가 붙었음을 두 측정으로 확인한다(Clarifications 2026-09-04). **생산자** — Kafka 4토픽(`ingest.news`·`ingest.price.kr`·`ingest.price.us`·`ingest.fx`) 오프셋이 5분 간격 두 측정에서 전부 증가(`order.placed`는 백엔드 발행이라 제외). **소비자** — `stream-realtime` 강제 종료·재시작 전후로 컨슈머 그룹 오프셋이 이어지고 `ranking:live`·`ranking:updated_at` 갱신이 재개되어 **유실·중복 0건**. 오프셋 측정은 `kafka-get-offsets.sh`로 한다(`kafka.tools.GetOffsetShell`은 Kafka 3.9에서 경로가 바뀌어 오류가 0으로 잘못 읽힌다). 컨테이너 기동 자체는 판정 근거가 아니다.
 - **SC-008**: 대시보드 4장이 존재하고 각 장의 핵심 패널이 데이터로 채워진다.
 - **SC-009**: 비기능 시나리오 6종 전부 실행·기록. 환율 일관성 차이 0원.
 

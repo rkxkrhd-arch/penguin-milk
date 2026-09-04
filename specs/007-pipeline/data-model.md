@@ -8,7 +8,7 @@
 
 | 단계 (실행 주체) | 입력 | 쓰기 | 멱등 키 (R13) |
 | --- | --- | --- | --- |
-| collector-stream | GDELT·RSS·KIS·수출입은행 | Kafka `ingest.news`·`ingest.price.us/kr`·`ingest.fx` | 상태 파일로 재개(FR-027), URL·시각 자연키는 하류에서 |
+| 상시 수집기 4종 — `collector-news-gdelt`·`collector-news-rss`·`collector-price`·`collector-fx` (데몬별 컨테이너, 008 T054) | GDELT·RSS·KIS·수출입은행 | Kafka `ingest.news`·`ingest.price.us/kr`·`ingest.fx` | 오프셋 기록(FR-027 — GDELT는 처리한 파일명, RSS는 피드별 ETag. 둘 다 공유 `./data/collector-state`에 남아 배포를 넘어 이어진다), URL·시각 자연키는 하류에서 |
 | collector-batch | EDGAR·DART·매크로·캘린더·일봉 | `financial_fact`(insert) · `macro_daily`·`market_calendar`·`daily_price`(upsert) | 자연키 PK |
 | 스트림 잡 stream-realtime (`jobs/`, spark-client → YARN 제출) | `ingest.price.*`·`ingest.fx` + `wallet`·`position`(읽기) | Redis `price:{mkt}:{code}`(60s) · `fx_rate`(insert, `as_of` PK) · **총 평가자산 재계산 → `ranking:live` ZSET**(산식 001 FR-026, 환율은 `fx:usdkrw:last` 읽기 전용 — 헌법 III, 008 담당 합의 2026-08-31) | `as_of`·최신값 덮어쓰기 |
 | Spark ETL (`jobs/`) | `ingest.news` 누적 + 필터 파일 | HDFS `raw/news` Parquet — 매체 필터·URL 정규화 병합(FR-003·005)·거래일 귀속(FR-004) | 파티션 overwrite + `_SUCCESS` |

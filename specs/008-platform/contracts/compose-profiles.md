@@ -11,7 +11,7 @@
 
 ## `data`
 
-- **포함(컨테이너)**: `core` 전체 + `kafka`·`kafka-init`(`apache/kafka:3.9.2`)·`spark-client`(`apache/spark:3.5.7-scala2.12-java17-python3-r-ubuntu`)·`ai-batch`·`report-generate`·`collector-stream`·`collector-batch`·`scheduler` — 정확한 버전은 `research.md` R5. `consumer`는 1차 폐기(Clarifications 2026-09-02)
+- **포함(컨테이너)**: `core` 전체 + `kafka`·`kafka-init`(`apache/kafka:3.9.2`)·`spark-client`(`apache/spark:3.5.7-scala2.12-java17-python3-r-ubuntu`)·`stream-realtime`(같은 Spark 이미지 + psycopg·redis, `infra/stream-realtime`)·`ai-batch`·`report-generate`·상시 수집기 4종(`collector-news-gdelt`·`collector-news-rss`·`collector-price`·`collector-fx`)·`collector-batch`·`scheduler` — 정확한 버전은 `research.md` R5. `consumer`는 1차 폐기(Clarifications 2026-09-02). 舊 `collector-stream` 단일 서비스는 2026-09-04 폐기 — 데몬 4개를 몰아 둔 채 아무것도 실행하지 않았다(T054)
 - **포함하지 않는 것(2026-08-31 변경)**: HDFS+YARN(`namenode`/`datanode`/`resourcemanager`/`nodemanager`)은 이 프로파일이 띄우지 않는다 — **`pm`·`pma`에 네이티브로 상시 설치된 2노드 클러스터**를 전제로 하며, `docker compose --profile data up`은 그 클러스터가 이미 떠 있다고 가정하고 `spark-client`가 `spark-submit --master yarn`으로만 연결한다(`research.md` R3·R7, `adr/0001-server-topology.md`). Standalone `spark-master`/`spark-worker`/`spark-stream` 3종은 폐기 — YARN 클러스터가 안 쓰이는 모순이었다(research.md R7).
 - **보장**: Kafka 채널 5개가 지정된 파티션·보존 기간으로 존재(FR-006). `ANTHROPIC_API_KEY`는 `report-generate`에만 존재(FR-011) — 다른 컨테이너에 있으면 기동검사 실패.
 - **용도**: 007-pipeline 개발.
@@ -33,9 +33,9 @@
 
 | | `pm` | `pma` |
 | --- | --- | --- |
-| 오버레이 | `deploy/compose.pm.yml` — nginx에 TLS 볼륨(`/etc/letsencrypt`, ACME webroot) + `penguinmilk_jenkins` 외부 네트워크 | `deploy/compose.pma.yml` — nginx에 TLS 볼륨만 |
+| 오버레이 | `deploy/compose.pm.yml` — nginx에 TLS 볼륨(`/etc/letsencrypt`, ACME webroot) + `penguinmilk_jenkins` 외부 네트워크 + **파이프라인 상주**(상시 수집기 4종·`stream-realtime`의 `restart: unless-stopped`, `stream-realtime`의 `yarn`·HDFS 체크포인트 — T054) | `deploy/compose.pma.yml` — nginx에 TLS 볼륨만. 상주 정책은 T048이 넣는다 |
 | nginx 설정 | `nginx/pm/http.conf` → 발급 후 `https.conf` (`PM_NGINX_CONF`). `/jenkins/` 프록시 포함 | `nginx/pma/http.conf` → 발급 후 `https.conf` (`PMA_NGINX_CONF`) |
-| 프로파일 | `full`(data + 관측) | **1단계 `core`. 최종 `core` + `kafka` + `collector-stream` + `spark-client`(`local[*]`)** — 최종 단계는 오버레이가 아니라 `--profile` 조합으로 표현할지 T048에서 정한다 |
+| 프로파일 | `full`(data + 관측) | **1단계 `core`. 최종 `core` + `kafka` + `collector-price`·`collector-fx` + `stream-realtime`(`local[*]`)** — 최종 단계는 오버레이가 아니라 `--profile` 조합으로 표현할지 T048에서 정한다 |
 | 프로젝트명 | `s15p21e103` | `s15p21e103-pma` |
 | 보장 | 오버레이는 본체의 포트·헬스체크·프로파일을 재정의하지 않는다. `docker compose --profile core config --quiet`가 두 조합 모두 통과해야 한다(`deploy-*.sh`가 배포 전 검사) | 같음 |
 

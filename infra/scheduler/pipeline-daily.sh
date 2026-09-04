@@ -52,6 +52,9 @@ fi
 # `--py-files`에 넘길 zip을 매번 다시 만든다(멱등이고 1초도 안 걸린다).
 # `/opt/ai`는 읽기 전용이라 쓰기 가능한 ivy 캐시 쪽에 만든다.
 SPARK_COMMON_ZIP="${SPARK_COMMON_ZIP:-/opt/ivy/ai-common.zip}"
+# 담을 패키지. `jobs/`가 실제로 부르는 것만 넣는다 —
+# `etl_news.py`는 `common`, `financial_normalize.py`는 `common`·`collector`를 쓴다.
+SPARK_PY_PACKAGES="${SPARK_PY_PACKAGES:-common collector}"
 PY_FILES=""
 
 SPARK_NET=""
@@ -143,7 +146,23 @@ fi
 # `common`을 담은 zip을 만든다. 실패하면 그 자리에서 체인이 멈춘다 — 조용히 넘어가면
 # 다음 단계가 `ModuleNotFoundError`로 죽고 원인이 한 겹 멀어진다.
 if [ -n "$SPARK_COMMON_ZIP" ]; then
-    run spark-client python3 -c         "import shutil; print(shutil.make_archive('${SPARK_COMMON_ZIP%.zip}', 'zip', '/opt/ai', 'common'))"
+    run spark-client python3 -c         "import os, zipfile, sys
+zp, root, pkgs = sys.argv[1], '/opt/ai', sys.argv[2].split()
+with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED) as z:
+    n = 0
+    for pkg in pkgs:
+        base = os.path.join(root, pkg)
+        if not os.path.isdir(base):
+            raise SystemExit('%s 가 %s 에 없다' % (pkg, root))
+        for d, _, fs in os.walk(base):
+            if '__pycache__' in d:
+                continue
+            for f in fs:
+                if f.endswith('.py'):
+                    full = os.path.join(d, f)
+                    z.write(full, os.path.relpath(full, root))
+                    n += 1
+print('%s — 패키지 %s · 파일 %d개' % (zp, ','.join(pkgs), n))"         "${SPARK_COMMON_ZIP}" "${SPARK_PY_PACKAGES}"
     PY_FILES="--py-files ${SPARK_COMMON_ZIP}"
 fi
 

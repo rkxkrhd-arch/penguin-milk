@@ -8,12 +8,14 @@
 | method · path | 스키마 | `x-fr` | 004 코드 |
 | --- | --- | --- | --- |
 | `GET /api/ranking?tab=all\|rivals` | `Ranking` | 004 FR-001~004, FR-012; 001 FR-014·015 | `ranking.RankingController` |
+| `GET /api/ranking/search?q=` | `UserSearch` | 004 FR-010·011 | `ranking.RankingController` |
+| `GET /api/ranking/suggest?q=` | `UserSuggest` | 004 FR-010·011 | 〃 |
 | `POST /api/rivals` `{userId}` → `201 {rivalCount}` / `404` / `409 RIVAL_LIMIT·RIVAL_SELF` | — | 004 FR-010·011 | `ranking.RivalController` |
 | `DELETE /api/rivals/{userId}` → `204` / `404` | — | 004 FR-011 | 〃 |
 | `GET /api/users/{userId\|me}/portfolio` | `Portfolio` | 004 FR-014·015·016·022 | `ranking.PortfolioController` |
 | `GET /api/users/me/orders?page=` | `{items: MyOrder[], page, hasMore}` | 004 FR-019·020 (003은 `saw` 저장만) | `scoring.MyOrdersController` |
 
-관련 스키마: `Ranking` · `RankingRow` · `Portfolio`(`holdings[]`·`scorecard`·`cutIn`) · `MyOrder`(`t1`) · `UserRef` · `CompanyRef` · `FxRate` · `Money` · `Error` — 전부 001 `components/schemas`. 전부 `cookieAuth` 필수(`security: []` 아님) → 비로그인 401 `UNAUTHENTICATED`(FR-005). 001 `OpenApiDiffTest`는 이 5개를 "004 소유"로 제외해 두었다.
+관련 스키마: `Ranking` · `RankingRow` · `UserSearch` · `UserSuggest` · `Portfolio`(`holdings[]`·`scorecard`·`cutIn`) · `MyOrder`(`t1`) · `UserRef` · `CompanyRef` · `FxRate` · `Money` · `Error` — 전부 001 `components/schemas`. 전부 `cookieAuth` 필수(`security: []` 아님) → 비로그인 401 `UNAUTHENTICATED`(FR-005). 001 `OpenApiDiffTest`는 이 목록을 "004 소유"로 제외해 두었다.
 
 ### 응답 의미 — 계약 description을 그대로 구현한다
 
@@ -24,6 +26,8 @@
 - `Portfolio.holdings[]`에 수량·평단·손익 분해 필드가 **없다**(FR-015). `scorecard`·`cutIn`은 본인만, 타인은 `null`.
 - `Portfolio.cutIn.key`는 003 `CutInRule.imageKey()` 값 중 `PORTFOLIO_VIEW` 것(`sold_too_early`·`genius`·`hodl`·`watching`).
 - `MyOrder.t1.status` `pending` → 화면 `채점 대기`, `scored`면 `closeLocal`·`returnPct`(% 단위) 채움.
+- `UserSearch.items[]`는 `RankingRow`와 **같은 행**이다 — 순위·자산·수익률·확인율은 전체 랭킹의 값 그대로이고 결과 안에서 다시 매기지 않는다. 상위 20명까지만 주고 `total`이 그보다 크면 화면이 좁히라고 안내한다. 검색어는 다듬은 뒤 2~12자, 아니면 `400 VALIDATION`.
+- `UserSuggest.items[]`는 `UserRef`(id·닉네임)뿐이다 — 입력 중에 나가는 요청이라 순위·자산을 계산하지 않는다. `users`를 보므로 순위표에 아직 오르지 않은 사람도 제안에 나오고, 그를 골라 검색하면 잠시 0건일 수 있다(등재 직전).
 - `POST /api/rivals` 재등록은 **상태 변경 없이 201** + 현재 `rivalCount`(research R-07). 자기 자신 → `409 RIVAL_SELF`, 21번째 → `409 RIVAL_LIMIT`, 대상 없음 → `404`.
 
 ### 에러 코드 — 새로 만들지 않는다 (001 `ErrorCode` 재사용)

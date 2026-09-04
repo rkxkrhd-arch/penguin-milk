@@ -8,6 +8,8 @@ import {
   type Portfolio,
   type Ranking,
   type RankingTab,
+  type UserSearch,
+  type UserSuggest,
 } from "@/api/ranking";
 import { qk } from "./queryKeys";
 import { useAuth } from "./session";
@@ -42,6 +44,84 @@ export function useRanking(tab: RankingTab, enabled: boolean) {
   // enabled=false면 TanStack은 isLoading이 아니라 isPending을 세운다. 호출조차 없는 상태를
   // "불러오는 중"으로 보고하면 화면이 영원히 스켈레톤에 머문다(001 useWallet과 같은 처리).
   return { ...query, isPending: enabled && query.isPending };
+}
+
+/**
+ * 검색어 길이 — 계약 `q`의 `minLength`·`maxLength` 그대로다. 닉네임 자체가 2~12자라
+ * (`NICKNAME_PATTERN`) 그 밖의 검색어는 아무도 맞히지 못한다.
+ *
+ * 화면이 이 값을 직접 적지 않는 이유: 입력의 `maxLength`, 버튼 비활성 조건, 안내 문구가
+ * 전부 같은 수를 써야 하는데 세 곳에 적으면 하나만 고쳐진다.
+ */
+export const MIN_USER_QUERY = 2;
+export const MAX_USER_QUERY = 12;
+
+/**
+ * 닉네임으로 사람 찾기 (FR-010·011) — 랭킹 표 밖의 사람을 라이벌로 등록할 경로.
+ *
+ * <p><b>폴링하지 않는다.</b> 순위표는 순위가 움직이는 화면이라 30초마다 다시 읽지만, 검색은
+ * "이 사람을 찾아 등록한다"는 한 번의 조작이다. 30초마다 다시 읽으면 누르려던 행이 눈앞에서
+ * 순서를 바꾼다. 라이벌 버튼을 누른 뒤의 갱신은 폴링이 아니라 `["ranking"]` 무효화가 한다
+ * (`qk.rankingSearch`가 그 아래에 있다).
+ *
+ * <p><b>2자 미만이면 서버를 부르지 않는다.</b> 서버도 400으로 막지만, 그 400은 화면에
+ * 오류 카드로 나타난다 — 아직 다 치지도 않은 검색어에 대한 답으로는 틀렸다. 디바운스가 있어도
+ * 이 하한은 필요하다: 기다림은 <b>덜 부르게</b> 할 뿐 한 글자짜리 요청을 막지는 못한다.
+ *
+ * @param q       확정된 검색어 — 타이핑이 멎은 뒤의 값이다(디바운스는 화면이 건다).
+ *                여기서 다시 디바운스하지 않는다: 무엇을 그릴지가 이 값에서 갈려서
+ *                (결과 영역 대 순위표) 화면이 같은 값을 알고 있어야 한다
+ * @param enabled 닉네임까지 확정된 사용자일 때만 켠다 — `useRanking`과 같은 이유다
+ */
+export function useUserSearch(q: string, enabled: boolean) {
+  const trimmed = q.trim();
+  const canSearch = trimmed.length >= MIN_USER_QUERY && trimmed.length <= MAX_USER_QUERY;
+
+  const query = useQuery<UserSearch>({
+    queryKey: qk.rankingSearch(trimmed),
+    queryFn: () => rankingApi.searchUsers(trimmed),
+    enabled: enabled && canSearch,
+  });
+
+  // enabled=false를 "불러오는 중"으로 보고하면 화면이 영원히 스켈레톤에 머문다(useRanking과 같다).
+  return { ...query, canSearch, isPending: enabled && canSearch && query.isPending };
+}
+
+/**
+ * 입력 중 닉네임 자동완성 (FR-010·011).
+ *
+ * <p><b>검색과 나뉜 이유.</b> 검색 한 번은 서버에서 순위표 전량을 읽는다(`RankingService.search`).
+ * 그것을 타이핑마다 부를 수는 없어서, 치는 동안에는 이름만 돌려주는 가벼운 경로를 부르고
+ * (`/api/ranking/suggest`) <b>진짜 검색은 사용자가 확정할 때</b> 한 번 나간다.
+ *
+ * <p><b>`staleTime`을 준다.</b> 닉네임은 체결·시세로 바뀌지 않으므로 1분 안에 같은 글자를
+ * 다시 치면(지웠다 되돌리기 같은) 캐시로 답한다 — 자동완성에서 그 즉시성이 곧 품질이다.
+ *
+ * <p><b>이전 결과를 지우지 않는다</b>(`placeholderData`). 한 글자 더 칠 때마다 목록이 비었다가
+ * 다시 차면 눈에는 <b>깜빡임</b>으로 보이고, 마우스로 고르려던 항목이 그 사이 사라진다.
+ *
+ * @param q       디바운스를 지난 입력값. 화면이 건다(`app/ranking/page.tsx`)
+ * @param enabled 목록을 열어 둘 때만 켠다 — 닫힌 목록을 위해 요청할 이유가 없다
+ */
+export function useUserSuggest(q: string, enabled: boolean) {
+  const trimmed = q.trim();
+  const canSuggest = trimmed.length >= MIN_USER_QUERY && trimmed.length <= MAX_USER_QUERY;
+
+  const query = useQuery<UserSuggest>({
+    queryKey: qk.rankingSuggest(trimmed),
+    queryFn: () => rankingApi.suggestUsers(trimmed),
+    enabled: enabled && canSuggest,
+    staleTime: 60_000,
+    placeholderData: (previous) => previous,
+  });
+
+  return {
+    /** 제안 목록. 실패해도 빈 배열이다 — 자동완성이 안 뜨는 것은 오류 카드로 알릴 일이 아니다 */
+    suggestions: query.data?.items ?? [],
+    /** 서버가 답한 검색어. 화면이 "지금 친 글자에 대한 답인지" 확인하는 데 쓴다 */
+    answeredFor: query.data?.q,
+    isPending: enabled && canSuggest && query.isPending,
+  };
 }
 
 /** 등록·해제 한 번의 입력. `isRival`이 방향을 정한다 — 버튼이 보여 주는 상태 그대로다. */

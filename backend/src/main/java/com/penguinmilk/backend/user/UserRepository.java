@@ -1,6 +1,7 @@
 package com.penguinmilk.backend.user;
 
 import jakarta.persistence.LockModeType;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -10,6 +11,18 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByGoogleSub(String googleSub);
 
     boolean existsByNicknameIgnoreCase(String nickname);
+
+    /**
+     * 004 닉네임 자동완성 (FR-010·011). {@code GET /api/ranking/suggest}.
+     *
+     * <p><b>순위표(ZSET)가 아니라 여기를 본다.</b> 제안은 타이핑하는 동안 나가는 요청이라
+     * 싸야 하고, 필요한 것은 이름뿐이다 — 순위·자산은 사용자가 사람을 고른 뒤
+     * {@code RankingService.search}가 계산한다.
+     *
+     * <p>정렬은 닉네임 오름차순이다. 순위순으로 주려면 ZSET 전량을 읽어야 해서
+     * 싸게 만들려던 이유가 사라진다. 5명은 목록이 아니라 <b>고르라고 내미는 후보</b>다.
+     */
+    List<User> findTop5ByNicknameContainingIgnoreCaseOrderByNicknameAsc(String nickname);
 
     /**
      * 004 라이벌 등록이 내 사용자 행을 잠근다(FR-011, research R-07).

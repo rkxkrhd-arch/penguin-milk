@@ -36,6 +36,7 @@ vi.mock("@/api/client", () => ({
 }));
 
 import { SideNav } from "../SideNav";
+import { LOCKED_HINT } from "../navItems";
 
 const FX = { rate: 1384.2, asOf: "2026-09-01T00:30:00Z", stale: false };
 
@@ -55,6 +56,8 @@ function renderNav() {
 }
 
 const nav = () => screen.getByRole("navigation", { name: "전역" });
+/** 툴팁은 레일 밖 포털에 그려진다 — 레일 안을 찾으면 나오지 않는 것이 정상이다. */
+const tooltipRoot = () => document.getElementById("tooltip-root")!;
 
 beforeEach(() => {
   routes.map.clear();
@@ -62,6 +65,8 @@ beforeEach(() => {
   pathname.current = "/";
   routes.map.set("/api/fx/usdkrw", FX);
   window.history.replaceState({}, "", "/");
+  // 툴팁은 `#tooltip-root`로 포털한다(layout.tsx가 실제로 그린다). 없으면 아무것도 안 뜬다.
+  document.body.innerHTML = '<div id="tooltip-root"></div>';
 });
 
 describe("SideNav — 항목과 활성 표시 (001 FR-010)", () => {
@@ -241,7 +246,8 @@ describe("SideNav — 닉네임 미확정 (001 FR-003)", () => {
       expect(within(nav()).queryByRole("link", { name: "랭킹" })).toBeNull(),
     );
     // 사라지는 것이 아니라 잠긴다 — 있는 자리가 바뀌면 사용자가 항목을 찾는다.
-    expect(within(nav()).getByText("랭킹")).toBeInTheDocument();
+    // 이름 뒤에 잠긴 이유가 붙으므로(아래 `잠긴 항목은 이유를 말한다`) 이름만 본다.
+    expect(within(nav()).getByText(/랭킹/)).toBeInTheDocument();
   });
 
   it("뉴스와 주식은 잠기지 않는다 — 비로그인도 볼 수 있는 화면이다 (001 FR-006)", async () => {
@@ -368,5 +374,111 @@ describe("SideNav — 로그아웃 직후 (001 FR-008)", () => {
     expect(queryClient.getQueryData(["wallet"])).toBeUndefined();
     // 환율은 세션에 딸린 값이 아니다. 지우면 레일의 관찰자만 고아가 된다.
     expect(queryClient.getQueryData(["fx", "usdkrw"])).not.toBeUndefined();
+  });
+});
+
+/**
+ * 레일에는 아이콘밖에 없다 — 이름은 `sr-only`로만 있어서 **마우스 사용자는 받을 곳이
+ * 없었다**(`screens.md §3` — *"아이콘만 두고 이름은 보조 기술에 준다"*).
+ */
+describe("SideNav — 아이콘의 이름을 툴팁으로 준다", () => {
+  beforeEach(() => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: true,
+      user: { id: 1, nickname: "펭귄" },
+    });
+  });
+
+  it("항목에 호버하면 이름이 뜬다", async () => {
+    renderNav();
+
+    const stocks = within(nav()).getByRole("link", { name: "주식" });
+    expect(within(tooltipRoot()).queryByText("주식")).toBeNull();
+
+    await userEvent.hover(stocks);
+    expect(within(tooltipRoot()).getByText("주식")).toBeInTheDocument();
+
+    await userEvent.unhover(stocks);
+    expect(within(tooltipRoot()).queryByText("주식")).toBeNull();
+  });
+
+  /**
+   * ★ **이게 이 툴팁이 포털인 이유다.**
+   *
+   * 항목 목록은 `overflow-y-auto` 상자 안에 있고, 한 축이 `visible`이 아니면 다른 축도
+   * `auto`로 계산되므로 **폭 64px 레일에서 가로로 잘린다**. 계정 메뉴(`w-40`)가 정확히 그
+   * 경계에서 사라졌던 문제다(`screens.md §3` ⚠️). 레일의 `glass`가 쓰는 `backdrop-filter`가
+   * fixed 자손의 컨테이닝 블록을 만들어 `position: fixed`로도 못 빠져나온다.
+   *
+   * 누군가 툴팁을 레일 안 `absolute`로 되돌리면 여기서 깨진다.
+   */
+  it("★ 툴팁이 레일 밖에 그려진다 — overflow로 잘리지 않는다", async () => {
+    renderNav();
+
+    await userEvent.hover(within(nav()).getByRole("link", { name: "랭킹" }));
+
+    const panel = within(tooltipRoot()).getByText("랭킹");
+    expect(nav().contains(panel)).toBe(false);
+  });
+
+  /**
+   * ★ 툴팁은 **이름을 만들지 않는다.** 링크의 접근 가능한 이름은 `sr-only`가 계속 갖고,
+   * 패널은 접근성 트리에서 빠진다 — 이으면 "주식 주식"으로 두 번 읽힌다(`AGENTS.md §6`).
+   */
+  it("★ 툴팁이 링크의 이름을 덮거나 두 번 읽히게 하지 않는다", async () => {
+    renderNav();
+
+    const stocks = within(nav()).getByRole("link", { name: "주식" });
+    await userEvent.hover(stocks);
+
+    expect(stocks).not.toHaveAttribute("aria-describedby");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    // 이름은 그대로 하나다 — 이 조회가 깨지면 이름이 바뀐 것이다.
+    expect(within(nav()).getByRole("link", { name: "주식" })).toBe(stocks);
+  });
+
+  it("계정 자리에도 이름이 뜬다", async () => {
+    renderNav();
+
+    await userEvent.hover(await screen.findByRole("button", { name: "계정 메뉴" }));
+    expect(within(tooltipRoot()).getByText("계정 메뉴")).toBeInTheDocument();
+  });
+});
+
+/**
+ * 닉네임 미확정 사용자에게 랭킹은 잠긴다(001 FR-003). **왜 잠겼는지**를 알려 주는 자리다.
+ */
+describe("SideNav — 잠긴 항목은 이유를 말한다 (001 FR-003)", () => {
+  beforeEach(() => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: false,
+      user: { id: 1, nickname: "펭귄" },
+    });
+  });
+
+  it("랭킹이 링크가 아니게 되고 호버하면 이유가 뜬다", async () => {
+    renderNav();
+
+    await waitFor(() => expect(within(nav()).queryByRole("link", { name: /랭킹/ })).toBeNull());
+
+    const locked = within(nav()).getByText(`랭킹 · ${LOCKED_HINT}`);
+    await userEvent.hover(locked);
+
+    expect(within(tooltipRoot()).getByText(`랭킹 · ${LOCKED_HINT}`)).toBeInTheDocument();
+  });
+
+  /**
+   * ★ 이유는 **툴팁에만 있으면 안 된다.** 잠긴 항목은 `<span>`이라 포커스를 받지 못하므로
+   * 키보드로는 툴팁에 닿을 방법이 아예 없다. 예전에 네이티브 `title`이 들고 있던 것이
+   * 그래서 마우스 전용이었다 — 이제 `sr-only`가 항상 들고 있다.
+   */
+  it("★ 이유가 보조 기술에는 호버 없이도 있다 — title 속성이 아니다", async () => {
+    renderNav();
+
+    const locked = await within(nav()).findByText(`랭킹 · ${LOCKED_HINT}`);
+    expect(locked).toHaveClass("sr-only");
+    expect(locked.closest("[aria-disabled]")).not.toHaveAttribute("title");
   });
 });

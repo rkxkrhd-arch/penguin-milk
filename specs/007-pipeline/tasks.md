@@ -191,8 +191,8 @@
 - [x] T067 [US1] **LLM 공급자 GMS 전환** ✅ 2026-09-03 — 팀에 Anthropic 직접 키가 없고 SSAFY GMS 키만 있다. GMS는 크레딧 정산을 위해 Body 최상위 `model`을 요구해 **Message Batches를 프록시하지 못하고**(Batch는 `model`을 `requests[].params`에 중첩 → "Model not found", 최상위에 넣으면 Anthropic이 "Extra inputs are not permitted") **프롬프트 캐싱도 통과하지 못한다**(같은 프리픽스 연속 호출에도 `cache_read_input_tokens` 0). → 동기 호출 + 스레드 동시성(기본 6)으로 재구성, `cache_control` 제거, 예산을 달러에서 **크레딧**으로 전환(`--budget-credits` 기본 60,000), `pipeline_llm_cost_usd`→`pipeline_llm_credits`, `pipeline_llm_cache_read_tokens` 삭제, `ANTHROPIC_API_KEY`→`GMS_KEY`. SDK를 안 쓰게 되어(표준 라이브러리 POST) 헌법 IV의 "패키지 부재" 장치가 사라진 자리는 `tests/test_llm_isolation.py`가 메운다. 실 GDELT 6건 군집으로 관통 검증 — 근거 ID 부분집합 통과
 - [ ] T055 [P] LLM 티어 A/B (3주차) — 주 20건 검수 절차 재사용, 제목 적절성 대조 → `arch/ai-pipeline.md §5-3`·§11 갱신 (R5). **예비 A/B는 2026-09-03에 끝났다**(실 GDELT 군집 4종 × 후보 7종): `gemini-2.5-flash-lite` 채택 — 토픽당 1 크레딧, haiku(16.8)의 1/17, 품질 차이 없음. 3개월 백필이 2,700 크레딧이라 **예산이 더는 티어를 강제하지 않는다.** 남은 일은 **실토픽 20건 사람 검수** — 특히 예비 A/B에서 드러난 사각지대(근거 ID 부분집합 검증이 "입력에 있으나 무관한 기사"는 못 거른다. `gpt-4.1-nano`가 감미료 기사로 반도체 시황을 지어내고도 검증을 통과했다)를 사람이 잡는지 확인한다
 - [x] T056 [P] arch 문서 정정 — `arch/ai-pipeline.md §5-4` custom_id를 cluster_id 기준으로(R6 발견), 완료된 §11 항목 체크 (`doc_put`)
-- [ ] T057 성능 실측 — 일일 배치 총 소요(1시간 게이트)·임베딩 처리량·실제 토큰 수 측정 → `arch/ai-pipeline.md §6`·§7 갱신(§11 잔여 항목) (FR-026, SC-001)
-- [ ] T058 quickstart 전체 재실행 + SC-001~012 대조표를 MR 본문에 첨부
+- [ ] T057 성능 실측 — 일일 배치 총 소요(1시간 게이트)·임베딩 처리량·실제 토큰 수 측정 → `arch/ai-pipeline.md §6`·§7 갱신(§11 잔여 항목) (FR-026, SC-001). **측정 절차 초안은 [quickstart.md](quickstart.md) "성능 실측 절차 (T057 초안)" 절**(2026-09-04) — 스케줄러 로그 마지막 줄·Pushgateway `pipeline_daily_duration_seconds`에서 읽고, 임베딩 처리량은 T054 실측(e5-small 15.4건/초)을 인용한다. 남은 것은 `data` 프로파일에서 체인 1회 완주
+- [ ] T058 quickstart 전체 재실행 + SC-001~012 대조표를 MR 본문에 첨부. **대조표 초안은 [quickstart.md](quickstart.md) "SC 대조표 (T058 초안)" 절**(2026-09-04) — T048·T054·T072·T064·T065 실측값을 채웠고, 미측정 7건은 "백필 후"로 두고 무엇이 있어야 측정되는지 적었다. 실데이터 백필(T060) 뒤 값을 갱신해 MR 본문에 옮긴다
 
 ---
 

@@ -6,7 +6,6 @@ import { useCompanyTopics } from "@/lib/stocks";
 import { Surface } from "@/components/ui/Surface";
 import { ChartSection } from "./ChartSection";
 import { OverlapCaption } from "./OverlapCaption";
-import { PriceHeader } from "./PriceHeader";
 import { MetricStrip } from "./MetricStrip";
 import { RelatedNewsList } from "./RelatedNewsList";
 
@@ -30,9 +29,19 @@ import { RelatedNewsList } from "./RelatedNewsList";
  *
  * ### 바깥 껍데기는 서버 컴포넌트로 남는다
  *
- * `StockDetailShell`(뒤로가기 링크·좌우 배치·003 주문 패널 자리)은 조회를 하지 않으므로
- * 서버에 남겨 뒀다. 여기만 클라이언트다 — 경계를 더 위로 올리면 배치까지 클라이언트 렌더로
- * 내려간다(AGENTS.md §8).
+ * `StockDetailShell`(뒤로가기 링크·현재가 헤더·좌우 배치·003 주문 패널 자리)은 조회를 하지
+ * 않으므로 서버에 남겨 뒀다. 여기만 클라이언트다 — 경계를 더 위로 올리면 배치까지 클라이언트
+ * 렌더로 내려간다(AGENTS.md §8).
+ *
+ * ### 헤더는 이 열에 없다 (2026-09-04)
+ *
+ * `PriceHeader`는 `StockDetailShell`로 올라가 **2열 행 위에서 전체 폭을 쓴다.** 헤더가 이 열의
+ * 첫 요소로 남아 있으면 본문 열은 헤더부터 시작하고 우측 주문 패널은 그 헤더 옆에서 시작해서,
+ * 패널 상단이 차트 상단보다 헤더 높이만큼 위에 놓인다. 헤더 높이는 조회 상태·미국/국내
+ * 종목마다 달라서 여백 상수로는 맞출 수 없다 — 그래서 자리를 옮겼다.
+ *
+ * 헤더는 기간 탭과 무관하므로(`useCompanyDetail` 하나뿐) 여기 클라이언트 경계 안에 있을
+ * 이유가 없었다. 자기가 `"use client"`를 갖고 있어 서버 컴포넌트 아래에서도 그대로 돈다.
  */
 export function StockDetailBody({ companyId }: { companyId: number }) {
   const [range, setRange] = useState<ChartRange>(DEFAULT_RANGE);
@@ -46,9 +55,6 @@ export function StockDetailBody({ companyId }: { companyId: number }) {
 
   return (
     <>
-      {/* ── 1급 · 헤더 (T023) ── */}
-      <PriceHeader companyId={companyId} />
-
       {/* ── 1급 · 차트 40% + 토픽 핀 (T024·T025·T026·T034) ── */}
       <ChartSection companyId={companyId} range={range} onRangeChange={setRange} />
 

@@ -55,8 +55,13 @@ export function ChartSection({
   const hasBars = bars.length > 0;
   const pinGroups = groupTopicsByBar(topics?.items ?? [], bars);
 
+  /*
+   * 위쪽 여백을 갖지 않는다 — 이 섹션은 **본문 열의 첫 요소**이고, 그 위 간격은
+   * `StockDetailShell`의 2열 행이 `mt-6`으로 만든다. 여기에 `mt-6`을 다시 두면
+   * 차트 상단만 24px 내려가 **우측 주문 패널의 상단과 어긋난다**(2026-09-04).
+   */
   return (
-    <Surface as="section" aria-label="차트" radius="lg" pad="lg" className="mt-6">
+    <Surface as="section" aria-label="차트" radius="lg" pad="lg">
       <div className="flex items-center justify-end">
         <RangeTabs value={range} onChange={onRangeChange} />
       </div>

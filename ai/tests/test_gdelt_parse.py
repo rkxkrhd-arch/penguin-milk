@@ -52,7 +52,13 @@ def gkg_row(**over) -> list[str]:
 def test_gdelt_and_rss_emit_the_same_keys():
     """두 수집기의 키 집합이 어긋나면 ETL의 select가 깨지거나 컬럼이 NULL이 된다."""
     gdelt = set(parse_gkg_row(gkg_row()))
-    rss = set(parse_entry({"link": "https://a.example/1", "title": "t"}, "mt"))
+    rss = set(
+        parse_entry(
+            {"link": "https://a.example/1", "title": "t",
+             "published_parsed": (2026, 9, 4, 2, 45, 0, 0, 0, 0)},
+            "mt",
+        )
+    )
     assert ETL_REQUIRED <= gdelt, f"GDELT 누락: {sorted(ETL_REQUIRED - gdelt)}"
     assert ETL_REQUIRED <= rss, f"RSS 누락: {sorted(ETL_REQUIRED - rss)}"
 

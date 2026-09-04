@@ -51,7 +51,9 @@ GDELT는 같은 회사를 `nvidia`와 `nvidia corp` 두 형태로 내보내는�
 
 ## 재무 태그 우선순위 (`ai/dictionaries/financial_tags.csv`, R9)
 
-`metric,source,priority,tag` — `metric ∈ 지표 7종 원천 팩트`, `source ∈ {edgar,dart}`. 같은 `(metric,source)` 안에서 `priority` 순서로 첫 매칭 채택, 전부 실패 시 그 지표 NULL(FR-021).
+`metric,source,priority,tag` — `metric ∈ 지표 7종 원천 팩트`, `source ∈ {edgar,dart}`. 같은 `(metric,source)` 안에서 `priority` 순서로 **분기 행이 있는 첫 태그**를 채택하고, 어느 태그에도 분기가 없으면 행이 있는 첫 태그, 전부 실패 시 그 지표 NULL(FR-021). 태그를 섞지는 않는다(R9).
+
+분기 우선을 두는 이유(T069, 2026-09-03 EDGAR 실측) — JPM은 `us-gaap:Revenues`를 10-K에만 쓴다(연간 9행). 분기 매출은 `RevenuesNetOfInterestExpense`(149행)인데 단순 첫 매칭이면 연간 태그에서 멈춰 **분기 신선도가 없고 연간 YoY만 나온다**. 업종별 태그표를 따로 두는 대신 "분기가 있는 태그"를 고르면 비은행은 결과가 같고 은행만 분기를 얻는다.
 
 ## 매체 필터 (`ai/filters/`)
 

@@ -18,7 +18,7 @@
 
 **Storage**: HDFS — raw·중간 산출물 Parquet(`contracts/parquet-layout.md`, `_SUCCESS` 마커) · PostgreSQL 16 — 최종 산출물, **새 테이블 없음**(001 `schema.sql`이 진실, 007은 생산자) · Redis 7 — `price:{mkt}:{code}`(001 현재가 계약)·`ranking:live` ZSET(재계산 결과, 004 소비) 쓰기, `fx:*`는 **읽기만**(쓰기·stale 판정은 FxGate 소관, 헌법 III)
 
-**Messaging**: Kafka 3.9.2 KRaft — `ingest.news`·`ingest.price.us`·`ingest.price.kr`·`ingest.fx`(008 FR-006 채널 정의 그대로). 컨슈머는 처리 완료 후 수동 오프셋 커밋(FR-027)
+**Messaging**: Kafka 3.9.2 KRaft — `ingest.news`·`ingest.price.us`·`ingest.price.kr`·`ingest.fx`(008 FR-006 채널 정의 그대로). 소비는 Spark만 한다 — 배치 ETL은 커밋 없이 보존 기간 안 전량을 읽고 파티션 덮어쓰기로 멱등, 상시 스트림은 체크포인트(FR-027, T073)
 
 **Testing**: `pytest` — 사전·매핑·확신식·URL 정규화·cluster_id·자모 분해(001 계약 벡터)는 **순수 함수 단위 테스트**, 군집·키워드는 목 기사 90일치 픽스처로 파티션 단위 검증, 멱등·재개는 quickstart 시나리오. **돈 경로 — 총 평가자산 재계산이 007 스트림 잡(stream-realtime)에 있으므로**(008 담당 합의 2026-08-31) 산식 테스트(001 FR-026 대조·NF-01 동일 환율)는 007이 선행 작성(T061), 해당 MR은 리뷰어 2명(헌법 IX·워크플로)
 

@@ -78,8 +78,10 @@ def load_financial_tags(path: str | Path) -> dict[tuple[str, str], list[str]]:
 def resolve_facts(
     raw_facts: list[dict], tags: dict[tuple[str, str], list[str]], source: str
 ) -> dict[str, list[dict]]:
-    """원천 태그 팩트 → 지표 원천명으로 해석. (metric,source) 안에서 첫 매칭 태그의 행만.
+    """원천 태그 팩트 → 지표 원천명으로 해석. (metric,source) 안에서 태그 하나의 행만.
 
+    priority 순서로 **분기 행이 있는 첫 태그**, 없으면 행이 있는 첫 태그 (T069 — JPM은
+    `Revenues`가 10-K에만 있어 단순 첫 매칭이면 분기 신선도를 잃는다). 태그를 섞지 않는다(R9).
     raw_facts: [{"metric": 태그명, "fiscal_period", "value", "disclosed_on"}].
     반환: {지표 원천명: 그 태그의 팩트 rows}. 전 태그 실패 지표는 키 없음(→ 스냅샷 None).
     """
@@ -88,10 +90,12 @@ def resolve_facts(
         by_tag.setdefault(f["metric"], []).append(f)
     out: dict[str, list[dict]] = {}
     for metric in FACT_METRICS:
-        for tag in tags.get((metric, source), []):
-            if by_tag.get(tag):
-                out[metric] = by_tag[tag]  # 첫 매칭만 — 하위 태그와 섞지 않는다 (R9)
-                break
+        present = [t for t in tags.get((metric, source), []) if by_tag.get(t)]
+        quarterly = [
+            t for t in present if any(not f["fiscal_period"].endswith("FY") for f in by_tag[t])
+        ]
+        if present:
+            out[metric] = by_tag[(quarterly or present)[0]]
     return out
 
 

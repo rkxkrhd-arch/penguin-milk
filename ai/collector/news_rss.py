@@ -14,7 +14,7 @@ import json
 import time
 import urllib.request
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from batch.relevance import classify
@@ -62,7 +62,7 @@ def parse_entry(entry: dict, source: str) -> dict | None:
     if not url or not title or not published_parsed:
         return None
     published_at = datetime.fromtimestamp(
-        calendar.timegm(published_parsed), tz=timezone.utc
+        calendar.timegm(published_parsed), tz=UTC
     ).isoformat()
     return {
         "url": url,

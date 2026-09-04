@@ -18,8 +18,9 @@
 
 ## `full`
 
-- **포함**: `data` 전체 + `prometheus`·`grafana`
-- **보장**: Grafana 대시보드 4장(시스템/파이프라인/데이터 품질/서비스·통화)이 패널 채워진 상태로 존재(FR-019).
+- **포함**: `data` 전체 + 관측 7종 — `prometheus`·`grafana`·`pushgateway`·`node-exporter`·`postgres-exporter`·`redis-exporter`·`kafka-exporter`
+- **보장**: Grafana 대시보드 4장(시스템/파이프라인/데이터 품질/서비스·통화)이 파일 프로비저닝으로 등록되고 데이터소스가 `prometheus` uid로 연결된다(FR-019).
+- **보장하지 않는 것**: 모든 패널이 값으로 채워지는 것. 파이프라인·데이터 품질 패널은 새벽 배치가 한 번 돌아 Pushgateway에 지표가 들어온 뒤 채워지고, 컨슈머 랙은 007 `stream-realtime`이 상시 실행돼야 값이 생긴다. 배치 컨테이너에 `PUSHGATEWAY_URL`이 비어 있으면 지표는 JSON 로그로만 방출된다(`ai/common/metrics.py`).
 - **용도**: 통합 테스트 · **`pm` 관측**(Clarifications 2026-09-02 — Prometheus·Grafana는 pm에만, pma 백엔드는 원격 scrape). 16GB 노트북에서는 컨테이너만 약 9~11GB(HDFS+YARN 네이티브 제외)로 빡빡함 — 서버 또는 여유 머신 권장(Edge Case).
 
 ## 프로파일 간 계약

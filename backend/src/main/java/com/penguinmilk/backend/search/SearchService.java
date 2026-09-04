@@ -65,6 +65,16 @@ public class SearchService {
      */
     static final int CANDIDATE_CAP = KeywordMatcher.MAX_MATCHED_KEYWORDS * 5;
 
+    /** 추이 그래프 창 — 최근 90일(FR-007, 계약 §10). */
+    static final int TREND_DAYS = 90;
+
+    /** 급증 판정 배수 — 창 평균의 2배 이상(계약 §10). */
+    static final int SPIKE_MULTIPLE = 2;
+
+    /** 0건 제안이 "요즘"으로 보는 창과 개수(FR-009, 계약 §8). */
+    static final int SUGGESTION_RECENT_DAYS = 7;
+    static final int SUGGESTIONS = 3;
+
     private final SearchRepository searchRepository;
     private final CompanyShortcutLookup companyShortcutLookup;
     private final CompanyTopicRepository companyTopicRepository;
@@ -78,10 +88,13 @@ public class SearchService {
 
     @Transactional(readOnly = true)
     public SearchResponse search(String q, int page, SearchFilters filters) {
+        SearchResponse.DailyWindow window =
+                SearchResponse.DailyWindow.of(filters.today(), TREND_DAYS);
+
         List<Word> words = KeywordMatcher.normalize(q);
         if (words.isEmpty()) {
             // 컨트롤러가 이미 막았어야 한다. 여기 오면 계약(minLength: 2)과 어긋난 것이라 빈 응답이 안전하다.
-            return SearchResponse.empty(q, page);
+            return SearchResponse.empty(q, page, window);
         }
 
         // ── 1단계 — 매칭 키워드 확정 (R-04) ──
@@ -123,8 +136,12 @@ public class SearchService {
 
         // aliasCompanyId를 함께 넘긴다 — 종목 별칭 검색은 바로가기만이 아니라 그 종목의 관련 토픽까지
         // 결과에 합친다(FR-016 · US1-10 "검색 `엔비디아` = 엔비디아 상세의 관련 뉴스").
+        // 정렬의 "매칭된 검색 단어 수"(계약 §6)가 쓰는 대응. keywordIdCsv와 같은 집합을
+        // 단어별로 나눠 담은 것이라 둘이 갈릴 방법이 없다 — 같은 matched 목록에서 만든다.
+        String wordKeywordIds = wordKeywords(words, matched);
+
         List<SearchRepository.TopicHit> hits = searchRepository.findTopics(
-                texts, keywordIdCsv, industryCsv, aliasCompanyId,
+                texts, wordKeywordIds, keywordIdCsv, industryCsv, aliasCompanyId,
                 filters.country(), filters.industry(), filters.from(), filters.on(), filters.companyId(),
                 PAGE_SIZE + 1, page * PAGE_SIZE);
 
@@ -144,8 +161,73 @@ public class SearchService {
             related = List.of();
         }
 
-        return new SearchResponse(q, total, matchedChips, related, shortcut, items, List.of(),
-                List.of(), page, hasMore);
+        // ── 추이 그래프 (FR-007) — 매칭 키워드가 없으면 그릴 것이 없다 ──
+        // 기준일은 필터가 들고 있는 것과 같은 것을 쓴다. 결과 목록과 그래프가 다른 "오늘"을 보면
+        // 그래프만 하루 어긋난다(SearchRepository.findDailyCounts 주석).
+        List<SearchResponse.DailyPoint> daily = keywordIds.isEmpty() ? List.of()
+                : toDaily(searchRepository.findDailyCounts(keywordIdCsv, TREND_DAYS, filters.today()));
+
+        // ── 0건 제안 (FR-009) — 두 종류의 0건을 가른다 ──
+        //
+        // 필터 때문에 0건이면 **걷어내면 결과가 있다.** 그때 다른 키워드를 제안하면 사용자를
+        // 엉뚱한 곳으로 보낸다 — 필요한 안내는 "필터를 푸세요" 하나다. 화면도 그 분기를 쓴다.
+        //
+        // 반대로 필터가 없는데 0건이면 해제할 것이 없으므로 제안이 유일한 출구다. 계약 §8은 이
+        // 경우를 "매칭 키워드가 아예 없음"으로 적었지만, **키워드는 잡혔는데 연결된 토픽이 없는**
+        // 경우도 같은 처지다(사전에는 있지만 라벨 있는 토픽이 없는 키워드). 그때 제안을 비우면
+        // 빈 화면에 문구만 남아 SC-004("0건 화면 100%에 제안 또는 해제 안내")를 어긴다.
+        // 그래서 조건을 `필터 없이 0건`으로 넓혔다 — 계약 §8에 그 판단을 적어 두었다.
+        List<KeywordChip> suggestions = total == 0 && !filters.any()
+                ? searchRepository.findSpikingKeywords(filters.today(), TREND_DAYS,
+                                SUGGESTION_RECENT_DAYS, SUGGESTIONS)
+                        .stream()
+                        .map(k -> new KeywordChip(k.getId(), k.getTerm()))
+                        .toList()
+                : List.of();
+
+        return new SearchResponse(q, total, matchedChips, related, shortcut, items, daily,
+                window, suggestions, page, hasMore);
+    }
+
+    /**
+     * 급증일을 표시한다 — <b>이 창 안의 평균보다 {@value #SPIKE_MULTIPLE}배 이상</b>(계약 §10).
+     *
+     * <p><b>007이 계산해 둔 {@code spike_ratio}를 쓰지 않는다.</b> 그 값은 007이 정한 창(수집
+     * 파이프라인의 기준)에서 나온 것이고 006이 그리는 창은 90일이다. 창이 다르면 같은 날이 한쪽에서
+     * 급증이고 다른 쪽에서 아닐 수 있는데, 화면에 강조된 막대와 그 옆의 숫자가 어긋나면 사용자는
+     * 어느 쪽도 믿지 못한다({@code data-model.md}).
+     *
+     * <p><b>평균의 분모는 {@value #TREND_DAYS}다 — 행이 있는 날 수가 아니다.</b> 처음에는 관측된
+     * 날로 나눴다. "행이 없는 날은 뉴스가 0건이 아니라 집계가 안 된 날이니 0으로 세면 안 된다"는
+     * 이유였는데, <b>그 판단이 거꾸로였다</b>(코드리뷰 2026-09-02).
+     *
+     * <p>007이 키워드가 생기기 전 날짜에 0행을 쓰지 않으면, 관측된 날로 나누는 쪽은 평균을
+     * <b>올려서</b> 급증을 가린다. 최근 7일만 하루 10건인 키워드는 평균이 10이 되어 임계가 20이
+     * 되고 <b>아무 날도 급증이 아니다</b> — 그런데 그것이야말로 이 기능이 보여 주려는 급증이다
+     * (seed의 `관세`가 정확히 그 시나리오다). 90으로 나누면 평균이 0.8이라 그 7일이 켜진다.
+     *
+     * <p>창 전체를 분모로 보는 것은 계약 §10의 문장 그대로이기도 하다 — "조회한 <b>90일 창</b>
+     * 평균". 창이 기준이므로 자료가 없는 구간도 창의 일부다.
+     *
+     * <p>0건인 날은 급증이 될 수 없다. 창이 전부 0이면 평균도 0이고 {@code 0 >= 0}이 참이라
+     * 모든 날에 불이 켜진다 — 사전에 아직 아무것도 없는 키워드가 그렇다.
+     *
+     * <p>경계는 <b>포함</b>이다({@code >=}) — 계약이 "2배 이상"이라고 적었다.
+     *
+     * <p>{@code private}이 아닌 이유: 이 판정이 US3의 전부인데 DB를 띄워야만 검증되면 경계
+     * 케이스를 굴려 볼 수 없다. {@code SearchDailyRuleTest}가 Testcontainers 없이 본다.
+     */
+    static List<SearchResponse.DailyPoint> toDaily(List<SearchRepository.DailyCount> counts) {
+        if (counts.isEmpty()) {
+            return List.of();
+        }
+        double average = counts.stream().mapToLong(SearchRepository.DailyCount::getDocCount).sum()
+                / (double) TREND_DAYS;
+
+        return counts.stream()
+                .map(row -> new SearchResponse.DailyPoint(row.getObsDate(), row.getDocCount(),
+                        row.getDocCount() > 0 && row.getDocCount() >= SPIKE_MULTIPLE * average))
+                .toList();
     }
 
     /**
@@ -204,8 +286,56 @@ public class SearchService {
         };
     }
 
+    /**
+     * 1단계가 해소한 <b>단어 → 키워드 id</b> 대응을 정렬이 읽을 수 있는 문자열로 만든다
+     * (계약 §6 · {@code SearchRepository.findTopics}의 {@code wordKeywords}).
+     *
+     * <p>형태는 {@code "1;2|5|"}다. 단어 사이는 {@code |}, 한 단어의 id 사이는 {@code ;}이고
+     * <b>순서가 {@code words}와 같다</b>. 아무것도 잡지 못한 단어의 자리는 빈 문자열로 남는다 —
+     * 자리를 비우지 않고 남겨야 SQL이 {@code with ordinality}로 단어와 짝을 맞출 수 있다.
+     *
+     * <p>입력은 <b>최종 매칭 키워드</b>({@code rankAndCap}을 거친 10개)다. 후보 전체가 아니다.
+     * 2단계 {@code keywordIds}가 그 10개이므로, 정렬이 쓰는 집합과 조회가 쓰는 집합이 같아야 한다.
+     *
+     * <p>{@code getWords()}가 비어 있는 경우는 없다 — 어떤 단어에도 걸리지 않은 키워드는 1단계
+     * 결과에 아예 오지 않는다. 그래도 방어해 둔다. 이 값이 null이면 정렬만 근사로 돌아가고 결과
+     * 집합은 그대로이므로, 여기서 예외를 던져 검색 전체를 실패시킬 이유가 없다.
+     */
+    private static String wordKeywords(List<Word> words,
+            List<SearchRepository.MatchedKeyword> matched) {
+        Map<String, List<Long>> idsByWord = new LinkedHashMap<>();
+        for (Word word : words) {
+            idsByWord.put(word.text(), new ArrayList<>());
+        }
+
+        for (SearchRepository.MatchedKeyword keyword : matched) {
+            String words0 = keyword.getWords();
+            if (words0 == null) {
+                continue;
+            }
+            for (String word : words0.split(SearchRepository.WORD_DELIMITER)) {
+                List<Long> ids = idsByWord.get(word);
+                // 1단계가 정규화된 단어를 그대로 되돌려 주므로 키가 맞는다. 맞지 않으면 그 단어는
+                // 정렬에서 빠지고, 그건 이 변경 이전의 동작과 같다.
+                if (ids != null && !ids.contains(keyword.getId())) {
+                    ids.add(keyword.getId());
+                }
+            }
+        }
+
+        return words.stream()
+                .map(word -> csv(idsByWord.get(word.text()), ";"))
+                .reduce((a, b) -> a + "|" + b)
+                .orElse("");
+    }
+
     private static String csv(List<Long> ids) {
-        return ids.stream().map(String::valueOf).reduce((a, b) -> a + "," + b).orElse("");
+        return csv(ids, ",");
+    }
+
+    /** 기존 쉼표 이음을 일반화한 것. 구분자만 다르고 규칙은 같다. */
+    private static String csv(List<Long> ids, String delimiter) {
+        return ids.stream().map(String::valueOf).reduce((a, b) -> a + delimiter + b).orElse("");
     }
 
     private static String join(List<Word> words, java.util.function.Function<Word, String> part) {

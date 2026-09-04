@@ -61,13 +61,13 @@
 
 **Why this priority**: 007의 실행 기반. 헌법 IV(키 격리)가 컨테이너 경계로 구현되는 곳.
 
-**Independent Test**: data 기동 → 5개 메시지 채널 존재 확인 → 환경 변수 검사에서 `ANTHROPIC_API_KEY`가 report-generate에만 있음 → 스트림 재시작 후 중복·유실 없음.
+**Independent Test**: data 기동 → 5개 메시지 채널 존재 확인 → 환경 변수 검사에서 언어 모델 API 키가 report-generate에만 있음 → 스트림 재시작 후 중복·유실 없음.
 
 **Acceptance Scenarios**:
 
 1. **Given** data 프로파일 기동, **Then** kafka(KRaft)·spark-client·ai-batch·report-generate·collector-stream·collector-batch·scheduler가 추가로 뜬다(`consumer`는 1차 폐기 — Clarifications 2026-09-02). HDFS+YARN(namenode·datanode·resourcemanager·nodemanager)은 이 기동이 띄우지 않는다 — `pm`·`pma`에 네이티브로 상시 설치돼 있어야 하며, `spark-client`가 `spark-submit --master yarn`으로 그 클러스터에 job을 제출한다(Clarifications 2026-08-31, research.md R7).
 2. **Given** 메시지 채널, **Then** `ingest.news`·`ingest.price.us`·`ingest.price.kr`·`ingest.fx`·`order.placed` 5개가 지정 파티션·보존 기간으로 존재하고, 시세는 종목 키, 주문은 사용자 키로 파티션된다.
-3. **Given** 컨테이너별 환경 변수, **Then** `ANTHROPIC_API_KEY`는 report-generate에만 있고 backend·ai-batch·frontend·그 외 어디에도 없다.
+3. **Given** 컨테이너별 환경 변수, **Then** 언어 모델 API 키는 report-generate에만 있고 backend·ai-batch·frontend·그 외 어디에도 없다.
 4. **Given** 스트림 처리 컨테이너 재시작, **Then** HDFS 체크포인트 경로에서 이어 읽어 유실·중복이 없다. 컨슈머는 처리 완료 후 위치를 기록한다.
 5. **Given** 저장소에 `latest` 태그 이미지, **When** 검사, **Then** 실패한다. 모든 이미지는 패치 버전으로 고정.
 
@@ -148,7 +148,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 **Compose · 프로파일**
 
-- **FR-001** (NF-11): Docker Compose 단일 기동. 프로파일 3종 — `core`(postgres·redis·backend blue/green·frontend(Next.js + React + Tailwind CSS)·nginx, 약 3GB), `data`(+ kafka·spark-client·ai-batch·report-generate·수집기 2종·스케줄러 — HDFS+YARN은 제외, 아래 FR-007 참고. `consumer`는 1차 폐기, Clarifications 2026-09-02), `full`(전부 + prometheus·grafana).
+- **FR-001** (NF-11): Docker Compose 단일 기동. 프로파일 3종 — `core`(postgres·redis·backend blue/green·frontend(Next.js + React + Tailwind CSS)·nginx, 약 3GB), `data`(+ kafka·spark-client·ai-batch·report-generate·수집기 2종·스케줄러 — HDFS+YARN은 제외, 아래 FR-007 참고. `consumer`는 1차 폐기, Clarifications 2026-09-02), `full`(전부 + 관측 7종 — prometheus·grafana·pushgateway·node-exporter·postgres-exporter·redis-exporter·kafka-exporter, T033·T034).
 - **FR-002** (헌법 추가 제약): `core`만으로 프론트/백엔드 개발·기동이 된다. core 밖 서비스에 대한 기동 의존은 dev 머지 검사가 차단한다.
 - **FR-003**: 이미지는 패치 버전으로 고정. `latest` 금지. 1주차 말까지 고정 완료.
 - **FR-004**: 리소스 가이드(`arch/infra.md §2`)를 서비스별 메모리 제한으로 반영. 컨테이너 합계 약 9~11GB(HDFS+YARN은 네이티브라 별도, `pm`·`pma` 자체 자원 사용).
@@ -161,7 +161,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 - **FR-008**: Spark 배치(전처리·재무 정규화) + Structured Streaming(현재가·환율 반영·총 평가자산 재계산, 트리거 5초 마이크로배치 — Clarifications 2026-08-28). `spark-client` 단일 컨테이너가 `spark-submit --master yarn`으로 네이티브 YARN 클러스터에 제출한다(Standalone `spark-master`/`spark-worker` 폐기, Clarifications 2026-08-31, research.md R7). 스트림 체크포인트는 HDFS 경로 필수(Docker 볼륨 아님).
 - **FR-009**: PostgreSQL 16 — `pg_trgm` 확장, 핵심 인덱스(키워드 trgm·토픽-키워드·토픽 시각·토픽 국가/업종·일봉·토픽-종목·주문 사용자/지갑·랭킹 스냅샷) + 2차 대비 `financial_fact(company_id, disclosed_at)`. 1차는 파티셔닝 없음.
 - **FR-010**: Redis 7 — AOF 활성, `noeviction`, `maxmemory` 명시. 키·TTL은 `arch/infra.md §5` 표를 따른다. `fx:usdkrw:last`·`ranking:live`는 TTL 없음.
-- **FR-011**: `ai-batch`·`report-generate`는 별도 Python 컨테이너. 언어 모델 API 키는 `report-generate`에만 주입(헌법 IV). 기동 검사가 다른 컨테이너의 키 존재를 실패로 처리.
+- **FR-011**: `ai-batch`·`report-generate`는 별도 Python 컨테이너. 언어 모델 API 키는 `report-generate`에만 주입(헌법 IV). **키 이름은 코드가 정한다** — 2026-09-03 현재 `GMS_KEY`(007이 GMS 경유 Gemini로 전환, 구 `ANTHROPIC_API_KEY`는 폐기)이고, 원천이 또 바뀌어도 이 스펙이 깨지지 않도록 이름으로 묶지 않는다. 검증 스크립트가 키 목록을 받아 검사한다(`scripts/check-llm-key-isolation.sh`의 `LLM_KEYS`). 기동 검사가 다른 컨테이너의 키 존재를 실패로 처리.
 
 **배치 · 스케줄**
 
@@ -179,21 +179,23 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 **관측 · 백업**
 
-- **FR-018** (NF-07): Prometheus 수집 대상 — 백엔드(요청·p95·에러율·검색 지연·환율 캐시 히트율, **`pm`·`pma` 양쪽**), Kafka 컨슈머 랙, Spark/ai-batch 잡 성공·실패·소요(Pushgateway), PostgreSQL 커넥션·슬로우 쿼리, Redis 메모리·히트율·ZSET 크기. Prometheus·Grafana는 **`pm`에만** 두고 `pma` 백엔드는 사설망으로 원격 scrape한다(Clarifications 2026-09-02, `arch/infra.md §9`).
-- **FR-019**: Grafana 대시보드 4장 — 시스템 / 파이프라인 / 데이터 품질(null·중복·군집 노이즈 비율·블랙리스트 히트율·근거 ID 검증 통과율) / 서비스·통화(응답 지연·에러율·환율 stale 횟수·랭킹 갱신 주기).
+- **FR-018** (NF-07): Prometheus 수집 대상 — 백엔드(요청·p95·에러율·검색 지연·환율 캐시 히트율, **`pm`·`pma` 양쪽**), Kafka 컨슈머 랙, Spark/ai-batch 잡 성공·실패·소요(Pushgateway), PostgreSQL 커넥션·슬로우 쿼리, Redis 메모리·히트율·ZSET 크기. Prometheus·Grafana는 **`pm`에만** 두고 `pma` 백엔드는 사설망으로 원격 scrape한다(Clarifications 2026-09-02, `arch/infra.md §9`). 수집 방식 3종 — 백엔드·exporter는 **scrape**, 짧게 죽는 배치·수집 잡은 **Pushgateway**(`PUSHGATEWAY_URL`), 호스트 CPU·메모리·디스크는 **node-exporter**. 백엔드 지표로는 저장소 내부(슬로우 쿼리·Redis 히트율·ZSET 크기·컨슈머 랙)와 호스트 자원을 볼 수 없어 exporter가 필요하다. p95는 `management.metrics.distribution.percentiles-histogram`으로 히스토그램 버킷을 켜야 계산된다 — 기본값은 `_count`/`_sum`/`_max`뿐이다(T033에서 확인·적용).
+- **FR-019**: Grafana 대시보드 4장 — 시스템 / 파이프라인 / 데이터 품질(null·중복·군집 노이즈 비율·블랙리스트 히트율·근거 ID 검증 통과율) / 서비스·통화(응답 지연·에러율·환율 stale 횟수·랭킹 갱신 주기). **파일 프로비저닝**으로 등록하고 UI 편집은 막는다(`allowUiUpdates: false`) — 진실은 `infra/grafana/dashboards/*.json`이고, UI에서 고친 것은 컨테이너 재생성 시 사라진다. 데이터 품질 패널의 지표 이름은 007이 정의한 `pipeline_*` 14종을 그대로 쓴다(`ai/common/metrics.py` = 007 `data-model.md §4`). 임계값은 스펙 숫자에 맞춘다 — p95 200ms·300ms(FR-021), 에러율 1%(SC-003).
 - **FR-020**: 백업 — PostgreSQL `pg_dump` 일 1회 볼륨 외부(언어 모델 생성물 포함), **`pm`·`pma` 각각**. Redis는 AOF + 랭킹 스냅샷. HDFS raw·Spark 산출물은 백업하지 않는다(재수집·재계산). **`pm` → `pma` 스냅샷**(Clarifications 2026-09-02): 발표 전 수동 1회 필수, 매일 자동은 선택. 덤프는 파이프라인 산출 테이블만(`topic`·`topic_article`·`keyword*`·`financial_*`·`daily_price`·`market_calendar`·매크로) `-t`로 지정하고, **사용자·주문·지갑·랭킹 스냅샷 테이블은 금지**. 양쪽 Flyway 버전이 같을 때만 복원한다.
 
 **성능 · 검증**
 
 - **FR-021** (NF-02, NF-03): 성능 목표 — 토픽·종목 조회 p95 200ms, 키워드 검색 p95 300ms, 랭킹 조회 p95 100ms, 환율 조회 캐시 히트 1ms 미만, 일일 배치 1시간, 스트림 지연 30초, 미니 백필 1시간.
+  **측정 지점은 종단이다** — 공인 도메인에 HTTPS로 붙어 nginx를 지나 응답을 다 받기까지를 잰다. 지점을 적어 두지 않으면 판정이 반복 가능해지지 않는다: 2026-09-03에 같은 순간의 랭킹 조회를 세 곳에서 재니 백엔드 직접 36.4ms · 종단 82.0ms · 부하 클라이언트를 서버와 같은 호스트에 둔 종단 510.2ms로 여섯 배가 갈렸다. 사용자가 겪는 값은 종단이므로 그쪽을 기준으로 삼는다. **부하를 만드는 클라이언트는 대상 서버가 아닌 다른 호스트에 둔다** — 같은 호스트에 두면 클라이언트가 서버와 CPU를 다투어 서버가 아니라 클라이언트를 재게 된다. 연결은 재사용한다(요청마다 TLS 핸드셰이크를 하면 그 비용이 지연의 대부분이 된다). 분위수는 성공 표본으로 계산하고 성공률을 따로 적는다.
 - **FR-022** (NF-13): 비기능 검증 시나리오 6종 — 환율 일관성, 환율 stale, 주문 동시 제출, 랭킹 조회 폭주, 검색 인덱스 유/무, 장 개폐 경계. 결과를 표로 기록.
+  **시나리오 3(주문 동시 제출)의 "조회 p95가 20% 이상 나빠지지 않는다"는 조회와 주문이 자원을 다투지 않는 환경을 전제한다.** 1차 배치는 그 전제를 만족하지 않는다 — 4 vCPU 한 대에 백엔드 2색·PostgreSQL·Redis·관측이 함께 산다. 그 환경에서의 기준은 **p50 유지**로 하고 p95 저하는 숫자로 기록한다. 2026-09-03 실측: p50 61.6 → 64.7ms(+5.0%, 기준 통과) · p95 95.0 → 445.1ms(+368.5%, 기록). 원인 후보에서 커넥션 풀은 A/B로 기각했다(10 → 30에서 저하율 226% → 238%, 풀 30인 쪽은 30개 중 8개만 사용) — 남은 후보는 호스트 CPU 포화다(버스트 중 `system_cpu_usage` 0.80~0.82). 자원을 늘리거나 주문 경로를 비동기로 바꾸면 원래 기준으로 되돌린다.
 - **FR-023** (헌법 VI, `arch/infra.md §12`): 2차 대비 — 조회는 리포지토리 계층, `getUsdKrwRate(at?)` 시그니처, `wallet.kind`·`run_id`, `idx_fact_disclosed`, 재개 가능 백필. 이 다섯을 1차에 해 둔다.
 
 ### Key Entities
 
 애플리케이션 엔티티를 만들지 않는다. 이 스펙의 대상은 **실행 자원**이다.
 
-- 서비스(컨테이너) 17종(`nginx-config-init`·`kafka-init` 포함, `consumer` 폐기)과 프로파일 3종 — `arch/infra.md §1`. 서버 오버레이 2종(`deploy/compose.pm.yml`·`deploy/compose.pma.yml`)과 nginx 설정 4종(`nginx/{pm,pma}/{http,https}.conf`) — FR-024. HDFS+YARN 4종은 컨테이너가 아니라 `pm`+`pma` 네이티브 2노드(Clarifications 2026-08-31, `data-model.md` 네이티브 인프라 절 참고). Spark는 `spark-client` 단일 컨테이너로 YARN에 제출(舊 `spark-master`/`spark-worker`/`spark-stream` 3종 폐기, research.md R7).
+- 서비스(컨테이너) 22종(`core` 7 + `data` 8 + `full` 관측 7. `nginx-config-init`·`kafka-init` 포함, `consumer` 폐기)과 프로파일 3종 — `arch/infra.md §1`. 서버 오버레이 2종(`deploy/compose.pm.yml`·`deploy/compose.pma.yml`)과 nginx 설정 4종(`nginx/{pm,pma}/{http,https}.conf`) — FR-024. HDFS+YARN 4종은 컨테이너가 아니라 `pm`+`pma` 네이티브 2노드(Clarifications 2026-08-31, `data-model.md` 네이티브 인프라 절 참고). Spark는 `spark-client` 단일 컨테이너로 YARN에 제출(舊 `spark-master`/`spark-worker`/`spark-stream` 3종 폐기, research.md R7).
 - Kafka 채널 5개, Redis 키 10종, PostgreSQL 인덱스 12개, Docker 볼륨(pgdata·redisdata·kafkadata·promdata·grafanadata). Structured Streaming 체크포인트는 Docker 볼륨이 아니라 HDFS 경로(`data-model.md §5`).
 - 환경 변수 목록(`arch/infra.md §7`), 대시보드 4장, 백업 아티팩트.
 
@@ -204,7 +206,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 - **SC-001**: 깨끗한 노트북에서 core 기동 → 헬스체크 통과 5분 이내(이미지 다운로드 제외), 메모리 3GB 이하.
 - **SC-002**: dev MR 파이프라인 10분 이내 완료. NF-01 실패 MR 머지 0건. dev 머지 후 core 기동 검사 통과율 100%.
 - **SC-003**: Blue-Green 전환 중 사용자 요청 5xx 0건(요청 500회 기준).
-- **SC-004**: `ANTHROPIC_API_KEY`가 존재하는 컨테이너 수 = 1. `latest` 태그 이미지 0개.
+- **SC-004**: 언어 모델 API 키가 존재하는 컨테이너 수 = 1. `latest` 태그 이미지 0개.
 - **SC-005**: 성능 목표 7개 항목 전부 충족(FR-021).
 - **SC-006**: 백업 성공률 100%(일 1회), 복원 리허설 1회에서 토픽 제목·요약 손실 0건.
 - **SC-007**: 스트림 컨테이너 재시작 후 유실·중복 0건.

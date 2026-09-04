@@ -1,0 +1,230 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * 좌측 세로 내비 (001 FR-010·012·030~033). 001 `Header.test.tsx`에서 이관했다.
+ *
+ * ⚠️ **자산 표시에 관한 단언은 여기 없다.** 총 평가자산이 셸에서 뉴스 화면의 카드로 옮겨
+ * 갔으므로(001 FR-010) 그 가드는 `components/news/__tests__/PersonalColumn.test.tsx`에 있다.
+ * 대신 여기서는 **셸이 지갑을 부르지 않는다**를 지킨다 — 누군가 레일에 금액을 되살리면 깨진다.
+ */
+
+const pathname = vi.hoisted(() => ({ current: "/" }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => pathname.current,
+  useRouter: () => ({ replace: () => {}, push: () => {} }),
+}));
+
+const routes = vi.hoisted(() => ({ map: new Map<string, unknown>(), called: [] as string[] }));
+vi.mock("@/api/client", () => ({
+  ApiError: class ApiError extends Error {},
+  AUTH_REQUIRED_EVENT: "auth:required",
+  api: {
+    get: async (path: string) => {
+      routes.called.push(path);
+      if (!routes.map.has(path)) throw new Error(`404 ${path}`);
+      return routes.map.get(path);
+    },
+    post: async () => undefined,
+    delete: async () => undefined,
+  },
+}));
+
+import { SideNav } from "../SideNav";
+
+const FX = { rate: 1384.2, asOf: "2026-09-01T00:30:00Z", stale: false };
+
+/** 쿼리 캐시를 테스트마다 새로 만든다. 공유하면 앞 테스트의 응답이 다음으로 샌다. */
+function renderNav() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <SideNav />
+    </QueryClientProvider>,
+  );
+}
+
+const nav = () => screen.getByRole("navigation", { name: "전역" });
+
+beforeEach(() => {
+  routes.map.clear();
+  routes.called.length = 0;
+  pathname.current = "/";
+  routes.map.set("/api/fx/usdkrw", FX);
+  window.history.replaceState({}, "", "/");
+});
+
+describe("SideNav — 항목과 활성 표시 (001 FR-010)", () => {
+  beforeEach(() => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: true,
+      user: { id: 1, nickname: "펭귄" },
+    });
+  });
+
+  it("항목은 넷이고 각자의 자리로 간다", () => {
+    renderNav();
+
+    const links = within(nav()).getAllByRole("link");
+    // 브랜드 마크와 계정 진입점을 빼고 항목만 본다.
+    expect(within(nav()).getByRole("link", { name: "뉴스" })).toHaveAttribute("href", "/");
+    expect(within(nav()).getByRole("link", { name: "주식" })).toHaveAttribute("href", "/stocks");
+    expect(within(nav()).getByRole("link", { name: "랭킹" })).toHaveAttribute("href", "/ranking");
+    expect(within(nav()).getByRole("link", { name: "검색" })).toHaveAttribute("href", "/search");
+    expect(links.some((l) => l.getAttribute("href") === "/portfolio")).toBe(false);
+  });
+
+  it("현재 경로가 활성이고 그 사실이 aria-current로도 전달된다", () => {
+    pathname.current = "/stocks";
+    renderNav();
+
+    const stocks = within(nav()).getByRole("link", { name: "주식" });
+    expect(stocks).toHaveAttribute("aria-current", "page");
+    expect(within(nav()).getByRole("link", { name: "뉴스" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("토픽 레포트에서도 뉴스가 활성이다 — 레포트는 뉴스 섹션이다 (005 FR-017)", () => {
+    // 레포트는 주소만으로 열리므로(002 차트 핀·006 검색이 그리로 들어온다) 항목 밖 경로가 생긴다.
+    // 처리하지 않으면 aria-current가 통째로 사라져 스크린리더 사용자가 섹션을 잃는다.
+    pathname.current = "/topics/42";
+    renderNav();
+
+    expect(within(nav()).getByRole("link", { name: "뉴스" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(nav()).getByRole("link", { name: "주식" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("스크리너(/stocks)는 종목 상세(/stocks/42)에서도 활성이다", () => {
+    pathname.current = "/stocks/42";
+    renderNav();
+
+    expect(within(nav()).getByRole("link", { name: "주식" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
+  it("계정 자리에 닉네임 아바타가 선다 — 구글 프로필 이미지가 아니다 (001 FR-005)", async () => {
+    const { container } = renderNav();
+
+    const trigger = await screen.findByRole("button", { name: "계정 메뉴" });
+    expect(trigger).toHaveTextContent("펭");
+    // 헌법 VII·001 FR-005 — 표시 금지다. 계약의 UserRef에도 이미지가 없다.
+    expect(container.querySelectorAll("img")).toHaveLength(0);
+  });
+
+  it("모드 토글이 없다 (001 FR-010)", async () => {
+    renderNav();
+    await screen.findByRole("button", { name: "계정 메뉴" });
+
+    expect(screen.queryByRole("switch")).toBeNull();
+    for (const label of [/과거/, /실시간/, /모드/]) {
+      expect(screen.queryByText(label)).toBeNull();
+    }
+  });
+});
+
+describe("SideNav — 셸은 지갑을 부르지 않는다 (001 FR-011 · SC-009)", () => {
+  it("★ 로그인 상태에서도 /api/wallet을 부르지 않는다 — 금액은 뉴스 화면 카드가 맡는다", async () => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: true,
+      user: { id: 1, nickname: "펭귄" },
+    });
+    // 부르면 나올 응답을 일부러 넣어 둔다 — 404로 실패해서 통과하는 가짜 초록불을 막는다.
+    routes.map.set("/api/wallet", { totalAssetKrw: 10_240_000 });
+    renderNav();
+
+    // 인증과 환율이 실제로 끝난 뒤에 본다. 곧바로 단언하면 "아직 안 부른 것"과 구분되지 않는다.
+    await waitFor(() => expect(routes.called).toContain("/api/auth/me"));
+    await waitFor(() => expect(routes.called).toContain("/api/fx/usdkrw"));
+
+    // 이 단언이 지키는 것: 주식·랭킹·검색 화면에서 auth/me → wallet 워터폴이 사라진 상태.
+    // 레일에 총자산을 되살리면 여기서 깨진다.
+    expect(routes.called).not.toContain("/api/wallet");
+  });
+
+  it("환율이 stale이면 내비가 알린다 (001 FR-019)", async () => {
+    routes.map.set("/api/auth/me", { authenticated: false, nicknameConfirmed: false, user: null });
+    routes.map.set("/api/fx/usdkrw", { ...FX, stale: true });
+    renderNav();
+
+    expect(await screen.findByLabelText(/환율 정보가 지연/)).toBeInTheDocument();
+  });
+});
+
+describe("SideNav — 비로그인 (001 FR-012)", () => {
+  beforeEach(() => {
+    routes.map.set("/api/auth/me", { authenticated: false, nicknameConfirmed: false, user: null });
+  });
+
+  it("계정 자리에 로그인이 뜨고 returnTo에 현재 경로가 담긴다", async () => {
+    pathname.current = "/stocks";
+    renderNav();
+
+    const login = await screen.findByRole("link", { name: "로그인" });
+    expect(login).toHaveAttribute("href", "/oauth2/authorization/google?returnTo=%2Fstocks");
+    expect(screen.queryByRole("button", { name: "계정 메뉴" })).toBeNull();
+  });
+
+  it("returnTo에 쿼리스트링도 담긴다", async () => {
+    pathname.current = "/stocks";
+    // 한글 쿼리는 location.search가 이미 퍼센트 인코딩해 돌려주므로 여기서는 ASCII로 본다.
+    window.history.replaceState({}, "", "/stocks?industry=semiconductor&sort=change");
+    renderNav();
+
+    const login = await screen.findByRole("link", { name: "로그인" });
+    const returnTo = new URL(login.getAttribute("href")!, "http://x").searchParams.get("returnTo");
+    expect(returnTo).toBe("/stocks?industry=semiconductor&sort=change");
+  });
+
+  it("비로그인에게 랭킹을 잠그지 않는다 — 로그인 다이얼로그가 뜨는 것이 맞다 (001 FR-007)", async () => {
+    renderNav();
+    await screen.findByRole("link", { name: "로그인" });
+
+    expect(within(nav()).getByRole("link", { name: "랭킹" })).toHaveAttribute("href", "/ranking");
+  });
+});
+
+/**
+ * 구글 인증은 마쳤지만 닉네임이 없는 상태(ROLE_PENDING).
+ *
+ * <p>이 사람은 `authenticated: true`인데 <b>지갑이 아직 없다</b> — 지갑은 닉네임 확정 순간에
+ * 생긴다(001 FR-024). 랭킹으로 보내면 `RequireAuth`가 닉네임 화면으로 되돌리므로 왕복만 생긴다.
+ */
+describe("SideNav — 닉네임 미확정 (001 FR-003)", () => {
+  beforeEach(() => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: false,
+      user: null,
+    });
+  });
+
+  it("랭킹이 잠기고 링크가 아니다 — 눌러도 왕복하지 않는다", async () => {
+    renderNav();
+    await waitFor(() => expect(routes.called).toContain("/api/auth/me"));
+
+    await waitFor(() =>
+      expect(within(nav()).queryByRole("link", { name: "랭킹" })).toBeNull(),
+    );
+    // 사라지는 것이 아니라 잠긴다 — 있는 자리가 바뀌면 사용자가 항목을 찾는다.
+    expect(within(nav()).getByText("랭킹")).toBeInTheDocument();
+  });
+
+  it("뉴스와 주식은 잠기지 않는다 — 비로그인도 볼 수 있는 화면이다 (001 FR-006)", async () => {
+    renderNav();
+    await waitFor(() => expect(routes.called).toContain("/api/auth/me"));
+
+    await waitFor(() =>
+      expect(within(nav()).getByRole("link", { name: "주식" })).toBeInTheDocument(),
+    );
+    expect(within(nav()).getByRole("link", { name: "뉴스" })).toBeInTheDocument();
+  });
+});

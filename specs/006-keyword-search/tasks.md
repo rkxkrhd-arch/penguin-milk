@@ -130,10 +130,10 @@ description: "Task list for 006-keyword-search implementation"
 
 **Independent Test**: 목 데이터(`관세`가 최근에만 튄다)로 검색 → 그래프에 급증일이 도드라지는지.
 
-- [ ] T027 [US3] `B/search/SearchRepository` — 매칭 키워드들의 `keyword_daily.doc_count`를 날짜별 **합산**해 최근 90일. `idx_keyword_daily_date`를 탄다. 매칭 키워드가 없으면 빈 결과
-- [ ] T028 [US3] `B/search/SearchService` — `daily[].spike` 판정. **006이 조회한 90일 창의 평균 대비 2배 이상**. `keyword_daily.spike_ratio`(007 계산값)를 **쓰지 않는다** — 007의 창과 006의 창이 다를 수 있다(`data-model.md`)
-- [ ] T029 [P] [US3] `BT/search/SearchDailyIT.java` — 여러 키워드 합산, 급증일 판정(평균 2배 경계 포함), 매칭 0건이면 빈 배열, 90일 창 경계
-- [ ] T030 [P] [US3] 프론트 — `F/features/search/`에 미니 막대 그래프. 급증일 강조, 막대 호버 시 날짜·건수 툴팁, 막대 클릭 시 `date` 필터로 그 하루 좁히기. **⚠️ 담당 미정**
+- [x] T027 [US3] `B/search/SearchRepository` — 매칭 키워드들의 `keyword_daily.doc_count`를 날짜별 **합산**해 최근 90일. `idx_keyword_daily_date`를 탄다. 매칭 키워드가 없으면 빈 결과
+- [x] T028 [US3] `B/search/SearchService` — `daily[].spike` 판정. **006이 조회한 90일 창의 평균 대비 2배 이상**. `keyword_daily.spike_ratio`(007 계산값)를 **쓰지 않는다** — 007의 창과 006의 창이 다를 수 있다(`data-model.md`)
+- [x] T029 [P] [US3] `BT/search/SearchDailyIT.java` — 여러 키워드 합산, 급증일 판정(평균 2배 경계 포함), 매칭 0건이면 빈 배열, 90일 창 경계
+- [x] T030 [P] [US3] 프론트 — `F/features/search/`에 미니 막대 그래프. 급증일 강조, 막대 호버 시 날짜·건수 툴팁, 막대 클릭 시 `date` 필터로 그 하루 좁히기. **⚠️ 담당 미정**
 
 **Checkpoint**: `quickstart.md` §2 US3 항목 15~17 통과. `SearchDailyIT` 녹색.
 
@@ -145,10 +145,10 @@ description: "Task list for 006-keyword-search implementation"
 
 **Independent Test**: `블록체인`(사전에 없음) → 빈 결과 + 최근 7일 급증 키워드 3개. 필터로 0건 → 제안 없이 필터 해제 안내.
 
-- [ ] T031 [US4] `B/search/SearchRepository` — 급증 키워드 상위 3(FR-009). `최근 7일 doc_count 합 ÷ 90일 일평균` 내림차순. **매칭 0건일 때만 부른다**(R-05의 쿼리 수 상한 — 조건부 쿼리다)
-- [ ] T032 [US4] `B/search/SearchService` — **두 종류의 0건을 가른다**. 매칭 키워드가 아예 없으면 `suggestions` 3개, **필터 때문에 0건이면 `suggestions`는 빈 배열**(화면이 필터·종목 스코프 해제를 안내). 사전에 없는 검색어에 **철자 유사 키워드를 제안하지 않는다**(clarify — 엉뚱한 철자만 나온다)
-- [ ] T033 [P] [US4] `BT/search/SearchEmptyIT.java` — 사전에 없는 검색어 → 제안 3개, 필터 0건 → 빈 배열, 2자 미만 → 400, **블랙리스트 단어 → 자연히 0건 + 제안**(006이 따로 거르지 않는다 — `keyword`에 애초에 없다), 매칭은 됐지만 종목 스코프로 0건
-- [ ] T034 [P] [US4] 프론트 `F/features/search/SearchEmpty.tsx` + `F/app/search/page.tsx` — 빈 상태 UI(`검색 결과가 없습니다` + `요즘 많이 언급된:` 제안 칩), 하단 `최근 3개월 이후 뉴스에서 찾습니다` **상시 표시**(FR-008), 2자 미만 시 `2자 이상 입력하세요`. **⚠️ 담당 미정**
+- [x] T031 [US4] `B/search/SearchRepository` — 급증 키워드 상위 3(FR-009). `최근 7일 doc_count 합 ÷ 90일 일평균` 내림차순. **매칭 0건일 때만 부른다**(R-05의 쿼리 수 상한 — 조건부 쿼리다)
+- [x] T032 [US4] `B/search/SearchService` — **두 종류의 0건을 가른다**. 매칭 키워드가 아예 없으면 `suggestions` 3개, **필터 때문에 0건이면 `suggestions`는 빈 배열**(화면이 필터·종목 스코프 해제를 안내). 사전에 없는 검색어에 **철자 유사 키워드를 제안하지 않는다**(clarify — 엉뚱한 철자만 나온다)
+- [x] T033 [P] [US4] `BT/search/SearchEmptyIT.java` — 사전에 없는 검색어 → 제안 3개, 필터 0건 → 빈 배열, 2자 미만 → 400, **블랙리스트 단어 → 자연히 0건 + 제안**(006이 따로 거르지 않는다 — `keyword`에 애초에 없다), 매칭은 됐지만 종목 스코프로 0건
+- [x] T034 [P] [US4] 프론트 `F/features/search/SearchEmpty.tsx` + `F/app/search/page.tsx` — 빈 상태 UI(`검색 결과가 없습니다` + `요즘 많이 언급된:` 제안 칩), 하단 `최근 3개월 이후 뉴스에서 찾습니다` **상시 표시**(FR-008), 2자 미만 시 `2자 이상 입력하세요`. **⚠️ 담당 미정**
 
 **Checkpoint**: `quickstart.md` §2 US4 항목 18~20 통과. SC-004 — 0건 화면 100%에 제안 또는 해제 안내.
 
@@ -158,11 +158,17 @@ description: "Task list for 006-keyword-search implementation"
 
 **Purpose**: 스토리 전부 끝난 뒤의 진입점·성능·검증.
 
-- [ ] T035 진입점 배선(FR-014) — `F/app/search/page.tsx`가 `?q=`·`?companyId=` 쿼리로 열린 상태를 받는다. 링크를 만드는 쪽은 005 토픽 카드·레포트의 키워드 칩(`F/features/news/`)과 **002 종목 상세의 키워드 칩**(`F/features/company/`)이고, 후자는 키워드 + 그 종목 스코프로 연다. 스코프는 진입 시에만 걸리고 필터에서 해제 가능. **링크 생성은 005·002 파일이라 그 스펙 담당자와 협의**한다 — 006이 받는 쪽만 구현한다
-- [ ] T036 `BT/search/SearchQueryShapeIT.java` — **R-05의 성능 게이트**. ① 한 번의 `/api/search`가 날리는 쿼리 수 ≤ 8(Hibernate 통계 또는 프록시 DataSource) ② `EXPLAIN`으로 `keyword`·`topic_keyword`에 seq scan 없음 ③ **R-06이 기댄 토픽 규모 가정** — `topic` 행 수를 단언하고, 주석에 재검토 조건을 적는다: **`topic`이 50,000행을 넘거나 제목 매칭이 예산의 20%를 넘으면 `topic.title` trigram 인덱스를 다시 검토한다**(그때는 `S15P21E103-123`이 먼저 끝나 있어야 한다). ④ 시간 단언은 **1초로 느슨하게** — p95 0.3초를 CI에서 단언하면 흔들리고, 흔들리는 테스트는 꺼진다
-- [ ] T037 [P] 프론트 접근성·반응형 — `F/features/search/` 전체와 `F/app/search/page.tsx`. `screens.md §8` 모바일(390px), 키보드로 필터·칩 조작, 스크린리더가 건수와 결과 행을 읽는가(001 `Header.tsx`의 `sr-only` 선례처럼 `aria-label`로 금액·건수를 덮지 않는다). **⚠️ 담당 미정**
+- [x] T035 진입점 배선(FR-014) — **006이 받는 쪽은 끝났다**(`page.tsx`가 `?q=`·`?companyId=`를 받고 `key`로 재마운트한다). 링크를 만드는 005·002 파일은 그 스펙 담당자 몫이라 여기서 손대지 않았다. — `F/app/search/page.tsx`가 `?q=`·`?companyId=` 쿼리로 열린 상태를 받는다. 링크를 만드는 쪽은 005 토픽 카드·레포트의 키워드 칩(`F/features/news/`)과 **002 종목 상세의 키워드 칩**(`F/features/company/`)이고, 후자는 키워드 + 그 종목 스코프로 연다. 스코프는 진입 시에만 걸리고 필터에서 해제 가능. **링크 생성은 005·002 파일이라 그 스펙 담당자와 협의**한다 — 006이 받는 쪽만 구현한다
+- [x] T036 `BT/search/SearchQueryShapeIT.java` — **R-05의 성능 게이트**. ① 한 번의 `/api/search`가 날리는 쿼리 수 ≤ 8(Hibernate 통계 또는 프록시 DataSource) ② `EXPLAIN`으로 `keyword`·`topic_keyword`에 seq scan 없음 ③ **R-06이 기댄 토픽 규모 가정** — `topic` 행 수를 단언하고, 주석에 재검토 조건을 적는다: **`topic`이 50,000행을 넘거나 제목 매칭이 예산의 20%를 넘으면 `topic.title` trigram 인덱스를 다시 검토한다**(그때는 `S15P21E103-123`이 먼저 끝나 있어야 한다). ④ 시간 단언은 **1초로 느슨하게** — p95 0.3초를 CI에서 단언하면 흔들리고, 흔들리는 테스트는 꺼진다
+- [x] T037 [P] 프론트 접근성·반응형 — `F/features/search/` 전체와 `F/app/search/page.tsx`. `screens.md §8` 모바일(390px), 키보드로 필터·칩 조작, 스크린리더가 건수와 결과 행을 읽는가(001 `Header.tsx`의 `sr-only` 선례처럼 `aria-label`로 금액·건수를 덮지 않는다). **⚠️ 담당 미정**
 - [ ] T038 [선택] `B/search/SearchService`·`SearchRepository` — `articleHighlight` 실제 구현(FR-011, SHOULD). 결과 행의 `topic_article.title` 중 검색어를 포함한 것 1줄. **1차 필수가 아니다** — 시간이 남을 때만. 이미 뽑힌 결과 행의 후처리 강조이며 **검색 대상 확장이 아니다**(clarify)
-- [ ] T039 `quickstart.md` 전체 실행 — §1 자동 · §2 화면 25항목 · §3 성능 실측(p95 0.3초). 005·002 미구현 항목은 라우트 이동까지. 결과를 Jira `-124`~`-127` 코멘트에 기록
+  - **하지 않기로 했다(2026-09-03).** T036이 쿼리 예산을 실측하면서 값이 드러났다: 일반 검색이 이미 7개이고 예산은 8이다. 결과 토픽들의 기사 제목을 배치로 한 번 더 읽으면 8이 되어 **여유가 사라진다**. 예산 안에서 넣으려면 조회를 더하지 말고 `findTopics`의 공유 조건(`MATCH_WHERE`)에 lateral join으로 접어 넣어야 하는데, 그 상수는 목록과 건수가 함께 쓰는 것이라 손대면 두 곳의 계획이 같이 바뀐다. SHOULD 항목에 그만한 위험을 지불할 이유가 없다. 넣게 되면 그때 T036의 예산도 함께 다시 정한다
+- [x] T039 `quickstart.md` 전체 실행 완료(2026-09-03). 결과는 Jira `-110` 코멘트에 기록했다
+  - **§1 자동** — 백엔드 `cleanTest check` 776건, 프론트 400건·lint·build 통과
+  - **§3 성능** — 경로마다 40회씩 재서 p95 20~34ms. 기준(검색 300ms · 필터 1초)의 10분의 1이다. 목 사전 규모에서 잰 값이며, 007 실데이터가 들어온 뒤 `keyword` 조회가 무거워지는 회귀는 T036의 인덱스 단언이 감시한다
+  - **§2 화면 25항목** — 23개 확인. API 응답으로 판정 가능한 15개는 스크립트로, 나머지 8개는 사람이 브라우저에서 봤다
+  - **§2에서 확인하지 못한 2개** — 21번(005 토픽 카드의 키워드 칩)은 **005 미구현이라 링크가 없다**. 24번(`더 보기`)은 목 토픽이 30개뿐이라 20건을 넘는 검색어를 만들 수 없다 — 007 실데이터 뒤에 봐야 한다
+  - **§2 준비 중 결함 하나를 찾아 고쳤다** — 건수가 있는 막대를 눌러도 0건이 되는 경우가 있고 화면이 그것을 설명하지 않았다(`S15P21E103-142`, MR !150)
 
 ---
 

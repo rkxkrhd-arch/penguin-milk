@@ -52,8 +52,19 @@ export PM_HTTP_BASE_URL="$HTTP_BASE_URL"
 
 docker compose --profile core config --quiet
 
+# 파이프 오른쪽의 `grep -q`는 첫 매치에서 즉시 끝나며 파이프를 닫는다. 그러면 왼쪽
+# `docker compose`가 SIGPIPE로 죽고, `set -o pipefail`이 그 실패를 파이프라인 결과로
+# 올려 조건이 조용히 거짓이 된다 — 2026-09-03 배포에서 redis-exporter가 실제로 이렇게
+# 누락됐다(같은 조건을 8회 돌려 3회 실패 재현). 목록을 먼저 변수에 담고 파이프 없이
+# heredoc으로 읽어, grep의 조기 종료가 상류에 영향을 주지 않게 한다.
+has_line() {
+  grep -Fxq -- "$1" <<EOF
+$2
+EOF
+}
+
 is_running() {
-  docker compose ps --status running --services | grep -qx "$1"
+  has_line "$1" "$(docker compose ps --status running --services)"
 }
 
 wait_http() {
@@ -73,7 +84,9 @@ wait_http() {
 bootstrapped=false
 if ! is_running nginx; then
   echo "pma core 최초 기동"
-  docker compose --profile core up -d --build nginx
+  # nginx만 올리면 그 depends_on(blue·frontend)만 따라 올라오고 backend-green이 빠진다.
+  # Blue-Green은 대기 쪽이 상시 떠 있어야 성립한다(adr/0001, 008 FR-014).
+  docker compose --profile core up -d --build
   wait_http "$HTTP_BASE_URL/health" "pma core health"
   bootstrapped=true
 fi

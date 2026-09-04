@@ -45,6 +45,19 @@
   --font-display: "Pretendard Variable", Pretendard, system-ui, sans-serif;
   --font-body: "Pretendard Variable", Pretendard, system-ui, sans-serif;
   --font-mono: "Pretendard Variable", Pretendard, system-ui, sans-serif;
+
+  /*
+   * 설계 프레임과 같은 폭을 한 단계로 둔다 (001 FR-034).
+   *
+   * `screens.md §8`은 1440과 390 두 뷰포트만 실측했고, 그 사이가 비어 있어서 **3열이 들어가지
+   * 않는 폭에서도 3열을 켜고 가로 스크롤을 만들고 있었다** — 1280에서 84px, 1024에서 319px이
+   * 넘쳤다. Tailwind 기본 단계는 xl이 1280, 2xl이 1536이라 1440 화면이 xl 규칙을 쓰게 되는데,
+   * 1440은 이 서비스의 데스크톱 설계 폭이므로 자기 단계를 가져야 한다.
+   *
+   * 값 순서상 xl(1280)과 2xl(1536) 사이에 들어간다. **2xl과 함께 쓰지 않는다** — 두 단계가
+   * 같은 속성을 다투면 어느 쪽이 이기는지 읽는 사람이 매번 계산해야 한다.
+   */
+  --breakpoint-wide: 1440px;
 }
 
 html,

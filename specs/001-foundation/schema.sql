@@ -1,6 +1,10 @@
 -- 펭귄밀크 1차 MVP — PostgreSQL 16 스키마
 -- 원천: specs/001-foundation/spec.md Key Entities(FR-027) + 003·004 컬럼 추가 + arch/infra.md §4 인덱스.
--- 설명·결정 근거는 data-model.md. 이 파일이 물리 스키마의 진실이며 Flyway V1로 그대로 들어간다.
+-- 설명·결정 근거는 data-model.md. 이 파일이 물리 스키마의 진실이다(R-09).
+--
+-- 이 파일을 고치면 Flyway 마이그레이션(backend/src/main/resources/db/migration/)에 Vn을 함께
+-- 추가해야 한다. V1__baseline.sql은 동결이므로 편집하지 않는다 — 이미 적용된 DB가 checksum
+-- 오류로 기동에 실패한다. 절차는 그 디렉터리의 README.md, 검사는 SchemaSyncIT.
 --
 -- 규약
 --   테이블 단수 snake_case. 예약어 충돌만 복수(users, orders).

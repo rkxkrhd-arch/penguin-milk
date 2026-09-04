@@ -23,7 +23,7 @@ from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
-from batch.relevance import REJECT, relevance
+from batch.relevance import classify
 from common import metrics
 from common.dictionaries import load_dictionaries
 from common.kafka import INGEST_NEWS, make_producer, produce_json
@@ -57,26 +57,20 @@ ECONOMIC_THEME_TAGS = frozenset({"TRADE", "MARKET", "BUSINESS", "MANUFACTURING",
 
 _PAGE_TITLE_RE = re.compile(r"<PAGE_TITLE>(.*?)</PAGE_TITLE>", re.S)
 _SRCLC_RE = re.compile(r"srclc:(\w+)")
-# GDELT 번역 스트림의 3자리 언어 코드 → 우리가 쓰는 2자리. 목록 밖 언어도 그대로 흘린다
-# (lang은 NULL이 아니어야 한다 — ETL이 그걸로 거른다).
+
+# GKG V1Locations의 국가 코드는 **FIPS 10-4**다(ISO 아님). 헷갈리는 지점:
+# FIPS `CH`는 중국이고 스위스가 아니며, 한국은 `KR`이 아니라 `KS`다(`KN`은 북한).
+# 2026-09-01 한 슬롯 실측: 위치가 있는 행 81.6%, US 336 · CH 23 · JA 9 · GM 6 · KS 4.
+_FIPS_TO_COUNTRY = {"KS": "kr", "US": "us", "CH": "cn", "JA": "jp", "GM": "de"}
+# 매체 국적 판정 2순위 — 우리 5개국 도메인. 그 밖의 국가 TLD는 "us 아님"만 알려준다.
+_TLD_TO_COUNTRY = {".kr": "kr", ".cn": "cn", ".jp": "jp", ".de": "de"}
+_FOREIGN_TLD = re.compile(
+    r"\.(uk|au|in|ru|br|fr|es|it|mx|ca|za|ng|ph|id|ie|nz|se|no|fi|pl|tr|gr|nl|be|ch|at)$"
+)
+# GDELT 번역 스트림의 3자리 언어 코드 → 우리가 쓰는 2자리. 목록 밖 언어도 그대로 흘리고
+# (lang은 NULL이 아니어야 한다 — ETL이 그걸로 거른다) 국가 판정은 하지 않는다.
 _LANG3_TO_2 = {"kor": "ko", "zho": "zh", "jpn": "ja", "deu": "de", "spa": "es",
                "ita": "it", "rus": "ru", "fra": "fr", "por": "pt", "tur": "tr"}
-
-# 발행국 판정 (T064, 007 오너 결정 2026-09-04) — srclc(번역 스트림의 원문 언어) 1순위,
-# 도메인 ccTLD 2순위(영어 원문일 때만), 그래도 안 잡히면 'us'로 수렴한다. 5개국
-# 스코프 밖 언어·도메인이 us로 뭉뚱그려지는 건 알고 감수한다 — batch.relevance 게이트가
-# 이미 관련 없는 기사 대부분(T048 실측 98.5%)을 걸러내므로 이 지점의 오분류 비용이 작다.
-_SRCLC_TO_COUNTRY = {"kor": "kr", "zho": "cn", "jpn": "jp", "deu": "de"}
-_DOMAIN_TLD_COUNTRY = {"kr": "kr", "jp": "jp", "cn": "cn", "de": "de"}
-
-
-def resolve_source_country(srclc_code: str | None, domain: str) -> str:
-    """GDELT 기사의 발행국. srclc 우선, 없으면 도메인 ccTLD, 그것도 없으면 'us'."""
-    if srclc_code in _SRCLC_TO_COUNTRY:
-        return _SRCLC_TO_COUNTRY[srclc_code]
-    tld = domain.lower().rsplit(".", 1)[-1] if domain else ""
-    return _DOMAIN_TLD_COUNTRY.get(tld, "us")
-
 
 LOG = metrics.setup_logging("collector-gdelt")
 
@@ -128,6 +122,36 @@ def passes_filter(themes: str, domain: str, blacklist: set[str]) -> bool:
     )
 
 
+def parse_region(v1_locations: str) -> str | None:
+    """V1Locations의 **첫** 위치 → 우리 5개국 코드. 기사가 다루는 지역이다(T064 2순위).
+
+    첫 위치를 쓰는 이유는 GDELT가 본문 등장 순서로 싣기 때문이다 — 뒤쪽 위치는 배경
+    언급인 경우가 많다. 형식: `type#fullname#countrycode#adm1#lat#long#featureid`.
+    """
+    if not v1_locations:
+        return None
+    fields = v1_locations.split(";")[0].split("#")
+    return _FIPS_TO_COUNTRY.get(fields[2]) if len(fields) >= 3 else None
+
+
+def parse_source_country(domain: str, lang: str) -> str | None:
+    """매체의 국적(T064 3순위). 원문 언어 → 도메인 TLD 순.
+
+    영어권은 TLD로 나라를 못 가른다(`.com`은 어디든 쓴다). 알려진 외국 TLD가 아니면
+    미국으로 본다 — 거친 규칙이고, 정확도가 필요해지면 매체 목록을 만들어야 한다.
+    """
+    lang_country = {"ko": "kr", "zh": "cn", "ja": "jp", "de": "de"}.get(lang)
+    if lang_country:
+        return lang_country
+    host = domain.lower()
+    for tld, country in _TLD_TO_COUNTRY.items():
+        if host.endswith(tld):
+            return country
+    if lang != "en":
+        return None  # 우리가 안 보는 언어권
+    return None if _FOREIGN_TLD.search(host) else "us"
+
+
 def parse_gkg_row(row: list[str]) -> dict | None:
     """GKG 2.1 TSV 한 행 → `ingest.news` 레코드.
 
@@ -175,13 +199,15 @@ def parse_gkg_row(row: list[str]) -> dict | None:
         "title": title,
         "summary": "",  # GKG는 본문을 주지 않는다
         "source": domain,
-        "source_country": resolve_source_country(srclc.group(1) if srclc else None, domain),
+        "source_country": parse_source_country(domain, lang),
         "published_at": published_at,
         "lang": lang,
         "tone": tone,
         "entities": sorted({*persons, *orgs}),
         "ingest_source": "gdelt",
-        "themes": themes,  # passes_filter 입력 — ETL select에는 없다
+        # 아래 둘은 판정 입력이라 ETL select에는 없다 (themes=경제 필터, region=국가 2순위)
+        "themes": themes,
+        "region": parse_region(row[9]),
     }
 
 
@@ -224,10 +250,11 @@ def poll_once(
             if parsed is None or not passes_filter(parsed["themes"], parsed["source"], blacklist):
                 reasons["theme"] += 1
                 continue
-            reason = relevance(parsed, dicts)
-            reasons[reason] += 1
-            if reason == REJECT:
+            verdict = classify(parsed, dicts)
+            reasons[verdict.reason] += 1
+            if not verdict.accepted:
                 continue
+            parsed["country"] = verdict.country  # 파티션 키 (T064)
             payloads.append(json.dumps(parsed, ensure_ascii=False).encode("utf-8"))
         if payloads and producer is not None:
             produce_json(producer, INGEST_NEWS, payloads)
@@ -266,7 +293,6 @@ def _demo() -> None:
     assert parsed["tone"] == -2.5  # row[15] = V1.5Tone (row[14]는 V2EnhancedOrganizations)
     assert parsed["title"] == "삼성전자 & SK"  # PAGE_TITLE 이중 디코딩
     assert parsed["lang"] == "ko" and parsed["published_at"].startswith("2026-09-01T12:30")
-    assert parsed["source_country"] == "kr"  # srclc:kor (T064)
     assert parsed.keys() >= set(parse_entry_keys()), "RSS와 키 집합이 어긋나면 ETL이 버린다"
     assert passes_filter(parsed["themes"], parsed["source"], set())
     assert not passes_filter(parsed["themes"], parsed["source"], {"newspim.com"})

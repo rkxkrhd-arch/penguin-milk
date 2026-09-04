@@ -54,6 +54,35 @@ def _articles(out_root: Path, country: str = "us"):
     return rows
 
 
+RAW_NEWS_COLS = ("article_key", "title", "summary", "source", "source_country",
+                 "published_at", "lang", "tone", "entities", "ingest_source")
+
+
+def write_raw_news_partitions(warehouse: Path, mock: Path, countries: list[str]) -> set[str]:
+    """Spark ETL 대역 — generate_mock JSONL을 `raw/news` 파티션(+_SUCCESS)으로. 반환: 날짜 집합."""
+    import json
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    dates = set()
+    for country in countries:
+        for jf in (mock / "news" / country).iterdir():
+            rows = [json.loads(x) for x in jf.read_text(encoding="utf-8").splitlines() if x]
+            for r in rows:
+                r["article_key"] = normalize(r["url"])
+                r["source_country"] = country
+            part = warehouse / "raw" / "news" / f"country={country}" / f"date={jf.stem}"
+            part.mkdir(parents=True, exist_ok=True)
+            pq.write_table(
+                pa.Table.from_pylist([{k: r.get(k) for k in RAW_NEWS_COLS} for r in rows]),
+                part / "part-0.parquet",
+            )
+            (part / "_SUCCESS").write_text("")
+            dates.add(jf.stem)
+    return dates
+
+
 @pytest.fixture(scope="module")
 def articles(tmp_path_factory):
     return _articles(tmp_path_factory.mktemp("run"))

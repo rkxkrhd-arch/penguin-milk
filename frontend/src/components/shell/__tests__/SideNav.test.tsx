@@ -1,4 +1,5 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -150,12 +151,31 @@ describe("SideNav — 셸은 지갑을 부르지 않는다 (001 FR-011 · SC-009
     expect(routes.called).not.toContain("/api/wallet");
   });
 
-  it("환율이 stale이면 내비가 알린다 (001 FR-019)", async () => {
+  /**
+   * 환율 지연 배지는 레일에서 내렸다 (2026-09-04 오너 결정).
+   *
+   * <p>고지 자체는 001 FR-019대로 남아 있다 — 다만 <b>환산된 숫자 옆</b>에서만 한다
+   * (지갑 카드·환율 라벨·거래 확인·거래 결과). 레일에서는 어느 숫자에 붙는 경고인지
+   * 알 수 없는 채 전 화면에 상시로 서 있었다.
+   */
+  it("★ 환율이 stale이어도 레일은 배지를 그리지 않는다", async () => {
     routes.map.set("/api/auth/me", { authenticated: false, nicknameConfirmed: false, user: null });
     routes.map.set("/api/fx/usdkrw", { ...FX, stale: true });
     renderNav();
 
-    expect(await screen.findByLabelText(/환율 정보가 지연/)).toBeInTheDocument();
+    // stale 응답이 실제로 도착한 뒤에 본다 — 곧바로 단언하면 "아직 안 온 것"과 구분되지 않는다.
+    await waitFor(() => expect(routes.called).toContain("/api/fx/usdkrw"));
+    await screen.findByRole("link", { name: "로그인" });
+
+    expect(within(nav()).queryByText(/환율/)).toBeNull();
+  });
+
+  it("그래도 환율은 계속 부른다 — `shell:ready`가 기다리는 신호다 (001 SC-009 ①)", async () => {
+    routes.map.set("/api/auth/me", { authenticated: false, nicknameConfirmed: false, user: null });
+    renderNav();
+
+    // 배지가 사라졌다고 `useFx()`까지 지우면 셸 준비 신호가 인증만 보고 일찍 떨어진다.
+    await waitFor(() => expect(routes.called).toContain("/api/fx/usdkrw"));
   });
 });
 
@@ -226,5 +246,57 @@ describe("SideNav — 닉네임 미확정 (001 FR-003)", () => {
       expect(within(nav()).getByRole("link", { name: "주식" })).toBeInTheDocument(),
     );
     expect(within(nav()).getByRole("link", { name: "뉴스" })).toBeInTheDocument();
+  });
+});
+
+/**
+ * 계정 메뉴는 레일보다 넓다 (001 FR-012).
+ *
+ * <p><b>레일 폭은 64px인데 메뉴는 160px이다.</b> 메뉴는 레일 밖으로 펼쳐지는 것이 정상이므로,
+ * 트리거와 레일 사이에 잘라 내는 상자가 하나라도 있으면 메뉴가 경계에서 잘려 보이지 않는다.
+ * 실제로 레일에 걸려 있던 `overflow-y-auto`가 그렇게 만들었다 — 한 축이 `visible`이 아니면
+ * 다른 축의 `visible`도 `auto`로 계산되므로(CSS Overflow §3) 세로만 자르려던 선언이
+ * 가로까지 잘랐다.
+ *
+ * <p>jsdom은 Tailwind 클래스를 계산된 스타일로 풀지 않으므로 클래스 문자열을 직접 본다.
+ */
+describe("SideNav — 계정 메뉴가 레일 밖으로 펼쳐진다 (001 FR-012)", () => {
+  const CLIPS = /(?:^|\s)overflow-(?:x-|y-)?(?:hidden|auto|scroll|clip)(?:\s|$)/;
+
+  beforeEach(() => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: true,
+      user: { id: 1, nickname: "펭귄" },
+    });
+  });
+
+  it("★ 메뉴와 레일 사이에 잘라 내는 상자가 없다", async () => {
+    renderNav();
+    await userEvent.click(await screen.findByRole("button", { name: "계정 메뉴" }));
+
+    // 메뉴 자신의 `overflow-hidden`은 모서리를 둥글리는 것이라 대상이 아니다 — 조상만 본다.
+    const clippers: string[] = [];
+    for (let el = screen.getByRole("menu").parentElement; el; el = el.parentElement) {
+      if (CLIPS.test(el.className)) clippers.push(`${el.tagName.toLowerCase()}.${el.className}`);
+      if (el === nav()) break;
+    }
+
+    expect(clippers).toEqual([]);
+  });
+
+  it("그렇다고 스크롤을 없애지는 않는다 — 세로가 짧으면 항목에 닿을 길이 필요하다", () => {
+    renderNav();
+
+    // 항목 목록은 여전히 스크롤되는 상자 안에 있다. 이 단언이 없으면 위 규칙을
+    // "레일에서 overflow를 지운다"로 만족시킬 수 있고, 그러면 짧은 화면에서 항목이 잘린다.
+    const list = within(nav()).getByRole("list");
+    let scroller: HTMLElement | null = list.parentElement;
+    while (scroller && scroller !== nav() && !CLIPS.test(scroller.className)) {
+      scroller = scroller.parentElement;
+    }
+
+    expect(scroller).not.toBeNull();
+    expect(scroller).not.toBe(nav());
   });
 });

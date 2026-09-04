@@ -9,7 +9,6 @@ import { useLoginHref } from "@/lib/loginHref";
 import { markShellReady } from "@/lib/perf";
 import { useAuth } from "@/lib/session";
 import { AccountMenu } from "./AccountMenu";
-import { StaleFxBadge } from "./StaleFxBadge";
 import { NAV_ITEMS, isActive } from "./navItems";
 
 /**
@@ -26,13 +25,27 @@ import { NAV_ITEMS, isActive } from "./navItems";
  * 지갑 요약 카드에 있다. 그래서 이 컴포넌트는 지갑을 부르지 않고, 주식·랭킹·검색 화면에서
  * `auth/me` → `wallet` 워터폴이 사라진다.
  *
+ * <p><b>환율 지연 배지도 그리지 않는다</b>(2026-09-04 오너 결정). 마지막 성공값으로 버티는
+ * 중이라는 사실은 <b>그 값을 실제로 쓰는 자리</b>에서 알린다 — 지갑 카드 둘(뉴스·지갑 화면)과
+ * 환율 라벨, 거래 확인·결과 다이얼로그. 레일에서는 어느 숫자에 붙는 경고인지 알 수 없는 채
+ * 전 화면에 상시로 서 있었다. 001 FR-019의 고지 자체는 남는다.
+ *
+ * <p>그래도 이 컴포넌트는 <b>여전히 `useFx()`를 부른다</b> — 값을 그려서가 아니라
+ * `shell:ready`가 환율 로딩을 기다리기 때문이다(001 SC-009 ①). 안 쓰는 훅으로 보고 지우면
+ * 셸 준비 신호가 인증만 보고 일찍 떨어진다.
+ *
+ * <p><b>레일 자체는 잘라 내지 않는다.</b> 스크롤 상자는 항목 목록까지만이다 —
+ * 이유는 아래 목록 위 주석에 있다.
+ *
  * <p>640px 미만에서는 {@link MobileTabBar}가 대신한다. 둘 다 `aria-label="전역"`이지만
  * 감춰진 쪽은 `display:none`이라 접근성 트리에서 빠지므로 한 번에 하나만 노출된다.
  */
 export function SideNav() {
   const pathname = usePathname() ?? "/";
   const { authenticated, nicknameConfirmed, user, isLoading: authLoading } = useAuth();
-  const { stale, isLoading: fxLoading } = useFx();
+  // `stale`을 꺼내지 않는다 — 레일은 환율을 그리지 않는다(위 문서 주석). 남은 것은
+  // `shell:ready`가 기다릴 로딩 신호뿐이라 `useFx()` 호출 자체는 그대로 있어야 한다.
+  const { isLoading: fxLoading } = useFx();
   const loginHref = useLoginHref();
 
   /*
@@ -48,37 +61,50 @@ export function SideNav() {
   return (
     <nav
       aria-label="전역"
-      className="glass fixed inset-y-0 left-0 z-30 hidden w-16 flex-col items-center gap-2
-                 overflow-y-auto py-4 sm:flex"
+      className="glass fixed inset-y-0 left-0 z-30 hidden w-16 flex-col items-center py-4 sm:flex"
     >
-      <Link
-        href="/"
-        aria-label="펭귄밀크 홈"
-        className="flex size-10 shrink-0 items-center justify-center rounded-2xl text-lg
-                   transition-colors hover:bg-void-2"
-      >
-        {/* 이모지를 아이콘으로 쓰지 않는다는 규칙의 유일한 예외 — 브랜드 마크다(AGENTS.md §6). */}
-        <span aria-hidden>🐧</span>
-      </Link>
+      {/*
+        ⚠️ **`overflow-y-auto`는 레일이 아니라 이 상자에 건다.** 레일 전체에 걸면 세로만 자르는
+        것이 아니다 — 한 축이 `visible`이 아니면 다른 축의 `visible`도 `auto`로 계산되므로
+        (CSS Overflow §3) 가로도 함께 잘리고, 폭 64px 밖으로 펼쳐지는 계정 메뉴(`w-40`)가
+        레일 경계에서 잘려 보이지 않았다.
 
-      <ul className="mt-2 flex w-full flex-col items-center gap-1">
-        {NAV_ITEMS.map((item) => (
-          <li key={item.href} className="relative flex w-full justify-center">
-            <NavLink
-              item={item}
-              active={isActive(pathname, item.href)}
-              // 구글 인증만 마치고 닉네임이 없는 사용자에게는 로그인 전용 항목을 잠근다(001 FR-003).
-              // 비로그인은 잠그지 않는다 — 그 사람에게는 `RequireAuth`가 로그인 다이얼로그를
-              // 띄우는 것이 맞다(001 FR-007 "필요할 때").
-              disabled={item.requiresNickname === true && authenticated && !nicknameConfirmed}
-            />
-          </li>
-        ))}
-      </ul>
+        스크롤을 없애는 방식은 택하지 않았다 — 세로가 짧은 화면에서 항목이 넘치면 아래쪽
+        항목과 계정 칸에 닿을 방법이 사라진다. 잘려도 되는 것(항목 목록)만 상자에 넣고,
+        밖으로 펼쳐져야 하는 것(계정 메뉴)은 상자 밖에 둔다.
 
-      <div className="mt-auto flex flex-col items-center gap-2 pt-4">
-        {stale && <StaleFxBadge compact />}
+        포털로 빼지 않은 이유: 메뉴는 z-30 내비 층에 속한다(`screens.md §3`).
+        `#dialog-root`(z-40)로 보내면 다이얼로그 층에 드롭다운이 섞인다.
+      */}
+      <div className="flex w-full min-h-0 flex-1 flex-col items-center gap-2 overflow-y-auto">
+        <Link
+          href="/"
+          aria-label="펭귄밀크 홈"
+          className="flex size-10 shrink-0 items-center justify-center rounded-2xl text-lg
+                     transition-colors hover:bg-void-2"
+        >
+          {/* 이모지를 아이콘으로 쓰지 않는다는 규칙의 유일한 예외 — 브랜드 마크다(AGENTS.md §6). */}
+          <span aria-hidden>🐧</span>
+        </Link>
 
+        <ul className="mt-2 flex w-full flex-col items-center gap-1">
+          {NAV_ITEMS.map((item) => (
+            <li key={item.href} className="relative flex w-full justify-center">
+              <NavLink
+                item={item}
+                active={isActive(pathname, item.href)}
+                // 구글 인증만 마치고 닉네임이 없는 사용자에게는 로그인 전용 항목을 잠근다(001 FR-003).
+                // 비로그인은 잠그지 않는다 — 그 사람에게는 `RequireAuth`가 로그인 다이얼로그를
+                // 띄우는 것이 맞다(001 FR-007 "필요할 때").
+                disabled={item.requiresNickname === true && authenticated && !nicknameConfirmed}
+              />
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {/* 위 상자가 `flex-1`로 남은 자리를 먹으므로 이 칸은 `mt-auto` 없이도 바닥에 선다. */}
+      <div className="flex shrink-0 flex-col items-center gap-2 pt-4">
         {authLoading ? (
           // 로그인 버튼을 먼저 그리지 않는다 — 로그인 사용자에게 깜빡임이 보인다(AGENTS.md §3).
           <span className="size-9 animate-pulse rounded-full bg-line-faint/30" aria-hidden />

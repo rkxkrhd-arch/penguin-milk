@@ -119,7 +119,37 @@ pipeline {
                     if (env.AI_CHANGED == 'true') {
                         // 007 파이썬 테스트 319개(NF-01 산식 대조 포함). 마운트·entrypoint·
                         // 환경 변수 처리 이유는 스크립트 주석에 있다.
-                        sh 'sh scripts/ci/run-ai-tests.sh'
+                        //
+                        // 이 두 값을 주지 않으면 compose 프로젝트 이름이 workspace 디렉터리
+                        // 이름에서 나온다. 연속 빌드로 workspace가 갈리는 순간(2026-09-04 #95:
+                        // `penguinmilk_dev` → `penguinmilk_dev_2`) 처음 보는 프로젝트가 되어
+                        // 네트워크를 **새로 만들려 하고**, docker-compose.yml이 못박은 기본
+                        // 서브넷 172.18.0.0/16이 pm 상시 스택(`s15p21e103_default` — Jenkins는
+                        // docker.sock을 물고 같은 데몬을 쓴다)과 겹쳐
+                        // `Pool overlaps with other one on this address space`로 죽는다.
+                        // 그때까지 통과한 것은 `penguinmilk_dev_default`가 이미 있어 생성이
+                        // 아니라 재사용이었기 때문이다 — 서브넷 검사를 다시 받지 않는다.
+                        //
+                        // 그래서 프로젝트 이름을 workspace에서 떼어 고정한다. 네트워크는 한 번만
+                        // 만들어지고 그 뒤로는 workspace가 몇 번 갈리든 같은 것을 재사용한다.
+                        // `aimodels`(임베딩 모델 캐시) 볼륨이 빌드마다 살아남는 것도 같은 이유다.
+                        // 빌드마다 다른 이름을 주면 매번 새 네트워크를 만들다 언젠가 또 겹치고,
+                        // 캐시도 매번 버린다.
+                        //
+                        // 서브넷은 쓰이는 대역을 모두 피한다: 172.17(docker0) ·
+                        // 172.18(pm 상시·Spark/Hadoop) · 172.26(pm 사설망, infra/firewall) ·
+                        // 172.28(아래 verify) · 172.17.0.0/12(Docker가 자동 할당에 쓰는 풀).
+                        //
+                        // verify와 마찬가지로 stage 밖으로 새게 두면 안 된다 — `deploy pm`까지
+                        // 따라가면 pm 상시 스택을 이 이름과 서브넷으로 재구성하려 든다.
+                        // 이미지는 build stage가 workspace 이름으로 만들어 두었으므로 여기서
+                        // 한 번 더 태그된다. 레이어는 전부 캐시라 몇 초다.
+                        withEnv([
+                            'COMPOSE_PROJECT_NAME=penguinmilk-aitest',
+                            'COMPOSE_SUBNET=10.201.0.0/16'
+                        ]) {
+                            sh 'sh scripts/ci/run-ai-tests.sh'
+                        }
                     } else {
                         echo 'AI 변경 없음 — 파이썬 테스트 생략'
                     }

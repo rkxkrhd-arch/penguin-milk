@@ -43,6 +43,16 @@ ln -sfn "$SHARED_ROOT/.env" "$RELEASE_DIR/.env"
 
 mkdir -p "$SHARED_ROOT/certbot/www"
 
+# 릴리스 사이에서 유지돼야 하는 상태(수집기 오프셋·스트림 체크포인트·ivy 캐시)는 shared에
+# 두고 릴리스 디렉터리에 심링크로 건다 — deploy-pm.sh와 같은 방식. `data/`는 .gitignore라
+# git archive에 없으므로 여기서 만든다(008 T048).
+for shared_dir in data models; do
+  mkdir -p "$SHARED_ROOT/$shared_dir"
+  if [ ! -e "$RELEASE_DIR/$shared_dir" ]; then
+    ln -s "$SHARED_ROOT/$shared_dir" "$RELEASE_DIR/$shared_dir"
+  fi
+done
+
 cd "$RELEASE_DIR"
 export COMPOSE_PROJECT_NAME="$PROJECT_NAME"
 export COMPOSE_FILE="$RELEASE_DIR/docker-compose.yml:$RELEASE_DIR/deploy/compose.pma.yml"
@@ -51,6 +61,11 @@ export COMPOSE_FILE="$RELEASE_DIR/docker-compose.yml:$RELEASE_DIR/deploy/compose
 export PM_HTTP_BASE_URL="$HTTP_BASE_URL"
 
 docker compose --profile core config --quiet
+# pma 최종 프로파일(kafka·경량 수집기·local[*] 스트림·node-exporter, 008 T048). 이
+# 커밋에 프로파일이 없으면(구 릴리스 롤백) config가 빈 목록을 내므로 아래 bring-up이
+# 조용히 건너뛴다.
+docker compose --profile pma config --quiet
+PMA_SERVICES="$(docker compose --profile pma config --services 2>/dev/null || true)"
 
 # 파이프 오른쪽의 `grep -q`는 첫 매치에서 즉시 끝나며 파이프를 닫는다. 그러면 왼쪽
 # `docker compose`가 SIGPIPE로 죽고, `set -o pipefail`이 그 실패를 파이프라인 결과로
@@ -111,6 +126,35 @@ if [ "$bootstrapped" = false ] && [ "${PLATFORM_CHANGED:-false}" = true ]; then
   docker compose up -d --no-deps --force-recreate nginx
   wait_http "$HTTP_BASE_URL/health" "pma Nginx health"
   wait_http "$HTTP_BASE_URL/" "pma frontend route"
+fi
+
+# ── pma 최종 프로파일: Kafka + 경량 수집기 + local[*] 스트림 + node-exporter ──────
+# (008 T048, FR-024). core와 함께 상주한다. 상주 정책은 compose.pma.yml에 있고,
+# 한 번도 뜨지 않은 컨테이너는 restart 정책으로 살아나지 않으므로 배포마다 `up -d`를 한다.
+if has_line kafka "$PMA_SERVICES"; then
+  # 체크포인트·ivy 캐시는 stream-realtime 이미지의 uid 185가 쓴다. docker가 만드는
+  # root 소유 디렉터리로는 첫 마이크로배치가 쓰기 거부로 죽는다(pm은 HDFS라 무관,
+  # pma는 로컬이라 문제). 수집기 상태 디렉터리는 ai 이미지가 root라 상관없다.
+  mkdir -p data/stream-checkpoint data/spark-ivy data/collector-state
+  chmod 777 data/stream-checkpoint data/spark-ivy
+
+  docker compose --profile core --profile pma up -d --build kafka
+  if has_line kafka-init "$PMA_SERVICES"; then
+    # 채널 5개 생성은 1회용 잡. --if-not-exists라 매 배포에 다시 돌려도 안전하다(FR-006).
+    docker compose --profile core --profile pma up -d kafka-init
+  fi
+  if has_line node-exporter "$PMA_SERVICES"; then
+    docker compose --profile core --profile pma up -d node-exporter
+  fi
+
+  # 수집기·스트림은 KIS·수출입은행 실키가 있어야 뜬다(collector-price는 키 없으면 기동
+  # 거부 — base compose 주석, D0 결정 8). 키가 아직 없으면 브로커·관측만 올린 채 넘어간다 —
+  # `shared/.env`에 키를 채우고 배포를 다시 돌리면 완성된다.
+  if grep -Eq '^KIS_APP_KEY=.+' "$SHARED_ROOT/.env" && grep -Eq '^KOREAEXIM_API_KEY=.+' "$SHARED_ROOT/.env"; then
+    docker compose --profile core --profile pma up -d --build collector-price collector-fx stream-realtime
+  else
+    echo "pma shared .env에 KIS_APP_KEY/KOREAEXIM_API_KEY가 없어 수집기·스트림은 건너뛴다 — 키 추가 후 재배포"
+  fi
 fi
 
 ln -sfn "$RELEASE_DIR" "$DEPLOY_ROOT/current"

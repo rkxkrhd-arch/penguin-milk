@@ -269,6 +269,13 @@ services:
       # (`etl_news.py`·`financial_normalize.py`). `./jobs`만 붙이면
       # `ModuleNotFoundError: No module named 'common'`로 죽는다 — 2026-09-03 확인.
       PYTHONPATH: /opt/ai
+      # HDFS는 OS 계정이 아니라 클라이언트가 알려 준 이름으로 권한을 본다. 이 값이 없으면
+      # 컨테이너 사용자 `spark`(uid 185)로 접속하는데 HDFS 루트가 `ubuntu:supergroup
+      # drwxr-xr-x`라 `etl_news.py`·`financial_normalize.py`가 `/warehouse`를 만들지 못한다
+      # (`AccessControlException: access=WRITE, inode="/warehouse":ubuntu:supergroup`,
+      # 2026-09-06 백필 첫 write에서 확인). `stream-realtime`이 체크포인트 쓰기에 같은
+      # 이유로 이 값을 갖는다(008 T054f). 서버에 mkdir·chown하는 대신 여기서 신원을 맞춘다.
+      HADOOP_USER_NAME: ${HADOOP_USER_NAME:-ubuntu}
     # 드라이버는 이 컨테이너 안에서 도는데 YARN NodeManager는 호스트에 네이티브로 있다.
     # 아무 설정 없이 제출하면 드라이버가 자기 호스트명을 컨테이너 ID로 알려 주고,
     # ApplicationMaster가 그것을 해석하지 못해 죽는다

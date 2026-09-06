@@ -243,7 +243,10 @@ services:
   # 실제 연산은 네이티브 YARN(pm+pma)이 배정하므로 이 컨테이너는 얇은 제출 클라이언트일 뿐이다.
   # Standalone spark-master/spark-worker/spark-stream은 두지 않는다 — YARN 클러스터가 안 쓰이는 모순이었다.
   spark-client:
-    image: apache/spark:3.5.7-scala2.12-java17-python3-r-ubuntu
+    # apache/spark 3.5.7 위에 psycopg[binary]만 얹는다 — jobs/financial_normalize.py가
+    # Spark 없이 psycopg로 PG에 직접 쓰는데 원본 이미지에 없다(008 T050·T062, infra/spark-client/Dockerfile).
+    build: ./infra/spark-client
+    image: penguinmilk/spark-client:3.5.7
     profiles: ["data", "full"]
     environment:
       HADOOP_CONF_DIR: /opt/hadoop-conf

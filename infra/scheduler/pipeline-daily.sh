@@ -16,7 +16,12 @@ set -eu
 PROJECT="${COMPOSE_PROJECT_NAME:-s15p21e103}"
 DATE="${1:-$(date +%F)}"
 LOG_DIR="${PIPELINE_LOG_DIR:-/data/pipeline-logs}"
-COUNTRIES="${PIPELINE_COUNTRIES:-KR US CN JP DE}"
+# 소문자여야 한다 — `jobs/etl_news.py`가 `raw/news/country=kr/…`(소문자)로 파티션을 쓰고
+# `ai/batch/run.py`·`ai/report/run.py`가 그 값 그대로 읽는다(둘 다 `COUNTRIES=["kr",…]`).
+# 대문자 `KR`을 주면 `batch.run`이 `raw/news/country=KR/…`를 찾다 "입력 없음"으로 끝나고,
+# 그 뒤 `report.run`이 없는 `topics/country=kr/…`에서 `FileNotFoundError`로 죽는다
+# (2026-09-07 첫 관통에서 확인). Phase 0 수동 실행이 `--country us`(소문자)라 안 걸렸다.
+COUNTRIES="${PIPELINE_COUNTRIES:-kr us cn jp de}"
 
 # 일봉·매크로의 실데이터 원천(KIS·ECOS·수출입은행)이 아직 미계약이라 `collector.batch_daily`가
 # `--mock` 없이는 종료코드 1로 죽는다(`ai/collector/batch_daily.py:332`). 그것 때문에 체인이

@@ -12,3 +12,6 @@ confluent-kafka==2.15.0
 psycopg[binary]==3.3.4
 prometheus-client==0.26.0
 redis==6.4.0                 # jobs/stream_realtime.py (T040) — spark-client 제출 환경에도 필요
+requests==2.34.2             # common.partition_io의 webhdfs:// 경로 — fsspec WebHDFS가 requests를 쓴다.
+                             # pm에서 pyarrow 쪽(ai-batch·backfill·quality)이 HDFS raw/news를 읽는 유일한 길이다
+                             # (이 이미지엔 libhdfs·JVM이 없다). 로컬 경로만 쓰는 개발에선 import되지 않는다.

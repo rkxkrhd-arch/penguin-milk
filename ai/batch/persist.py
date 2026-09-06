@@ -9,14 +9,13 @@ topic.id는 upsert 키(cluster_id, industry)로 재실행에도 불변이라 안
 """
 
 import json
-from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 from common import pg
 from common.jamo import decompose
-from common.partition_io import ensure_partition, partition_path
+from common.partition_io import ensure_partition, partition_path, resolve_fs
 
 # --- Parquet: topics (contracts/parquet-layout.md) ---
 
@@ -43,8 +42,9 @@ def write_topics_parquet(root: str, country: str, date: str, topics: list[dict])
 
 
 def read_topics_parquet(root: str, country: str, date: str) -> list[dict]:
-    path = Path(partition_path(root.replace("\\", "/"), "topics", country, date))
-    table = pq.read_table(path)
+    filesystem, base = resolve_fs(root)
+    path = partition_path(base, "topics", country, date)
+    table = pq.read_table(path, filesystem=filesystem)
     rows = table.to_pylist()
     for row in rows:
         row["rep_keywords"] = json.loads(row["rep_keywords"])
@@ -54,8 +54,9 @@ def read_topics_parquet(root: str, country: str, date: str) -> list[dict]:
 
 def read_raw_news_parquet(root: str, country: str, date: str) -> dict[str, dict]:
     """`article_key → {title, summary, source, source_country, published_at, tone}`."""
-    path = Path(partition_path(root.replace("\\", "/"), "raw/news", country, date))
-    table = pq.read_table(path)
+    filesystem, base = resolve_fs(root)
+    path = partition_path(base, "raw/news", country, date)
+    table = pq.read_table(path, filesystem=filesystem)
     return {row["article_key"]: row for row in table.to_pylist()}
 
 

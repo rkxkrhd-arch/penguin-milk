@@ -196,16 +196,24 @@ def run(spark, date_str: str, kafka_bootstrap: str, warehouse_root: str, pg_dsn:
             continue
 
         out_path = f"{warehouse_root}/raw/news/country={country}/date={date_str}"
+        tmp_path = f"{out_path}.tmp"
         country_df.select(
             "article_key", "title", "summary", "source", "country", "source_country",
             "published_at", "attributed_date", "lang", "tone", "entities", "ingest_source",
-        ).write.mode("overwrite").parquet(f"{out_path}.tmp")
-        # rename + _SUCCESS — Spark 기본 커미터가 표준 산출물에 대해 이미 이렇게 동작하지만
-        # 여기서는 country별 분할 쓰기라 명시적으로 맞춘다(contracts/parquet-layout.md)
-        import subprocess
-
-        subprocess.run(["hdfs", "dfs", "-mv", f"{out_path}.tmp", out_path], check=True)
-        subprocess.run(["hdfs", "dfs", "-touchz", f"{out_path}/_SUCCESS"], check=True)
+        ).write.mode("overwrite").parquet(tmp_path)
+        # `.tmp` → 최종 경로 rename. Spark 기본 커미터가 표준 산출물에는 이미 이렇게 동작하지만
+        # country별 분할 쓰기라 명시적으로 맞춘다(contracts/parquet-layout.md). `.write.parquet`이
+        # `.tmp` 안에 `_SUCCESS`를 이미 넣으므로 rename 뒤 최종 디렉터리에 딸려 온다(별도 마커 불필요).
+        # `hdfs` CLI를 쓰지 않는다 — `apache/spark` 이미지에 그 실행파일이 없어
+        # `FileNotFoundError: 'hdfs'`로 죽는다(2026-09-06 백필 첫 write에서 확인). Spark 세션이
+        # 이미 들고 있는 Hadoop FileSystem으로 처리한다.
+        hadoop = spark._jvm.org.apache.hadoop
+        fs = hadoop.fs.FileSystem.get(spark._jsc.hadoopConfiguration())
+        dst = hadoop.fs.Path(out_path)
+        if fs.exists(dst):
+            fs.delete(dst, True)  # 같은 파티션 재실행 대비 — 이전 최종 산출물을 비운다
+        if not fs.rename(hadoop.fs.Path(tmp_path), dst):
+            raise RuntimeError(f"HDFS rename 실패: {tmp_path} -> {out_path}")
 
 
 def main() -> int:

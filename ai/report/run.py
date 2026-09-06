@@ -76,7 +76,7 @@ OUTPUT_SCHEMA = {
     "schema": {
         "type": "object",
         "properties": {
-            "title": {"type": "string"},
+            "title": {"type": "string", "maxLength": 40},
             "summary": {"type": "string"},
             "evidence_article_ids": {"type": "array", "items": {"type": "string"}},
         },
@@ -88,7 +88,7 @@ OUTPUT_SCHEMA = {
 GEMINI_SCHEMA = {
     "type": "OBJECT",
     "properties": {
-        "title": {"type": "STRING"},
+        "title": {"type": "STRING", "maxLength": 40},
         "summary": {"type": "STRING"},
         "evidence_article_ids": {"type": "ARRAY", "items": {"type": "STRING"}},
     },
@@ -139,10 +139,27 @@ def handle_result(
     return retried if _is_valid(retried, input_keys) else None
 
 
+TITLE_MAX = 40  # 001 schema: CHECK (char_length(title) <= 40) — 지구본 카드에 들어가는 길이
+
+
+def clamp_title(title: str) -> str:
+    """`title`을 `TITLE_MAX`자 이내로. LLM 출력을 DB CHECK가 걸린 컬럼에 그대로 넣으면
+    안 된다 — gemini-2.5-flash-lite가 길이 지시를 늘 지키진 않아 55자 제목이 나와
+    `topic_title_check` 위반으로 파티션 트랜잭션이 통째로 롤백됐다(2026-09-06 백필).
+    가능하면 단어 경계에서 자르고 `…`를 붙인다(프롬프트·스키마도 40자를 요구하므로
+    이 절단은 드물게만 걸린다)."""
+    if len(title) <= TITLE_MAX:
+        return title
+    cut = title[: TITLE_MAX - 1]
+    if " " in cut[TITLE_MAX // 2 :]:
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.rstrip(" ,;·-") + "…"
+
+
 def fallback_title(rep_keywords: list[str]) -> str:
     """대표 키워드 나열 제목 — LLM 미도착·검증 실패 시(FR-018 폴백)."""
     title = " · ".join(rep_keywords)
-    return title[:40]
+    return title[:TITLE_MAX]
 
 
 def should_replace(existing_title: str | None) -> bool:
@@ -398,7 +415,7 @@ def run(occurred_on: str, mock: bool, countries: list[str] | None = None) -> Non
                     # title에 fallback_title을 쓰지 않는다.
                     title, summary, version_, generated_at = None, None, None, None
                 else:
-                    title = final["title"]
+                    title = clamp_title(final["title"])
                     summary = final["summary"]
                     version_ = version
                     generated_at = datetime.now(UTC)

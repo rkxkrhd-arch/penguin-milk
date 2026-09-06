@@ -263,7 +263,11 @@ services:
       # PG_DSN과 같은 이유로 여기만 다르다 — executor가 브로커에 직접 붙는다.
       KAFKA_BOOTSTRAP: ${SPARK_KAFKA_BOOTSTRAP:-kafka:9092}
       REDIS_URL: redis://${REDIS_HOST}:${REDIS_PORT}
-      WAREHOUSE_ROOT: ${WAREHOUSE_ROOT:-/warehouse}
+      # 글자값으로 고정한다 — `${WAREHOUSE_ROOT}`로 두면 안 된다. pm `.env`는
+      # `WAREHOUSE_ROOT=webhdfs://...`(pyarrow 쪽 ai-batch·backfill·quality가 HDFS를 읽는 길)로
+      # 두는데, Spark 잡(`etl_news.py`)의 쓰기 경로는 스킴 없는 절대경로여야 `fs.defaultFS`로
+      # `hdfs://`에 해소된다. Spark는 `webhdfs://` 스킴을 모른다.
+      WAREHOUSE_ROOT: /warehouse
       PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
       # `jobs/`의 잡이 `from common import config`로 007의 공용 모듈을 쓴다
       # (`etl_news.py`·`financial_normalize.py`). `./jobs`만 붙이면

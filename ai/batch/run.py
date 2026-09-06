@@ -18,6 +18,7 @@ from datetime import date
 from pathlib import Path
 
 import pyarrow.parquet as pq
+from pyarrow import fs as pafs
 
 from batch import cluster as clustering
 from batch import embed as embedding
@@ -26,7 +27,7 @@ from batch import mapping, persist
 from batch.rep_keywords import top_keywords
 from common import config, metrics, pg
 from common.dictionaries import load_dictionaries
-from common.partition_io import is_complete, partition_path
+from common.partition_io import is_complete, partition_path, resolve_fs
 from quality import metrics as quality_metrics
 from quality import qa
 
@@ -34,11 +35,17 @@ LOG = metrics.setup_logging("ai-batch")
 
 
 def _read_raw_news(root: str, country: str, occurred_on: str) -> list[dict]:
-    """`raw/news` Parquet 파티션 전체(Spark ETL 산출, contracts/parquet-layout.md)."""
-    path = Path(partition_path(root.replace("\\", "/"), "raw/news", country, occurred_on))
-    if not (path / "_SUCCESS").exists():
+    """`raw/news` Parquet 파티션 전체(Spark ETL 산출, contracts/parquet-layout.md).
+
+    `root`는 로컬 경로(개발·테스트) 또는 `webhdfs://`(pm — Spark ETL이 HDFS에 쓴다).
+    로컬 `Path`로 읽으면 pm에서 `_SUCCESS`가 안 보여 조용히 빈 리스트를 반환한다
+    (2026-09-06 백필에서 확인).
+    """
+    filesystem, base = resolve_fs(root)
+    ppath = partition_path(base, "raw/news", country, occurred_on)
+    if filesystem.get_file_info(f"{ppath}/_SUCCESS").type != pafs.FileType.File:
         return []
-    return pq.read_table(path).to_pylist()
+    return pq.read_table(ppath, filesystem=filesystem).to_pylist()
 
 
 def _load_blacklist() -> set[str]:

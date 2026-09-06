@@ -5,21 +5,44 @@
 부분 파일 갱신은 없다.
 
 경로 체계: {root}/{dataset}/country={CC}/date={YYYY-MM-DD}
-root는 로컬 경로(개발·테스트) 또는 URI. hdfs:// URI는 pyarrow가 libhdfs를 요구한다 —
-컨테이너 이미지에 포함 여부는 008 이미지 빌드에서 확인(plan Phase 1 결정 참조).
+root는 로컬 경로(개발·테스트) 또는 URI.
+
+- `hdfs://` — pyarrow가 libhdfs(+JVM)를 요구한다. `apache/spark` 이미지(spark-client)에는
+  Hadoop 클라이언트가 있어 Spark 잡(`jobs/etl_news.py`)이 이 스킴으로 쓴다.
+- `webhdfs://host[:port]/base` — `ai/Dockerfile`(python:3.12-slim) 기반 컨테이너
+  (ai-batch·backfill·quality)에는 libhdfs도 JVM도 없다. WebHDFS REST로 같은 HDFS에
+  붙는다. Spark가 `hdfs://`로 쓴 `raw/news`를 이쪽이 `webhdfs://`로 읽는다 — 같은
+  파일시스템, 같은 경로 규약. `fsspec`의 WebHDFS 구현이 DataNode 리다이렉트를 처리한다.
 """
 
+import os
 from collections.abc import Callable
+from urllib.parse import urlparse
 
 from pyarrow import fs as pafs
 
 SUCCESS_MARKER = "_SUCCESS"
 
 
-def _resolve(root: str) -> tuple[pafs.FileSystem, str]:
+def resolve_fs(root: str) -> tuple[pafs.FileSystem, str]:
+    """root(로컬 경로 또는 URI) → (pyarrow FileSystem, 그 fs 기준 경로)."""
+    if root.startswith("webhdfs://"):
+        from fsspec.implementations.webhdfs import WebHDFS
+
+        u = urlparse(root)
+        wh = WebHDFS(
+            host=u.hostname,
+            port=u.port or 9870,
+            # HDFS는 클라이언트가 알려 준 이름으로 권한을 본다(008 T054f와 같은 이유).
+            user=os.environ.get("HADOOP_USER_NAME", "ubuntu"),
+        )
+        return pafs.PyFileSystem(pafs.FSSpecHandler(wh)), (u.path or "/").rstrip("/") or "/"
     if "://" in root:
         return pafs.FileSystem.from_uri(root)
     return pafs.LocalFileSystem(), root.replace("\\", "/")
+
+
+_resolve = resolve_fs  # 내부에서 쓰던 이름 유지
 
 
 def partition_path(base: str, dataset: str, country: str, date: str) -> str:

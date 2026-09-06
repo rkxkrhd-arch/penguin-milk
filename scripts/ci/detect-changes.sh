@@ -68,6 +68,11 @@ while IFS= read -r path; do
     infra/stream-realtime/*)
       data=true
       ;;
+    # spark-client 자체 빌드(008 T050 — psycopg 추가). 위 stream-realtime과 같은 이유로
+    # data에 건다 — 이 디렉터리만 바뀐 커밋도 배포가 --build로 새 이미지를 만들어야 한다.
+    infra/spark-client/*)
+      data=true
+      ;;
     docker-compose.yml|nginx/*|deploy/*)
       platform=true
       ;;

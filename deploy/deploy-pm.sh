@@ -137,7 +137,9 @@ fi
 
 if [ "${DATA_CHANGED:-false}" = true ]; then
   if has_line spark-client "$DATA_SERVICES"; then
-    docker compose --profile data up -d --no-deps --force-recreate spark-client
+    # --build: spark-client는 이제 자체 빌드다(infra/spark-client/Dockerfile — psycopg 추가).
+    # 이미지 기반이던 때에도 무해했고, 빼면 새 레이어가 pm에 영영 안 간다.
+    docker compose --profile data up -d --no-deps --force-recreate --build spark-client
   fi
 fi
 

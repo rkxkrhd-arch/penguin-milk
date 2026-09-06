@@ -1,5 +1,8 @@
 #!/bin/sh
-# 008 FR-020 — PostgreSQL 일 1회 전체 백업. scheduler 컨테이너의 crond가 부른다.
+# 008 FR-020 — PostgreSQL 일 1회 전체 백업.
+#  - pm: scheduler 컨테이너의 crond가 부른다.
+#  - pma: scheduler가 없어(adr/0001) 호스트 crontab이 부른다 — deploy-pma.sh가 등록한다(T057).
+#    COMPOSE_PROJECT_NAME=s15p21e103-pma·BACKUP_DIR을 주면 pma-postgres를 정확히 겨냥한다.
 #
 # 이 스크립트는 pg_dump를 직접 갖고 있지 않다. Docker 소켓으로 postgres 컨테이너에
 # 들어가 그 안의 pg_dump를 쓴다(arch/infra.md §1의 scheduler 패턴과 같다) — 버전이

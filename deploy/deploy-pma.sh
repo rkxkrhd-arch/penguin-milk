@@ -157,5 +157,32 @@ if has_line kafka "$PMA_SERVICES"; then
   fi
 fi
 
+# ── pma PostgreSQL 백업 (008 T057, FR-020) ────────────────────────────────
+# FR-020은 "pm·pma 각각"을 요구한다. pm은 scheduler 컨테이너의 crond가 부르지만 pma에는
+# scheduler가 없다(adr/0001 — 스케줄러는 pm 전용). 그래서 호스트 crontab이 부른다.
+# `infra/backup/pg_backup.sh` 자체는 서버 중립이다 — COMPOSE_PROJECT_NAME과 BACKUP_DIR만
+# pma 것으로 주면 `s15p21e103-pma-postgres-1`을 정확히 겨냥하고, 산출물을 pgdata 볼륨
+# 밖(shared)에 둔다. ubuntu는 docker 그룹이라 `docker exec pg_dump`가 그대로 된다.
+BACKUP_OUT="$SHARED_ROOT/data/backups"
+mkdir -p "$BACKUP_OUT"
+PG_DB=$(sed -n 's/^POSTGRES_DB=//p' "$SHARED_ROOT/.env"); PG_DB="${PG_DB:-penguinmilk}"
+PG_USER=$(sed -n 's/^POSTGRES_USER=//p' "$SHARED_ROOT/.env"); PG_USER="${PG_USER:-penguinmilk}"
+
+# 03:30 KST — pm 스케줄러와 같은 시각. cron은 `.env`를 읽지 않으므로 값을 박아 넣는다.
+# `current` 심링크를 거쳐 항상 최신 배포본의 스크립트를 쓴다.
+CRON_TAG="# penguinmilk-pma-pg-backup (008 T057)"
+CRON_LINE="30 3 * * * COMPOSE_PROJECT_NAME=$PROJECT_NAME BACKUP_DIR=$BACKUP_OUT POSTGRES_DB=$PG_DB POSTGRES_USER=$PG_USER flock -n /tmp/pma-pg-backup.lock sh $DEPLOY_ROOT/current/infra/backup/pg_backup.sh >> $BACKUP_OUT/cron.log 2>&1 $CRON_TAG"
+{ crontab -l 2>/dev/null | grep -vF "$CRON_TAG" || true; echo "$CRON_LINE"; } | crontab -
+echo "pma 백업 cron 등록: 03:30 KST → $BACKUP_OUT"
+
+# 첫 배포에서 한 번 돌려 검증한다 — "백업은 됐는데 복원이 안 되는" 상태를 발표 당일에
+# 발견하지 않도록(SC-006). 이후 배포는 이미 덤프가 있으면 건너뛴다.
+if ! ls "$BACKUP_OUT"/pg-*.dump >/dev/null 2>&1; then
+  echo "pma 첫 백업 1회 실행(검증)"
+  COMPOSE_PROJECT_NAME="$PROJECT_NAME" BACKUP_DIR="$BACKUP_OUT" \
+    POSTGRES_DB="$PG_DB" POSTGRES_USER="$PG_USER" \
+    sh "$RELEASE_DIR/infra/backup/pg_backup.sh" || echo "!! pma 첫 백업 실패 — $BACKUP_OUT/pg_backup.log 확인"
+fi
+
 ln -sfn "$RELEASE_DIR" "$DEPLOY_ROOT/current"
 echo "pma 배포 완료: $GIT_COMMIT"

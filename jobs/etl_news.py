@@ -171,10 +171,16 @@ def run(spark, date_str: str, kafka_bootstrap: str, warehouse_root: str, pg_dsn:
                 f"market_calendar에 {market} 거래일이 없다 — collector-batch의 "
                 f"calendar 적재가 먼저다(FR-004)"
             )
+        # `.isoformat()`로 `str`을 돌려준다. `attribute_trading_day`는 `date`를 반환하는데
+        # `StringType()` UDF에 `date`를 그대로 흘리면 PySpark가 `str(date)`가 아니라
+        # `java.util.GregorianCalendar[...]`의 repr을 담는다 — `== date_str` 비교가 영영
+        # 안 맞아 `country_df`가 매번 비고, ETL이 `raw/news`를 한 줄도 못 쓴 채 exit 0 한다
+        # (2026-09-06 백필 첫 실행에서 5개국·3일 전부 산출물 0으로 드러났다). 파티션 경로가
+        # `date=YYYY-MM-DD`이고 하류 필터도 문자열이라 여기서 문자열로 맞춘다.
         attribute = F.udf(
             lambda ts, _country=country, _days=trading_days: attribute_trading_day(
                 parse_published_at(ts), _country, _days
-            ),
+            ).isoformat(),
             StringType(),
         )
 

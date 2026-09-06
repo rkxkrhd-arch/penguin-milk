@@ -178,7 +178,10 @@ services:
   # data 프로파일 — Kafka(KRaft, ZooKeeper 없음) + 채널 5개 초기화 (T016·T017, data-model.md §2)
   kafka:
     image: apache/kafka:3.9.2
-    profiles: ["data", "full"]
+    # "pma"는 pma 최종 프로파일(008 T048, FR-024) — core + kafka + 경량 수집기 2종 +
+    # local[*] 스트림. pm에 두는 나머지(ai-batch·report-generate·collector-batch·
+    # collector-news-*·scheduler·spark-client·관측)는 이 프로파일에 넣지 않는다.
+    profiles: ["data", "full", "pma"]
     ports:
       # 컨테이너끼리는 이름으로 붙으므로 이 포트를 밖에 열 이유가 없다. 기본을 루프백으로
       # 조였다 — 2026-09-03까지 `"9092:9092"`로 적혀 있어 사설망 전체에 열려 있었고
@@ -221,7 +224,7 @@ services:
   # 기동 1회용 잡 — 채널 5개 생성 후 종료(data-model.md §2 표 그대로, FR-006)
   kafka-init:
     image: apache/kafka:3.9.2
-    profiles: ["data", "full"]
+    profiles: ["data", "full", "pma"]     # pma 최종 프로파일 — 채널 5개는 pma에도 필요(T048)
     depends_on:
       kafka:
         condition: service_healthy
@@ -419,7 +422,7 @@ services:
     build:
       context: ./ai
       dockerfile: Dockerfile
-    profiles: ["data", "full"]
+    profiles: ["data", "full", "pma"]     # pma 경량 수집기 (T048, FR-024)
     depends_on:
       kafka:
         condition: service_healthy
@@ -442,7 +445,7 @@ services:
     build:
       context: ./ai
       dockerfile: Dockerfile
-    profiles: ["data", "full"]
+    profiles: ["data", "full", "pma"]     # pma 경량 수집기 (T048, FR-024)
     depends_on:
       kafka:
         condition: service_healthy
@@ -463,7 +466,9 @@ services:
   # 이미지를 따로 빌드하는 이유는 `infra/stream-realtime/Dockerfile` 주석에 있다.
   stream-realtime:
     build: ./infra/stream-realtime
-    profiles: ["data", "full"]
+    # pma는 이 서비스를 --master local[*]로 재사용한다(오버레이가 STREAM_MASTER를 덮는다,
+    # 008 T048·FR-024). pm YARN에 의존하지 않는다.
+    profiles: ["data", "full", "pma"]
     depends_on:
       kafka:
         condition: service_healthy
@@ -682,7 +687,10 @@ services:
   # pid/net 네임스페이스를 호스트와 공유해야 실제 호스트를 본다.
   node-exporter:
     image: prom/node-exporter:v1.9.1
-    profiles: ["full"]
+    # "pma"도 — pm Prometheus가 pma 호스트 CPU·메모리·디스크를 사설망으로 원격 scrape한다
+    # (FR-018·FR-019, prometheus.yml `node` job의 172.26.7.47:9100). pma에 두는 유일한
+    # 관측 컨테이너다 — prometheus·grafana는 끝까지 pm 전용(adr/0001).
+    profiles: ["full", "pma"]
     command:
       - --path.rootfs=/host
       - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc|var/lib/docker)($$|/)

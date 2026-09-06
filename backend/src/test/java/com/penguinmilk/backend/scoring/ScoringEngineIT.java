@@ -154,8 +154,15 @@ class ScoringEngineIT extends PostgresRedisContainers {
         scoringEngine.scoreT1();
         assertThat(reload(today).getScoredAt()).isNull();
 
-        // 007 수집기가 T+1 일봉을 넣은 상태를 만든다
-        LocalDate t1 = scoringEngine.nextTradingDay("KR", LocalDate.now()).orElseThrow();
+        // 007 수집기가 T+1 일봉을 넣은 상태를 만든다.
+        // 기준일은 `scoreT1()`이 쓰는 것과 같아야 한다 — 그쪽은 주문의 executed_at을
+        // 시장 시간대(KR = Asia/Seoul)로 잘라 marketDate로 삼는다. `LocalDate.now()`는
+        // JVM 기본 시간대(CI는 UTC)라 15:00~24:00 UTC(= 00:00~09:00 KST)에 빌드가 돌면
+        // 하루가 어긋나 종가를 엉뚱한 날짜에 넣게 된다(dev #123, 2026-09-07 03:46 KST에
+        // 실제로 이 이유로 깨졌다). 방금 넣은 주문이므로 now()로 시장 날짜를 잡는다.
+        LocalDate t1 = scoringEngine
+                .nextTradingDay("KR", ScoringEngine.marketDate("KR", OffsetDateTime.now()))
+                .orElseThrow();
         jdbc.update("insert into daily_price (company_id, trade_date, close_local, volume) values (?, ?, ?, ?)",
                 samsung, t1, new BigDecimal("72420.0000"), 1_000_000L);
         createdPrices.add(new Object[] {samsung, t1});

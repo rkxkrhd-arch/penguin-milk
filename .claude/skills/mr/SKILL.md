@@ -78,8 +78,22 @@ git push -u origin HEAD -o merge_request.create -o merge_request.target=dev \
 커밋 본문을 클립보드에 담습니다. `Co-Authored-By` 줄은 설명칸에서 잡음이므로 빼고, 제목 줄은
 MR 제목에 이미 있으므로 `%b`로 본문만 가져옵니다.
 
-```sh
-git log -1 --format=%b | sed '/^Co-Authored-By:/d' | clip
+```powershell
+git log -1 --format=%b | Where-Object { $_ -notmatch '^Co-Authored-By:' } | Set-Clipboard
+```
+
+**이 한 줄은 PowerShell에서 실행합니다.** Git Bash에서 `| clip`으로 넘기면 **한글이 깨집니다.**
+`clip.exe`는 파이프로 들어온 것을 바이트로 받아 콘솔의 활성 코드 페이지(한국어 Windows에서는
+CP949)로 해석하는데, git이 내보내는 본문은 UTF-8입니다. 그래서 한글 한 글자를 이루는 3바이트가
+엉뚱한 글자 여러 개로 풀립니다. **영문과 기호는 두 인코딩에서 바이트가 같아 멀쩡해 보이므로,
+설명칸에 붙여 넣고 나서야 알아챕니다.** `Set-Clipboard`는 바이트가 아니라 문자열을 받기 때문에
+이 문제가 없습니다.
+
+본문을 파일로 저장해 두었다가 담을 때도 같습니다. **`-Encoding UTF8`을 빼면 Windows PowerShell
+5.1이 파일을 ANSI로 읽어서 같은 자리에서 다시 깨집니다.**
+
+```powershell
+Get-Content -Raw -Encoding UTF8 <파일> | Set-Clipboard
 ```
 
 push가 출력한 MR 링크를 열고, 설명칸의 골격을 지우고 붙여 넣은 다음에 저장합니다. **이 단계를
@@ -93,6 +107,8 @@ push가 출력한 MR 링크를 열고, 설명칸의 골격을 지우고 붙여 �
   한 줄로 뭉개서 넘긴 MR !57이 그렇게 나갔습니다.
 - **템플릿을 복사해서 붙여 넣지 않습니다.** 템플릿 파일을 복사하는 작업이 아니라 다섯 개의
   칸을 채운 글을 작성하는 작업입니다.
+- **`| clip`으로 본문을 넘기지 않습니다.** 한글이 깨진 채로 클립보드에 담깁니다. 위의
+  `Set-Clipboard`를 씁니다. 2026-09-04에 MR !207의 본문이 그렇게 깨졌습니다.
 - **설명칸을 채우는 단계를 다음으로 미루지 않습니다.** MR을 만든 그 자리에서 붙여 넣습니다.
 - **브랜치에 커밋을 여러 개 쌓지 않습니다.** 설명칸에 붙여 넣는 본문은 커밋 하나의 본문입니다.
   여러 개가 되었다면 `git rebase -i origin/dev`로 합칩니다.

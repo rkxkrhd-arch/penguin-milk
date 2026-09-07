@@ -43,7 +43,7 @@ require_ref docker-compose.yml 'prom/node-exporter:v1.9.1'
 require_ref backend/Dockerfile 'gradle:8.10.2-jdk21'
 require_ref backend/Dockerfile 'eclipse-temurin:21.0.12_8-jre-jammy'
 require_ref frontend/Dockerfile 'node:22.20.0-alpine'
-require_ref infra/jenkins/Dockerfile 'jenkins/jenkins:2.568.2-lts-jdk21'
+require_ref infra/jenkins/Dockerfile 'jenkins/jenkins:2.568.3-lts-jdk21'
 require_ref infra/jenkins/Dockerfile 'docker:29.7.2-cli'
 require_ref infra/jenkins/Dockerfile 'node:22.20.0-bookworm-slim'
 

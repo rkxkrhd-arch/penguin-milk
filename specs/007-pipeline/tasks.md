@@ -6,9 +6,9 @@
 
 **Organization**: 스펙의 US1~US5 우선순위(P1·P1·P2·P2·P2) 그대로. 전제 — 실행 자원(컨테이너·Kafka·스케줄러)은 008 tasks가 만든다. 여기의 모든 실행은 `data` 프로파일 위에서다.
 
-> **진행 상태** (2026-09-04): **66/74 완료.**
+> **진행 상태** (2026-09-07): **66/74 완료.** **실데이터가 pm에 흐른다** — 미완 8건은 전부 실데이터로 닫는 일이고, 그 데이터가 2026-09-06부터 있다.
 > 구현이 끝난 것 — Phase 1~5(US1·US2·US3) · US4 백필 · US5 품질 루프 · T059 사전 · T062 GDELT 아카이브 · T063 매크로 · **T048 커버리지 1차 실측 · T054 임베딩 모델 · T064 국가 판정 · T065 유가·금값 원천 · T067 GMS 전환 · T069 은행 매출 태그 · T070 기간 라벨 · T073 FR-027 정정**.
-> dev 머지: `c9d5a20`(US1) · `9ad3408`(US2) · `61670fe`(US3) · !72(US4) · !73·!81(US5·사전·컨테이너) · !92·!93(T062·T063) · !95(고아 행 정리, S15P21E103-130) · !97(사전 검증) · !103(GDELT 실데이터 결함 4건 + T048) · !107(관련성 게이트). · **이미지 다이어트(S15P21E103-133, 인프라)** · !126(ECOS·T064·T065) · T067 GMS·gemini(dev 선반영).
+> dev 머지: `c9d5a20`(US1) · `9ad3408`(US2) · `61670fe`(US3) · !72(US4) · !73·!81(US5·사전·컨테이너) · !92·!93(T062·T063) · !95(고아 행 정리, S15P21E103-130) · !97(사전 검증) · !103(GDELT 실데이터 결함 4건 + T048) · !107(관련성 게이트) · **이미지 다이어트(S15P21E103-133, 인프라)** · !126(ECOS·T064·T065) · T067 GMS·gemini(dev 선반영) · **!177(T069·T070·T073) · !182(SC 대조표·T057 절차 초안) · !183(검수 시트) · !184(`quality.measure`) · !185(US5 로컬 리허설) · 2026-09-06 실경로 결함 5건(S15P21E103-15, 아래)**.
 >
 > **실데이터가 계획을 두 번 바꿨다.**
 > ① T048 — 라벨 없음 93.8%의 원인이 매핑 실패가 아니라 무관한 입력이어서 **수집 관련성
@@ -19,26 +19,29 @@
 > 지금은 rate=국고채3년(ECOS) · oil·gold=KIS ETF 일봉 · fx=수출입은행으로 **4변수 전부 일별**.
 > 근거: [t048-coverage-measurement.md](t048-coverage-measurement.md).
 >
-> | 태스크 | 막고 있는 것 |
-> | --- | --- |
-> | T060 커버리지 2차·오픈 게이트 | `data` 프로파일 기동 + 실데이터 백필 |
-> _(008이 Pushgateway·Prometheus를 넣었다 — S15P21E103-51. `PUSHGATEWAY_URL`이 우리 컨테이너 4종에 전달되고 우리 코드가 읽는 이름과 일치한다. 지표 수집 질문은 닫혔다.)_
-> | T053 US5 통합 검증 | 〃 — **로컬 PG로 관통 검증은 끝났다**(아래). 남은 것은 quickstart 5개 시나리오 |
-> | T057 성능 실측 | 〃 (실 Spark 필요. 임베딩 처리량은 T054에서 실측) |
-> | T068 노이즈 목표치 재검토 | T060 3개월치와 함께 |
-> | T055 LLM 티어 A/B | 실토픽 (GMS 전환 완료 — 키는 있다) |
-> | T066 국가 판정 표본 검수 | T060 표본 20건과 함께 |
-> | T071 keyword_blacklist 시드 적재 | PostgreSQL |
-> | T058 SC 대조표 | 위가 끝난 뒤 |
+> **실데이터 유입 (2026-09-06~07, 008 담당 pm 실측 — [`../008-platform/HANDOFF.md`](../008-platform/HANDOFF.md) §3·§8).**
+> 수집기 4종(`collector-news-gdelt`·`collector-news-rss`·`collector-price`·`collector-fx`)이 서비스로 갈려 상주한다(008 T054). Kafka 오프셋 합 `ingest.news` 44,402 · `ingest.price.kr` 75,168 · `ingest.price.us` 75,009. **Phase 0 관통** — `gdelt_archive` → `etl_news` → `batch.run` 3일×5국(2026-08-26~28) → `report.run`. 이 경로는 그전까지 한 번도 실제로 돈 적이 없었고, 도달하자 결함 5건이 연달아 드러나 008 담당이 고쳤다: ETL 거래일 UDF가 date를 문자열로 못 넘김 · `spark-client`가 HDFS에 spark uid로 접속 · 이미지에 없는 `hdfs` CLI로 rename · pyarrow 쪽(`batch`·`report`)이 HDFS `raw/news`를 못 읽어 토픽 0건(`webhdfs://` 분기 추가, pm `WAREHOUSE_ROOT=webhdfs://…`) · LLM 제목이 40자 CHECK를 넘겨 국가 단위 롤백(`clamp_title`).
+> 2026-09-07 체인(`pipeline-daily.sh`): ①②③ 통과(③은 `spark-client`에 psycopg가 없어 이틀 죽었다가 !197로 이미지 신설) · ④ `batch.run` kr 13토픽/10라벨 · us 140/92 · cn 5/4 · jp 0/0 · de 2/2 · ⑤ `report.run` 108요청 → LLM 성공 101·실패 7, titled kr 10·us 88·cn 3·de 2, 40자 초과 0. PG 누적 `topic` 1,291 · `topic_article` 8,632 · `keyword` 85 → 7,556(008 T060의 "키워드가 안 찬다" 의문 해소). 남은 008 결함 하나 — `pipeline-daily.sh`의 `COUNTRIES` 기본값이 대문자라 ④⑤가 파티션을 못 찾는다(MR !205, 머지 후 통짜 관통 1회로 008 T050 마감).
+> **008이 발견해 007에 넘긴 후속(다음 MR에서 태스크로 등록):** ⓐ `report.run`이 빈 파티션에 `FileNotFoundError` — 뉴스 없는 날 새벽 cron이 깨진다, `batch.run`처럼 "입력 없음"으로 넘겨야 · ⓑ GMS 레이트리밋 — 3일치 재실행에서 titled 72~96%, `LLM_CONCURRENCY` 인하/백오프 · ⓒ 노이즈 48%(3일치 실측, T068 입력) · ⓓ 90일 실발행 백필은 아직 안 함(007 범위) · ⓔ 외국어 제목·`summary` 길이는 T055 검수에서 · ⓕ ETL UDF 반환 타입 회귀 테스트를 `ai/tests`에 · ⓖ `collector-price` KIS `EGW00201` 초당 한도 백오프 — 주기·종목 수는 007 판단.
+> 백필 규모는 하루치 드라이런으로 실측했다(2026-09-04) — **90일 ≈ 126GB 다운로드, 20Mbit/s 기준 ≈ 14시간**, 파일은 파싱 직후 삭제라 디스크는 동시에 ≤15MB. 상태 파일 재개는 강제 종료 후 재실행이 완주 값(5,568건)과 일치했다.
+>
+> | 태스크 | 준비된 것 | 남은 것 |
+> | --- | --- | --- |
+> | **T060 커버리지 2차·오픈 게이트 ★** | `python -m quality.measure --from --to` (!184) — PG 토픽 테이블에서 기간 지표 표 출력 | **90일 백필**(ⓓ). 3일치로는 게이트 판정 안 한다 |
+> | T068 노이즈 목표치 재검토 | 같은 표에 `min_cluster_size` 2~5 노이즈(T054 수치 인용). 3일치 실측 48% | T060과 함께 판정 |
+> | T055 실토픽 검수 · T066 국가 표본 검수 | 검수 시트 `review-guide.md §8` (!183) — 층화 추출 SQL 4문·판정 항목 4개·기록 양식 | **지금 시작 가능** — pm `topic` 1,291행. SQL 첫 실행이 곧 검증 |
+> | T053 US5 통합 검증 | 로컬 리허설 **5/5 통과** (!185, `tests/test_us5_local.py`) | pm에서만 되는 것 2: Grafana 표시 · report-generate 사용량 지표 — 지금 확인 가능 |
+> | T057 성능 실측 | 읽는 절차 `quickstart.md` "성능 실측 절차" (!182) | !205 머지 후 통짜 관통 1회의 로그·`pipeline_daily_duration_seconds` |
+> | T058 SC 대조표 | `quickstart.md` "SC 대조표" (!182) — 12건 중 5건 값 채움 | 백필 후 7건 값 갱신 → MR 본문 |
+> | T071 keyword_blacklist 시드 | `ai/filters/keyword_blacklist_seed.csv` 35행 | pm PostgreSQL 1회 적재 — 지금 가능 |
 >
 > 사전 6종 현황 — alias 161 · foreign_industry 128 · keyword_normalize 79 · sensitivity 14 ·
 > **macro_keywords 69**(4변수 × ko·en·zh·ja·de — T048에서 한국어 전용의 대가가 드러났다) ·
 > ticker_industry 48. T014 검증 통과로 마감(`pytest tests/test_dictionaries.py` 15 passed,
 > 실물 파일을 읽는 5건 포함).
 >
-> 검증 상태: `pytest` **319 passed** + `-m integration` **8 passed**(실 PG) · `ruff` 0 (2026-09-03, 로컬 uv 환경).
-> (이전 배너의 `298`은 집계 착오였다 — 실제 기준선은 274였고 KIS·EDGAR·불용어 검증에서 39건이 늘었다.)
-> `data` 프로파일 컨테이너 4종은 정의만 머지됐고 **`pm`에서 첫 이미지 빌드는 미검증**이다.
+> 검증 상태: `pytest` **324 passed** + `-m integration` **14 passed**(로컬 `postgres:16.15`, 2026-09-04 !185 병합 시점) · `ruff` 0. 2026-09-06 결함 5건의 검증은 각 MR 본문(S15P21E103-15)에 있다.
+> `data` 프로파일 컨테이너는 pm에서 빌드·상주하며 체인 ①~⑤를 실데이터로 돌았다(008 T050·T054, 2026-09-07) — "첫 이미지 빌드 미검증"은 닫혔다.
 
 ## Format: `[ID] [P?] [Story] Description`
 

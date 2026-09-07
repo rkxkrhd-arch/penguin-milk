@@ -37,7 +37,7 @@ export function HoldingsMiniCard({ positions }: { positions: Position[] }) {
               <span className="min-w-0 flex-1 truncate text-xs text-ink">
                 {position.company.name}
               </span>
-              <span className="num shrink-0 text-xs text-ink-faint">{position.qty}주</span>
+              <span className="num shrink-0 text-xs text-ink-dim">{position.qty}주</span>
               <span className="num shrink-0 text-xs text-ink">{formatKrw(position.valueKrw)}</span>
               {/* 손익은 색과 부호 둘 다로 알린다 — 색만으로 의미를 전달하지 않는다(AGENTS.md §6). */}
               <span

@@ -32,14 +32,14 @@ export function WalletSummaryCard({ wallet }: { wallet: Wallet }) {
         className="flex flex-col gap-0.5 rounded-lg px-1 py-1 transition-colors hover:bg-void-2"
       >
         {/* 라벨이 눈에 보이는 텍스트라 링크 이름에 그대로 들어간다 — 따로 `sr-only`를 두지 않는다. */}
-        <span className="text-xs text-ink-faint">총 평가자산</span>
+        <span className="text-xs text-ink-dim">총 평가자산</span>
         <span className="num font-display text-2xl font-bold text-ink">
           {formatKrw(wallet.totalAssetKrw)}
         </span>
         <span className={`num text-sm font-semibold ${signTone(wallet.pnlKrw)}`}>
           {formatSignedPct(wallet.pnlPct)} ({formatSignedKrw(wallet.pnlKrw)})
         </span>
-        <span className="num text-xs text-ink-faint">
+        <span className="num text-xs text-ink-dim">
           └ 환율 효과{" "}
           <span className={signTone(wallet.fxEffectKrw)}>{formatSignedKrw(wallet.fxEffectKrw)}</span>
         </span>

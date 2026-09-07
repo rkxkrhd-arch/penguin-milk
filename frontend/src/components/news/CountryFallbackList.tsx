@@ -39,7 +39,7 @@ export function CountryFallbackList({
               {/* 국기 + 국가명을 항상 병기한다 — 색만으로 구분하지 않는다(screens.md §2-3). */}
               <span aria-hidden>{countryFlag(country.code)}</span>
               <span>{country.name}</span>
-              <span className={"num " + (active ? "text-white/80" : "text-ink-faint")}>
+              <span className={"num " + (active ? "text-white/80" : "text-ink-dim")}>
                 {country.topicCount === null ? "—" : country.topicCount}
               </span>
             </Chip>

@@ -1,9 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { DEFAULT_RANGE, type ChartRange } from "@/api/stocks";
-import { useCompanyTopics } from "@/lib/stocks";
+import { useCompanyDetail, useCompanyTopics } from "@/lib/stocks";
 import { Surface } from "@/components/ui/Surface";
+import { industryLabel } from "@/lib/industry";
+import { industryNewsHref } from "@/lib/routes";
 import { ChartSection } from "./ChartSection";
 import { OverlapCaption } from "./OverlapCaption";
 import { MetricStrip } from "./MetricStrip";
@@ -87,7 +90,14 @@ export function StockDetailBody({ companyId }: { companyId: number }) {
        */}
       <div className="mt-6 flex flex-col gap-4 xl:flex-row xl:items-start">
         <Surface as="section" aria-label="이 종목 관련 뉴스" pad="md" className="min-w-0 grow">
-          <h2 className="text-xs text-ink-faint">이 종목 관련 뉴스</h2>
+          {/*
+            제목과 `더 보기`가 한 줄이다 — 목록은 앞 다섯 건만 그리므로(`RELATED_NEWS_SHOWN`)
+            나머지로 가는 길이 카드 안에 있어야 한다.
+          */}
+          <header className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-xs text-ink-faint">이 종목 관련 뉴스</h2>
+            <IndustryNewsLink companyId={companyId} />
+          </header>
           <RelatedNewsList companyId={companyId} range={range} />
         </Surface>
 
@@ -95,5 +105,55 @@ export function StockDetailBody({ companyId }: { companyId: number }) {
         <MetricStrip companyId={companyId} />
       </div>
     </>
+  );
+}
+
+/**
+ * 헤더 우측 `더 보기` — 그 업종의 뉴스 목록(S4)으로 나간다.
+ *
+ * ### 기간·조회 상태와 무관하게 있다
+ *
+ * 목적지는 **업종 전체**이고 이 카드는 고른 기간의 직접 ∪ 업종이다(FR-017). 그래서 다섯 건이
+ * 안 될 때도, 심지어 이 기간에 0건일 때도 갈 곳이 있다 — *"이 기간에는 없다"*를 읽은 사용자가
+ * 다음에 하려는 일이 바로 이것이다. 건수로 링크를 켜고 끄면 기간 탭을 누를 때마다 헤더에서
+ * 버튼이 나타났다 사라지고, 그 움직임은 옆의 `h2`까지 흔든다.
+ *
+ * ### 업종은 상세 조회에서 온다
+ *
+ * `useCompanyDetail`을 부르지만 **요청이 더 나가지는 않는다** — `PriceHeader`가 같은 키
+ * (`qk.companyDetail`)를 쓰므로 TanStack Query가 하나로 합친다(AGENTS.md §4).
+ *
+ * 토픽 응답의 `items[].industry`를 쓰지 않는 이유: 그 목록에는 **다른 업종의 직접 영향
+ * 토픽**도 섞여 있다(FR-017). 첫 행의 업종을 집으면 `엔비디아`에서 `금융` 뉴스 목록으로
+ * 가는 링크가 만들어진다.
+ *
+ * <b>실패·조회 중에는 아무것도 그리지 않는다.</b> 여기에 오류 카드를 두면 상세 조회 하나가
+ * 죽을 때 화면에 오류가 둘 뜬다 — 그 자리는 `PriceHeader`가 이미 갖고 있다(FR-028).
+ */
+function IndustryNewsLink({ companyId }: { companyId: number }) {
+  const { data } = useCompanyDetail(companyId);
+  if (!data) return null;
+
+  const industry = data.company.industry;
+  return (
+    <Link
+      href={industryNewsHref(industry)}
+      className="px-1 text-xs text-ink-dim underline underline-offset-2 transition-colors hover:text-ink"
+    >
+      {/*
+        **읽히는 이름은 업종을 갖고, 보이는 말은 `더 보기`뿐이다**(2026-09-07 오너 요청).
+
+        `더 보기` 하나만 읽히면 스크린리더의 링크 목록에서 어디로 가는지 알 수 없다.
+        `aria-label`로 이름만 늘리는 것은 §6이 막는 형태이므로(보이는 말과 읽히는 말이 갈린다)
+        전체 문장을 `sr-only`로 두고 눈에 보이는 쪽을 `aria-hidden`으로 눌러 이름에서 뺀다 —
+        §6이 툴팁에서 *"이으면 랭킹 랭킹으로 두 번 읽힌다"*고 적어 둔 것과 같은 대응이다.
+        보이는 말이 이름에 그대로 들어 있으므로 Label in Name(2.5.3)도 성립한다.
+
+        문장을 **한 조각으로** 넘긴다 — 조각이 둘이면 접근 가능한 이름을 만들 때 사이의 공백이
+        사라져 `반도체뉴스 더 보기`가 읽힐 수 있다.
+      */}
+      <span className="sr-only">{`${industryLabel(industry)} 뉴스 더 보기`}</span>
+      <span aria-hidden>더 보기</span>
+    </Link>
   );
 }

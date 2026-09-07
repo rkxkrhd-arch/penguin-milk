@@ -21,6 +21,18 @@ import { TopicRow } from "./TopicRow";
  *
  * **관련 = 직접 ∪ 업종**이다(FR-017). 서버가 합집합을 만들어 최신순으로 내려주므로 화면이
  * 다시 정렬하거나 걸러내지 않는다.
+ *
+ * ### 앞 다섯 건만 그린다 (2026-09-07 오너 요청)
+ *
+ * 계약이 이 응답에 건수 상한을 두지 않는다(`items`에 `maxItems`가 없다). 토픽이 많은 종목·긴
+ * 기간에서는 이 카드만 세로로 길어지고, **옆의 3급 지표는 232px에서 끝나므로**(높이 근거는
+ * `StockDetailBody`) 그 아래가 통째로 빈 여백이 된다.
+ *
+ * **자를 위치를 서버에 맡길 수 없다** — 핀과 캡션이 같은 응답을 쓰고(위 참고) 핀은 기간 전체의
+ * 토픽을 찍어야 한다. 그래서 자르는 것은 이 목록 하나다.
+ *
+ * 나머지는 헤더의 `더 보기`로 간다(`StockDetailBody`의 `IndustryNewsLink`). 이 목록이 자체
+ * 페이지네이션·접기를 갖지 않는 이유는 그것이 S4가 이미 하는 일이기 때문이다(006 FR-010).
  */
 export function RelatedNewsList({
   companyId,
@@ -46,7 +58,9 @@ export function RelatedNewsList({
       skeleton={<NewsSkeleton />}
     >
       <ul className="mt-3 space-y-1">
-        {data?.items.map((topic) => <TopicRow key={topic.id} topic={topic} />)}
+        {data?.items.slice(0, RELATED_NEWS_SHOWN).map((topic) => (
+          <TopicRow key={topic.id} topic={topic} />
+        ))}
       </ul>
     </AreaState>
   );
@@ -54,6 +68,12 @@ export function RelatedNewsList({
 
 /** FR-015 · `screens.md §7` — 이 문구를 화면에서 다시 쓰지 않는다. */
 export const NO_RELATED_NEWS = "이 기간에 이 종목과 관련된 뉴스가 없습니다";
+
+/**
+ * 카드에 그리는 최대 건수. **자르는 쪽과 `더 보기`를 두는 쪽이 이 상수를 함께 본다** —
+ * 숫자를 양쪽에 적어 두면 하나만 고쳐졌을 때 6번째 뉴스가 어디에서도 닿지 않는다.
+ */
+export const RELATED_NEWS_SHOWN = 5;
 
 function NewsSkeleton() {
   return (

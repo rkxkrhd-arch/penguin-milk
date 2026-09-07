@@ -13,6 +13,7 @@ import {
   hasFilters,
   useSearch,
   type SearchFilterState,
+  type SearchIndustry,
 } from "@/lib/search";
 import { SearchFilterBar } from "./SearchFilterBar";
 import { SearchResults } from "./SearchResults";
@@ -51,9 +52,15 @@ function dateMismatchNotice(date: string): string {
 export function SearchScreen({
   initialQuery = "",
   initialCompanyId = null,
+  initialIndustry = null,
 }: {
   initialQuery?: string;
   initialCompanyId?: number | null;
+  /**
+   * `?industry=` 진입값(002 관련 뉴스의 `더 보기`). <b>종목 스코프와 달리 해제 장치가 따로
+   * 필요하지 않다</b> — 필터 바 업종 줄의 `전체` 칩이 이미 그 일을 한다.
+   */
+  initialIndustry?: SearchIndustry | null;
 }) {
   const [draft, setDraft] = useState(initialQuery);
   const [submitted, setSubmitted] = useState(initialQuery);
@@ -62,6 +69,7 @@ export function SearchScreen({
   const [filters, setFilters] = useState<SearchFilterState>({
     ...NO_FILTERS,
     companyId: initialCompanyId,
+    industry: initialIndustry,
   });
 
   const { result, error, isLoading, canSearch, refetch, hasMore, isLoadingMore, loadMore } =

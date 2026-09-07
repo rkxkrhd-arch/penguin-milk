@@ -207,6 +207,27 @@
 - [X] T061 [P] 툴팁 5개 문구 검수(002 오너) → `metric_help` 시드 반영을 001에 요청 (`spec/screens.md §10` 대기 항목)
   - 검수 완료. 요청 ⑱로 001에 넘겼다(시드 `caveat` 7행이 `다만`으로 시작 → 화면 라벨과 중복). 시드가 고쳐지면 002가 `stripCaveatPrefix()`를 지운다.
 
+### 후속 — 차트에서 값 읽기 (2026-09-07 · S15P21E103-156 · MR !209)
+
+`spec.md` FR-029·030·031과 SC-010으로 들어간 것이다. **US1~US4 밖의 후속**이라 Phase 번호를 새로 만들지 않고 여기 붙인다.
+
+- [X] T062 `frontend/src/components/stock/ChartAxis.tsx` — 세로축 눈금·가로축 날짜·`[눈금 칸][플롯]` 한 줄 (FR-029)
+  - **SVG 밖 HTML이다.** 차트가 `preserveAspectRatio="none"`이라 `<text>`를 넣으면 글자가 종목마다 다른 폭으로 찌그러진다. `TopicPin`을 오버레이로 둔 것과 같은 사정이다.
+  - **눈금 칸이 토픽 핀의 기준 상자 밖에 있어야 한다.** 핀은 플롯 폭 기준 `left: %`라, 칸이 안에 들어가면 핀이 눈금 폭만큼 통째로 오른쪽으로 밀린다.
+  - 세로 자리는 `ChartGrid.gridY`를 지난다 — 격자와 눈금이 몇 px 어긋나는 버그는 스크린샷으로만 보이고 테스트로는 안 잡혀서, 계산을 한 곳으로 모으고 그 공유를 테스트가 단언한다.
+- [X] T063 `frontend/src/components/stock/ChartCursor.tsx` — 십자선 + 초점 점 + 읽음창 (FR-030)
+  - **`role="slider"`다.** ←→로 봉을 옮기고 `aria-valuetext`가 그 봉의 값을 읽는다. 이 role이 값 변화를 스스로 알리므로 live 영역이 없다. 읽음창 패널은 같은 말이라 접근성 트리에서 뺐다.
+  - 상태를 부모가 들지 않는다 — `PriceChart`가 들면 포인터가 움직일 때마다 봉 250개가 다시 그려진다.
+  - 터치는 탭으로 짚는다. `pointermove`를 터치에서도 받으려면 `touch-action`을 꺼야 하고, 그러면 가격 영역 256px 위에서 세로 스크롤이 막힌다.
+- [X] T064 `frontend/src/lib/stockTerms.ts` · `TermTooltip.tsx` · `HelpTooltip.tsx` — 차트 용어 7개 (FR-031)
+  - 참고 지표 ⓘ와 **같은 컴포넌트**를 쓴다(`HelpTooltip`). `MetricTooltip`이 두 번째 소비자가 생기면서 그리로 올라갔다 — `AGENTS.md §10`.
+  - 열림은 지표와 반대로 **스스로 갖는다.** 차트 ⓘ들은 범례·라벨·헤더에 흩어져 공통 부모가 없어서, 묶으려면 `StockDetailBody`가 툴팁을 알아야 하는 뒤집힌 의존이 생긴다. 대신 바깥 클릭으로 닫아 둘이 겹치지 않게 했다.
+  - ⚠️ **문구 일곱 개가 초안이다.** T061이 지표 다섯 개에 했던 것과 같은 오너 검수가 필요하고, `metric_help`로 옮길지도 남아 있다(요청 ㉖).
+- [X] T065 `frontend/src/lib/format.ts` — `formatCount`·`formatCompactCount`·`formatLocalPrice`·`formatYmd`
+  - **`formatLocalPrice`가 이 후속의 판단이 모인 자리다** — 종목 통화 그대로 쓰고, 통화를 모르면 기호를 추측하지 않는다. 근거는 FR-029에 적었다.
+
+> ⚠️ **브라우저에서 눈으로 확인하지 못했다.** T057~T060이 쓴 CDP 스크립트 경로가 이 세션에 없었고 확장도 연결되어 있지 않아, jsdom에서 눈금의 백분율 좌표와 태그 중첩까지만 봤다. **모바일 390px에서 눈금 칸이 플롯의 20%를 먹는 것**은 계산으로만 확인했고 실물을 보지 않았다 — 요청 ㉕의 남은 결정이다.
+
 ### T057·T058·T059·T060 실행 방법 — 브라우저를 설치하지 않았다
 
 `playwright`를 넣으면 **공용 `package.json`이 바뀌고 ~150MB를 내려받는다.** 1회성 측정에 그럴 이유가 없어, 이미 깔린 Chrome을 **DevTools Protocol**로 몰았다 — Node 24의 내장 `WebSocket`이면 의존성이 0이다. 스크립트는 저장소 밖(스크래치패드)에 두었다.

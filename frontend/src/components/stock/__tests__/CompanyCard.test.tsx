@@ -160,6 +160,78 @@ describe("CompanyCard — FR-004 · SC-003", () => {
   });
 });
 
+describe("CompanyCard — 첫 줄 (2026-09-07 오너 결정)", () => {
+  /**
+   * ★ **이름이 왼쪽 1급, 코드가 오른쪽 보조다.** 시장 탭을 걷어 두 시장을 한 목록에 섞으면서
+   * 훑어 찾는 단위가 코드에서 이름으로 바뀌었다(`NameRow` docblock).
+   *
+   * DOM 순서로 단언한다 — 클래스만 보면 자리가 바뀌었는지 알 수 없고, 순서만 보면 강조가
+   * 따라왔는지 알 수 없어 **둘을 함께** 본다. 예전 배치(코드 왼쪽·굵게)에서는 둘 다 깨진다.
+   */
+  it("★ 이름이 코드보다 앞에 오고 굵은 쪽은 이름이다", () => {
+    render(<CompanyCard card={card()} />);
+
+    const name = screen.getByText("삼성전자");
+    const code = screen.getByText("005930");
+
+    expect(name.compareDocumentPosition(code) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(name.className).toContain("font-bold");
+    expect(code.className).not.toContain("font-bold");
+  });
+
+  /**
+   * ★ 국기는 이모지 금지 규칙(AGENTS.md §6)의 예외이고, **국가명을 텍스트로 남긴다** —
+   * 스크린리더는 국기를 읽지 않으므로 이 줄이 없으면 그 사용자에게 시장 정보가 사라진다.
+   * 카드에 국가색이 없어 국기가 유일한 시각 채널인 자리다.
+   */
+  it("★ 시장에 맞는 국기와 국가명이 코드 옆에 온다", () => {
+    const { unmount } = render(<CompanyCard card={card()} />);
+    expect(screen.getByText("🇰🇷")).toBeInTheDocument();
+    expect(screen.getByText("대한민국")).toBeInTheDocument();
+    unmount();
+
+    render(<CompanyCard card={card({ company: US })} />);
+    expect(screen.getByText("🇺🇸")).toBeInTheDocument();
+    expect(screen.getByText("미국")).toBeInTheDocument();
+  });
+
+  /** 이모지 자체는 읽히지 않게 한다 — 국가명 텍스트가 그 이름을 맡는다. */
+  it("국기 이모지는 aria-hidden이다", () => {
+    render(<CompanyCard card={card()} />);
+    expect(screen.getByText("🇰🇷")).toHaveAttribute("aria-hidden");
+  });
+
+  /**
+   * ★ 국기 맵을 새로 만들지 않는다 — `lib/country`의 것 하나를 쓴다(005에서 네 벌이었다).
+   *
+   * 계약에 없는 시장이 오면 `marketCountry`가 **소문자로 내린 시장 코드**를 내고, 그것이
+   * 국가 코드와 같으면(`JP` → `jp`) 그 국가로 그려진다. 005가 이미 다섯 국가의 국기를 들고
+   * 있어서 생기는 성질이고, 거래소를 나라 이름으로 부르는 관례상 대개 맞는 그림이다.
+   *
+   * ⚠️ 이 테스트는 그 동작을 **허가하는 것이 아니라 고정하는 것**이다. 계약이 시장을 늘리면
+   * `MARKET_COUNTRY`(= `Record<Market, CountryCode>`)에서 컴파일이 먼저 막히므로 맵을 채우지
+   * 않고 배포될 수는 없다.
+   */
+  it("시장 코드가 국가 코드와 같으면 그 국가로 그려진다", () => {
+    render(<CompanyCard card={card({ company: { ...KR, market: "JP" as never } })} />);
+
+    expect(screen.getByText("🇯🇵")).toBeInTheDocument();
+    expect(screen.getByText("일본")).toBeInTheDocument();
+  });
+
+  /**
+   * ★ 그 밖의 값은 **백기 + 코드 그대로**다. `undefined`나 빈 자리를 남기지 않는다 —
+   * 국기 자리가 비면 카드 첫 줄의 오른쪽 정렬이 종목마다 어긋난다.
+   */
+  it("★ 모르는 시장은 백기이고 자리가 비지 않는다", () => {
+    render(<CompanyCard card={card({ company: { ...KR, market: "XX" as never } })} />);
+
+    expect(screen.getByText("🏳")).toBeInTheDocument();
+    expect(screen.getByText("xx")).toBeInTheDocument();
+    expect(screen.getByText("005930")).toBeInTheDocument();
+  });
+});
+
 describe("CompanyCard — 정렬 뱃지 (FR-005)", () => {
   /**
    * ★ 헌법 II — **절대값 단독 금지.** `PER 8.0`만 보여주면 사용자가 높은지 낮은지 알 수 없다.

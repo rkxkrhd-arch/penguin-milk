@@ -5,6 +5,7 @@ import { formatMetricValue, formatMultiple, formatSignedPct } from "@/lib/format
 import { DualCurrency } from "@/components/shell/DualCurrency";
 import { Badge } from "@/components/ui/Badge";
 import { Surface } from "@/components/ui/Surface";
+import { countryFlag, countryLabel, marketCountry } from "@/lib/country";
 import { companyHref } from "@/lib/routes";
 import { pctTone } from "@/lib/tone";
 
@@ -19,7 +20,7 @@ const SPIKE_MULTIPLE = 2;
  *
  * ```
  * ┌────────────────────────┐
- * │ NVDA        엔비디아    │
+ * │ 엔비디아     🇺🇸 NVDA   │
  * │ $205.83                │  ← 달러 보조 (미국만)
  * │ ₩284,916               │  ← 원화 주
  * │ +2.40%          ▲      │
@@ -56,10 +57,7 @@ export function CompanyCard({ card }: { card: Card }) {
         href={companyHref(company.id)}
         className="block transition-transform hover:scale-[1.02] hover:border-neon-blue"
       >
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="num text-sm font-bold text-ink">{company.code}</span>
-          <span className="min-w-0 truncate text-sm text-ink-dim">{company.name}</span>
-        </div>
+        <NameRow market={company.market} code={company.code} name={company.name} />
 
         <div className="mt-3">
           <DualCurrency
@@ -77,6 +75,52 @@ export function CompanyCard({ card }: { card: Card }) {
         {badge && <SortBadge badge={badge} />}
       </Surface>
     </li>
+  );
+}
+
+/**
+ * 첫 줄 — **이름이 왼쪽, 국기 + 코드가 오른쪽**이다 (2026-09-07 오너 결정).
+ *
+ * ### 코드와 이름을 맞바꾼 이유
+ *
+ * 원래는 코드가 왼쪽 1급(`font-bold text-ink`)이고 이름이 오른쪽 보조였다. 같은 날 시장 탭을
+ * 걷어 **두 시장을 한 목록에 섞으면서**(`ScreenerFilters`) 카드를 훑어 찾는 단위가 코드에서
+ * 이름으로 바뀌었다 — `005930`과 `NVDA`가 나란히 서면 어느 쪽이 무슨 회사인지는 이름만 말해
+ * 준다. **자리만 바꾸지 않고 강조도 함께 옮긴 것**이 의도다. 왼쪽에 흐린 이름, 오른쪽에 굵은
+ * 코드를 두면 눈이 오른쪽으로 끌리면서 읽는 순서가 어긋난다.
+ *
+ * ### 국기는 이모지 금지 규칙의 예외다 (AGENTS.md §6)
+ *
+ * `lib/country`의 {@link countryFlag}를 쓴다 — 맵을 새로 만들지 않는다(005에서 네 벌이었다).
+ * 시장(`KR`·`US`)을 국가 코드로 옮기는 것은 {@link marketCountry}가 한다.
+ *
+ * ⚠️ **§6은 국기에 국가명을 병기하라고 요구하는데 여기서는 이름이 눈에 보이지 않는다.**
+ * 그 조항의 근거는 §2-3의 **국가 식별색** 대비가 AA 경계라 색이 못 하는 구분을 국기가 맡는
+ * 구조였고, 이 카드에는 국가색이 없다. 국기는 여기서 보조가 아니라 **유일한 시각 채널**이다 —
+ * 시장을 알려 주는 다른 요소는 통화 기호(`$`)뿐이고 그건 국내 종목에는 없다.
+ *
+ * 그래서 국가명을 `sr-only`로 남긴다. **스크린리더는 국기 이모지를 읽지 않으므로**
+ * (`aria-hidden`을 걸지 않아도 읽히지 않는 플랫폼이 있다) 이름을 텍스트로 두지 않으면
+ * 그 사용자에게는 시장 정보가 통째로 사라진다. 읽히는 순서는 `엔비디아 · 미국 · NVDA`다.
+ *
+ * 국가명을 눈에 보이게 넣지 않은 것은 오너가 **국기만**을 요청했기 때문이고(첫 줄이 세
+ * 토막이 되면 이름 쪽이 먼저 잘린다), 조항 자체는 국가색을 전제로 쓰여 있어 이 자리를 덮지
+ * 않는다. **`screens.md §10`의 "국기 이모지 ↔ 국가색 배지가 충돌한다" 항목에 이 자리를 세
+ * 번째 경우로 올려 두었다** — 조용히 다르게 짜지 않는다(AGENTS.md).
+ */
+function NameRow({ market, code, name }: { market: string; code: string; name: string }) {
+  const country = marketCountry(market);
+
+  return (
+    <div className="flex items-baseline justify-between gap-2">
+      {/* 이름이 길면 여기서 잘린다 — 코드는 여섯 자 이하라 `shrink-0`으로 지킨다 */}
+      <span className="min-w-0 truncate text-sm font-bold text-ink">{name}</span>
+      <span className="flex shrink-0 items-baseline gap-1 text-sm text-ink-dim">
+        <span aria-hidden>{countryFlag(country)}</span>
+        <span className="sr-only">{countryLabel(country)}</span>
+        <span className="num">{code}</span>
+      </span>
+    </div>
   );
 }
 

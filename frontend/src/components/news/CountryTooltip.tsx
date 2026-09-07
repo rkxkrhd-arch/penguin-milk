@@ -41,7 +41,7 @@ export function CountryTooltip({
       <span className="flex items-center gap-2">
         <span aria-hidden>{countryFlag(code)}</span>
         <span className="font-bold text-ink">{name}</span>
-        <span className="text-ink-faint">·</span>
+        <span className="text-ink-dim">·</span>
         <span className="num text-ink-dim">
           뉴스 {topicCount === null ? "—" : `${topicCount}건`}
         </span>

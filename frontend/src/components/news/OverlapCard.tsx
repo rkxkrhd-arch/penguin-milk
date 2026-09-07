@@ -29,7 +29,7 @@ export function OverlapCard({ items }: { items: Overlap[] }) {
               <span className={`num shrink-0 text-xs ${pctTone(item.changePct)}`}>
                 {formatSignedPct(item.changePct)}
               </span>
-              <span className="num ml-auto shrink-0 text-xs text-ink-faint">
+              <span className="num ml-auto shrink-0 text-xs text-ink-dim">
                 {/* 배수는 소수 1자리 **버림**이다 — `formatMultiple`이 그 이유를 갖는다. */}
                 거래량 {formatMultiple(item.volumeRatio)} · 뉴스 {item.topicCount}건
               </span>

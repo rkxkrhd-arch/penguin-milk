@@ -34,7 +34,7 @@ export function TodaySummaryRow({ globe }: { globe: NewsGlobe }) {
         <span className="num text-ink">{countries.length}</span>개국 ·{" "}
         <span className="num text-ink">{industries.length}</span>업종
       </p>
-      <span className="num text-xs text-ink-faint">{globe.date}</span>
+      <span className="num text-xs text-ink-dim">{globe.date}</span>
     </div>
   );
 }

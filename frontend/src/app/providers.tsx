@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { makeQueryClient } from "@/lib/queryClient";
 import { useSessionSync } from "@/lib/auth";
 import { initGlobeEngine } from "@/lib/globe/engine";
+import { observePaint } from "@/lib/perf";
 
 /** 훅 하나를 위한 컴포넌트 — `useQueryClient`는 Provider **안**에서만 쓸 수 있다. */
 function SessionSync() {
@@ -20,14 +21,17 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   /*
    * 지구본 엔진을 한 번만 띄운다 (005 T020 · FR-028).
-   * **22개 화면 전부에 배경 지구본이 깔린다** — `layout.tsx`의 `#globe-backdrop`에 붙고,
-   * 뉴스 페이지가 마운트되면 그 캔버스가 무대로 **옮겨 간다**(재생성이 아니다).
+   * **22개 화면 전부에 배경 지구본과 별 배경이 깔린다** — 캔버스 둘이 `layout.tsx`의
+   * `#globe-backdrop`에 붙고 **거기를 떠나지 않는다.** 화면에 따라 달라지는 것은 진하기와
+   * 조작 가능성뿐이다(005 FR-028).
    *
    * effect에 두는 이유는 `document`가 필요해서다. 엔진은 자기 안에서 중복 호출을 막고,
    * 정리하지 않는다 — 화면 전환마다 컨텍스트를 버리면 배경이 깜빡인다.
    */
   useEffect(() => {
     initGlobeEngine();
+    // 별 배경의 전 화면 적용을 유지할지 판정하는 게이트(005 FR-036). `?perf=1`에서만 기록한다.
+    observePaint();
   }, []);
 
   return (

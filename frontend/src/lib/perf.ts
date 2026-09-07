@@ -60,6 +60,61 @@ export function markAssetReady(): void {
   measureOnce(ASSET_ENTRY, "예산 1000ms · SC-009");
 }
 
+/**
+ * 별 배경을 22개 화면에 유지할지 판정하는 게이트 (005 FR-036 · 2026-09-04 오너 조건).
+ *
+ * **오너가 "FCP가 너무 길면 뉴스 페이지에만"이라고 조건을 달았으므로 그 값을 그대로 잰다.**
+ * 다만 별 캔버스는 첫 페인트 이후에 붙고 새 의존성도 없어서 FCP는 거의 움직이지 않을 것으로
+ * 보고 있다. 실제로 위험한 것은 저사양 기기에서 **매 프레임 도는 비용**이라 그것을 함께 잰다.
+ *
+ * 판정: FCP 회귀 100ms 초과 또는 CPU 4배 스로틀에서 프레임 평균 8ms 초과.
+ */
+const FRAME_WINDOW = 120;
+const FRAME_BUDGET_MS = 8;
+
+let frameSum = 0;
+let frameCount = 0;
+
+/**
+ * ⚠️ **프레임마다 부르는 함수라 판정을 한 번만 한다.** `enabled()`는 `URLSearchParams`를
+ * 새로 만들므로 초당 60번 부르면 재는 행위가 재려는 대상을 느리게 만든다.
+ */
+let frameGate: boolean | null = null;
+
+export function reportFrame(ms: number): void {
+  if (frameGate === null) frameGate = enabled();
+  if (!frameGate) return;
+
+  frameSum += ms;
+  frameCount += 1;
+  if (frameCount < FRAME_WINDOW) return;
+
+  const average = frameSum / frameCount;
+  frameSum = 0;
+  frameCount = 0;
+  console.info(`[perf] frame ${average.toFixed(2)}ms (예산 ${FRAME_BUDGET_MS}ms · 005 FR-036)`);
+}
+
+/** FCP·LCP를 한 번 보고한다. `Providers`가 엔진과 함께 부른다. */
+export function observePaint(): void {
+  if (!enabled() || typeof PerformanceObserver === "undefined") return;
+  try {
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        // `paint`에는 FP와 FCP가 함께 오는데 게이트가 보는 것은 FCP다.
+        if (entry.entryType === "paint" && entry.name !== "first-contentful-paint") continue;
+        const label = entry.entryType === "paint" ? "FCP" : "LCP";
+        console.info(`[perf] ${label} ${entry.startTime.toFixed(0)}ms (005 FR-036 게이트)`);
+      }
+    });
+    // `buffered`가 없으면 이 함수가 붙기 전에 지나간 페인트를 놓친다.
+    observer.observe({ type: "paint", buffered: true });
+    observer.observe({ type: "largest-contentful-paint", buffered: true });
+  } catch {
+    // 지원하지 않는 환경에서 화면을 깨뜨릴 이유가 없다.
+  }
+}
+
 /** 테스트·재측정용. */
 export function resetShellReady(): void {
   if (typeof performance?.clearMeasures === "function") {

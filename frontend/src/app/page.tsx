@@ -92,7 +92,11 @@ export default function NewsPage() {
         // 블록보다 **아래에** 그려지고, 히트 테스트는 그리는 순서를 따른다 — 배경만 칠하는
         // 이 상자도 판보다 위라서 포인터를 통째로 먹었다. 그래서 지구본이 안 돌아갔다.
         // 화면을 덮는 상자는 투명하게 두고 **실제로 보이는 부분만 되살린다**(`AGENTS.md §7`).
-        "starfield pointer-events-none -mx-4 -my-6 flex min-h-[70vh] flex-col gap-6 px-4 py-6 transition-opacity duration-150 " +
+        //
+        // ⚠️ **여기에 별 배경을 두지 않는다**(005 FR-036). `starfield` 유틸이 이 상자에 걸려
+        // 있었는데, 이 상자는 `main`(z-20) 안이라 **별이 배경 지구본(z-0) 앞을 지나갔다.**
+        // 이제 배경 슬롯의 별 캔버스가 그린다(`lib/globe/starfield.ts`).
+        "pointer-events-none -mx-4 -my-6 flex min-h-[70vh] flex-col gap-6 px-4 py-6 transition-opacity duration-150 " +
         (grabbing ? "opacity-30" : "opacity-100")
       }
     >

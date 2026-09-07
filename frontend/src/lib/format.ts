@@ -1,3 +1,8 @@
+import type { components } from "@/api/schema";
+
+/** 종목 통화 — 계약이 정한 두 값(`KRW | USD`). 화면이 문자열로 다시 적지 않는다. */
+type Currency = components["schemas"]["Currency"];
+
 /**
  * 표시 포맷 — `screens.md §2-7`. 화면에 보이는 숫자는 전부 여기를 통과한다.
  *
@@ -7,6 +12,8 @@
 const KRW = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
 const RATE = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const USD = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** 통화 기호를 붙일 수 없을 때 — 자릿수만 맞춘다(`formatLocalPrice` 참고). */
+const PLAIN = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 2 });
 
 /** 총자산·손익 등 원 단위 정수(계약의 `Money`). `₩10,240,000` */
 export function formatKrw(won: number): string {
@@ -122,4 +129,67 @@ export function formatHhmm(iso: string): string {
     hour12: false,
     timeZone: "Asia/Seoul",
   });
+}
+
+/**
+ * `2026-08-31` → `2026.08.31`.
+ *
+ * 차트 커서 읽음창이 쓴다. **`formatMonthDay`를 쓰지 않는 이유는 `1Y` 구간이 해를 넘기기
+ * 때문이다** — `1/5`가 올해인지 작년인지 알 수 없고, 차트에서 그 구분은 곧 "어느 지점을
+ * 보고 있는가"다. 핀·관련 뉴스·겹침 캡션의 `M/D`(FR-016)는 같은 토픽이 세 군데에 나오는
+ * 자리라 그대로 둔다 — 여기는 그 셋과 짝지어 읽히는 자리가 아니다.
+ *
+ * `Date`를 지나지 않는 것은 `formatMonthDay`와 같은 이유다 — UTC 자정 파싱으로 하루 밀린다.
+ */
+export function formatYmd(isoDate: string): string {
+  return isoDate.replaceAll("-", ".");
+}
+
+/** 주식 수·건수처럼 **단위가 붙지 않는 정수** — `42,812,000`. */
+export function formatCount(value: number): string {
+  return KRW.format(Math.round(value));
+}
+
+/**
+ * 축 눈금용 축약 — `4,281만` · `1.2억` · `8,300`.
+ *
+ * **축에는 전체 자릿수를 쓸 수 없다.** 거래량 축 눈금이 `42,812,000`이면 56px 칸을 넘고,
+ * 세 줄이 서로 붙어 읽히지 않는다. 정확한 값은 커서 읽음창이 `formatCount`로 준다 —
+ * **축은 크기의 감을, 읽음창은 값을 준다.**
+ *
+ * 만·억으로 끊는 것은 한국어 수 읽기 단위다(`1.2억`을 `120M`으로 쓰면 한 번 더 번역해야 한다).
+ * 억은 소수 1자리까지, 만은 정수까지 — `1.2억`과 `4,281만`이 같은 글자 수 안에 들어온다.
+ */
+export function formatCompactCount(value: number): string {
+  const rounded = Math.round(value);
+  const abs = Math.abs(rounded);
+  if (abs >= 100_000_000) return `${(rounded / 100_000_000).toFixed(1)}억`;
+  if (abs >= 10_000) return `${KRW.format(Math.round(rounded / 10_000))}만`;
+  return KRW.format(rounded);
+}
+
+/**
+ * **종목 통화 그대로**의 가격 — 미국 `$412.30` · 국내 `₩71,200`.
+ *
+ * <h4>왜 원화로 환산하지 않나</h4>
+ *
+ * `screens.md §2-5`는 원화를 주 통화로 두지만 <b>차트는 예외다.</b> `Bar.close`는 종목 통화의
+ * 그날 종가이고(`getCloseLocal`), 원화로 바꾸려면 <b>그날의 환율</b>이 있어야 한다. 우리가 가진
+ * 것은 오늘의 기준환율 하나뿐이라, 그것으로 1년치를 곱하면 <b>환율이 움직인 만큼을 주가가
+ * 움직인 것처럼 그리게 된다.</b> 헌법 III이 환율 통과 지점을 하나로 묶은 것도 이런 두 번째
+ * 환산 경로를 막기 위해서다.
+ *
+ * 그래서 축과 읽음창은 종목 통화로 쓰고, <b>기호를 붙여</b> 어느 통화인지 말한다.
+ * 원화 현재가는 헤더가 `DualCurrency`로 크게 보여 준다.
+ *
+ * <h4>통화를 아직 모를 때</h4>
+ *
+ * 통화는 `/chart`가 아니라 `/companies/{id}`가 준다 — 차트가 먼저 도착할 수 있다. 그때
+ * <b>기호를 추측하지 않고</b> 숫자만 쓴다(`AGENTS.md §3` — 그럴듯한 값을 그리지 않는다).
+ * `$`를 잠깐 붙였다가 `₩`로 바꾸는 것은 조용한 거짓말이다.
+ */
+export function formatLocalPrice(value: number, currency: Currency | undefined): string {
+  if (currency === "USD") return formatUsd(value);
+  if (currency === "KRW") return formatKrw(value);
+  return PLAIN.format(value);
 }

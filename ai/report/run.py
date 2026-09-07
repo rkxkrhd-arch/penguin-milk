@@ -28,6 +28,7 @@ import argparse
 import hashlib
 import json
 import os
+import random
 import time
 import urllib.error
 import urllib.request
@@ -40,6 +41,7 @@ from typing import Any
 from batch.persist import read_raw_news_parquet, read_topics_parquet
 from common import config, pg
 from common.metrics import setup_logging
+from common.partition_io import is_complete
 
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "topic_report_v1.md"
 # 001 schema.sql country_code CHECK와 동일 — 국가는 튜닝 값이 아니라 구조 상수
@@ -68,8 +70,14 @@ LLM_MODEL = os.environ.get("LLM_MODEL", "gemini-2.5-flash-lite")
 MAX_TOKENS = 1024
 # 배치가 없어 호출이 N번이다. 백필 2,700토픽을 순차로 돌리면 몇 시간이 걸린다.
 LLM_CONCURRENCY = int(os.environ.get("LLM_CONCURRENCY", "6"))
-LLM_RETRY_COUNT = 3
+# 재시도는 GMS 레이트리밋(429)을 넘기는 수단이다. 3일치 백필에서 제목이 붙은 토픽이
+# 72~96%로 흔들렸고, 원인은 `LLM_CONCURRENCY`개 스레드가 같은 429를 같은 시각에 받아
+# **같은 시각에** 재시도하는 것이었다(선형 백오프 2·4초, 지터 없음 — 2026-09-06 실측).
+# 지수 + 지터로 흩고, 서버가 `Retry-After`를 주면 그 값을 따른다. 동시성 자체는
+# `LLM_CONCURRENCY`로 낮출 수 있다 — 90일 백필에서 실패율이 남으면 그 손잡이를 쓴다.
+LLM_RETRY_COUNT = int(os.environ.get("LLM_RETRY_COUNT", "5"))
 LLM_RETRY_BACKOFF_SECONDS = 2.0
+LLM_RETRY_MAX_SECONDS = float(os.environ.get("LLM_RETRY_MAX_SECONDS", "60"))
 
 OUTPUT_SCHEMA = {
     "type": "json_schema",
@@ -256,6 +264,18 @@ def extract_usage(data: dict, model: str) -> dict:
     return data.get("usage", {})
 
 
+def _retry_delay(attempt: int, retry_after: str | None) -> float:
+    """재시도까지 기다릴 초. 서버가 `Retry-After`를 주면 그대로 따르고(상한만 건다),
+    아니면 지수 백오프에 지터를 섞는다 — 지터가 재시도를 흩는 부분이다."""
+    if retry_after:
+        try:
+            return min(float(retry_after), LLM_RETRY_MAX_SECONDS)
+        except ValueError:
+            pass  # HTTP-date 형식 — 지수 백오프로 넘어간다
+    delay = min(LLM_RETRY_BACKOFF_SECONDS * 2 ** (attempt - 1), LLM_RETRY_MAX_SECONDS)
+    return delay * (1 + random.random())
+
+
 def _post_message(url: str, headers: dict, body: dict, model: str) -> dict:
     """한 번 호출하고 파싱된 결과 또는 `{"_state": ...}`를 돌려준다.
 
@@ -278,10 +298,12 @@ def _post_message(url: str, headers: dict, body: dict, model: str) -> dict:
                 return {"_state": f"http_{e.code}"}
             if attempt == LLM_RETRY_COUNT:
                 return {"_state": f"http_{e.code}"}
+            delay = _retry_delay(attempt, e.headers.get("Retry-After") if e.headers else None)
         except OSError:
             if attempt == LLM_RETRY_COUNT:
                 return {"_state": "connection"}
-        time.sleep(LLM_RETRY_BACKOFF_SECONDS * attempt)
+            delay = _retry_delay(attempt, None)
+        time.sleep(delay)
 
     text = extract_text(data, model)
     if not text:
@@ -388,6 +410,11 @@ def run(occurred_on: str, mock: bool, countries: list[str] | None = None) -> Non
     total_requested = 0
 
     for country in countries or COUNTRIES:
+        # 산출물이 없는 날은 PG도 LLM도 건드리지 않는다 — 뉴스 없는 날(공휴일)에
+        # `batch.run`은 "입력 없음"으로 넘어가므로 여기도 같아야 새벽 체인이 이어진다.
+        if not is_complete(root, "topics", country, occurred_on):
+            logger.info("입력 없음: topics/%s/%s", country, occurred_on)
+            continue
         with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
             titled = _already_titled(cur, country, occurred_on)
         requests = _build_requests(root, country, occurred_on, titled)

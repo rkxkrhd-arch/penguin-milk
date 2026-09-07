@@ -1,8 +1,23 @@
+"use client";
+
 import type { components } from "@/api/schema";
 import { ChartGrid, PRICE_GRID_LINES } from "./ChartGrid";
-import { PRICE_H, PRICE_PAD, VIEW_W, extent, makeYScale, polylineSegments } from "./chartScale";
+import {
+  PRICE_H,
+  PRICE_PAD,
+  VIEW_W,
+  makeYScale,
+  polylineSegments,
+  priceExtent,
+  xPct,
+  yPct,
+} from "./chartScale";
+import { ChartCursor, ChartReadout, type ReadoutRow } from "./ChartCursor";
+import { formatLocalPrice, formatYmd } from "@/lib/format";
+import { TermTooltip } from "./TermTooltip";
 
 type Bar = components["schemas"]["Bar"];
+type Currency = components["schemas"]["Currency"];
 
 /**
  * 가격 차트 — **커스텀 SVG** (T025 · 002 FR-009·FR-010 · `research.md R-01`).
@@ -20,16 +35,28 @@ type Bar = components["schemas"]["Bar"];
  * | MA60 | `line-faint`, 1.5px, dash `4 3` |
  *
  * 격자는 `ChartGrid`가 그린다 — 스켈레톤과 같은 컴포넌트라 도착할 때 줄이 움직이지 않는다.
+ * **세로축 눈금은 `ChartSection`이 이 옆에 붙인다**({@link ./ChartAxis.ValueAxis}) — 눈금이 SVG
+ * 안에 있으면 `preserveAspectRatio="none"`에 글자가 함께 늘어난다.
  *
  * 토픽 핀(T034)과 겹침 캡션(T036)은 **US2**가 이 위에 얹는다. 002 Phase 4다.
  */
-export function PriceChart({ bars }: { bars: readonly Bar[] }) {
+export function PriceChart({
+  bars,
+  currency,
+}: {
+  bars: readonly Bar[];
+  /** 봉의 통화. 아직 모르면 커서가 기호 없이 숫자만 쓴다(`formatLocalPrice`). */
+  currency?: Currency;
+}) {
   const closes = bars.map((b) => b.close);
   const ma20 = bars.map((b) => b.ma20);
   const ma60 = bars.map((b) => b.ma60);
 
-  // 세 계열이 한 축을 쓴다. 종가만으로 잡으면 이동평균이 위아래로 삐져나간다.
-  const bounds = extent([...closes, ...ma20, ...ma60]);
+  /*
+   * 세 계열이 한 축을 쓴다. **범위 계산은 `chartScale.priceExtent`가 갖는다** — 세로축 눈금이
+   * 같은 함수를 지나야 눈금이 가리키는 값과 선의 높이가 어긋나지 않는다.
+   */
+  const bounds = priceExtent(bars);
   if (!bounds || bars.length === 0) return null;
 
   const toY = makeYScale(bounds.min, bounds.max, PRICE_H - PRICE_PAD * 2);
@@ -64,56 +91,92 @@ export function PriceChart({ bars }: { bars: readonly Bar[] }) {
   const ma20Points = polylineSegments(ma20, y);
   const ma60Points = polylineSegments(ma60, y);
 
+  /*
+   * 커서의 초점 — 봉마다 **종가** 자리다. 세 계열 중 종가가 1급이라 거기에 점을 찍는다.
+   * 계산이 여기 있는 이유는 커서가 자기 상태만 다시 그리게 하기 위해서다(`ChartCursor` 참고).
+   */
+  const cursorPoints = bars.map((bar, i) => ({
+    xPct: xPct(i, bars.length),
+    yPct: yPct(bar.close, bounds.min, bounds.max, PRICE_H, PRICE_PAD),
+  }));
+
+  const readoutRows = (bar: Bar): ReadoutRow[] => {
+    const rows: ReadoutRow[] = [{ label: "종가", value: formatLocalPrice(bar.close, currency) }];
+    // 그리지 않은 선은 읽음창에도 없다 — 범례와 같은 규칙이다(아래 `Legend` 참고).
+    if (bar.ma20 !== null) rows.push({ label: "MA20", value: formatLocalPrice(bar.ma20, currency) });
+    if (bar.ma60 !== null) rows.push({ label: "MA60", value: formatLocalPrice(bar.ma60, currency) });
+    return rows;
+  };
+
   return (
     <div>
-      <svg
-        role="img"
-        aria-label={`가격 차트 · ${bars.length}거래일 · ${directionLabel}`}
-        viewBox={`0 0 ${VIEW_W} ${PRICE_H}`}
-        preserveAspectRatio="none"
-        className="h-64 w-full"
-      >
-        <ChartGrid lines={PRICE_GRID_LINES} height={PRICE_H} pad={PRICE_PAD} />
+      {/* 커서 오버레이가 여기를 덮는다 — 범례까지 덮지 않게 SVG만 감싼다. */}
+      <div className="relative">
+        <svg
+          role="img"
+          /*
+           * 이름이 **구간의 최저~최고**까지 말한다. 세로축 눈금은 `aria-hidden`이라(숫자 다섯 개가
+           * 맥락 없이 읽히면 소음이다) 범위를 말하는 자리가 여기여야 한다. 봉 하나하나의 값은
+           * 커서(`role="slider"`)가 준다.
+           */
+          aria-label={`가격 차트 · ${bars.length}거래일 · ${directionLabel} · ${formatLocalPrice(bounds.min, currency)}~${formatLocalPrice(bounds.max, currency)}`}
+          viewBox={`0 0 ${VIEW_W} ${PRICE_H}`}
+          preserveAspectRatio="none"
+          className="h-64 w-full"
+        >
+          <ChartGrid lines={PRICE_GRID_LINES} height={PRICE_H} pad={PRICE_PAD} />
 
-        {/* MA60을 먼저 — 가장 흐린 선이 맨 뒤에 깔린다 */}
-        {ma60Points.map((points, i) => (
-          <polyline
-            key={`ma60-${i}`}
-            points={points}
-            fill="none"
-            className="stroke-line-faint"
-            strokeWidth={1.5}
-            strokeDasharray="4 3"
-            vectorEffect="non-scaling-stroke"
-          />
-        ))}
+          {/* MA60을 먼저 — 가장 흐린 선이 맨 뒤에 깔린다 */}
+          {ma60Points.map((points, i) => (
+            <polyline
+              key={`ma60-${i}`}
+              points={points}
+              fill="none"
+              className="stroke-line-faint"
+              strokeWidth={1.5}
+              strokeDasharray="4 3"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
 
-        {ma20Points.map((points, i) => (
-          <polyline
-            key={`ma20-${i}`}
-            points={points}
-            fill="none"
-            className="stroke-neon-blue"
-            strokeOpacity={0.85}
-            strokeWidth={1.5}
-            vectorEffect="non-scaling-stroke"
-          />
-        ))}
+          {ma20Points.map((points, i) => (
+            <polyline
+              key={`ma20-${i}`}
+              points={points}
+              fill="none"
+              className="stroke-neon-blue"
+              strokeOpacity={0.85}
+              strokeWidth={1.5}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
 
-        {/* 가격이 맨 위 — 1급 계열이다 */}
-        {pricePoints.map((points, i) => (
-          <polyline
-            key={`price-${i}`}
-            points={points}
-            fill="none"
-            className={priceClass}
-            strokeWidth={2}
-            strokeLinejoin="round"
-            strokeLinecap="round"
-            vectorEffect="non-scaling-stroke"
-          />
-        ))}
-      </svg>
+          {/* 가격이 맨 위 — 1급 계열이다 */}
+          {pricePoints.map((points, i) => (
+            <polyline
+              key={`price-${i}`}
+              points={points}
+              fill="none"
+              className={priceClass}
+              strokeWidth={2}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+        </svg>
+
+        <ChartCursor
+          label="가격"
+          points={cursorPoints}
+          readout={(i) => <ChartReadout date={bars[i].date} rows={readoutRows(bars[i])} />}
+          valueText={(i) =>
+            `${formatYmd(bars[i].date)} ${readoutRows(bars[i])
+              .map((r) => `${r.label} ${r.value}`)
+              .join(" · ")}`
+          }
+        />
+      </div>
 
       <Legend hasMa20={ma20Points.length > 0} hasMa60={ma60Points.length > 0} />
     </div>
@@ -141,9 +204,19 @@ function Legend({ hasMa20, hasMa60 }: { hasMa20: boolean; hasMa60: boolean }) {
   );
 }
 
+/**
+ * 스와치 + 이름 + **ⓘ**.
+ *
+ * <p>ⓘ가 붙은 이유: `MA20`은 이 화면에서 <b>설명 없이 이해할 수 없는 유일한 계열</b>이다.
+ * 색과 글자는 어느 선인지만 말하고 그 선이 무엇인지는 말하지 않는다 — 참고 지표에 ⓘ를 둔
+ * 근거(헌법 II의 학습 경로)가 여기에도 그대로 적용된다.
+ *
+ * <p>`<span>`이 아니라 `<div>`인 것은 `ui/Tooltip`이 트리거를 <b>`<div>`로 감싸기</b> 때문이다 —
+ * `<span>` 안에 두면 문법상 phrasing content 규칙을 어긴다.
+ */
 function LegendItem({ label, swatch }: { label: string; swatch: "ma20" | "ma60" }) {
   return (
-    <span className="inline-flex items-center gap-1.5">
+    <div className="inline-flex items-center gap-1.5">
       <svg aria-hidden viewBox="0 0 16 2" className="h-0.5 w-4">
         <line
           x1={0}
@@ -157,6 +230,7 @@ function LegendItem({ label, swatch }: { label: string; swatch: "ma20" | "ma60" 
         />
       </svg>
       <span className="num">{label}</span>
-    </span>
+      <TermTooltip term={swatch} />
+    </div>
   );
 }

@@ -9,6 +9,7 @@ import { formatSignedPct } from "@/lib/format";
 import { industryLabel } from "@/lib/industry";
 import { pctTone } from "@/lib/tone";
 import { AreaState } from "@/components/shell/AreaState";
+import { TermTooltip } from "./TermTooltip";
 
 import { Skeleton } from "@/components/ui/Skeleton";
 
@@ -83,11 +84,20 @@ function HeaderBody({ detail }: { detail: NonNullable<ReturnType<typeof useCompa
       {/*
        * FR-012 — 52주 최고 대비. 신규 상장이면 계약이 `week52: null`을 준다.
        * 그때는 `0%`나 `-`를 그리지 않고 줄째 없앤다(FR-023 · §7).
+       *
+       * ⓘ가 붙은 이유: **`-8.2%`가 무엇에 대한 -8.2%인지**를 글자만으로는 알기 어렵다.
+       * 등락률(전일 대비)과 같은 화면에 나란히 서 있어 특히 그렇다 — 둘 다 퍼센트이고 둘 다
+       * 음수일 수 있는데 기준 시점이 다르다.
        */}
       {week52 && (
-        <p className="num mt-1 text-xs text-ink-faint">
+        /*
+         * ⚠️ `<p>`가 아니라 `<div>`다 — `ui/Tooltip`이 트리거를 `<div>`로 감싸므로 `<p>` 안에
+         * 두면 HTML 파서가 `<p>`를 먼저 닫아 하이드레이션이 어긋난다(`ChartSection`도 같다).
+         */
+        <div className="num mt-1 flex items-center gap-1 text-xs text-ink-faint">
           52주 최고 대비 {week52.fromHighPct.toFixed(1)}%
-        </p>
+          <TermTooltip term="week52FromHigh" />
+        </div>
       )}
 
       {/*
@@ -124,9 +134,17 @@ function HeaderBody({ detail }: { detail: NonNullable<ReturnType<typeof useCompa
  */
 function ChangePct({ changePct }: { changePct: number }) {
   return (
-    <span className={`num text-lg font-bold ${pctTone(changePct)}`}>
-      {formatSignedPct(changePct)}
-    </span>
+    /*
+     * ⓘ는 값 **옆**에 두고 `text-ink-faint`로 남는다 — 의미색을 물려받으면 초록·분홍 ⓘ가 되어
+     * 설명 아이콘이 방향을 주장하게 된다(§2-2 — 의미색은 신호이고 장식이 아니다).
+     * `items-baseline`이라 `text-lg` 숫자와 `size-3.5` 아이콘의 아랫선이 맞는다.
+     */
+    <div className="flex items-baseline gap-1">
+      <span className={`num text-lg font-bold ${pctTone(changePct)}`}>
+        {formatSignedPct(changePct)}
+      </span>
+      <TermTooltip term="changePct" />
+    </div>
   );
 }
 

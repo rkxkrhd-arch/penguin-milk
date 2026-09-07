@@ -40,6 +40,16 @@
 | 호버·포커스에 뜨는 말 | **`Tooltip`** | `placement` top·right / `variant` line·block / `open`(위가 열림을 가질 때) |
 | 커서를 따라다니는 말 | **`CursorTooltip`** | `variant`. 붙을 **요소**가 없을 때만 — 지금은 지구본 국가 툴팁 하나 |
 
+### `components/stock/` — S5 안에서만 쓰는 것 (다른 화면이 쓰게 되면 위로 올린다)
+
+| 만들려는 것 | 쓸 것 |
+| --- | --- |
+| ⓘ + `이게 뭔가 / 뭘 보면 되나 / 다만` 3줄 | **`HelpTooltip`** — 열림은 부르는 쪽이 갖는다 |
+| ↳ 참고 지표용(스트립이 하나만 연다) | **`MetricTooltip`** |
+| ↳ 차트·헤더 용어용(스스로 열고 바깥 클릭으로 닫는다) | **`TermTooltip`** — 문구는 `lib/stockTerms` |
+| 차트 축 눈금 · 눈금 칸 + 플롯 한 줄 | **`ValueAxis`** · **`DateAxis`** · **`ChartAxisRow`** (`ChartAxis.tsx`) |
+| 차트 위 값 읽기(호버·탭·키보드) | **`ChartCursor`** + **`ChartReadout`** |
+
 **툴팁은 직접 조립하지 않는다 — `overflow`에 잘린다.** `Tooltip`은 `#tooltip-root`(z-40, §7)로
 포털하고 뷰포트를 보고 자리를 정한다. 트리거 옆에 `absolute`로 붙이면 조상 중 하나만
 `overflow-*`여도 잘리고, **`position: fixed`로도 못 빠져나온다** — `backdrop-filter`를 쓰는
@@ -75,11 +85,12 @@
 
 | 필요한 것 | 쓸 것 |
 | --- | --- |
-| 금액·환율·퍼센트·배수·시각 표기 | `lib/format` (§5) |
+| 금액·환율·퍼센트·배수·주식 수·시각 표기 | `lib/format` (§5) |
 | 손익·등락의 **색** | `lib/tone` — `signTone` · `pctTone` |
 | 링크 목적지 | `lib/routes` — `topicHref` · `companyHref` · `screenerHref` · `portfolioHref` · `searchByKeyword` |
 | 업종 · 국가(이름·국기) · 방향/영향 라벨 | `lib/industry` · `lib/country` · `lib/topicMeta` |
 | 확인 항목 4개 | `lib/saw` |
+| **주식 용어 3줄 설명**(MA20·거래량 급증·등락률 등) | `lib/stockTerms` — `STOCK_TERMS`. 참고 지표 7개는 서버(`Metric.help`)가 준다 |
 | 코드 → 라벨·클래스 조회 | `lib/lookup` — **`??`를 쓰지 않는다**(아래 §1) |
 | 로그인 주소 | `lib/loginHref` |
 | 서버 호출 | `lib/session` · `fx` · `stocks` · `news` · `ranking` · `trade` · `search` (§4) |
@@ -290,12 +301,19 @@ useOrderDialog.open({ company: {…시세·재무 전부} })    // ✗ 쿼리가
 | `formatSignedPct` · `formatPct` · `roundedPct` | `+2.40%` · `66.67%`(방향 없는 값) |
 | `formatRate` · `formatUsd` | `₩1,384.20` · `$412.30` |
 | `formatMultiple` · `formatMetricValue` | `3.2×`(**버림**) · `17.4` |
-| `formatHhmm` · `formatMonthDay` | `14:30`(**Asia/Seoul 고정**) · `8/31` |
+| `formatCount` · `formatCompactCount` | `42,812,000`(주식 수) · `4,281만`·`1.2억`(**축 눈금 전용**) |
+| `formatLocalPrice` | `$412.30` · `₩71,200` — **종목 통화 그대로**. 차트 축·읽음창이 쓴다 |
+| `formatHhmm` · `formatMonthDay` · `formatYmd` | `14:30`(**Asia/Seoul 고정**) · `8/31` · `2026.08.31` |
 
 `Intl.NumberFormat`을 렌더 안에서 `new` 하지 않는다 — 만드는 비용이 수 ms다.
 
 **기준 통화는 KRW 하나다.** 헤더·랭킹에 달러를 병기하지 않는다(FR-011).
 병기가 필요한 자리는 `shell/DualCurrency`가 맡는다.
+
+**차트만 예외다 — 축과 읽음창은 종목 통화로 쓴다**(`formatLocalPrice`). `Bar.close`는 **그날의**
+종목 통화 종가인데 우리가 가진 환율은 **오늘 것 하나**뿐이라, 그걸로 1년치를 곱하면 환율이
+움직인 만큼을 주가가 움직인 것처럼 그리게 된다. 헌법 III이 환율 통과 지점을 하나로 묶은 취지와
+같다. `screens.md §2-5`에 이 예외를 적어 달라고 요청해 두었다(`contracts/README.md` 요청 ㉕).
 
 ---
 
@@ -323,6 +341,11 @@ useOrderDialog.open({ company: {…시세·재무 전부} })    // ✗ 쿼리가
 - 활성 상태는 `aria-current="page"`(내비) 또는 `aria-pressed`(토글)로도 알린다.
 - 살아 있는 영역(`role="status"`)에는 읽을 텍스트가 있어야 한다 — 자식이 전부 `aria-hidden`
   이면 아무것도 안 읽힌다. 스켈레톤 옆에 `sr-only` 한 줄을 둔다.
+- **호버로만 되는 정보는 없는 정보다.** 차트 커서(`ChartCursor`)가 `role="slider"`인 이유가
+  이것이다 — ←→로 봉을 옮기고 `aria-valuetext`가 그 봉의 값을 읽는다. 값이 바뀌는 것을 role이
+  스스로 알리므로 live 영역이 따로 필요 없다.
+- **`ui/Tooltip`은 트리거를 `<div>`로 감싼다.** 그래서 `<p>` 안에 툴팁을 두지 않는다 — HTML
+  파서가 `<p>`를 먼저 닫아 **서버 렌더와 클라이언트 렌더의 트리가 갈린다**(§8).
 
 ---
 

@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
-import { Info } from "lucide-react";
 import type { components } from "@/api/schema";
-import { Tooltip } from "@/components/ui/Tooltip";
+import { HelpTooltip } from "./HelpTooltip";
 
 type Help = components["schemas"]["Metric"]["help"];
 
@@ -16,12 +15,15 @@ type Help = components["schemas"]["Metric"]["help"];
  *  다만           이익이 줄어들 것 같아서 싼 경우도 있다.
  * ```
  *
- * <p><b>뜨는 일 자체는 `ui/Tooltip`이 한다.</b> 여기 남은 것은 <b>이 툴팁만 아는 것</b>뿐이다 —
- * ⓘ 버튼의 모양(§2-6), 3줄의 구성, 그리고 그 3줄을 통째로 받는다는 계약. 예전에는 포털·좌표·
- * 호버 처리까지 이 파일에 있었고, 좌측 레일이 두 번째 소비자가 되면서 올렸다
- * (`AGENTS.md §10` — *"두 번째 소비처가 생기는 순간이 올릴 때다"*). `screens.md §6` 인벤토리도
- * `Tooltip`을 처음부터 **공통**으로 적어 두고 *"`MetricTooltip`이 유일한 사용처"*라는 이유로만
- * 만들지 않고 있었다.
+ * <p><b>이 파일에는 이제 계약과 이유만 남아 있다.</b> 뜨는 일은 `ui/Tooltip`이, ⓘ와 3줄의
+ * 모양은 {@link ./HelpTooltip.HelpTooltip}이 한다 — 차트 용어 ⓘ({@link ./TermTooltip.TermTooltip})가
+ * 두 번째 소비자가 되면서 그리로 올렸다(`AGENTS.md §10` — *"두 번째 소비처가 생기는 순간이
+ * 올릴 때다"*). 그전에는 포털·좌표·호버 처리까지 이 파일에 있었고, 좌측 레일이 두 번째
+ * 소비자가 되었을 때 `ui/Tooltip`을 올린 것과 같은 순서다.
+ *
+ * <p><b>파일을 지우지 않고 남긴 이유</b>: 아래 세 절이 이 툴팁이 <b>왜 이렇게 동작하는지</b>를
+ * 들고 있고, 그 이유는 `MetricStrip`과 이 툴팁 사이에만 있는 것이라 공용 컴포넌트로 옮기면
+ * 맥락을 잃는다. `useEscapeToClose`도 여기에 있다.
  *
  * ### `다만` 줄은 생략할 수 없다
  *
@@ -84,56 +86,13 @@ export function MetricTooltip({
   onToggle: () => void;
 }) {
   return (
-    <Tooltip
+    <HelpTooltip
+      name={label}
+      help={help}
       open={open}
-      placement="top"
-      variant="block"
-      content={
-        <>
-          <HelpLine label="이게 뭔가" text={help.whatIs} />
-          <HelpLine label="뭘 보면 되나" text={help.whatToLook} />
-          {/* 생략 불가 — FR-021 · SC-002 */}
-          <HelpLine label="다만" text={help.caveat} />
-        </>
-      }
-    >
-      {(describedBy) => (
-        <button
-          type="button"
-          /*
-           * 아이콘만 있는 버튼이라 `aria-label`이 필수다(AGENTS.md §6).
-           * 지표 이름을 넣어야 스크린리더에서 "설명 보기" 일곱 개가 구분된다.
-           */
-          aria-label={`${label} 설명`}
-          /* 열려 있을 때만 연결된다 — 닫힌 패널은 DOM에 없다(`ui/Tooltip`이 그때 `undefined`를 준다). */
-          aria-describedby={describedBy}
-          onClick={onToggle}
-          onMouseEnter={() => onHoverChange(true)}
-          onMouseLeave={() => onHoverChange(false)}
-          onFocus={() => onHoverChange(true)}
-          onBlur={() => onHoverChange(false)}
-          className="text-ink-faint transition-colors hover:text-neon-blue"
-        >
-          <Info aria-hidden className="size-3.5" />
-        </button>
-      )}
-    </Tooltip>
-  );
-}
-
-/**
- * 한 줄 = 라벨 + 문장. 라벨 폭을 고정해 세 줄의 문장 시작점이 맞는다 —
- * `screens.md S5`의 툴팁 예시가 그렇게 정렬돼 있다.
- *
- * `w-16`(64px)이다. 처음엔 손으로 맞춘 `w-[68px]`이었는데 AGENTS.md §2가 임의 px를
- * 금지한다 — 280px 패널 폭은 §2-6이 정한 값이라 근거가 있지만 이 라벨 폭은 없었다.
- */
-function HelpLine({ label, text }: { label: string; text: string }) {
-  return (
-    <span className="mt-1 flex gap-2 text-xs first:mt-0">
-      <span className="w-16 shrink-0 text-ink-faint">{label}</span>
-      <span className="min-w-0 text-ink-dim">{text}</span>
-    </span>
+      onHoverChange={onHoverChange}
+      onToggle={onToggle}
+    />
   );
 }
 

@@ -3,7 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { SearchScreen } from "@/features/search/SearchScreen";
-import { companyIdOrNull } from "@/lib/search";
+import { companyIdOrNull, industryOrNull } from "@/lib/search";
 
 /**
  * S4 키워드 검색 라우트 — 006 US1·US2.
@@ -14,6 +14,10 @@ import { companyIdOrNull } from "@/lib/search";
  *
  * <p>`?companyId=`는 002 종목 상세에서 진입한 <b>종목 스코프</b>(FR-014)다. US2에서 받기
  * 시작했다 — 해제 버튼이 생겼기 때문이다. 그전에는 받아도 풀 방법이 없어 사용자가 갇혔다.
+ *
+ * <p>`?industry=`는 002 관련 뉴스 카드의 <b>`더 보기`</b>가 싣는 업종 필터다
+ * (`lib/routes.ts`의 `industryNewsHref`). 필터 바에 이미 있는 값이라 <b>진입값으로만</b>
+ * 받으면 되고, 해제는 그 줄의 `전체` 칩이 맡는다.
  *
  * <p>`useSearchParams`가 Suspense 경계를 요구한다. 경계가 없으면 이 라우트 전체가 CSR로 내려간다.
  */
@@ -29,6 +33,7 @@ function SearchRoute() {
   const params = useSearchParams();
   const q = params.get("q") ?? "";
   const companyId = params.get("companyId");
+  const industry = params.get("industry");
 
   /*
     `key`가 진입값이다. App Router는 **같은 라우트에서 쿼리만 바뀌면 컴포넌트를 유지**하므로
@@ -43,9 +48,10 @@ function SearchRoute() {
   */
   return (
     <SearchScreen
-      key={`${q}|${companyId ?? ""}`}
+      key={`${q}|${companyId ?? ""}|${industry ?? ""}`}
       initialQuery={q}
       initialCompanyId={companyIdOrNull(companyId)}
+      initialIndustry={industryOrNull(industry)}
     />
   );
 }

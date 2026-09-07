@@ -32,7 +32,7 @@ vi.mock("@/api/client", () => {
   };
 });
 
-import { NO_RELATED_NEWS } from "../RelatedNewsList";
+import { NO_RELATED_NEWS, RELATED_NEWS_SHOWN } from "../RelatedNewsList";
 import { StockDetailBody } from "../StockDetailBody";
 
 /**
@@ -130,6 +130,86 @@ beforeEach(() => {
   routes.map.set("/api/companies/5/topics?range=1Y", TOPICS_1Y);
   // US4가 붙으면서 참고 지표도 조회한다 — 등록하지 않으면 그 영역도 오류 카드를 띄운다
   routes.map.set("/api/companies/5/metrics", METRICS);
+});
+
+/**
+ * ★ 관련 뉴스는 **앞 다섯 건만** 그리고 나머지는 헤더의 `더 보기`로 간다(2026-09-07).
+ *
+ * 자르기만 하고 링크를 빼먹으면 **6번째 뉴스가 어디에서도 닿지 않는다.** 화면은 오히려
+ * 깔끔해 보이므로 눈으로는 잡히지 않는다 — 그래서 둘을 한 곳에서 단언한다.
+ */
+describe("관련 뉴스 — 다섯 건 + 더 보기", () => {
+  /** 6건짜리 응답. 마지막 제목이 화면에 있으면 자르기가 빠진 것이다. */
+  const SIX = {
+    range: "3M",
+    items: [
+      topic(1, "2026-08-31", "여섯째"),
+      topic(2, "2026-08-30", "다섯째"),
+      topic(3, "2026-08-29", "넷째"),
+      topic(4, "2026-08-28", "셋째"),
+      topic(5, "2026-08-27", "둘째"),
+      topic(6, "2026-08-26", "첫째"),
+    ],
+    caption: null,
+  };
+
+  it("★ 여섯 건이 와도 다섯 건만 그린다", async () => {
+    routes.map.set("/api/companies/5/topics?range=3M", SIX);
+    renderBody();
+
+    const news = screen.getByLabelText("이 종목 관련 뉴스");
+    await waitFor(() => expect(within(news).getByText("여섯째")).toBeInTheDocument());
+
+    expect(within(news).getAllByRole("listitem")).toHaveLength(RELATED_NEWS_SHOWN);
+    // 최신순 응답의 **뒤쪽**이 잘린다 — 앞을 자르면 최신 뉴스가 사라진다
+    expect(within(news).queryByText("첫째")).toBeNull();
+  });
+
+  /**
+   * ★ 목적지는 **그 업종의 뉴스 목록**(S4)이다. 종목 스코프(`?companyId=`)가 아니다 —
+   * 그건 이 카드가 이미 보여 준 집합이라 `더 보기`가 같은 다섯 건으로 돌아온다.
+   */
+  it("★ 헤더의 `더 보기`가 그 업종의 뉴스 목록으로 간다", async () => {
+    renderBody();
+
+    const link = await screen.findByRole("link", { name: "반도체 뉴스 더 보기" });
+    expect(link).toHaveAttribute(
+      "href",
+      "/search?q=%EB%B0%98%EB%8F%84%EC%B2%B4&industry=semiconductor",
+    );
+    /*
+     * **보이는 말은 `더 보기`뿐이고 업종은 이름에만 있다**(오너 요청).
+     * `exact` 조회라 눈에 보이는 말이 `반도체 뉴스 더 보기`로 되돌아가면 여기서 깨진다.
+     * 위의 이름 단언과 짝이다 — 하나만 있으면 둘 중 한쪽으로 조용히 흐른다.
+     */
+    expect(within(link).getByText("더 보기")).toBeInTheDocument();
+  });
+
+  /**
+   * 기간에 뉴스가 없어도 `더 보기`는 남는다 — 목적지는 **업종 전체**라 갈 곳이 있고,
+   * *"이 기간에는 없다"*를 읽은 사용자가 다음에 하려는 일이 그것이다.
+   */
+  it("뉴스가 0건이어도 `더 보기`는 남는다", async () => {
+    routes.map.set("/api/companies/5/topics?range=3M", { range: "3M", items: [], caption: null });
+    renderBody();
+
+    expect(await screen.findByText(NO_RELATED_NEWS)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "반도체 뉴스 더 보기" })).toBeInTheDocument();
+  });
+
+  /**
+   * 업종은 상세 조회에서 온다. 실패했으면 **링크를 그리지 않는다** — 여기에 오류 카드를 두면
+   * 상세 하나가 죽을 때 화면에 오류가 둘 뜬다(FR-028: 그 자리는 `PriceHeader`가 갖는다).
+   */
+  it("상세 조회가 실패하면 `더 보기`를 그리지 않는다 — 오류 카드도 늘지 않는다", async () => {
+    routes.map.delete("/api/companies/5");
+    renderBody();
+
+    await waitFor(() => expect(screen.getByText("AI 칩 수요 급증")).toBeInTheDocument());
+
+    expect(screen.queryByRole("link", { name: /더 보기/ })).toBeNull();
+    expect(screen.queryAllByRole("status")).toHaveLength(0);
+  });
 });
 
 describe("StockDetailBody — T037 기간 연동", () => {

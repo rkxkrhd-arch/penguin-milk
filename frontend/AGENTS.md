@@ -87,7 +87,7 @@
 | --- | --- |
 | 금액·환율·퍼센트·배수·주식 수·시각 표기 | `lib/format` (§5) |
 | 손익·등락의 **색** | `lib/tone` — `signTone` · `pctTone` |
-| 링크 목적지 | `lib/routes` — `topicHref` · `companyHref` · `screenerHref` · `portfolioHref` · `searchByKeyword` |
+| 링크 목적지 | `lib/routes` — `topicHref` · `companyHref` · `screenerHref` · `portfolioHref` · `searchByKeyword` · `industryNewsHref` |
 | 업종 · 국가(이름·국기) · 방향/영향 라벨 | `lib/industry` · `lib/country` · `lib/topicMeta` |
 | 확인 항목 4개 | `lib/saw` |
 | **주식 용어 3줄 설명**(MA20·거래량 급증·등락률 등) | `lib/stockTerms` — `STOCK_TERMS`. 참고 지표 7개는 서버(`Metric.help`)가 준다 |

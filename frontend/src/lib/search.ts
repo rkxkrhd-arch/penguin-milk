@@ -3,6 +3,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import type { paths } from "@/api/schema";
+import { INDUSTRY_LABEL } from "./industry";
 import { qk } from "./queryKeys";
 
 export type SearchResult =
@@ -124,6 +125,22 @@ export function companyIdOrNull(raw: string | null): number | null {
   }
   const id = Number(raw);
   return Number.isSafeInteger(id) ? id : null;
+}
+
+/**
+ * `?industry=` 진입값을 업종 필터로 바꾼다 — 002 관련 뉴스 카드의 `더 보기`가 싣는다
+ * (`lib/routes.ts`의 `industryNewsHref`).
+ *
+ * <p>계약 enum에 없는 값이면 <b>필터 없이 연다.</b> {@link companyIdOrNull}과 같은 판단이다 —
+ * 그대로 서버에 넘기면 400이 되어 <b>검색 자체가</b> 실패하는데, 링크 하나가 낡았다고 결과
+ * 목록을 잃는 것은 나쁜 거래다.
+ *
+ * <p><b>`INDUSTRY_LABEL[raw] !== undefined`로 검사하지 않는다.</b> `?industry=constructor`가
+ * `Object.prototype`의 함수를 얻어 통과하고, 그 값이 그대로 쿼리에 실린다(`lib/lookup.ts`).
+ * `Object.hasOwn`이 통과시킨 키만 계약의 `Industry`라 단언이 성립한다.
+ */
+export function industryOrNull(raw: string | null): SearchIndustry | null {
+  return raw !== null && Object.hasOwn(INDUSTRY_LABEL, raw) ? (raw as SearchIndustry) : null;
 }
 
 /**

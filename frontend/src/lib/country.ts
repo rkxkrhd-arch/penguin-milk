@@ -1,5 +1,8 @@
+import type { components } from "@/api/schema";
 import { COUNTRY_ORDER, type CountryCode } from "@/api/news";
 import { lookup } from "./lookup";
+
+type Market = components["schemas"]["Market"];
 
 /**
  * 국가 코드 → 한글 라벨.
@@ -62,6 +65,39 @@ const COUNTRY_FLAG: Record<CountryCode, string> = {
 /** 모르는 코드는 백기다 — 빈 자리를 남기면 줄 정렬이 어긋난다. */
 export function countryFlag(code: string): string {
   return lookup(COUNTRY_FLAG, code, "🏳");
+}
+
+/**
+ * 시장 → 국가 코드.
+ *
+ * <p>계약 {@code CompanyRef}에는 {@code market}(`KR`·`US`)만 있고 국가 필드가 없다. S6 종목
+ * 카드가 코드 옆에 국기를 붙이려면(2026-09-07 오너 결정 — 시장 탭을 걷고 두 시장을 한 목록에
+ * 섞었다) 그 둘을 잇는 자리가 필요하다.
+ *
+ * <p><b>맵을 {@code Record<Market, CountryCode>}로 둔 이유</b>는 {@code ScreenerFilters}의
+ * 라벨 맵과 같다 — 계약이 시장을 늘리면 여기서 컴파일이 막힌다. {@code market.toLowerCase()}로
+ * 때우면 `JP`가 생긴 날 아무 신호 없이 통과하고, 국기 없는 종목이 조용히 백기로 나온다.
+ *
+ * <p><b>폴백은 소문자로 내린 시장 코드다.</b> 여기서 {@code null}을 내면 부르는 쪽마다 없는
+ * 국가를 어떻게 그릴지 다시 정해야 하는데, {@link countryFlag}·{@link countryLabel}이 이미
+ * 각자 degrade를 갖고 있다. 그래서 폴백이 두 갈래로 갈린다 — <b>둘 다 의도한 것이다:</b>
+ *
+ * <ul>
+ *   <li><b>시장 코드가 국가 코드와 같은 경우</b>(`JP` → `jp`) — 그 국가의 국기·이름이 그대로
+ *       나온다. 거래소를 나라 이름으로 부르는 관례가 있으니 대개 맞는 그림이고, 맵을 채우지
+ *       않아도 화면이 먼저 옳다. <b>맵을 채우지 않아도 된다는 뜻은 아니다</b> — 계약이 시장을
+ *       늘리면 위 {@code Record}가 컴파일을 막으므로 채우지 않고 배포될 수는 없다.</li>
+ *   <li><b>그 밖의 값</b>(서버가 계약에 없는 문자열을 보낸 경우) — 🏳 + 코드 그대로다.
+ *       빈 자리를 남기지 않는다({@link countryFlag} docblock).</li>
+ * </ul>
+ */
+const MARKET_COUNTRY: Record<Market, CountryCode> = {
+  KR: "kr",
+  US: "us",
+};
+
+export function marketCountry(market: string): string {
+  return lookup<string>(MARKET_COUNTRY, market, market.toLowerCase());
 }
 
 export { COUNTRY_ORDER, type CountryCode };

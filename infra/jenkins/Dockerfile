@@ -5,7 +5,7 @@ ARG PNPM_VERSION=11.10.0
 FROM ${DOCKER_CLI_IMAGE} AS docker_cli
 FROM ${NODE_IMAGE} AS node_runtime
 
-FROM jenkins/jenkins:2.568.2-lts-jdk21
+FROM jenkins/jenkins:2.568.3-lts-jdk21
 
 USER root
 

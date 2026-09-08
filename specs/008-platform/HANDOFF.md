@@ -11,12 +11,22 @@
 
 ## 1. 현재 한 줄 상태
 
+**2026-09-08 갱신(2차): T048까지 닫혔다 — pma 최종 프로파일이 실기동으로 검증됐다.**
+오너가 pma `shared/.env`에 `KIS_*`·`KOREAEXIM_API_KEY`를 채워 재배포했고(main #8 SUCCESS,
+릴리스 `a1933c8`) 여섯 서비스가 다 떴다. 그 과정에서 **`local[*]`인데 체크포인트가 pm
+HDFS로 가던 결함**을 찾아 `file:///`로 고쳤다(MR !232). 지금 남은 008 작업은 자율로 못
+고치는 NF-01 머지 차단 게이트(§5)뿐이다. 아래 1차 갱신 내용은 이력으로 남긴다.
+
+<details><summary>2026-09-08 1차 갱신</summary>
+
 **2026-09-08 갱신: dev→main 머지와 pma 배포가 끝나 T048·T057·FR-018 pma가 닫혔다.**
 pm은 `8a96d62`(dev HEAD), pma는 `8f78c7c`(= main HEAD)를 들고 있고 Jenkins dev #12·main #6이
 모두 SUCCESS다. **pm Prometheus 타깃이 10/10 UP**이 됐다 — pma 백엔드·호스트 지표가 사설망으로
 실제로 들어온다. 열린 MR은 없다. 남은 것은 (a) 오너가 pma `shared/.env`에 `KIS_*`·
 `KOREAEXIM_API_KEY`를 넣고 재배포해야 pma 수집기·스트림 3종이 뜬다(그때 T048 메모리 만재
 실측이 닫힌다), (b) 자율로 못 고치는 NF-01 머지 차단 게이트(§5). 아래 옛 요약은 이력으로 남긴다.
+
+</details>
 
 <details><summary>2026-09-07 시점 요약</summary>
 
@@ -142,16 +152,16 @@ NF-01 머지 차단 게이트(§5).
 
 ---
 
-## 3. 현재 서버 상태 (2026-09-08 12:25 KST 기준 — 이어받은 사람이 실측으로 갱신할 것)
+## 3. 현재 서버 상태 (2026-09-08 14:55 KST 기준 — 이어받은 사람이 실측으로 갱신할 것)
 
 | 항목 | 값 |
 |---|---|
 | pm current commit | **`8a96d62`** (= dev HEAD, Jenkins dev #12로 배포) |
-| pma current commit | **`8f78c7c`** (= main HEAD) — 2026-09-08 첫 pma 프로파일 배포 |
+| pma current commit | **`a1933c8`** (= main HEAD) — pma 최종 프로파일 실기동(T048 완료) |
 | Jenkins dev 최신 | **#12 SUCCESS** (`8a96d62`). |
-| Jenkins main 최신 | **#6 SUCCESS** (`8f78c7c`). #5는 `deploy-pma.sh` 프로파일 결함으로 FAILURE(§3 scrape 항목). |
+| Jenkins main 최신 | **#8 SUCCESS** (`a1933c8`). #5는 `deploy-pma.sh` 프로파일 결함으로 FAILURE(§3 scrape 항목). |
 | dev↔main 차이 | main이 dev보다 머지 커밋 4개 앞. dev에만 있는 것은 없다. |
-| 열린 MR | **없음.** !224·!225·!227(관측·CI·pma 프로파일)과 !226·!228(dev→main 릴리스) 머지 완료. |
+| 열린 MR | **없음.** !224·!225·!227·!232(관측·CI·pma 프로파일·체크포인트)와 !226·!228·!230·!233(릴리스) 머지 완료. |
 
 ### pm 컨테이너 (25종 + jenkins)
 
@@ -203,6 +213,25 @@ bring-up이 한 줄도 실행되지 않았다(MR !227로 `--profile core --profi
 
 ### pma 상태
 
+- 컨테이너 **11종**: core 6종 + `pma-kafka`(healthy) + `pma-node-exporter` +
+  **`pma-collector-price`·`pma-collector-fx`·`pma-stream-realtime`**(2026-09-08 신규).
+  `pma-kafka-init`·`pma-nginx-config-init` `Exited(0)`. unhealthy 0 · restarting 0 ·
+  RestartCount 전부 0. 메모리는 컨테이너 합 **2.10 GiB** / 호스트 사용 4.72 GiB · 여유 10.70 GiB.
+- **스트림 체크포인트는 pma 로컬이다** — `shared/data/stream-checkpoint/stream_realtime/`에
+  `offsets/`·`commits/`가 쌓인다(uid 185). 2026-09-08 첫 기동에서는 `STREAM_CHECKPOINT`가
+  스킴 없는 `/checkpoint/...`라 `/opt/hadoop-conf`의 `fs.defaultFS`(`hdfs://172.26.6.120:8020`)로
+  해소돼 **pm HDFS로 갔고**, pma 자신의 DataNode에 컨테이너가 못 닿아 쓰기마다 60초를 버렸다
+  (`ConnectTimeoutException` 40건, 마이크로배치 ~2분/회). `file:///`를 명시해 고쳤다(MR !232) —
+  지금은 `resolved to hdfs://` 0건 · 타임아웃 0건 · 배치 간격 5~6초(트리거 설계값 5초).
+  **pm HDFS의 `/checkpoint/stream_realtime`(파일 40개, 최신 mtime 05:49 UTC)은 버려진 것이라
+  정리 대상이다** — pm 자신의 스트림은 `/checkpoints/`(복수)를 쓰므로 겹치지 않는다.
+- 실데이터: `ingest.price.kr`·`ingest.price.us` **각 1,080**, 스트림이 Redis에 `price:*`
+  **48키**(샘플 `price:KR:316140 = 34000|34200|1788846873`, 실측 43초 전). 수집기 ERROR 0건.
+  **`ingest.fx`는 0 · `fx_rate` 1행** — `collector-fx`가 오류 없이 다음 수집
+  (`2026-09-09 11:00 KST`)을 기다리는 중이라 환율 경로만 아직 관통하지 않았다.
+
+<details><summary>2026-09-08 12:25 시점 pma 상태</summary>
+
 - 컨테이너 **8종**: core 6종(`pma-backend-blue/green`·`pma-frontend`·`pma-nginx`·
   `pma-postgres`·`pma-redis`) + **`pma-kafka`**(healthy) + **`pma-node-exporter`**.
   `pma-nginx-config-init`·`pma-kafka-init` Exited(0)(1회용 잡, 정상).
@@ -221,11 +250,31 @@ bring-up이 한 줄도 실행되지 않았다(MR !227로 `--profile core --profi
   규칙이 있어 node-exporter scrape가 통한다 — 추가 작업이 없다(옛 기록의 "9100 허용 규칙
   없음"은 이 포괄 규칙을 놓친 것이다).
 
+</details>
+
 ---
 
 ## 4. 아직 남은 SPEC 008 작업
 
-### T048 — pma 최종 프로파일 ⚠️ 2026-09-08 거의 완료 (오너 키만 남음)
+### T048 — pma 최종 프로파일 ✅ 2026-09-08 완료
+
+- **완료 판정 셋을 실측으로 대조했다**(릴리스 `a1933c8`, main #8 SUCCESS): ① 여섯 서비스
+  `Up`(`kafka` healthy · `node-exporter` · `collector-price` · `collector-fx` ·
+  `stream-realtime` running, `kafka-init` `Exited(0)`), unhealthy 0 · restarting 0 ·
+  RestartCount 전부 0. ② 스트림이 `local[*]`로 마이크로배치를 돌고 체크포인트가 **pma 로컬
+  볼륨**의 `offsets/`·`commits/`(0..3)에 쌓인다. ③ 컨테이너 메모리 합 **2.10 GiB**(호스트
+  사용 4.72 GiB / 여유 10.70 GiB) — 상주 상한 7.38 GiB, 스펙 "≈7G" 충족.
+- **하류까지 실데이터로 확인했다**: `ingest.price.kr`·`ingest.price.us` 504 → **1,080**,
+  Redis `price:*` **48키**(샘플 43초 전). 수집기 ERROR·Traceback 0건.
+- **환율 경로만 미관통**: `ingest.fx` 0 · `fx_rate` 1행. `collector-fx`가 오류 없이 다음
+  수집(`2026-09-09 11:00 KST`)을 예약하고 대기 중이다 — 완료 판정에 없는 항목이라 과제는
+  닫았지만, 내일 11시 이후 `fx_rate` 증가를 한 번 확인해 두면 좋다.
+- **두 번째 결함을 여기서 찾았다**: `local[*]`인데 체크포인트가 pm HDFS로 갔다.
+  `STREAM_CHECKPOINT`가 스킴 없는 절대 경로라 `fs.defaultFS`로 해소된 것이고, FR-024가
+  막으려던 pm 의존이 조용히 생긴 상태였다. `file:///` 명시 + `submit.sh` 가드에 `file://`
+  허용으로 고쳤다(MR !232·!233). 자세한 경위와 배포 후 실측은 §3 pma 상태에 있다.
+
+<details><summary>2026-09-08 12:25 시점 기록 (키 대기 중)</summary>
 
 - **닫힌 것 둘**: ① 실기동 — pma 릴리스 `8f78c7c`로 `kafka`·`node-exporter`가 떴다
   (§3 pma 상태). ② `stream_realtime.py`는 마스터 URL을 하드코딩하지 않는다 —
@@ -238,6 +287,8 @@ bring-up이 한 줄도 실행되지 않았다(MR !227로 `--profile core --profi
   (지금은 8종 1.23 GiB로 만재가 아니다. 상주 상한 계산은 §3).
 - **첫 배포는 실패했다**: `deploy-pma.sh`의 프로파일 검증 결함(MR !227). 경위는 §3의
   "pm Prometheus scrape" 항목에 적었다 — 같은 실수를 다시 하지 않으려면 그쪽을 볼 것.
+
+</details>
 
 <details><summary>2026-09-07 시점 기록</summary>
 

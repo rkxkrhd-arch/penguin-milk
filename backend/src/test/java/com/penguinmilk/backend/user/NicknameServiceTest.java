@@ -22,7 +22,7 @@ class NicknameServiceTest {
 
     /** 형식 위반은 DB를 보지 않는다 — 디바운스 입력마다 조회가 나가지 않게. */
     @ParameterizedTest
-    @ValueSource(strings = {"a", "1234567890123", "펭 귄", "펭귄!", "", " ", "pengu-in"})
+    @ValueSource(strings = {"a", "12345678901234567", "펭 귄", "펭귄!", "", " ", "pengu-in"})
     void rejectsMalformedNicknameWithoutTouchingDb(String nickname) {
         NicknameService.Availability result = service.check(nickname);
 
@@ -37,8 +37,13 @@ class NicknameServiceTest {
                 .isEqualTo(new NicknameService.Availability(false, NicknameService.REASON_FORMAT));
     }
 
+    /**
+     * {@code 부울경_4반_우재현}은 MVP 경품 이벤트 형식이다 — 밑줄이 막히면 참가자가 그 닉네임을
+     * 아예 쓰지 못한다. {@code 부울경_18반_남궁민수}는 12자로, 상한을 16으로 올린 이유가 이 값이다.
+     */
     @ParameterizedTest
-    @ValueSource(strings = {"한글abc12", "펭귄", "abcdefghijkl", "펭귄우유12345"})
+    @ValueSource(strings = {"한글abc12", "펭귄", "abcdefghijkl", "펭귄우유12345",
+            "부울경_4반_우재현", "서울_18반_김철수", "부울경_18반_남궁민수", "1234567890123456"})
     void acceptsWellFormedNickname(String nickname) {
         when(userRepository.existsByNicknameIgnoreCase(nickname)).thenReturn(false);
 

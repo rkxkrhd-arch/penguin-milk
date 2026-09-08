@@ -117,7 +117,7 @@ export function UserSearchBox({
           onFocus={() => setOpen(true)}
           onBlur={() => setOpen(false)}
           placeholder="닉네임으로 유저 찾기"
-          // 닉네임이 12자를 넘지 않으므로 더 긴 검색어는 붙여넣기도 막는다 — 서버는 400이다
+          // 닉네임이 16자를 넘지 않으므로 더 긴 검색어는 붙여넣기도 막는다 — 서버는 400이다
           maxLength={MAX_USER_QUERY}
           className="min-w-0 flex-1 bg-transparent py-2.5 text-sm outline-none"
         />

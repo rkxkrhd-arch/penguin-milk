@@ -55,7 +55,7 @@ public class RegistrationService {
         if (!availability.available()) {
             throw NicknameService.REASON_FORMAT.equals(availability.reason())
                     ? new CustomError(ErrorCode.VALIDATION, ErrorCode.VALIDATION.defaultMessage(),
-                            Map.of("nickname", "2~12자 한글·영문·숫자"))
+                            Map.of("nickname", "2~16자 한글·영문·숫자·밑줄(_)"))
                     : new CustomError(ErrorCode.NICKNAME_TAKEN);
         }
 

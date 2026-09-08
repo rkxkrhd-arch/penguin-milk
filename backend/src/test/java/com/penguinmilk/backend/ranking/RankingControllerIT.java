@@ -498,10 +498,67 @@ class RankingControllerIT extends PostgresRedisContainers {
     // ── 인증 (FR-005) ──────────────────────────────────────────────
 
     @Test
-    @DisplayName("비로그인은 401 UNAUTHENTICATED — 랭킹은 로그인 전용이다")
-    void anonymous_is_unauthenticated() throws Exception {
-        mvc.perform(get("/api/ranking"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    @DisplayName("비로그인도 순위표를 본다 — 정렬과 상위 N은 로그인 사용자가 보는 것과 같다")
+    void anonymous_reads_the_same_board() throws Exception {
+        JsonNode mine = board(get("/api/ranking").with(oidcLogin().oidcUser(as("mock-sub-1"))));
+        JsonNode theirs = board(get("/api/ranking"));
+
+        assertThat(theirs.get("total").asInt()).isEqualTo(mine.get("total").asInt());
+        assertThat(nicknamesOf(theirs.get("top")))
+                .as("순위는 누가 보든 같다 — viewer가 가르는 것은 관계뿐이다")
+                .isEqualTo(nicknamesOf(mine.get("top")));
+    }
+
+    @Test
+    @DisplayName("비로그인 응답에는 내 행이 없다 — me·around가 비고 모든 행의 isMe·isRival이 거짓")
+    void anonymous_has_no_row_of_their_own() throws Exception {
+        givenRicherUsers(20);   // 내 주변 ±3이 실제로 채워지는 규모로 만든다
+
+        JsonNode board = board(get("/api/ranking"));
+
+        assertThat(board.get("me").isNull()).isTrue();
+        assertThat(board.get("around")).isEmpty();
+        assertThat(board.get("rivalCount").asInt()).isZero();
+        for (JsonNode row : board.get("top")) {
+            assertThat(row.get("isMe").asBoolean()).isFalse();
+            assertThat(row.get("isRival").asBoolean()).isFalse();
+        }
+    }
+
+    @Test
+    @DisplayName("비로그인 라이벌 탭은 빈 표다 — 담을 관계가 없는 것을 400으로 만들지 않는다")
+    void anonymous_rivals_tab_is_empty_not_an_error() throws Exception {
+        JsonNode board = board(get("/api/ranking").param("tab", "rivals"));
+
+        assertThat(board.get("tab").asText()).isEqualTo("rivals");
+        assertThat(board.get("total").asInt()).isZero();
+        assertThat(board.get("top")).isEmpty();
+        assertThat(board.get("me").isNull()).isTrue();
+    }
+
+    /**
+     * 닉네임 미확정(ROLE_PENDING)도 비로그인과 같게 본다 — 어느 쪽도 표에 자기 행이 없다.
+     *
+     * <p>이 경로가 permitAll이라 403 NICKNAME_REQUIRED가 나지 않는 것이 요점이다. 여기가
+     * 빨개지면 {@code SecurityConfig}가 {@code /api/ranking}을 다시 잠갔다는 뜻이다.
+     */
+    @Test
+    @DisplayName("닉네임 미확정도 200 — 비로그인과 같은 응답이다")
+    void pending_user_reads_the_board_too() throws Exception {
+        OidcIdToken token = new OidcIdToken("provider-token", Instant.now(), Instant.now().plusSeconds(3600),
+                Map.of("sub", "mock-sub-pending"));
+        var providerUser = new DefaultOidcUser(List.of(new SimpleGrantedAuthority("OIDC_USER")), token);
+        PenguinPrincipal pending = PenguinPrincipal.of(providerUser, null, null);
+
+        JsonNode board = board(get("/api/ranking").with(oidcLogin().oidcUser(pending)));
+
+        assertThat(board.get("me").isNull()).isTrue();
+        assertThat(board.get("top")).isNotEmpty();
+    }
+
+    private static List<String> nicknamesOf(JsonNode rows) {
+        List<String> names = new ArrayList<>();
+        rows.forEach(row -> names.add(row.get("nickname").asText()));
+        return names;
     }
 }

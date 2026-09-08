@@ -175,7 +175,17 @@ describe("RankingTable — 모바일 2줄", () => {
   });
 });
 
-describe("RankingPage 로그인 가드", () => {
+/**
+ * 화면이 인증 상태로 무엇을 가르는가 (FR-005 개정 2026-09-08).
+ *
+ * <p>예전에 이 자리에 있던 것은 <b>가드</b>였다 — 비로그인·닉네임 미확정이면 조회조차 하지
+ * 않고 다른 화면으로 보냈는지를 셌다. 지금 재는 것은 반대다: 순위표는 <b>누구에게나</b>
+ * 나가야 하고, 갈리는 것은 <b>참여할 수 있는 조작</b>뿐이다.
+ *
+ * <p>어디로도 보내지 않았음을 `routes.replaced`로 함께 단언한다. 가드를 되살리면 조회 단언이
+ * 아니라 <b>이쪽</b>이 먼저 깨진다 — 화면이 그려지지 않는 것과 다른 곳으로 떠난 것은 다르다.
+ */
+describe("RankingPage 인증 경계", () => {
   function renderPage() {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
     return render(
@@ -185,38 +195,60 @@ describe("RankingPage 로그인 가드", () => {
     );
   }
 
-  it("비로그인은 랭킹을 조회하지 않는다 — 가드를 지우면 이 테스트가 깨진다 (FR-007)", async () => {
+  /** 순위표 응답 하나 + 그 화면이 함께 읽는 것들. */
+  function givenBoard(me: Row | null, top: Row[]) {
+    routes.map.set("/api/fx/usdkrw", { rate: 1384.2, asOf: "2026-09-02T02:00:00Z", stale: false });
+    routes.map.set("/api/ranking?tab=all", board({ me, top }));
+  }
+
+  it("비로그인도 순위표를 조회한다 — 아무 데로도 보내지 않는다", async () => {
     routes.map.set("/api/auth/me", { authenticated: false, nicknameConfirmed: false, user: null });
-    routes.map.set("/api/fx/usdkrw", { rate: 1384.2, asOf: "2026-09-02T02:00:00Z", stale: false });
+    givenBoard(null, [row(1), row(2)]);
 
     renderPage();
 
-    await waitFor(() => expect(routes.called).toContain("/api/auth/me"));
-    expect(routes.called.filter((p) => p.startsWith("/api/ranking"))).toEqual([]);
+    expect(await screen.findByText("u001")).toBeInTheDocument();
+    expect(routes.called).toContain("/api/ranking?tab=all");
+    expect(routes.replaced).toEqual([]);
   });
 
-  it("닉네임 미확정도 조회하지 않는다 — 403이 나면 닉네임 화면으로 튕긴다", async () => {
+  it("비로그인에게는 라이벌 버튼이 없다 — 401이 날 조작을 그리지 않는다", async () => {
+    routes.map.set("/api/auth/me", { authenticated: false, nicknameConfirmed: false, user: null });
+    givenBoard(null, [row(1), row(2)]);
+
+    renderPage();
+    await waitFor(() => expect(screen.getByText("u001")).toBeInTheDocument());
+
+    expect(screen.queryByRole("button", { name: "+ 라이벌" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "유저 검색" })).toBeNull();
+  });
+
+  it("닉네임 미확정도 조회한다 — 닉네임 화면으로 튕기지 않는다", async () => {
     routes.map.set("/api/auth/me", { authenticated: true, nicknameConfirmed: false, user: null });
-    routes.map.set("/api/fx/usdkrw", { rate: 1384.2, asOf: "2026-09-02T02:00:00Z", stale: false });
+    givenBoard(null, [row(1)]);
 
     renderPage();
 
-    await waitFor(() => expect(routes.called).toContain("/api/auth/me"));
-    expect(routes.called.filter((p) => p.startsWith("/api/ranking"))).toEqual([]);
+    expect(await screen.findByText("u001")).toBeInTheDocument();
+    expect(routes.replaced).toEqual([]);
   });
 
-  it("닉네임까지 확정되면 전체 탭을 조회한다", async () => {
+  it("닉네임까지 확정되면 내 행과 라이벌 버튼이 함께 온다", async () => {
     routes.map.set("/api/auth/me", {
       authenticated: true,
       nicknameConfirmed: true,
       user: { id: 1, nickname: "penguin1" },
     });
-    routes.map.set("/api/fx/usdkrw", { rate: 1384.2, asOf: "2026-09-02T02:00:00Z", stale: false });
-    routes.map.set("/api/ranking?tab=all", board({ top: [row(1, { isMe: true, nickname: "penguin1" })] }));
+    givenBoard(row(1, { isMe: true, nickname: "penguin1" }), [
+      row(1, { isMe: true, nickname: "penguin1" }),
+      row(2),
+    ]);
 
     renderPage();
 
     expect(await screen.findByTestId("ranking-row-me")).toBeInTheDocument();
     expect(routes.called).toContain("/api/ranking?tab=all");
+    // 내 행에는 버튼이 없고(FR-010) 남의 행에는 있다 — 하나만 잡히는 것이 그 뜻이다.
+    expect(screen.getAllByRole("button", { name: "+ 라이벌" })).toHaveLength(1);
   });
 });

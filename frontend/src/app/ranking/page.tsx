@@ -5,8 +5,8 @@ import type { RankingTab } from "@/api/ranking";
 import { AreaState } from "@/components/shell/AreaState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { RankingDisclaimer } from "@/components/shell/RankingDisclaimer";
-import { RequireAuth } from "@/components/shell/RequireAuth";
 import { RankingHeader } from "@/features/ranking/RankingHeader";
+import { RankingSignInNote } from "@/features/ranking/RankingSignInNote";
 import { RankingTable } from "@/features/ranking/RankingTable";
 import { RivalButton } from "@/features/ranking/RivalButton";
 import { UserSearchBox } from "@/features/ranking/UserSearchBox";
@@ -16,6 +16,17 @@ import { useAuth } from "@/lib/session";
 
 /**
  * S8 랭킹 (FR-001~005·012).
+ *
+ * <p><b>가드가 없다</b>(FR-005 개정 2026-09-08). 순위표는 로그인 없이도 본다 — 남의 순위를
+ * 보는 것은 뉴스·주식 열람과 같은 성질이라(AU-06) 서비스가 무엇인지 보여 주는 화면을 로그인
+ * 뒤에 둘 이유가 없다. 예전에는 `RequireAuth`가 비로그인 방문자를 뉴스로 보내고 그 위에
+ * 로그인 다이얼로그를 띄웠는데, 그건 아무것도 누르지 않은 사람에게 로그인을 요구하는 일이었다
+ * (001 FR-007 "필요할 때"). `/wallet`·`/portfolio`는 그대로 `RequireAuth`를 쓴다.
+ *
+ * <p><b>로그인이 가르는 것은 참여다.</b> 표는 누구에게나 같지만 <b>자기 행</b>(`me`·내 주변 ±3)과
+ * 라이벌은 세션에 딸린 것이라, 비로그인 방문자에게는 세 가지가 함께 사라진다 — `라이벌` 탭,
+ * 유저 검색창, 행마다의 `+ 라이벌` 버튼. 셋 다 서버가 401로 답할 조작이고, <b>누를 수 없는 것을
+ * 보여 주고 나서 막지 않는다.</b> 무엇이 빠졌는지는 {@link RankingSignInNote}가 한 줄로 말한다.
  *
  * <p><b>탭은 `useState`다.</b> `useSearchParams()`를 쓰면 Suspense 경계가 필요해지고 이 트리가
  * 통째로 클라이언트 렌더로 내려간다(AGENTS.md §8). 탭은 새로고침에 살아남아야 할 상태가 아니다.
@@ -27,20 +38,8 @@ import { useAuth } from "@/lib/session";
  * <p><b>검색은 확정될 때만 나간다.</b> 입력칸은 초안(`draft`)을 들고, 엔터나 제안 선택으로
  * 확정된 값만 `query`가 된다 — 치는 동안의 자동완성은 검색창이 따로 맡는다(`UserSearchBox`).
  * 확정된 값을 화면이 갖는 이유는 <b>무엇을 그릴지가 그 값에서 갈리기 때문</b>이다.
- *
- * <p><b>가드는 `RequireAuth`가 한다</b>(001 T067). 랭킹은 로그인 전용이라(FR-005) 비로그인
- * 방문자는 뉴스 화면으로 보내고 그 위에 로그인 다이얼로그를 띄운다 — 예전에는 이 파일이
- * 손으로 같은 일을 했는데, `/wallet`·`/portfolio`와 판정이 조금씩 달라 셋을 하나로 모았다.
  */
 export default function RankingPage() {
-  return (
-    <RequireAuth>
-      <RankingBoard />
-    </RequireAuth>
-  );
-}
-
-function RankingBoard() {
   const [tab, setTab] = useState<RankingTab>("all");
   // 입력칸의 초안. 검색창이 아니라 여기가 들고 있어야 탭·`검색 지우기`로 비울 때 함께 비워진다
   // (안에 두면 화면에는 지워진 검색어가 남는다 — UserSearchBox 주석).
@@ -50,8 +49,13 @@ function RankingBoard() {
   // 2자 미만은 검색이 아니라 "아직 시작하지 않은 상태"다(검색창이 한 번 더 막지만, 무엇을
   // 그릴지는 이 파일이 정하므로 판정도 여기 둔다).
   const searching = query.length >= MIN_USER_QUERY;
-  const { nicknameConfirmed, isLoading: authLoading } = useAuth();
-  const { data, isPending, error, refetch } = useRanking(tab, nicknameConfirmed);
+  const { authenticated, nicknameConfirmed, isLoading: authLoading } = useAuth();
+  /*
+   * 순위표는 늘 읽는다 — 이 경로는 이제 로그인을 요구하지 않으므로 `enabled`가 401을 피하는
+   * 가드가 아니다(`lib/ranking.ts` 주석). 인증 확인을 기다리지 않는 것도 의도다: 응답은 서버가
+   * 쿠키를 보고 만들므로 `auth/me` → `ranking` 워터폴을 만들 이유가 없다.
+   */
+  const { data, isPending, error, refetch } = useRanking(tab, true);
 
   function clearSearch() {
     setDraft("");
@@ -70,19 +74,32 @@ function RankingBoard() {
         }}
         updatedAt={data?.updatedAt ?? null}
         rivalCount={data?.rivalCount ?? 0}
+        // 라이벌 탭은 등록할 수 있는 사람에게만 있다 — 없는 관계를 담은 빈 표를 보여 주지 않는다.
+        showTabs={nicknameConfirmed}
         /*
           유저 검색 (FR-010·011) — 표에 보이는 것은 상위 10명과 내 주변 ±3뿐이라(FR-002)
           그 밖의 사람은 라이벌로 등록할 방법이 없었다. 탭 박스 맞은편에 앉는다.
+
+          검색창 자체를 넘기지 않는 것이 요점이다. `enabled={false}`로 두면 칸은 보이는데
+          엔터에 아무 일도 일어나지 않아, 고장 난 검색창이 된다.
         */
         searchSlot={
-          <UserSearchBox
-            value={draft}
-            onChange={setDraft}
-            onSubmit={setQuery}
-            enabled={nicknameConfirmed}
-          />
+          nicknameConfirmed ? (
+            <UserSearchBox
+              value={draft}
+              onChange={setDraft}
+              onSubmit={setQuery}
+              enabled={nicknameConfirmed}
+            />
+          ) : undefined
         }
       />
+
+      {/*
+        인증 상태를 알기 전에는 그리지 않는다 — 먼저 그리면 로그인 사용자에게 로그인 안내가
+        깜빡였다 사라진다(AGENTS.md §3). 아래 표도 같은 이유로 함께 기다린다.
+      */}
+      {!authLoading && !authenticated && <RankingSignInNote />}
 
       {searching ? (
         /*
@@ -107,7 +124,11 @@ function RankingBoard() {
           }
         >
           {data && (
-            <RankingTable board={data} rivalSlot={(row) => <RivalButton row={row} />} />
+            <RankingTable
+              board={data}
+              // 등록할 수 없는 사람에게는 버튼 자체를 주지 않는다 — 슬롯이 없으면 그 칸은 빈다.
+              rivalSlot={nicknameConfirmed ? (row) => <RivalButton row={row} /> : undefined}
+            />
           )}
         </AreaState>
       )}

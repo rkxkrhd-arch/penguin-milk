@@ -69,7 +69,11 @@ export type RivalCount =
   paths["/api/rivals"]["post"]["responses"]["201"]["content"]["application/json"];
 
 export const rankingApi = {
-  /** 상위 N + 내 주변 ±3. 로그인 전용이라 비로그인은 401이 온다(FR-005). */
+  /**
+   * 상위 N + 내 주변 ±3. **비로그인도 부를 수 있다**(FR-005 개정) — 그때 `me`는 `null`,
+   * `around`는 빈 배열이고 모든 행의 `isMe`·`isRival`이 거짓이다. 401이 나지 않으므로
+   * 로그인 다이얼로그도 뜨지 않는다. 아래 두 경로(`search`·`suggest`)는 그대로 로그인 전용이다.
+   */
   board: (tab: RankingTab) => api.get<Ranking>(`/api/ranking?tab=${tab}`),
 
   /**

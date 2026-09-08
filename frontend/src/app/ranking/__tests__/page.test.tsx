@@ -25,15 +25,30 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-/** 로그인·닉네임 확정까지 끝난 사용자. 가드(`RequireAuth`)도 이 값을 본다. */
-vi.mock("@/lib/session", () => ({
-  useAuth: () => ({
+/**
+ * 인증 상태는 <b>바꿔 끼운다.</b> 이 화면은 로그인 여부로 <b>무엇을 그리는지</b>가 갈리므로
+ * (FR-005 개정 — 순위표는 열려 있고 참여만 로그인이다) 한 상태로 굳혀 두면 그 갈림을 못 잰다.
+ */
+const session = vi.hoisted(() => ({
+  signedIn: {
     authenticated: true,
     nicknameConfirmed: true,
     isLoading: false,
-    user: { id: 1, nickname: "나" },
-  }),
+    user: { id: 1, nickname: "나" } as { id: number; nickname: string } | null,
+  },
+  state: null as unknown,
 }));
+session.state = session.signedIn;
+
+vi.mock("@/lib/session", () => ({ useAuth: () => session.state }));
+
+/** 비로그인. 서버 응답도 함께 달라진다(`me` 없음 · 관계 없음) — 아래 `api.get` 목이 그린다. */
+const SIGNED_OUT = {
+  authenticated: false,
+  nicknameConfirmed: false,
+  isLoading: false,
+  user: null,
+} as const;
 
 const routes = vi.hoisted(() => ({ called: [] as string[] }));
 vi.mock("@/api/client", () => ({
@@ -51,14 +66,18 @@ vi.mock("@/api/client", () => ({
         return { q: "펭귄", items: [{ id: 7, nickname: "펭귄대장" }] };
       }
       if (path.startsWith("/api/ranking")) {
+        // 비로그인 응답은 서버가 이렇게 만든다(계약 `Ranking`): 내 행이 없고 관계가 없다.
+        const signedOut = session.state === SIGNED_OUT;
+        const other = row({ rank: 2, userId: 9, nickname: "라이벌후보" });
+        const mine = row({ isMe: true, nickname: "나" });
         return {
           tab: "all",
           updatedAt: "2026-09-04T05:30:00Z",
           fx: null,
-          total: 1,
+          total: 2,
           rivalCount: 0,
-          me: row({ isMe: true, nickname: "나" }),
-          top: [row({ isMe: true, nickname: "나" })],
+          me: signedOut ? null : mine,
+          top: signedOut ? [row({ nickname: "나" }), other] : [mine, other],
           around: [],
         };
       }
@@ -70,6 +89,8 @@ vi.mock("@/api/client", () => ({
 }));
 
 import RankingPage from "../page";
+import { GOOGLE_LOGIN_LABEL } from "@/components/shell/GoogleLoginButton";
+import { RANKING_SIGN_IN_NOTE } from "@/features/ranking/RankingSignInNote";
 
 function row(over: Record<string, unknown> = {}) {
   return {
@@ -101,6 +122,7 @@ function renderPage() {
 
 beforeEach(() => {
   routes.called = [];
+  session.state = session.signedIn;
 });
 
 /**
@@ -175,5 +197,64 @@ describe("랭킹 화면의 유저 검색", () => {
 
     expect(screen.queryByLabelText("유저 검색 결과")).toBeNull();
     expect(box()).toHaveValue("");
+  });
+});
+
+/**
+ * 비로그인 방문자 (FR-005 개정 2026-09-08).
+ *
+ * <p><b>여기서 재는 것은 "무엇이 나가지 않는가"다.</b> 화면만 보면 라이벌 버튼이 없는 것과
+ * 버튼이 있는데 401이 나는 것을 구분할 수 없다 — 어느 경로가 불렸는지를 함께 센다(AGENTS.md §9).
+ */
+describe("비로그인 방문자의 랭킹", () => {
+  beforeEach(() => {
+    session.state = SIGNED_OUT;
+  });
+
+  it("가드가 없다 — 순위표를 읽고 그린다", async () => {
+    renderPage();
+
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(routes.called).toContain("/api/ranking?tab=all");
+    expect(await screen.findByRole("link", { name: "라이벌후보" })).toBeInTheDocument();
+  });
+
+  it("내 행이 없으니 로그인하면 무엇이 달라지는지 말해 준다", async () => {
+    renderPage();
+
+    expect(await screen.findByText(RANKING_SIGN_IN_NOTE)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: GOOGLE_LOGIN_LABEL })).toBeInTheDocument();
+    expect(screen.queryByTestId("ranking-row-me")).toBeNull();
+  });
+
+  it("누를 수 없는 것은 그리지 않는다 — 라이벌 탭·검색창·`+ 라이벌`이 함께 없다", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByRole("table")).toBeInTheDocument());
+
+    // `전체` 알약 하나만 남은 탭 목록은 고장 난 탭으로 읽힌다 — 줄째 없다.
+    expect(screen.queryByRole("tablist", { name: "랭킹 범위" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "유저 검색" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "+ 라이벌" })).toBeNull();
+  });
+
+  it("검색·자동완성 경로는 부르지 않는다 — 그 둘은 그대로 로그인 전용이다", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByRole("table")).toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 400));   // 디바운스가 지나고도
+
+    expect(searchCalls()).toEqual([]);
+    expect(suggestCalls()).toEqual([]);
+  });
+});
+
+/** 로그인 사용자에게는 그 셋이 <b>있다</b> — 위 describe가 무엇을 재는지 여기서 확인된다. */
+describe("로그인 사용자의 랭킹", () => {
+  it("라이벌 탭·검색창·`+ 라이벌`이 함께 있다", async () => {
+    renderPage();
+
+    expect(await screen.findByRole("tablist", { name: "랭킹 범위" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "유저 검색" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "+ 라이벌" })).toBeInTheDocument();
+    expect(screen.queryByText(RANKING_SIGN_IN_NOTE)).toBeNull();
   });
 });

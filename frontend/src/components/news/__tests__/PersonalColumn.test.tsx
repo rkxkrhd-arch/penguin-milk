@@ -29,6 +29,7 @@ vi.mock("@/api/client", () => ({
 }));
 
 import { PersonalColumn } from "../PersonalColumn";
+import { SIGN_IN_PROMPT } from "../SignInPromptCard";
 
 const FX = { rate: 1384.2, asOf: "2026-09-01T00:30:00Z", stale: false };
 
@@ -115,7 +116,7 @@ describe("PersonalColumn — 비로그인 (005 FR-026 · 001 FR-007)", () => {
 
   it("★ /api/wallet을 부르지 않는다 — 401이 로그인 다이얼로그를 띄운다 (001 FR-007)", async () => {
     renderColumn();
-    await screen.findByText(/로그인하면 모의투자와 랭킹을/);
+    await screen.findByText(SIGN_IN_PROMPT);
 
     expect(routes.called).toContain("/api/auth/me");
     expect(routes.called).not.toContain("/api/wallet");
@@ -244,7 +245,7 @@ describe("PersonalColumn — 로그인 (001 FR-011)", () => {
     renderColumn();
 
     // 인증이 끝나기 전에는 안내 카드도 금액도 없다.
-    expect(screen.queryByText(/로그인하면 모의투자와 랭킹을/)).toBeNull();
+    expect(screen.queryByText(SIGN_IN_PROMPT)).toBeNull();
     expect(screen.queryByText(/₩/)).toBeNull();
 
     await screen.findByRole("link", { name: /총 평가자산/ });

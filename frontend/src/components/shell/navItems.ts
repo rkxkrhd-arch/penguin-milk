@@ -14,8 +14,11 @@ export type NavItem = {
   readonly label: string;
   readonly icon: LucideIcon;
   /**
-   * 로그인 전용 화면. 닉네임을 확정하지 않은 사용자에게는 비활성으로 둔다(001 FR-003) —
-   * 누르면 `RequireAuth`가 닉네임 화면으로 되돌리므로 왕복만 생긴다.
+   * 닉네임을 확정하지 않은 사용자에게는 비활성으로 둔다(001 FR-003).
+   *
+   * **비로그인은 잠그지 않는다** — 판정에 `authenticated`가 함께 들어가는 이유다.
+   * 랭킹 화면은 로그인 없이도 열려 있고(004 FR-005 개정), 이 잠금이 남는 것은 구글 인증을
+   * 마치고 닉네임만 남긴 <b>중간 상태</b>를 그 단계로 돌려보내기 위해서다(001 FR-003).
    */
   readonly requiresNickname?: boolean;
 };

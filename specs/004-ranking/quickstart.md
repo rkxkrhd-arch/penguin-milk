@@ -11,7 +11,7 @@
 | 스키마 | **작업 없음** — `V1__baseline.sql`이 `ranking_snapshot`·`rival`·`orders.scored_*` 보유 |
 | 목 데이터 | `seed/R__006_users.sql` — `penguin1`(NVDA 3·삼성 20·주문 3건, 확인율 66.67%)·`penguin2`(현금만, 라이벌→penguin3)·`penguin3`(현대차 10). 스냅샷 목 3행. `SeedRunner`가 `ranking:live`를 채움 |
 | 계약 | `specs/001-foundation/contracts/openapi.yaml` 5 operation([contracts/README.md](./contracts/README.md)). 목: `npx @stoplight/prism-cli mock specs/001-foundation/contracts/openapi.yaml` |
-| 로그인 | 001 구글 OAuth2 + 닉네임, 또는 seed `mock-sub-1..3`. 비로그인은 전 경로 401(FR-005) |
+| 로그인 | 001 구글 OAuth2 + 닉네임, 또는 seed `mock-sub-1..3`. **`GET /api/ranking`만 비로그인 200**이고 나머지 경로는 401(FR-005 개정 2026-09-08) |
 | 테스트 훅 | Redis `price:*`·`fx:usdkrw*` 값을 `core`에서 직접 SET(`docker compose exec redis redis-cli`), 시각은 `MutableClock`(003 support) |
 | 자동 테스트 | `cd backend && sh gradlew check` — Testcontainers(postgres 16.15·redis 7.4.11) + `verifySchemaSync` + `ConstitutionArchTest` + `RankingContractTest` |
 
@@ -31,7 +31,8 @@
    - 자산 필드는 `totalAssetKrw` 하나(원화) — 달러 필드 없음.
 3. `updatedAt`이 `HH:MM`으로, `fx.rate`·`fx.stale`이 헤더에. `fx:usdkrw` 값을 지우고 `fx_rate`의 `as_of`를 3일 전으로 → `fx.stale = true` → `⚠`.
 4. 화면 하단 `※ 모의 투자 성적이며 실제 수익과 무관합니다`(`RankingDisclaimer`, 001 FR-014).
-5. 비로그인 `GET /api/ranking` → `401 UNAUTHENTICATED` → `LoginDialog`.
+5. 비로그인 `GET /api/ranking` → `200`. `me = null`, `around = []`, `rivalCount = 0`, 모든 행의 `isMe`·`isRival`이 `false`이고 `top`·`total`은 로그인 응답과 같다. `?tab=rivals`도 `200`이며 `total = 0`에 빈 목록이다. 화면은 표 위에 안내 한 줄과 로그인 버튼을 두고 다이얼로그를 띄우지 않는다.
+   - `GET /api/ranking/search?q=penguin`·`/suggest?q=penguin`은 비로그인에서 그대로 `401 UNAUTHENTICATED`다 — 순위표를 연 것이 그 아래 경로까지 열지 않았음을 여기서 함께 확인한다.
 6. 동점: 사용자 3명 총자산 동일, 확인율 80/`null`/80, 닉네임 `b`/`a`/`a2` → 순위 `a2`(80, 닉네임 앞) → `b`(80) → `a`(null 최후). (`RankingOrderingTest`)
 7. 사용자 3명뿐(seed) → `top` 3행, `around = []`, `···` 없음.
 8. **신규 가입자**(Edge Cases, SC-001): 구글 인증 → 닉네임 확정(`POST /api/users/me/nickname`) → **거래 없이 바로** `GET /api/ranking` → `me`가 채워지고 `totalAssetKrw = 10,000,000`, `checkRatePct = null`(화면 `—`), `returnPct = 0`. 목록에도 그 행이 있다. 정시 스냅샷 잡을 기다리지 않는다.

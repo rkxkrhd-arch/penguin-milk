@@ -29,9 +29,12 @@ import { useAuth } from "./session";
  *
  * <p>라이벌 등록·해제의 1초 반영(SC-006)은 이 주기가 아니라 mutation 후 즉시 무효화로 만든다.
  *
- * @param enabled 닉네임까지 확정된 사용자일 때만 켠다. 비로그인·닉네임 미확정으로 부르면
- *                401·403이 나고 `client.ts`가 로그인 다이얼로그를 띄운다 —
- *                아무것도 누르지 않은 사용자에게 그게 뜨면 FR-007 위반이다(AGENTS.md §4).
+ * @param enabled 조회를 켜는가. <b>`/api/ranking`은 로그인을 요구하지 않으므로</b>(FR-005 개정)
+ *                이 인자는 더 이상 401을 피하는 가드가 아니다 — 화면이 그 순위표를 <b>지금
+ *                필요로 하는지</b>를 말한다. 랭킹 화면은 늘 켜고(`app/ranking/page.tsx`), 뉴스
+ *                첫 화면의 미리보기 카드는 자기 행이 있는 사용자에게만 켠다
+ *                (`RankingPreviewCard` — 그 카드가 답하는 질문이 "내 돈이 몇 번째인가"다).
+ *                인자를 남겨 둔 이유는 그 판단의 주인이 호출부라서다(AGENTS.md §4).
  */
 export function useRanking(tab: RankingTab, enabled: boolean) {
   const query = useQuery<Ranking>({

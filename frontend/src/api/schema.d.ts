@@ -829,6 +829,9 @@ export interface paths {
         /**
          * 랭킹 — 상위 N + 내 주변 ±3
          * @description 총 평가자산 내림차순, 동점은 확인율 → 닉네임(FR-001). `tab=rivals`는 나 + 라이벌만으로 다시 매긴 순위(FR-012). 사용자 수가 N 미만이면 `around`는 빈 배열.
+         *     **비로그인도 조회한다**(AU-06 · 004 FR-005 개정 2026-09-08). 로그인이 필요한 것은 그 표에 자기 행으로 서는 것과 라이벌 등록이며, 남의 순위를 보는 것은 뉴스·주식 열람과 같은 성질이다. 비로그인 응답에서는 `me`가 null, `around`가 빈 배열, `rivalCount`가 0이고 모든 행의 `isMe`·`isRival`이 false다 — 정렬과 상위 N은 누가 보든 같다.
+         *     `tab=rivals`를 비로그인으로 부르면 `total` 0에 빈 목록이다(라이벌은 세션의 사용자에게 딸린 관계라 담을 것이 없다). 400이 아닌 이유는 없는 것을 오류로 만들지 않기 위해서다 — 화면은 애초에 그 탭을 비로그인에게 보여 주지 않는다.
+         *     **검색·자동완성은 그대로 로그인 전용이다.** 그 둘은 순위표를 보는 경로가 아니라 라이벌로 등록할 상대를 찾는 경로다(FR-024·025).
          */
         get: {
             parameters: {
@@ -850,8 +853,6 @@ export interface paths {
                         "application/json": components["schemas"]["Ranking"];
                     };
                 };
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["NicknameRequired"];
                 503: components["responses"]["Unavailable"];
             };
         };
@@ -1902,10 +1903,10 @@ export interface components {
             fx: components["schemas"]["FxRate"] | null;
             total: number;
             rivalCount: number;
-            /** @description 내 행. 신규 가입자도 시드 금액으로 포함된다 — 닉네임 확정 커밋 후 등재 + 조회 시 자가 복구(004 research R-01). null은 현재가·환율을 읽지 못해 자가 복구까지 실패한 경우뿐이며, 그때도 목록(`top`·`around`)은 정상 응답한다. */
+            /** @description 내 행. 신규 가입자도 시드 금액으로 포함된다 — 닉네임 확정 커밋 후 등재 + 조회 시 자가 복구(004 research R-01). **비로그인·닉네임 미확정은 null이다** — 표에 자기 행으로 설 계정이 아직 없다(AU-06). 로그인 상태에서의 null은 현재가·환율을 읽지 못해 자가 복구까지 실패한 경우뿐이며, 그때도 목록(`top`·`around`)은 정상 응답한다. */
             me: components["schemas"]["RankingRow"] | null;
             top: components["schemas"]["RankingRow"][];
-            /** @description 내 순위 ±3. 내가 top 안이면 빈 배열 */
+            /** @description 내 순위 ±3. 내가 top 안이거나 비로그인이면 빈 배열 */
             around: components["schemas"]["RankingRow"][];
         };
         RankingRow: {
@@ -1918,7 +1919,9 @@ export interface components {
             returnPct: number;
             /** @description null = 주문 0건 `—`. 30 미만은 흐리게(004 FR-003) */
             checkRatePct: number | null;
+            /** @description viewer 기준. 비로그인은 관계가 없어 전부 false다 */
             isRival: boolean;
+            /** @description viewer 기준. 비로그인은 전부 false다 */
             isMe: boolean;
         };
         UserSearch: {

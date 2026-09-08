@@ -177,6 +177,10 @@ pipeline {
                 // 007의 소스 테스트가 못 잡는 구멍이다: compose가 키를 주입하면
                 // 소스는 깨끗한데 컨테이너에는 키가 들어간다(2026-09-03 pm 실측).
                 sh 'sh scripts/check-llm-key-isolation.sh compose'
+                // R-10 — 목 seed가 서버에 켜지면 R__004의 TRUNCATE가 운영 데이터를
+                // 지운다. 2026-09-08에 실제로 그렇게 됐다(S15P21E103-172). 막는 것은
+                // compose.pm.yml의 오버라이드 두 줄인데 지워도 로컬에서는 조용하다.
+                sh 'sh scripts/check-seed-profile.sh'
                 sh 'docker compose --profile core config --quiet'
                 sh 'docker compose --profile data config --quiet'
             }

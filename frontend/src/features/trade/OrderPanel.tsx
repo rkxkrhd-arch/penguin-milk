@@ -85,7 +85,7 @@ export function OrderPanel({
 
   // 로그인 판정과 이벤트 발행을 화면이 직접 하지 않는다(001 useRequireLogin) —
   // 로그인돼 있지 않으면 확인 다이얼로그를 열지 않고 로그인 다이얼로그가 뜬다(C2).
-  const submit = () => requireLogin.run(() => void flow.open(side, qty));
+  const submit = () => requireLogin.run(() => flow.open(side, qty));
 
   return (
     <Surface as="section" className="flex flex-col gap-4">
@@ -180,6 +180,7 @@ export function OrderPanel({
           preview={flow.preview}
           pending={flow.pending}
           error={flow.error}
+          refreshFailed={flow.refreshFailed}
           onCancel={flow.cancel}
           onConfirm={() => void flow.confirm(saw)}
         />

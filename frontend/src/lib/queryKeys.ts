@@ -31,6 +31,22 @@ export const qk = {
   companyMetrics: (id: number) => ["company", id, "metrics"] as const,
   companyOrderPanel: (id: number) => ["company", id, "orderPanel"] as const,
   companyQuote: (id: number) => ["company", id, "quote"] as const,
+  /**
+   * 확인 다이얼로그가 열려 있는 동안의 견적(003 FR-008).
+   *
+   * **방향과 수량이 키에 들어간다** — 빼면 `3주 매도`와 `1주 매수`가 캐시 한 칸을 공유해서,
+   * 수량을 바꿔 다시 연 창에 이전 금액이 한 프레임 먼저 뜬다. 확인 창에서 그 한 프레임은
+   * "본 것과 다른 값"이다(`newsTopics`·`search`와 같은 함정).
+   *
+   * **`attempt`는 버튼을 누른 횟수다.** 이것까지 키에 넣는 이유: 방향·수량이 같으면 키가 같아,
+   * 견적이 한 번 실패한 뒤 같은 버튼을 다시 눌러도 쿼리가 다시 돌지 않는다 — 두 번째 클릭이
+   * 아무 일도 하지 않는 것처럼 보인다. 누를 때마다 키를 새로 만들어 항상 새 견적을 받는다.
+   *
+   * `company(id)` 아래라 체결 직후 `invalidateAfterTrade`가 함께 쓸어 간다 —
+   * 체결이 끝난 견적은 그 순간 낡은 값이다.
+   */
+  companyOrderPreview: (id: number, side: string, qty: number, attempt: number) =>
+    ["company", id, "preview", side, qty, attempt] as const,
 
   orders: ["orders", "me"] as const,
   ranking: (scope: "all" | "rivals" = "all") => ["ranking", scope] as const,

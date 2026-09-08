@@ -20,18 +20,26 @@ type OrderPreview = components["schemas"]["OrderPreview"];
  *   <li>미국 매도: 양도차익·양도소득세 블록 — <b>표시 전용</b>, 총 입금액·현금 어디에도 반영되지 않는다(FR-026)</li>
  * </ul>
  *
+ * <p><b>금액은 창을 열어 둔 동안 시세를 따라 움직인다</b>(`useOrderPreview`, 5초).
+ * 다섯 줄이 한 견적에서 나오므로 가격이 바뀌면 수수료·세금·총액도 같이 바뀐다 —
+ * 화면 안에서 서로 다른 시각의 숫자가 섞이지 않는다.
+ * 값이 스스로 움직이는 자리라 숫자 묶음을 `aria-live`로 감싼다: 눈으로 보는 사람에게 일어나는 일이
+ * 스크린리더에도 일어나야 한다(AGENTS.md §6).
+ *
  * <p>`취소`·바깥 클릭·ESC는 아무것도 바꾸지 않는다(SC-010).
  */
 export function TradeConfirmDialog({
   preview,
   pending,
   error,
+  refreshFailed = false,
   onCancel,
   onConfirm,
 }: {
   preview: OrderPreview;
   pending: boolean;
   error: ApiError | null;
+  refreshFailed?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -59,12 +67,31 @@ export function TradeConfirmDialog({
         </>
       }
     >
-      <p className="text-sm text-ink-dim">
-        <span className="font-semibold text-ink">{preview.company.name}</span>{" "}
-        {preview.qty}주 × {price(preview.priceLocal, currency)}
-      </p>
+      {/*
+       * 가격과 비용 다섯 줄은 같은 견적에서 나온 한 덩어리다. 갱신도 함께 일어나므로
+       * 라이브 영역도 하나로 묶는다 — 줄마다 나누면 스크린리더가 같은 갱신을 여러 번 읽는다.
+       */}
+      <div aria-live="polite" className="flex flex-col gap-4">
+        <p className="text-sm text-ink-dim">
+          <span className="font-semibold text-ink">{preview.company.name}</span>{" "}
+          <span className="num">
+            {preview.qty}주 × {price(preview.priceLocal, currency)}
+          </span>
+        </p>
 
-      <FeeBreakdown costs={preview} side={preview.side} currency={currency} />
+        <FeeBreakdown costs={preview} side={preview.side} currency={currency} />
+      </div>
+
+      {/*
+       * 값이 저절로 움직이는 화면에서는 **왜 움직이는지**를 적어야 한다. 안 적으면 사용자는
+       * 자기가 뭘 잘못 눌렀다고 읽는다. 갱신에 실패했을 때도 조용히 옛 값을 세워 두지 않는다 —
+       * 다만 금액이 살아 있으므로 실패를 카드째 에러로 바꾸지는 않는다(FR-029).
+       */}
+      <p className="text-xs text-ink-faint">
+        {refreshFailed
+          ? "시세를 갱신하지 못했습니다 · 위 금액은 마지막으로 받은 값입니다"
+          : "창을 열어 두면 5초마다 시세를 다시 받습니다 · 체결가는 확정 시점 시세로 정해집니다"}
+      </p>
 
       {preview.fx && (
         // ⚠ 문구는 001 셸의 배지를 그대로 쓴다 — 헤더·환율 라벨과 같은 경고여야 한다(FR-021)

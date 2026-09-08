@@ -43,9 +43,17 @@ services:
       # 않는다(FR-024). base 기본값도 `local[*]`이지만 `.env`에 STREAM_MASTER가 새어
       # 들어와도 pma가 pm YARN에 붙지 않도록 여기서 못 박는다.
       STREAM_MASTER: "local[*]"
-      # 체크포인트는 pma 로컬 볼륨(`./data/stream-checkpoint`). 스킴 없는 절대 경로라
-      # submit.sh의 가드를 통과하고 `local[*]`에서 그대로 로컬 파일 시스템에 쓴다.
-      STREAM_CHECKPOINT: /checkpoint/stream_realtime
+      # 체크포인트는 pma 로컬 볼륨(`./data/stream-checkpoint` → 컨테이너 `/checkpoint`).
+      #
+      # **`file://`를 반드시 붙인다.** 스킴 없는 `/checkpoint/...`로 두면 로컬이 아니라
+      # `fs.defaultFS`로 해소되고, pma는 pm 하둡 클러스터의 DataNode라 `/opt/hadoop-conf`의
+      # `fs.defaultFS`가 `hdfs://<pm>:8020`이다. 그래서 `local[*]`인데도 체크포인트가
+      # **pm HDFS로 갔다** — 2026-09-08 pma 첫 기동 실측(`Checkpoint root
+      # /checkpoint/stream_realtime resolved to hdfs://172.26.6.120:8020/...`). FR-024가
+      # 막으려던 pm 의존이 그렇게 조용히 생기고, NameNode가 배정한 pma 자신의 DataNode에
+      # 컨테이너(172.18.x)가 못 닿아 쓰기마다 60초를 버려 마이크로배치가 분당 1회로 떨어졌다.
+      # 아래 볼륨(`./data/stream-checkpoint:/checkpoint`)은 그때 한 파일도 쓰이지 않았다.
+      STREAM_CHECKPOINT: file:///checkpoint/stream_realtime
       # local[*]는 드라이버 콜백이 없어 STREAM_DRIVER_HOST를 비운다(submit.sh의 NET 분기 skip).
       STREAM_DRIVER_HOST: ""
 

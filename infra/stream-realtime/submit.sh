@@ -25,12 +25,25 @@ JOB="${STREAM_JOB:-/opt/spark-jobs/stream_realtime.py}"
 # YARN 앱이 RUNNING까지 간 뒤라 원인이 멀리서 보인다(2026-09-04에 그렇게 겪었다).
 # `HDFS_NAMENODE`가 비어 있으면 오버레이의 `hdfs://${HDFS_NAMENODE}/...`가 정확히
 # 그 꼴이 되므로, 여기서 즉시 세운다.
+#
+# **`file://`는 빈 authority가 정상이다** — 로컬 파일 시스템에는 가리킬 호스트가 없다.
+# 그래서 `hdfs:///`와 같은 꼴이어도 통과시킨다. 이 예외가 없으면 pma가 체크포인트를
+# 로컬로 지정할 방법이 없다(아래 `/*` 항목 참고).
 case "$CHECKPOINT" in
-    /*) ;;                          # 스킴 없는 절대 경로 — defaultFS로 해소된다(로컬·pma)
+    file://*) ;;                    # file:/// 또는 file://host/ — 로컬 FS, authority가 비어도 정상
+    # **스킴이 없으면 로컬이 아니라 `fs.defaultFS`로 간다.** pma는 pm 하둡 클러스터의
+    # DataNode라 `/opt/hadoop-conf`의 `fs.defaultFS`가 `hdfs://<pm>:8020`이고, 그래서
+    # `local[*]`이어도 이 경로가 **pm HDFS로 해소된다** — 2026-09-08에 pma 첫 기동에서
+    # 실제로 그랬다(`Checkpoint root /checkpoint/stream_realtime resolved to
+    # hdfs://172.26.6.120:8020/...`). FR-024가 막으려던 pm 의존이 조용히 생기고, 게다가
+    # NameNode가 배정한 pma 자신의 DataNode에 컨테이너가 못 닿아 쓰기마다 60초를
+    # 버린다. **로컬을 원하면 `file://`를 명시할 것** — 이 항목에 기대지 않는다.
+    /*) ;;                          # 스킴 없는 절대 경로 — defaultFS로 해소된다(의도한 곳인지 확인할 것)
     *://[!/]*) ;;                   # scheme://권한부/... — 통과
     *)
         echo "!! STREAM_CHECKPOINT에 권한부가 없다: $CHECKPOINT" >&2
         echo "   hdfs://<namenode>:<port>/경로 꼴로 준다. HDFS_NAMENODE가 비었는지 확인한다." >&2
+        echo "   로컬 파일 시스템을 원하면 file:///경로 꼴로 준다." >&2
         exit 2
         ;;
 esac

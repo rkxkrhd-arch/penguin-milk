@@ -1650,7 +1650,7 @@ export interface components {
         Metric: {
             /** @enum {string} */
             metric: "per" | "pbr" | "revenue_yoy" | "op_yoy" | "op_margin" | "debt_ratio" | "ocf_sign";
-            /** @description null → `공시 자료 없음`. ocf_sign은 -1|1. PER 음수는 화면이 `적자` */
+            /** @description null → 화면은 값 자리에 `—`(002 FR-023). ocf_sign은 -1|1. PER 음수는 화면이 `적자` */
             value: number | null;
             /** @description ocf_sign은 양수 비율(0~1) → `업종 N% 양수` */
             industryAvg: number | null;

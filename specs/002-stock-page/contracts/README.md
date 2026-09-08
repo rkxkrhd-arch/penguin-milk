@@ -59,7 +59,7 @@
           minimum: 0
           description: >
             그 지표의 업종 평균 집계에 실제로 든 종목 수(자료 결손 종목 제외).
-            0이면 industryAvg는 null이고 화면은 그 지표를 렌더하지 않는다(002 FR-023a, 헌법 II).
+            0이면 industryAvg는 null이고 화면은 그 지표의 숫자를 그리지 않는다 — 값 자리에 `—`, 아래 줄에 `업종 비교 불가`이며 라벨과 ⓘ는 남는다(002 FR-023a, 헌법 II).
             ocf_sign은 `업종 {round(industryAvg*industryCount)}/{industryCount} +` 표기의 분모.
 ```
 

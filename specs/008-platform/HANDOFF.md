@@ -11,12 +11,23 @@
 
 ## 1. 현재 한 줄 상태
 
+**2026-09-08 갱신: dev→main 머지와 pma 배포가 끝나 T048·T057·FR-018 pma가 닫혔다.**
+pm은 `8a96d62`(dev HEAD), pma는 `8f78c7c`(= main HEAD)를 들고 있고 Jenkins dev #12·main #6이
+모두 SUCCESS다. **pm Prometheus 타깃이 10/10 UP**이 됐다 — pma 백엔드·호스트 지표가 사설망으로
+실제로 들어온다. 열린 MR은 없다. 남은 것은 (a) 오너가 pma `shared/.env`에 `KIS_*`·
+`KOREAEXIM_API_KEY`를 넣고 재배포해야 pma 수집기·스트림 3종이 뜬다(그때 T048 메모리 만재
+실측이 닫힌다), (b) 자율로 못 고치는 NF-01 머지 차단 게이트(§5). 아래 옛 요약은 이력으로 남긴다.
+
+<details><summary>2026-09-07 시점 요약</summary>
+
 **NOT COMPLETE — 그러나 pm 쪽은 거의 끝났다.** MR !197~!203이 dev에 머지돼 Jenkins dev
 #125 SUCCESS로 pm에 배포됐다(`91adec1`). T050 배치 체인이 실데이터로 전 단계 관통,
 T060 인덱스 재측정 PASS, T054d·T060 `[x]`. 남은 것은 (a) `pipeline-daily.sh` 국가 코드
 수정(MR !205) 머지 후 스케줄러 통짜 관통 1회, (b) **dev→main 머지(MR !204) + pma 배포**
 — T048·T057·FR-018 pma는 pma가 `main`에서 배포되므로 이게 선행이다, (c) 자율로 못 고치는
 NF-01 머지 차단 게이트(§5).
+
+</details>
 
 ---
 
@@ -131,16 +142,16 @@ NF-01 머지 차단 게이트(§5).
 
 ---
 
-## 3. 현재 서버 상태 (2026-09-07 07:30 KST 기준 — 이어받은 사람이 실측으로 갱신할 것)
+## 3. 현재 서버 상태 (2026-09-08 12:25 KST 기준 — 이어받은 사람이 실측으로 갱신할 것)
 
 | 항목 | 값 |
 |---|---|
-| pm current commit | **`91adec1`** (Jenkins dev #125로 배포) |
-| pma current commit | `f42b979` (= main HEAD) — 변화 없음 |
-| Jenkins dev 최신 | **#125 SUCCESS** (`91adec1`). #123·#124는 flaky/lint로 실패 후 !202·!203으로 해소. |
-| Jenkins main 최신 | `f42b979`(main #3, 2026-09-03). 이후 main 머지 없음(MR !204 대기). |
-| dev↔main 차이 | dev가 main보다 165 커밋 앞. |
-| 열린 MR | **!204**(dev→main 릴리스) · **!205**(pipeline 국가 코드). 나머지(!197~!203)는 머지됨. |
+| pm current commit | **`8a96d62`** (= dev HEAD, Jenkins dev #12로 배포) |
+| pma current commit | **`8f78c7c`** (= main HEAD) — 2026-09-08 첫 pma 프로파일 배포 |
+| Jenkins dev 최신 | **#12 SUCCESS** (`8a96d62`). |
+| Jenkins main 최신 | **#6 SUCCESS** (`8f78c7c`). #5는 `deploy-pma.sh` 프로파일 결함으로 FAILURE(§3 scrape 항목). |
+| dev↔main 차이 | main이 dev보다 머지 커밋 4개 앞. dev에만 있는 것은 없다. |
+| 열린 MR | **없음.** !224·!225·!227(관측·CI·pma 프로파일)과 !226·!228(dev→main 릴리스) 머지 완료. |
 
 ### pm 컨테이너 (25종 + jenkins)
 
@@ -153,10 +164,19 @@ NF-01 머지 차단 게이트(§5).
 
 ### pm Prometheus scrape
 
-`backend-pm`(blue/green) UP · `kafka` UP · `node{pm}` UP · `postgres` UP · `redis` UP ·
-`pushgateway` UP · `prometheus` UP. **`backend-pma` DOWN**(404 — nginx/pma의
-`location = /prometheus`가 dev의 `52366b8`에 있으나 main에는 없다). **`node{pma}` DOWN**
-(pma에 node-exporter가 아직 없다 — T048). 둘 다 T048 + dev→main 배포 전까지 정상 상태다.
+**타깃 10/10 UP** (2026-09-08 실측). `backend-pm`(blue/green) · `backend-pma` · `kafka` ·
+`node{pm}` · `node{pma}` · `postgres` · `redis` · `pushgateway` · `prometheus`.
+
+pma 두 타깃은 pma 배포로 풀렸다. **가는 길에 결함 둘이 있었고 둘 다 관측 설정이 아니라 전달
+경로의 문제였다.** ① `deploy-pma.sh`가 pma 프로파일을 `--profile pma` **단독**으로 검증해서 첫
+pma 배포(main #5)가 승인 3초 뒤 `service "collector-price" depends on undefined service
+"postgres"`로 죽었다 — `postgres`의 프로파일이 `core`·`data`·`full`이라 `pma`에 없는데
+수집기·스트림이 거기에 `depends_on`을 걸고 있다. `set -eu` 아래라 kafka·node-exporter
+bring-up이 한 줄도 실행되지 않았다(MR !227로 `--profile core --profile pma`로 맞췄다).
+② `scripts/ci/detect-changes.sh`에 `infra/prometheus/*`·`infra/grafana/*` 케이스가 없어 관측
+설정만 고친 커밋이 `APP_CHANGED=false`가 되고 배포 스테이지가 걸러졌다 — 대시보드 패널을
+추가한 MR !224가 dev에 머지되고도 서버에 반영되지 않았다(MR !225로 `OBSERVABILITY_CHANGED`
+신설). **관측 설정만 바꾸는 커밋을 낼 때 이 두 자리를 기억할 것.**
 
 ### pm HDFS / Kafka / PostgreSQL
 
@@ -183,20 +203,43 @@ NF-01 머지 차단 게이트(§5).
 
 ### pma 상태
 
-- 컨테이너: core 6종(`pma-backend-blue/green`·`pma-frontend`·`pma-nginx`·`pma-postgres`·
-  `pma-redis`) 전부 healthy, 3일 가동. `pma-nginx-config-init` Exited(0).
-- 메모리: 3.5 GiB 사용 / 11 GiB 여유 — T048 파이프라인(≈7 GiB 예상) 여유 충분.
-- `https://…/health` 200. `https://…/prometheus` 404.
-- 호스트 crontab 비어 있음. `~/penguinmilk-deploy/shared/data/` 없음(T048이 만든다).
-- `shared/.env`: `KIS_APP_KEY`·`KIS_APP_SECRET`·`KIS_ACCOUNT_NO`·`KOREAEXIM_API_KEY` **빈 값**.
-  `KIS_ENV=prod`만 있음.
-- ufw active, **9100 허용 규칙 없음**.
+- 컨테이너 **8종**: core 6종(`pma-backend-blue/green`·`pma-frontend`·`pma-nginx`·
+  `pma-postgres`·`pma-redis`) + **`pma-kafka`**(healthy) + **`pma-node-exporter`**.
+  `pma-nginx-config-init`·`pma-kafka-init` Exited(0)(1회용 잡, 정상).
+- 메모리: 4 GiB 사용 / 11 GiB 여유. 8종 실사용 합 1.23 GiB. `--profile core --profile pma`
+  13종의 `mem_limit` 합은 8,128 MiB이고 oneshot 둘을 빼면 상주 상한 **7,552 MiB ≈ 7.38 GiB**
+  — 스펙의 "≈7 GiB"와 맞는다. 수집기·스트림 3종이 아직 없어 만재 실측은 아니다.
+- `https://…/health` 200. **`/prometheus`는 pm에서 200, pma 자기 자신에서는 403** —
+  `location = /prometheus`의 `allow 172.26.6.120; deny all;`이 의도대로 동작한다.
+  `node-exporter` :9100도 pm에서 200.
+- 호스트 crontab **1줄**(`penguinmilk-pma-pg-backup`, T057). `shared/data/` 생성됨
+  (`backups/`·`stream-checkpoint/` 포함).
+- `shared/.env`: `KIS_APP_KEY`·`KIS_APP_SECRET`·`KIS_ACCOUNT_NO`·`KOREAEXIM_API_KEY`가
+  **여전히 빈 값**(2026-09-08 실측). `KIS_ENV=prod`만 있음. 그래서 `deploy-pma.sh:153`이
+  수집기·스트림을 건너뛰고 로그로 알린다 — **오너가 채워야 하는 유일한 남은 선행조건**이다.
+- ufw active. 9100 **개별** 규칙은 없지만 `172.26.6.120`(pm)에서 오는 것을 **포괄 허용**하는
+  규칙이 있어 node-exporter scrape가 통한다 — 추가 작업이 없다(옛 기록의 "9100 허용 규칙
+  없음"은 이 포괄 규칙을 놓친 것이다).
 
 ---
 
 ## 4. 아직 남은 SPEC 008 작업
 
-### T048 — pma 최종 프로파일
+### T048 — pma 최종 프로파일 ⚠️ 2026-09-08 거의 완료 (오너 키만 남음)
+
+- **닫힌 것 둘**: ① 실기동 — pma 릴리스 `8f78c7c`로 `kafka`·`node-exporter`가 떴다
+  (§3 pma 상태). ② `stream_realtime.py`는 마스터 URL을 하드코딩하지 않는다 —
+  `jobs/stream_realtime.py:243`이 `SparkSession.builder.appName("stream-realtime")
+  .getOrCreate()`뿐이고 `.master(` 호출은 0건, 마스터는 `infra/stream-realtime/submit.sh`
+  `:19,71`이 `STREAM_MASTER`를 `--master`로 넘겨 정한다(pma의 `local[*]` 오버라이드가 먹는다).
+- **남은 것 하나**: 오너가 pma `shared/.env`에 `KIS_APP_KEY`·`KIS_APP_SECRET`·
+  `KOREAEXIM_API_KEY`를 넣고 재배포하면 `deploy-pma.sh:153`이 `collector-price`·
+  `collector-fx`·`stream-realtime`을 올린다. **그때 메모리를 다시 재면 이 항목이 닫힌다**
+  (지금은 8종 1.23 GiB로 만재가 아니다. 상주 상한 계산은 §3).
+- **첫 배포는 실패했다**: `deploy-pma.sh`의 프로파일 검증 결함(MR !227). 경위는 §3의
+  "pm Prometheus scrape" 항목에 적었다 — 같은 실수를 다시 하지 않으려면 그쪽을 볼 것.
+
+<details><summary>2026-09-07 시점 기록</summary>
 
 - **어디까지**: 코드 완료(MR !198), pma에서 compose config 13종 통과 실측.
 - **왜 아직 `[ ]`**: 실기동·메모리 실측·`stream_realtime.py` 마스터 URL 하드코딩 여부
@@ -209,7 +252,17 @@ NF-01 머지 차단 게이트(§5).
   마이크로배치를 돌리고 체크포인트 `/checkpoint/stream_realtime`에 `offsets/`·`commits/`가
   생김, pma 총 메모리 ≤ ~7 GiB.
 
-### T057 — pma PostgreSQL 백업
+</details>
+
+### T057 — pma PostgreSQL 백업 ✅ 2026-09-08 완료
+
+- pma 배포가 cron을 등록하고 첫 덤프까지 만들었다. 완료 판정 세 줄 모두 실측으로 통과:
+  `crontab -l`에 `penguinmilk-pma-pg-backup` 줄 존재, 덤프
+  `pg-penguinmilk-20260908-032301.dump` **121 KB**, `pg_backup.log`에
+  `완료: 120KB · 테이블 24개`, `pg_restore --list`가 `TABLE DATA` **24건**을 읽는다.
+  pm T035 실측(118 KB·24 테이블)과 자릿수가 맞는다.
+
+<details><summary>2026-09-07 시점 기록</summary>
 
 - **어디까지**: 코드 완료(MR !199), `bash -n`·`sh -n` 통과.
 - **왜 아직 `[ ]`**: cron 등록·첫 덤프가 pma 배포 후에만 확인된다.
@@ -219,7 +272,19 @@ NF-01 머지 차단 게이트(§5).
 - **완료 판정**: cron 줄 존재, 덤프 파일 1KB 초과, `pg_restore --list`가 테이블을 읽음
   (pm T035 실측 118 KB·24 테이블과 자릿수 대조).
 
-### FR-018 — pma 백엔드·호스트 지표 원격 scrape
+</details>
+
+### FR-018 — pma 백엔드·호스트 지표 원격 scrape ✅ 2026-09-08 완료
+
+- **타깃 10/10 UP.** 완료 판정 두 줄 모두 통과 — `backend-pma`·`node{pma}`가 `up`이고,
+  Grafana 데이터소스 프록시로 질의해 pma 호스트 CPU(79.3%)·가용 메모리(11.6 GiB)·루트
+  여유(286 GiB)·load(1.5)·네트워크 수신과 pma 백엔드 JVM 힙(70 MiB)·요청률이 값을 돌려준다.
+  pm에서 `https://172.26.7.47/prometheus` 200, `http://172.26.7.47:9100/metrics` 200.
+- 관측 대시보드에는 이때 패널 6개를 함께 더했다(MR !224) — 백엔드 UP/DOWN·4xx·JVM GC 부하·
+  GC 평균 일시정지·JVM 스레드·호스트 네트워크. 지표는 이미 수집되고 있었는데 패널이 없어
+  PromQL을 직접 쳐야 보이는 상태였다.
+
+<details><summary>2026-09-07 시점 기록</summary>
 
 - **어디까지**: nginx/pma `location = /prometheus`는 dev의 `52366b8`에 있음. node-exporter는
   T048로 pma에 올라감. 둘 다 dev→main 머지 + pma 배포가 있어야 반영.
@@ -230,6 +295,8 @@ NF-01 머지 차단 게이트(§5).
   `instance:pma`가 `"health":"up"`인지.
 - **완료 판정**: 두 타깃 모두 UP, Grafana 시스템 대시보드에 pma 호스트 CPU/메모리/디스크
   패널이 값을 표시.
+
+</details>
 
 ### T050 — 새벽 배치 체인 `pipeline-daily.sh` 관통 1회 ✅ 2026-09-07 완료
 

@@ -59,8 +59,9 @@ export function AccountMenu({ nickname }: { nickname?: string }) {
   const doLogout = () => {
     setOpen(false);
     logout.mutate(undefined, {
-      // 보호 화면(지갑·랭킹)에 있었다면 그 자리에 남을 수 없다. 뉴스로 보낸다 —
-      // `RequireAuth`도 같은 곳으로 보내므로 로그아웃 뒤 화면이 한 곳이다.
+      // 보호 화면(지갑·포트폴리오)에 있었다면 그 자리에 남을 수 없다. 뉴스로 보낸다 —
+      // `RequireAuth`도 같은 곳으로 보내므로 로그아웃 뒤 화면이 한 곳이다. 어디서 눌렀는지
+      // 따지지 않는 것이 의도다: 로그아웃한 사람이 도착하는 화면은 하나여야 한다.
       onSuccess: () => router.replace("/"),
     });
   };

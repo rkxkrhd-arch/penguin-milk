@@ -20,12 +20,17 @@ import type { RankingTab } from "@/api/ranking";
  * <p><b>탭은 알약 하나에 담겨 있다.</b> 둘은 <b>같은 축의 두 값</b>(무엇으로 겨루는가)이라 한 덩어리로
  * 보여야 한다 — 따로 떠 있으면 각자 켜고 끄는 토글 두 개로 읽힌다. 그 덩어리와 검색바가 한 줄
  * 양 끝에 앉는다: 왼쪽은 <b>목록을 좁히는 것</b>, 오른쪽은 <b>사람을 찾는 것</b>이다.
+ *
+ * <p><b>고를 값이 하나면 그 줄이 통째로 사라진다</b>(`showTabs`). 비로그인 방문자에게는
+ * 라이벌이 없어 `라이벌` 탭을 보여 주지 않는데(FR-005), 그러면 남는 것은 `전체` 알약 하나다 —
+ * 누를 곳이 하나뿐인 탭 목록은 선택이 아니라 <b>고장 난 탭</b>으로 읽힌다.
  */
 export function RankingHeader({
   tab,
   onTabChange,
   updatedAt,
   rivalCount,
+  showTabs = true,
   searchSlot,
 }: {
   tab: RankingTab;
@@ -34,6 +39,11 @@ export function RankingHeader({
   updatedAt: string | null;
   /** 라이벌 탭에만 보여 준다 — `라이벌 3명` */
   rivalCount: number;
+  /**
+   * `전체 / 라이벌` 탭을 보여 주는가. 라이벌은 세션의 사용자에게 딸린 관계라
+   * 비로그인 방문자에게는 고를 값이 `전체` 하나뿐이다 — 그때는 줄째 감춘다(FR-005).
+   */
+  showTabs?: boolean;
   /**
    * 탭 박스 맞은편에 놓을 것 — 지금은 유저 검색바다(`UserSearchBox`).
    * 헤더가 검색을 <b>직접</b> 그리지 않는 이유: 검색어 상태의 주인은 화면(page)이고,
@@ -58,33 +68,37 @@ export function RankingHeader({
         박스가 목록이 열릴 때마다 아래로 내려앉는다.
       */}
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex items-center gap-2">
-          {/*
-            `spec/screens.md S8` — 알약은 rounded-full px-5 py-2(`Chip size="lg"`). 활성 탭은 흰 글자다.
-            바깥 `glass p-1`이 둘을 한 박스로 묶는다 — 검색바와 같은 표면·같은 높이(4+8+16+8+4 = 40px)라
-            한 줄에서 나란히 앉는다.
-          */}
-          <div
-            role="tablist"
-            aria-label="랭킹 범위"
-            className="glass flex items-center gap-1 rounded-full p-1"
-          >
-            <Chip role="tab" size="lg" active={tab === "all"} onClick={() => onTabChange("all")}>
-              전체
-            </Chip>
-            <Chip
-              role="tab"
-              size="lg"
-              active={tab === "rivals"}
-              onClick={() => onTabChange("rivals")}
+        {/*
+          `spec/screens.md S8` — 알약은 rounded-full px-5 py-2(`Chip size="lg"`). 활성 탭은 흰 글자다.
+          바깥 `glass p-1`이 둘을 한 박스로 묶는다 — 검색바와 같은 표면·같은 높이(4+8+16+8+4 = 40px)라
+          한 줄에서 나란히 앉는다.
+
+          `showTabs`가 거짓이면 이 덩어리가 통째로 빠진다 — 이유는 위 문서 주석에 있다.
+        */}
+        {showTabs && (
+          <div className="flex items-center gap-2">
+            <div
+              role="tablist"
+              aria-label="랭킹 범위"
+              className="glass flex items-center gap-1 rounded-full p-1"
             >
-              라이벌
-            </Chip>
+              <Chip role="tab" size="lg" active={tab === "all"} onClick={() => onTabChange("all")}>
+                전체
+              </Chip>
+              <Chip
+                role="tab"
+                size="lg"
+                active={tab === "rivals"}
+                onClick={() => onTabChange("rivals")}
+              >
+                라이벌
+              </Chip>
+            </div>
+            {tab === "rivals" && (
+              <span className="num text-xs text-ink-dim">라이벌 {rivalCount}명</span>
+            )}
           </div>
-          {tab === "rivals" && (
-            <span className="num text-xs text-ink-dim">라이벌 {rivalCount}명</span>
-          )}
-        </div>
+        )}
 
         {/*
           좁은 화면에서는 줄이 바뀌며 검색바가 폭을 다 쓴다 — 탭 박스 옆에 끼워 넣으면

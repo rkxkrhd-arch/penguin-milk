@@ -37,6 +37,7 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  * - OAuth2 Login은 라이브러리 표준 경로(/oauth2/authorization/google) — 직접 구현 금지(헌법 VII).
  * - 세션은 spring-session-data-redis(쿠키 SESSION), CSRF는 쿠키 토큰 + X-XSRF-TOKEN 헤더.
  * - permitAll = openapi.yaml에서 security: []인 경로. 나머지는 ROLE_USER(닉네임 확정).
+ *   랭킹 조회는 그중 하나다 — 남의 순위를 보는 것에 로그인을 요구하지 않는다(AU-06).
  * - 닉네임 미확정(ROLE_PENDING)이 열 수 있는 문은 확정 경로와 /api/auth/** 뿐 —
  *   그 밖은 AccessDeniedHandler가 403 NICKNAME_REQUIRED로 막는다("확정 전 진입 불가").
  * - 401/403은 CustomError로 만들어 HandlerExceptionResolver로 위임 — 에러 출구는 하나(R-06).
@@ -61,6 +62,9 @@ public class SecurityConfig {
             "/api/topics/**",
             "/api/search",
             "/api/keywords/**",
+            // 순위표는 누구나 본다(AU-06). ⚠️ `/api/ranking/**`로 넓히지 않는다 — 그 아래
+            // 검색·자동완성은 라이벌로 등록할 상대를 찾는 경로라 로그인이 필요하다(FR-024).
+            "/api/ranking",
             "/health",
             "/prometheus",
             "/v3/api-docs/**",

@@ -45,6 +45,11 @@ import org.springframework.transaction.annotation.Transactional;
  * {@link RankingSearch}에 있다. 입력 중의 자동완성({@link #suggest(String)})은 <b>여기에 얹지
  * 않는다</b>: 타이핑마다 순위표 전량을 읽을 수는 없어 닉네임 인덱스만 본다.
  *
+ * <p><b>viewer가 없을 수 있다.</b> 순위표 조회는 로그인 없이도 열려 있어(AU-06)
+ * {@link #board(Long, String)}의 viewer는 {@code null}일 수 있다. 그때 이 클래스가 하지 않는 일이
+ * 셋이다 — 자기 행 자가 복구, 라이벌 집합 조회, {@code isMe}·{@code isRival} 표시.
+ * 정렬과 상위 N은 누가 보든 같다.
+ *
  * <p><b>라이벌 탭은 필터다.</b> 같은 정렬 목록을 `나 + 등록한 라이벌`로 걸러 1위부터 다시 매긴다 —
  * 별도 ZSET도 별도 점수도 없다(FR-012, RK-13). 등록·해제는 {@code RivalService}(US3)가 맡고
  * 여기서는 읽기만 한다.
@@ -77,20 +82,28 @@ public class RankingService {
         this.fxGate = fxGate;
     }
 
+    /**
+     * 순위표 한 화면.
+     *
+     * @param viewerUserId 보고 있는 사람. <b>{@code null}이면 비로그인(또는 닉네임 미확정)</b>이고
+     *                     그때 {@code me}·{@code around}는 비고 모든 행의
+     *                     {@code isMe}·{@code isRival}이 거짓이다 — 순위표 자체는 누구나 본다(AU-06)
+     */
     @Transactional(readOnly = true)
-    public RankingResponse board(long viewerUserId, String tab) {
+    public RankingResponse board(@Nullable Long viewerUserId, String tab) {
         String normalized = normalizeTab(tab);
 
         List<RankingOrder.Ranked> ranked = rankedAll();
-        if (missingMe(ranked, viewerUserId)) {
+        if (viewerUserId != null && missingMe(ranked, viewerUserId)) {
             // 등재 훅이 놓친 계정(이 기능 이전 가입자, valuate 실패로 건너뛴 지갑)을 여기서 줍는다.
             // spec Edge Cases "거래가 없는 신규 사용자도 랭킹에 포함된다" · SC-001 자기 행 100%.
+            // 비로그인 조회로는 이 자가 복구가 돌지 않는다 — 주울 계정 자체가 없다.
             log.info("순위표에 내가 없다 — 한 번 등재하고 다시 읽는다: userId={}", viewerUserId);
             rankingRefresher.refresh(viewerUserId);
             ranked = rankedAll();
         }
 
-        Set<Long> rivalIds = rivalService.rivalIdsOf(viewerUserId);
+        Set<Long> rivalIds = viewerUserId == null ? Set.of() : rivalService.rivalIdsOf(viewerUserId);
 
         List<RankingOrder.Ranked> scoped = TAB_RIVALS.equals(normalized)
                 ? rivalScope(ranked, viewerUserId, rivalIds)
@@ -244,11 +257,20 @@ public class RankingService {
         rankingBoard.restore(scores, latest.get().toInstant());
     }
 
-    /** 나 + 등록한 라이벌만 남기고 1위부터 다시 매긴다. 전체 점수를 그대로 쓴다(FR-012). */
+    /**
+     * 나 + 등록한 라이벌만 남기고 1위부터 다시 매긴다. 전체 점수를 그대로 쓴다(FR-012).
+     *
+     * <p>비로그인({@code viewerUserId == null})이면 범위가 비어 빈 목록이 나온다 — 라이벌은
+     * 세션의 사용자에게 딸린 관계라 로그인하지 않은 사람에게는 이 탭에 담을 것이 없다.
+     * 화면은 애초에 탭을 보여 주지 않지만(`app/ranking/page.tsx`), 주소로 직접 들어와도
+     * 400이 아니라 빈 표가 나가는 편이 낫다 — 없는 것을 오류로 만들지 않는다.
+     */
     private static List<RankingOrder.Ranked> rivalScope(List<RankingOrder.Ranked> ranked,
-            long viewerUserId, Set<Long> rivalIds) {
+            @Nullable Long viewerUserId, Set<Long> rivalIds) {
         Set<Long> scope = new HashSet<>(rivalIds);
-        scope.add(viewerUserId);
+        if (viewerUserId != null) {
+            scope.add(viewerUserId);
+        }
         List<RankingOrder.Row> rows = ranked.stream()
                 .filter(r -> scope.contains(r.userId()))
                 .map(r -> new RankingOrder.Row(r.userId(), r.nickname(), r.totalAssetKrw(), r.checkRate()))
@@ -315,17 +337,19 @@ public class RankingService {
         }
     }
 
-    private List<RankingResponse.Row> toRows(List<RankingOrder.Ranked> ranked, long viewerUserId,
-            Set<Long> rivalIds) {
+    private List<RankingResponse.Row> toRows(List<RankingOrder.Ranked> ranked,
+            @Nullable Long viewerUserId, Set<Long> rivalIds) {
         return ranked.stream().map(r -> toRow(r, viewerUserId, rivalIds)).toList();
     }
 
     @Nullable
-    private RankingResponse.Row toRow(@Nullable RankingOrder.Ranked r, long viewerUserId, Set<Long> rivalIds) {
+    private RankingResponse.Row toRow(@Nullable RankingOrder.Ranked r, @Nullable Long viewerUserId,
+            Set<Long> rivalIds) {
         if (r == null) {
             return null;
         }
-        boolean isMe = r.userId() == viewerUserId;
+        // viewer가 없으면 관계도 없다 — 비로그인 응답의 모든 행은 `isMe`·`isRival`이 거짓이다.
+        boolean isMe = viewerUserId != null && r.userId() == viewerUserId;
         return new RankingResponse.Row(
                 r.rank(), r.userId(), r.nickname(), r.totalAssetKrw(),
                 ReturnRate.pct(r.totalAssetKrw()),

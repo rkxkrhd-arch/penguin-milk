@@ -104,9 +104,9 @@ export function SideNav() {
               <NavLink
                 item={item}
                 active={isActive(pathname, item.href)}
-                // 구글 인증만 마치고 닉네임이 없는 사용자에게는 로그인 전용 항목을 잠근다(001 FR-003).
-                // 비로그인은 잠그지 않는다 — 그 사람에게는 `RequireAuth`가 로그인 다이얼로그를
-                // 띄우는 것이 맞다(001 FR-007 "필요할 때").
+                // 구글 인증만 마치고 닉네임이 없는 사용자에게는 확정을 요구하는 항목을 잠근다(001 FR-003).
+                // 비로그인은 잠그지 않는다 — 랭킹은 그 사람에게도 열려 있고(004 FR-005 개정),
+                // 보호 화면은 `RequireAuth`가 로그인 다이얼로그를 띄우는 것이 맞다(001 FR-007).
                 disabled={item.requiresNickname === true && authenticated && !nicknameConfirmed}
               />
             </li>

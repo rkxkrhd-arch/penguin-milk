@@ -73,6 +73,9 @@ class SecurityConfigIT extends PostgresRedisContainers {
             "/api/companies",
             "/api/fx/usdkrw",
             "/api/quotes/1",
+            // 순위표 조회는 열려 있다(AU-06 · 004 FR-005 개정). 아래 `rankingSearchStaysLoginOnly`가
+            // 이 개방이 `/api/ranking/**`로 새지 않았음을 함께 지킨다.
+            "/api/ranking",
     })
     void anonymousCanBrowse(String path) throws Exception {
         mvc.perform(get(path)).andExpect(status().isOk());
@@ -82,7 +85,7 @@ class SecurityConfigIT extends PostgresRedisContainers {
     @ParameterizedTest
     @ValueSource(strings = {
             "/api/wallet",
-            "/api/ranking",
+            "/api/users/me/orders",
     })
     void anonymousIsRejectedWithTheErrorContract(String path) throws Exception {
         mvc.perform(get(path))
@@ -107,6 +110,24 @@ class SecurityConfigIT extends PostgresRedisContainers {
                         .content("{\"clientOrderId\":\"00000000-0000-0000-0000-000000000000\","
                                 + "\"companyId\":1,\"side\":\"buy\",\"qty\":1,"
                                 + "\"saw\":{\"news\":true,\"chart\":true,\"volume\":true,\"fin\":true}}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    /**
+     * 순위표를 열어 준 것이 그 아래 경로까지 열지 않는다.
+     *
+     * <p>{@code PERMIT_ALL_GET}에 {@code /api/ranking}만 넣은 것이 의도다 — {@code /**}로 넓히면
+     * 닉네임 검색·자동완성이 함께 열리는데, 그 둘은 순위표를 보는 경로가 아니라 라이벌로 등록할
+     * 상대를 찾는 경로다(004 FR-024·025). 한 글자 차이라 조용히 새기 쉬워 여기서 못 박는다.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "/api/ranking/search",
+            "/api/ranking/suggest",
+    })
+    void rankingSearchStaysLoginOnly(String path) throws Exception {
+        mvc.perform(get(path).param("q", "penguin"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
     }

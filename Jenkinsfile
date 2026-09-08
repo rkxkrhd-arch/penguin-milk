@@ -32,10 +32,12 @@ pipeline {
                     env.AI_CHANGED = readChangeFlag('AI_CHANGED')
                     env.DATA_CHANGED = readChangeFlag('DATA_CHANGED')
                     env.PLATFORM_CHANGED = readChangeFlag('PLATFORM_CHANGED')
+                    env.OBSERVABILITY_CHANGED = readChangeFlag('OBSERVABILITY_CHANGED')
                     env.APP_CHANGED = readChangeFlag('APP_CHANGED')
 
                     echo "backend=${env.BACKEND_CHANGED}, frontend=${env.FRONTEND_CHANGED}, " +
-                         "ai=${env.AI_CHANGED}, data=${env.DATA_CHANGED}, platform=${env.PLATFORM_CHANGED}"
+                         "ai=${env.AI_CHANGED}, data=${env.DATA_CHANGED}, platform=${env.PLATFORM_CHANGED}, " +
+                         "observability=${env.OBSERVABILITY_CHANGED}"
                 }
             }
         }

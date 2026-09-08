@@ -1,8 +1,8 @@
 # SPEC 008 인수인계
 
-작성 2026-09-07 새벽. 이 문서는 담당자가 자리를 비운 사이 다른 팀원이 SPEC 008 마감을
-그대로 이어받기 위한 것이다. 상태는 그날그날 바뀌므로, 이어받은 사람은 §3을 먼저 실측으로
-갱신한 뒤 §6 순서를 따른다.
+작성 2026-09-07 새벽, **갱신 2026-09-07 07:30 KST**. 이 문서는 담당자가 자리를 비운
+사이 다른 팀원이 SPEC 008 마감을 그대로 이어받기 위한 것이다. 상태는 그날그날 바뀌므로,
+이어받은 사람은 §3을 먼저 실측으로 갱신한 뒤 §6 순서를 따른다.
 
 관련 문서: `specs/008-platform/tasks.md`(태스크 상태), `spec.md`(요구사항), `adr/0001`(서버
 배치, Cushion). 커밋/MR 본문 규칙은 `mr` 스킬, 한국어 문서 문체는 `fluent-korean`.
@@ -11,9 +11,12 @@
 
 ## 1. 현재 한 줄 상태
 
-**NOT COMPLETE.** 알려진 갭의 코드·문서 수정은 전부 끝나 dev 대상 MR 네 건(!197·!198·!199·!200)에
-올라가 있으나, 이 글을 쓰는 시점에 아직 dev에 머지되지 않았다. 머지·배포·배포 후 실측이
-남았고, 자율로 고칠 수 없는 설계 갭(NF-01 머지 차단 게이트)이 하나 있다.
+**NOT COMPLETE — 그러나 pm 쪽은 거의 끝났다.** MR !197~!203이 dev에 머지돼 Jenkins dev
+#125 SUCCESS로 pm에 배포됐다(`91adec1`). T050 배치 체인이 실데이터로 전 단계 관통,
+T060 인덱스 재측정 PASS, T054d·T060 `[x]`. 남은 것은 (a) `pipeline-daily.sh` 국가 코드
+수정(MR !205) 머지 후 스케줄러 통짜 관통 1회, (b) **dev→main 머지(MR !204) + pma 배포**
+— T048·T057·FR-018 pma는 pma가 `main`에서 배포되므로 이게 선행이다, (c) 자율로 못 고치는
+NF-01 머지 차단 게이트(§5).
 
 ---
 
@@ -48,7 +51,7 @@
 - **검증 결과**: pm에서 후보 이미지를 별도 태그로 빌드 → `import psycopg` OK(3.3.4) →
   `financial_normalize.py` 단독 실행 **`financial_normalize: 48 snapshots upserted` rc=0**.
   후보 이미지·임시 파일 정리 완료, 기존 스택 무영향 확인.
-- **MR**: !197 (dev 대상, 미머지). 배포 서버: 아직 없음(머지 후 pm).
+- **MR**: !197 (머지됨, pm #125 배포). `spark-client`에 psycopg 3.3.4 실측.
 
 ### T048 — pma 최종 프로파일
 
@@ -65,7 +68,7 @@
   13종을 포함해 통과. `stream-realtime` → `local[*]`·`/checkpoint/stream_realtime`,
   `node-exporter` → `restart: unless-stopped`·`network_mode: host`. `bash -n deploy-pma.sh` 통과.
   **실기동·메모리 실측은 pma 배포 후에 해야 한다.**
-- **MR**: !198 (dev 대상, 미머지). 배포 서버: 아직 없음(머지 → dev→main → pma 승인 후 pma).
+- **MR**: !198 (dev 머지됨). pma 실기동은 dev→main(!204) + pma 배포 승인 후.
 
 ### T057 — pma PostgreSQL 백업
 
@@ -76,7 +79,7 @@
   `infra/backup/pg_backup.sh`를 부른다. 첫 배포에서 1회 실행해 검증한다. `pg_backup.sh`는
   이미 환경 변수로 파라미터화돼 있어 로직 변경 없음(헤더 주석만 pma 경로 추가).
 - **검증 결과**: `bash -n`·`sh -n` 통과. **cron 등록·첫 덤프는 pma 배포 후에 실측해야 한다.**
-- **MR**: !199 (dev 대상, `feat-…-pma-final-profile` 위에 스택, 미머지). 배포: 아직 없음.
+- **MR**: !199 (dev 머지됨). pma cron·첫 덤프는 pma 배포 후.
 
 ### 문서 감사
 
@@ -94,27 +97,56 @@
     이유 주석.
   - `tasks.md` Notes에 감사 요약과 "저장소 밖 pm 운영 설정"(YARN AM% 0.5, WAREHOUSE_ROOT
     webhdfs, T054f 항목) 추가. T031·T050·T048·T057·T060 본문에 2026-09-06 진행 상황 반영.
-- **MR**: !200 (dev 대상, 미머지). 배포 서버: 없음(문서).
+- **MR**: !200 (머지됨). 배포 서버: 없음(문서).
+
+### 2026-09-07 추가 (dev 머지·배포 이후)
+
+- **MR !202** `fix(007)` — `ScoringEngineIT.scores_on_a_later_run_once_the_close_arrives`가
+  KST 자정~오전 CI에서 flaky(dev #123 차단). 테스트가 `LocalDate.now()`(JVM/UTC)로 T+1
+  날짜를 잡는데 엔진 `scoreT1()`은 `marketDate(executed_at, Asia/Seoul)`을 쓴다 — 15:00~24:00
+  UTC에 빌드가 돌면 하루 어긋난다. #114~#122 통과·#123 첫 실패, backend 코드 무변경으로
+  flaky 확정. 테스트가 `ScoringEngine.marketDate("KR", OffsetDateTime.now())`를 쓰게 수정.
+  pm Jenkins 컨테이너에서 19:36 UTC(플레이크 창)에 `ScoringEngineIT` 전체 `BUILD SUCCESSFUL`
+  검증. **머지됨.**
+- **MR !203** `fix(008)` — MR !197이 `spark-client`를 `image:`→`build:`로 바꾸며
+  `scripts/check-image-tags.sh`의 하드코딩 이미지 목록을 안 고쳐 dev #124 `lint` 실패.
+  `apache/spark:3.5.7` require_ref를 `infra/spark-client/Dockerfile`·`infra/stream-realtime/Dockerfile`로
+  옮기고 두 파일을 `:latest` 검사 대상에 추가. **머지됨.**
+- **Jenkins dev #125 SUCCESS** — `test`(백엔드 800 + AI 319) · `lint` · `verify`(core 기동) ·
+  `deploy pm` 완주. pm `current` = `91adec1`, `spark-client` = `penguinmilk/spark-client:3.5.7`
+  + `psycopg 3.3.4` 실측.
+- **T050 관통 검증** — `pipeline-daily.sh 2026-09-07` 실행: ③b `financial_normalize: 48
+  snapshots upserted`(psycopg 수정 실동작), 그러나 ④ batch.run이 5개국 "입력 없음:
+  raw/news/KR/…"로 끝나고 ⑤ report.run `FileNotFoundError`. **두 번째 결함**: `pipeline-daily.sh`
+  `COUNTRIES` 기본값이 대문자(`KR US …`)인데 `etl_news.py`는 `country=kr`(소문자)로 쓰고
+  `batch.run`·`report.run`은 `["kr",…]`로 읽는다. **MR !205**로 `COUNTRIES`를 소문자로.
+  소문자 수동 실행 검증: batch.run kr 13토픽/us 140/cn 5/jp 0/de 2 → HDFS `topics/`·PG `topic`,
+  report.run(실 GMS) 108요청·성공 101/실패 7·PG titled kr 10/us 88/cn 3/de 2, 40자 초과 0.
+- **T060 `[x]`** — `keyword` 7,556행에서 `search_index_ab.py --allow-ddl` 재측정:
+  인덱스 있음 p95 188.4ms(PASS) / 없음 315.5ms, **개선폭 p95 1.67배**. A/B/A로 드리프트
+  아닌 인덱스 효과 확정. `infra/nf-tests/results.md` AC5 갱신. (T050 동시 부하에서 먼저
+  돌렸을 땐 484ms FAIL — FR-021 종단 측정은 부하 없는 조건 전제, T061.)
+- **dev→main 릴리스 MR !204** 생성 — 165커밋·290파일. pma 최종 형상 배포 목적. **미머지.**
+- **MR !205** `fix(008)` pipeline 국가 코드 — **미머지.**
 
 ---
 
-## 3. 현재 서버 상태 (2026-09-07 새벽 기준 — 이어받은 사람이 실측으로 갱신할 것)
+## 3. 현재 서버 상태 (2026-09-07 07:30 KST 기준 — 이어받은 사람이 실측으로 갱신할 것)
 
 | 항목 | 값 |
 |---|---|
-| pm current commit | `a69dfca` |
-| pma current commit | `f42b979` (= main HEAD) |
-| Jenkins dev 최신 | 마지막 성공 빌드는 `a69dfca` 머지분. 새 dev 머지 없음. |
-| Jenkins main 최신 | `f42b979`(main #3, 2026-09-03). 이후 main 머지 없음. |
-| dev↔main 차이 | dev가 main보다 151 커밋 앞. |
+| pm current commit | **`91adec1`** (Jenkins dev #125로 배포) |
+| pma current commit | `f42b979` (= main HEAD) — 변화 없음 |
+| Jenkins dev 최신 | **#125 SUCCESS** (`91adec1`). #123·#124는 flaky/lint로 실패 후 !202·!203으로 해소. |
+| Jenkins main 최신 | `f42b979`(main #3, 2026-09-03). 이후 main 머지 없음(MR !204 대기). |
+| dev↔main 차이 | dev가 main보다 165 커밋 앞. |
+| 열린 MR | **!204**(dev→main 릴리스) · **!205**(pipeline 국가 코드). 나머지(!197~!203)는 머지됨. |
 
 ### pm 컨테이너 (25종 + jenkins)
 
-전부 `Up`. `backend-blue/green`·`frontend`·`kafka`·`postgres`·`redis`·`node-exporter`·
-`kafka-exporter`·`postgres-exporter`·`redis-exporter`·`pushgateway` = healthy/장기 가동.
-`ai-batch`·`report-generate`·`collector-*`(5종)·`spark-client`·`stream-realtime`·`scheduler`·
-`prometheus`·`grafana`·`nginx` = 약 2시간 전 배포로 재생성됨(정상). `stream-realtime`
-`RestartCount=0`, `restart=unless-stopped`.
+전부 `Up`. #125 `deploy pm`으로 data/full 스택 재생성됨. **`spark-client` 이미지 =
+`penguinmilk/spark-client:3.5.7`**(자체 빌드), `python3 -c "import psycopg"` → `3.3.4` 실측.
+`stream-realtime` `RestartCount=0`·`restart=unless-stopped`.
 `kafka-init`·`nginx-config-init` = `Exited(0)`(1회용 잡, 정상).
 ※ pm에 정체 불명 유휴 컨테이너 5개(`affectionate_panini` 등 `Created` 상태) — 008과 무관,
 건드리지 않았다.
@@ -128,15 +160,15 @@
 
 ### pm HDFS / Kafka / PostgreSQL
 
-- HDFS: `Live datanodes (2)`(172.26.6.120, 172.26.7.47), 617.86 GB. `/warehouse` ≈ 5.7 MB
-  (007 Phase 0 3일치: `raw/news`·`topics` 2026-08-26~28, 5개국).
-- Kafka 오프셋 합: `ingest.news` 44,402 · `ingest.price.kr` 75,168 · `ingest.price.us`
-  75,009 · `ingest.fx` 1(일요일이라 고정) · `order.placed` 0(백엔드 발행, 소비 안 함).
-  수집기 4종 정상 발행 중.
-- PostgreSQL: `topic` 1,291 · `topic_article` 8,632 · `keyword` **6,665** · `financial_snapshot`
-  48 · `daily_price` 18,960.
-- 새벽 배치 cron: 2026-09-06 실행분이 ③단계 `financial_normalize.py` psycopg로 실패.
-  2026-09-07 실행분도 MR !197이 배포되기 전에는 같은 이유로 실패한다.
+- HDFS: `Live datanodes (2)`, 617.86 GB. `/warehouse`에 `raw/news`·`topics` 2026-08-26~28
+  (Phase 0) + **2026-09-07**(T050 관통) 5개국.
+- Kafka 오프셋 합: `ingest.news` ~47K · `ingest.price.kr`·`ingest.price.us` ~75K씩 · `ingest.fx` 1
+  · `order.placed` 0. 수집기 4종 정상 발행 중.
+- PostgreSQL: `topic` ~1,460(2026-09-07분 171 포함) · `keyword` **7,556** · `financial_snapshot`
+  48 · `daily_price` ~18,900.
+- 새벽 배치: **T050 관통 완료** — `pipeline_daily_result{partition="2026-09-07"} 0`.
+  09-05·09-06 cron은 `1`(psycopg로 실패했던 것, !197 배포 전). 무인 05:30 cron은 MR !205
+  머지 전까지 대문자 국가 코드로 계속 실패한다.
 
 ### pm 저장소 밖 운영 설정 (배포로 반영 안 됨 — 재설치 시 다시 해야 함)
 
@@ -199,20 +231,16 @@
 - **완료 판정**: 두 타깃 모두 UP, Grafana 시스템 대시보드에 pma 호스트 CPU/메모리/디스크
   패널이 값을 표시.
 
-### T050 — 새벽 배치 체인 `pipeline-daily.sh` 관통 1회
+### T050 — 새벽 배치 체인 `pipeline-daily.sh` 관통 1회 ✅ 2026-09-07 완료
 
-- **어디까지**: 개별 단계는 전부 검증됨(①②④⑤는 007 Phase 0, ③은 MR !197 후보 이미지로
-  `48 snapshots upserted` 확인). `pipeline-daily.sh` 자체의 한 방 완주는 아직.
-- **왜 아직 `[ ]`**: MR !197(psycopg)이 pm에 배포돼야 `spark-client`가 psycopg를 갖는다.
-- **다음 사람이 할 일**: MR !197 dev 머지 → pm 자동 배포 완료 확인
-  (`ssh pm 'readlink ~/penguinmilk-deploy/current'`가 새 커밋) →
-  `ssh pm 'docker exec s15p21e103-spark-client-1 python3 -c "import psycopg; print(psycopg.__version__)"'` →
-  `ssh pm 'docker exec s15p21e103-scheduler-1 /opt/scheduler/pipeline-daily.sh 2026-09-07'`
-  실행 → `docker exec s15p21e103-scheduler-1 tail -40 /data/pipeline-logs/daily-2026-09-07.log`.
-- **완료 판정**: 로그 마지막 줄이 `=== … 완료 · N초 ===`(실패 아님). 각 단계 산출물 실측 —
-  HDFS `/warehouse/topics/country=*/date=2026-09-07` `_SUCCESS`, PG `topic`에 2026-09-07
-  `occurred_on` 행 증가, PG `financial_snapshot` 48행 유지, Pushgateway
-  `pipeline_daily_result 0`.
+- `docker exec -e PIPELINE_COUNTRIES="kr us cn jp de" s15p21e103-scheduler-1
+  /opt/scheduler/pipeline-daily.sh 2026-09-07` → `=== Mon Sep 7 07:24:05 KST 2026 완료 ·
+  164초 ===`, Pushgateway `pipeline_daily_result{partition="2026-09-07"} 0`.
+- 산출물: HDFS `raw/news` 5국×2 part + `topics/country=*/date=2026-09-07` `_SUCCESS`,
+  PG `topic` 171건(titled 115), `financial_snapshot` 48.
+- **남은 것 없음** — 단, 스크립트 기본 `COUNTRIES`가 아직 대문자라 무인 05:30 cron은
+  MR !205 머지 전까지 계속 실패한다. !205 머지·배포 후 다음 05:30 로그가
+  `daily-<날짜>.log`에서 `완료`로 끝나는지 한 번 확인하면 확실하다.
 
 ### T031 — US3 시나리오 검증(NF-01 차단 + pma green 무중단)
 
@@ -235,15 +263,13 @@
   관통, US4 대시보드 4장·백업·스냅샷, US5 6종)을 `infra/nf-tests/results.md` 형식으로 기록.
 - **완료 판정**: US1~US5 각 Independent Test가 통과하고 실측값이 문서에 남음.
 
-### T060 — AC5 인덱스 개선폭 재측정
+### T060 — AC5 인덱스 개선폭 재측정 ✅ 2026-09-07 완료
 
-- **어디까지**: 전제(`keyword` 85행이라 플래너가 trgm 안 씀)가 해소됨 — 007 Phase 0 관통으로
-  `keyword`가 **6,665행**이 됐다(pm PG 실측). 재측정 자체는 안 함.
-- **왜 아직 `[ ]`**: `search_index_ab.py --allow-ddl`을 아직 안 돌렸다.
-- **다음 사람이 할 일**: `ssh pm` → `infra/nf-tests/` 에서 `search_index_ab.py --allow-ddl`
-  실행(DROP INDEX를 쓰므로 반드시 pm에서, pma 금지). `finally`에서 인덱스가 되살아나는지 확인.
-- **완료 판정**: 인덱스 있음/없음 p95 차이가 회차 간 편차보다 크고, `pg_trgm`이
-  Elasticsearch 대신 쓰인 판단(헌법 V)을 숫자로 뒷받침. `infra/nf-tests/results.md` AC5 갱신.
+- `keyword` 7,556행에서 `search_index_ab.py --allow-ddl --requests 80 --concurrency 3`
+  (pm load 1.48): 인덱스 있음 p95 **188.4ms**(PASS) / 없음 315.5ms / A/B/A 재측정 220.6ms.
+  **개선폭 p95 1.67배·p50 1.7배.** 인덱스 자동 복원 확인. `infra/nf-tests/results.md` AC5 갱신.
+- 주의: T050 체인 동시 부하(load 2.6)에서 먼저 돌렸을 땐 p95 484.6ms(FAIL). FR-021 종단
+  측정은 부하 없는 조건 전제(T061).
 
 ---
 
@@ -282,35 +308,39 @@ pm Prometheus가 pma node-exporter(T048)를 사설망으로 scrape하는 통로.
 
 ### dev→main 머지 + Jenkins main→pma 배포 승인 (오너)
 
-dev MR 네 건을 머지한 뒤 dev→main MR을 만들고 머지, Jenkins `penguinmilk/main` 잡의
-`deploy` 스테이지에서 **승인 버튼**을 누른다. main 3회(D1·D5·D7) 원칙의 한 번을 여기 쓴다.
+**dev→main 릴리스 MR !204가 이미 생성돼 있다**(dev 165커밋). 리뷰 후 머지하면 Jenkins
+`penguinmilk/main` 빌드가 생기고, `deploy` 스테이지에서 **승인 버튼**을 누르면 pma에
+배포된다. main 3회(D1·D5·D7) 원칙의 한 번을 여기 쓴다. `deploy` 승인 전까지 `test`·
+`lint`·`verify`는 자동으로 돈다 — 그게 초록인지 먼저 본다.
 
 ---
 
 ## 6. 다음 팀원이 바로 실행할 순서
 
-1. **dev MR 머지** — GitLab에서 `!197` → `!198` → `!199` → `!200` 순으로 Merge.
-   (`!199`는 `!198` 위에 스택돼 있어 `!198` 먼저. `!200`은 문서라 아무 때나.)
-   확인: `git fetch && git log origin/dev --oneline -6`에 네 커밋이 보이면 성공.
-2. **dev CI 확인** — Jenkins `penguinmilk/dev` 최신 빌드가 `SUCCESS`인지.
-   `detect changes → build → test → lint → verify → deploy pm` 전 스테이지 초록.
-   실패 시: `test`(gradlew check / run-ai-tests.sh)나 `verify`(core 기동) 로그를 본다.
-3. **pm 배포 반영 확인** — `ssh -F /c/Users/SSAFY/.ssh/config pm` (또는 각자 SSH 설정) →
-   `readlink ~/penguinmilk-deploy/current`가 새 dev 커밋 → `docker exec
-   s15p21e103-spark-client-1 python3 -c "import psycopg; print(psycopg.__version__)"`가 `3.3.4`.
-4. **T050 관통** — `ssh pm 'docker exec s15p21e103-scheduler-1 /opt/scheduler/pipeline-daily.sh
-   2026-09-07'` → `docker exec s15p21e103-scheduler-1 tail -50 /data/pipeline-logs/daily-2026-09-07.log`.
-   성공 기준: 마지막 줄 `=== … 완료 · N초 ===`. 실패 시 그 로그의 "실패 · 단계 '…'" 줄이
-   어느 단계인지 알려 준다. 이후 산출물 실측(§4 T050 완료 판정).
-5. **선행조건 3종 충족** — (a) pma `.env`에 KIS·수출입은행 키(§5), (b) pma ufw 9100(§5),
-   (c) dev→main MR 생성·머지 후 Jenkins `main` 빌드 `SUCCESS`.
-6. **pma 배포 승인** — Jenkins `penguinmilk/main`의 `deploy` 스테이지 승인. 완료 후
-   `ssh pma 'docker ps'`에 kafka·collector-price·collector-fx·stream-realtime·node-exporter
-   추가, `readlink ~/penguinmilk-deploy/current`가 새 main 커밋.
-   → §4의 T048·T057·FR-018·T031① 검증을 이어서 실측하고, 근거가 충분하면 `tasks.md`를
-   `[x]`로 갱신.
-7. **NF-01 게이트 결정** — §5의 3단계. 오너/CI 담당과 이번 릴리스에 넣을지 D7 이후로
-   미룰지 정한다. 넣기로 하면 Jenkins → GitLab → detect-changes 순서를 지킨다.
+1. **MR !205 머지** — `fix(008)` pipeline 국가 코드(소문자). 머지되면 Jenkins dev가
+   돌고 pm에 배포된다(`deploy pm` 스테이지). 이후 무인 05:30 cron이 완주한다.
+   확인: 다음 `daily-<날짜>.log` 마지막 줄이 `완료`.
+2. **선행조건 3종** — (a) pma `~/penguinmilk-deploy/shared/.env`에 pm에서
+   `KIS_APP_KEY`·`KIS_APP_SECRET`·`KIS_ACCOUNT_NO`·`KOREAEXIM_API_KEY` 복사(§5, 현재 빈 값),
+   (b) `ssh pma 'sudo ufw allow from 172.26.6.120 to any port 9100 proto tcp'`(§5),
+   (c) 없음.
+3. **dev→main 릴리스 MR !204 머지** — 리뷰 후 Merge. Jenkins `penguinmilk/main` 빌드가
+   생기는지, `test`·`lint`·`verify`가 `SUCCESS`인지 확인(`deploy` 스테이지는 승인 대기로 멈춤).
+4. **pma 배포 승인** — Jenkins `penguinmilk/main`의 `deploy` 스테이지 **승인 버튼**.
+   완료 후 `ssh pma 'docker ps'`에 `kafka`·`kafka-init`·`collector-price`·`collector-fx`·
+   `stream-realtime`·`node-exporter` 추가, `readlink ~/penguinmilk-deploy/current`가 새 main 커밋.
+5. **T048 실측** — `ssh pma 'docker stats --no-stream'`로 총 메모리 ≤ ~7 GiB,
+   `docker logs s15p21e103-pma-stream-realtime-1`에 `master=local[*]`(YARN·pm 주소 없음),
+   체크포인트 `~/penguinmilk-deploy/current/data/stream-checkpoint/stream_realtime/`에
+   `offsets/`·`commits/` 생성. → `tasks.md` T048 `[x]`.
+6. **T057·FR-018 실측** — `ssh pma 'crontab -l'`에 `penguinmilk-pma-pg-backup` +
+   `ls ~/penguinmilk-deploy/shared/data/backups/`에 덤프(§4 T057). `ssh pm 'curl -s
+   localhost:9090/api/v1/targets'`에서 `backend-pma`·`node{pma}` `health=up`(§4 FR-018).
+   → `tasks.md` T057 `[x]`, FR-018 충족.
+7. **T031① + quickstart(T045)** — pma에서 `infra/nf-tests/switch_probe.py`로 blue↔green
+   전환 리허설(5xx 0, 500회 이상). 그 뒤 `quickstart.md` US1~US5를 통합 재실행해
+   `infra/nf-tests/results.md` 형식으로 실측 기록(T015·T027·T036·T045). NF-01 차단 실증(§5)은
+   오너/CI 담당 결정 후.
 
 ---
 
@@ -355,7 +385,15 @@ dev MR 네 건을 머지한 뒤 dev→main MR을 만들고 머지, Jenkins `peng
   `systemctl restart` exit 0, `DOCKER-USER` 12규칙)가 이미 있었고, 오늘 pm 재확인. 부모
   T054의 "T054a~f 전부 통과" 선언과의 모순도 해소.
 
-### 여전히 `[ ]`인 항목 (9개)
+### 2026-09-07 새로 `[x]` 처리한 항목
+
+- **T050** — `docker exec scheduler /opt/scheduler/pipeline-daily.sh 2026-09-07`이
+  `=== 완료 · 164초 ===` + `pipeline_daily_result{partition="2026-09-07"} 0`. HDFS
+  raw/news·topics 5국, PG topic 171건(titled 115), financial_snapshot 48. `PIPELINE_COUNTRIES`
+  오버라이드로 실행(스크립트 기본값 소문자화는 MR !205 — 무인 05:30 cron이 완주하려면 필요).
+- **T060** — `keyword` 7,556행에서 재측정, 인덱스 있음 p95 188.4ms(PASS)·개선폭 1.67배.
+
+### 여전히 `[ ]`인 항목 (7개)
 
 | 태스크 | `[ ]`인 이유 |
 |---|---|
@@ -364,24 +402,24 @@ dev MR 네 건을 머지한 뒤 dev→main MR을 만들고 머지, Jenkins `peng
 | T031 | NF-01 게이트 미강제(§5) + pma green 무중단 리허설 미수행 |
 | T036 | quickstart US4 통합 재실행·실측 미수행 (릴리스 게이트) |
 | T045 | quickstart US1~US5 통합 재실행 — 위 배포들 완료가 선행 |
-| T048 | pma 최종 프로파일 코드는 완료(MR !198), 실기동·메모리 실측 미수행 |
-| T050 | `pipeline-daily.sh` 관통 미수행 — MR !197(psycopg) 배포가 선행 |
-| T057 | pma 백업 코드는 완료(MR !199), cron 등록·첫 덤프 실측 미수행 |
-| T060 | 전제(`keyword` 6,665행) 해소, `search_index_ab.py --allow-ddl` 재측정 미수행 |
+| T048 | pma 최종 프로파일 코드는 완료(MR !198, dev 반영), 실기동·메모리 실측 미수행 — dev→main(MR !204) + pma 배포 선행 |
+| T057 | pma 백업 코드는 완료(MR !199, dev 반영), cron 등록·첫 덤프 실측 미수행 — pma 배포 선행 |
 
 ### `[x]` 유지가 맞는지 재확인한 항목
 
-- T047(스냅샷 restore 미실행), T041(AC3·AC5 미달), T028b·T029e(TLS 자동 갱신 1회 미관측),
-  T053(테스트는 CI에서 돌지만 차단 게이트는 T031로 추적) — 전부 태스크 자체 범위는 충족했고
-  잔여가 본문에 명시돼 있어 `[x]` 유지가 맞다. SC-005·SC-006·SC-009 판정에서 별도로 다룬다.
+- T047(스냅샷 restore 미실행), T041(AC3 미달·AC5는 T060으로 해소), T028b·T029e(TLS 자동
+  갱신 1회 미관측), T053(테스트는 CI에서 돌지만 차단 게이트는 T031로 추적) — 전부 태스크
+  자체 범위는 충족했고 잔여가 본문에 명시돼 있어 `[x]` 유지가 맞다.
 
 ---
 
 ## 10. 다음 담당자에게 가장 중요한 3줄
 
-1. SPEC 008은 **NOT COMPLETE**. 코드·문서 수정은 dev MR !197·!198·!199·!200에 다 올라가
-   있고 머지만 하면 된다 — 순서는 197→198→199→200.
-2. 머지 → dev CI 초록 → **pma `.env`에 KIS·수출입은행 키 넣고 pma ufw 9100 열고** →
-   dev→main 머지 → Jenkins pma 배포 승인. 그 다음 T048·T050·T057·FR-018을 실측해 닫는다.
-3. **NF-01 "실패 시 머지 차단"이 실제로는 강제되지 않는다**(Jenkins가 MR을 빌드 안 함 +
-   GitLab 설정 off). 이건 팀 영향이 커서 그대로 뒀다 — 오너가 §5의 순서대로 결정해야 한다.
+1. SPEC 008은 **NOT COMPLETE**지만 pm 쪽은 거의 끝났다 — MR !197~!203 dev 머지·pm
+   배포(#125) 완료, T050 배치 체인 실데이터 완주·T060 PASS·T054d·T050·T060 `[x]`. 남은
+   dev MR은 **!205**(pipeline 국가 코드) 하나.
+2. **핵심 선행 = dev→main 머지(MR !204) → Jenkins pma 배포 승인.** T048·T057·FR-018 pma는
+   pma가 `main`에서 배포되므로 이게 안 되면 못 닫는다. 그 전에 pma `.env`에 KIS·수출입은행
+   키 + pma `ufw allow from 172.26.6.120 to any port 9100 proto tcp`(둘 다 §5).
+3. **NF-01 "실패 시 머지 차단"이 강제되지 않는다**(Jenkins가 feature MR을 빌드 안 함 +
+   GitLab 설정 off). 팀 영향이 커서 그대로 뒀다 — 오너가 §5의 순서대로 결정.

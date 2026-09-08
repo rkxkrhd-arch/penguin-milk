@@ -2,7 +2,7 @@ import Link from "next/link";
 import { StaleFxBadge } from "@/components/shell/StaleFxBadge";
 import { formatHhmm, formatKrw, formatSignedKrw, formatSignedPct } from "@/lib/format";
 import type { Wallet } from "@/lib/session";
-import { AssetRatio } from "@/components/ui/Meter";
+import { AssetMix } from "@/components/ui/Meter";
 import { signTone } from "@/lib/tone";
 import { InsightCard, InsightCardHeader } from "./InsightCardHeader";
 
@@ -46,11 +46,19 @@ export function WalletSummaryCard({ wallet }: { wallet: Wallet }) {
       </Link>
 
       {/*
-        비율 바. **카드 안에 카드를 두지 않는다**(005 FR-027 · 005 FR-027) —
-        지갑 화면처럼 `bg-void-2` 상자로 감싸지 않고 선만 긋는다.
+        자산 구성 — **S9·S10과 같은 막대**다(2026-09-08). 전에는 현금/주식 두 조각만 그렸는데,
+        같은 응답으로 같은 것을 말하는 자리가 세 화면에서 두 모양이었다(001 FR-023 · NF-01은
+        값이 같기를 요구하는데, 모양이 다르면 사용자는 다른 것으로 읽는다).
+
+        **카드 안에 카드를 두지 않는다**(005 FR-027) — `bg-void-2` 상자로 감싸지 않고 막대와
+        범례만 둔다.
       */}
-      <div className="flex flex-col gap-1.5 px-1">
-        <AssetRatio cashRatioPct={wallet.cashRatioPct} />
+      <div className="px-1">
+        <AssetMix
+          cashRatioPct={wallet.cashRatioPct}
+          cashKrw={wallet.cashKrw}
+          holdings={wallet.positions}
+        />
       </div>
 
       {/* 환율 지연은 색이 아니라 아이콘과 문구로 알린다. 매매도 화면도 막지 않는다(AGENTS.md §3). */}

@@ -43,6 +43,30 @@
   --color-neon-pink: #cc2a5d;
   --color-neon-emerald: #0a7f57;
 
+  /*
+   * 자산 구성색 — **세 번째 색 축이다** (2026-09-08, 사용자 요청).
+   *
+   * ⚠️ `AGENTS.md §1`과 `screens.md §2-2`는 유채색을 **의미색과 국가 식별색 둘로만** 허용한다.
+   * 자산 비율 막대를 한 줄로 합치면서 조각을 구분할 방법이 색밖에 없어 이 축이 생겼다.
+   * 스펙 정정이 필요하다 — 고치기 전까지는 이 주석이 그 어긋남의 기록이다.
+   *
+   * **의미색과 헷갈리지 않게 고른 값들이다.** 진홍(`neon-pink` 계열)을 넣지 않은 것이 그
+   * 규칙이다 — 손익 막대가 아닌데 붉은 조각이 크면 "손실이 크다"로 읽힌다. 초록은 재생에너지
+   * 하나만 쓰고 `neon-emerald`와 다른 색상각(라임)을 골랐다.
+   *
+   * 현금은 무채색에 가까운 슬레이트다 — 업종이 아니라 **아직 아무 데도 들어가지 않은 몫**이다.
+   *
+   * 계약 `Industry` enum 여섯 개와 1:1이다. 업종이 늘면 여기에 한 줄을 더한다 —
+   * 클래스를 문자열로 조립하지 않으므로(§1) `lib/assetColor.ts`의 표도 함께 늘린다.
+   */
+  --color-asset-semiconductor: #1d4ed8;
+  --color-asset-auto: #c2410c;
+  --color-asset-oil: #0f766e;
+  --color-asset-finance: #6d28d9;
+  --color-asset-telecom: #a21caf;
+  --color-asset-renewable: #4d7c0f;
+  --color-asset-cash: #64748b;
+
   /* §2-3 국가 식별색 — 의미색과 별도 축, 섞지 않는다 */
   --color-country-kr: #475569;
   --color-country-us: #c2410c;

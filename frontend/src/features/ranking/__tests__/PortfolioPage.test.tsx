@@ -1,13 +1,16 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * S9 보유 목록과 포트폴리오 화면 (FR-014·015).
+ * S9 포트폴리오 화면 (FR-014·015).
  *
  * <p>가장 중요한 단언은 <b>수량이 화면에 없다</b>는 것이다. 서버가 안 보내므로 타입에도 없지만,
  * 누가 `qty`를 계약에 되살렸을 때 화면이 조용히 그리기 시작하는 것을 막는다 — 백엔드
  * {@code PortfolioPiiTest}가 응답을, 이 테스트가 화면을 지킨다.
+ *
+ * <p>목록의 <b>모양</b>은 공용 구획이 갖는다(`shell/HoldingsSection`) — 거기 테스트가 열 구성과
+ * 정렬을 지키고, 여기서는 <b>이 화면이 무엇을 넘기고 무엇을 안 넘기는지</b>를 본다.
  */
 
 const routes = vi.hoisted(() => ({
@@ -40,7 +43,6 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-import { HoldingsList } from "../HoldingsList";
 import PortfolioPage from "@/app/portfolio/[userId]/page";
 
 function holding(over: Record<string, unknown> = {}) {
@@ -89,26 +91,6 @@ beforeEach(() => {
   routes.replaced.length = 0;
 });
 
-describe("HoldingsList", () => {
-  it("비중·평가액·수익률을 그리고 수량은 어디에도 없다", () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    render(<HoldingsList holdings={[holding()] as any} cashRatioPct={66.62} />);
-
-    expect(screen.getByText("삼성전자")).toBeInTheDocument();
-    expect(screen.getByText("반도체")).toBeInTheDocument();
-    expect(screen.getByText("비중 21.04%")).toBeInTheDocument();
-    expect(screen.getByText("+0.28%")).toBeInTheDocument();
-    expect(screen.queryByText(/주$/)).toBeNull();          // `20주` 같은 표기가 없다
-  });
-
-  it("보유가 없어도 현금 행은 남는다 — 현금 100%가 정상 상태다", () => {
-    render(<HoldingsList holdings={[]} cashRatioPct={100} />);
-
-    expect(screen.getByText("현금")).toBeInTheDocument();
-    expect(screen.getByText("비중 100.00%")).toBeInTheDocument();
-  });
-});
-
 describe("PortfolioPage", () => {
   it("비로그인은 포트폴리오를 부르지 않고 뉴스 화면으로 보낸다 (001 RequireAuth · FR-007)", async () => {
     routes.map.set("/api/auth/me", { authenticated: false, nicknameConfirmed: false, user: null });
@@ -137,6 +119,35 @@ describe("PortfolioPage", () => {
     expect(screen.getByText("삼성전자")).toBeInTheDocument();
     // 타인이므로 라이벌 버튼이 있다
     expect(screen.getByRole("button", { name: "+ 라이벌" })).toBeInTheDocument();
+  });
+
+  /**
+   * 지갑(S10)과 <b>같은 구조</b>여야 한다는 것이 두 번 들어온 신고의 요지다. 구조를 지키는
+   * 것은 공용 구획이고, 이 화면이 지켜야 하는 것은 <b>거기에 무엇을 넘기지 않는가</b>다.
+   */
+  it("★ 수량을 넘기지 않는다 — 평가액과 함께 보이면 평단이 역산된다 (FR-015)", async () => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: true,
+      user: { id: 2, nickname: "penguin2" },
+    });
+    routes.map.set("/api/users/7/portfolio", portfolio());
+
+    const { container } = renderWithClient(<PortfolioPage />);
+
+    await screen.findByText("삼성전자");
+    expect(screen.queryByText(/주$/)).toBeNull();
+
+    // 현금 행도 없다 — 현금 비중은 위 자산 구성 막대와 **범례**가 갖는다(같은 수를 두 번 쓰지
+    // 않는다). 그래서 범례가 아니라 보유 목록 안에서만 본다.
+    const list = screen.getByRole("heading", { name: "보유 종목" }).closest("section")!;
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .every((li) => !li.textContent?.startsWith("현금")),
+    ).toBe(true);
+    // 화면은 카드 한 장이다(2026-09-08) — 자산 구성도 보유 목록도 같은 표면 안이다
+    expect(container.querySelectorAll(".glass")).toHaveLength(1);
   });
 
   it("확인율이 null이면 — 를 쓴다 (주문 0건과 0%는 다르다)", async () => {

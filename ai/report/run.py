@@ -345,6 +345,26 @@ def _call_llm(requests: list[dict]) -> dict[str, dict]:
     return out
 
 
+def _single_call(request: dict) -> dict:
+    """요청 하나를 **실제로 다시** 호출한다 (FR-017 "재시도 1회").
+
+    `run()`이 넘기던 재시도는 `lambda r=result: r` — 받은 결과를 그대로 돌려주는
+    항등 함수였다. `handle_result`은 그것을 다시 검증하니 판정이 바뀔 수가 없고,
+    재시도는 이름만 있고 없는 것이었다(2026-09-08 06:00 실측에서 드러났다 —
+    라벨 992군집 중 95건이 제목을 못 받았는데 전송 실패 로그는 15건뿐이었다).
+    프리픽스·키를 여기서 다시 읽는 것은 검증 실패 건에만 도는 경로라 비용이 없다.
+    """
+    api_key = os.environ.get("GMS_KEY", "")
+    system_prefix = PROMPT_PATH.read_text(encoding="utf-8")
+    return _post_message(*build_request(request, system_prefix, LLM_MODEL, api_key), LLM_MODEL)
+
+
+def retry_for(request: dict, mock: bool) -> Callable[[], dict]:
+    """검증 실패 시 쓸 재시도 콜러블. **`result`가 아니라 `request`를 닫아야 한다** —
+    결과를 닫으면 항등 함수가 되어 재시도가 사라진다(위 `_single_call` 주석)."""
+    return (lambda: mock_generate(request)) if mock else (lambda: _single_call(request))
+
+
 def _emit_usage(results: dict[str, dict]) -> None:
     """토큰 사용량 집계 (FR-020 비용 관찰). 캐시 지표는 더 이상 내지 않는다 —
     GMS 경유에서 캐싱이 동작하지 않아 항상 0이고, 0인 지표는 경고가 아니라 소음이다."""
@@ -427,21 +447,31 @@ def run(occurred_on: str, mock: bool, countries: list[str] | None = None) -> Non
         else:
             results = _call_llm(requests)
 
+        # 제목이 안 붙는 경로가 둘인데 로그는 전송 실패만 셌다 — 근거 ID 검증 실패는
+        # 조용히 title NULL로 끝나 `실패 0`인 배치에서도 제목이 비었다(SC-003 통과율의
+        # 분자가 여기다). 세 값을 파티션마다 남긴다.
+        titled_n = transport_n = invalid_n = 0
         with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
             for req in requests:
                 custom_id = req["custom_id"]
                 _, _, cluster_id = parse_custom_id(custom_id)
                 result = results.get(custom_id)
                 final: dict[str, Any] | None = None
-                if result and "_state" not in result:
-                    retry = (lambda r=req: mock_generate(r)) if mock else (lambda r=result: r)
-                    final = handle_result(result, req["article_keys"], retry)
+                if result is None or "_state" in result:
+                    transport_n += 1
+                else:
+                    final = handle_result(
+                        result, req["article_keys"], retry_for(req, mock)
+                    )
+                    if final is None:
+                        invalid_n += 1
                 if final is None:
                     # 폴백 — title NULL 유지(001 CHECK: title↔generated_at 동시 NULL/NOT NULL).
                     # 대표 키워드 나열은 화면이 파생 표시(contracts/llm-batch.md)하므로 여기서
                     # title에 fallback_title을 쓰지 않는다.
                     title, summary, version_, generated_at = None, None, None, None
                 else:
+                    titled_n += 1
                     title = clamp_title(final["title"])
                     summary = final["summary"]
                     version_ = version
@@ -454,6 +484,10 @@ def run(occurred_on: str, mock: bool, countries: list[str] | None = None) -> Non
                     (title, summary, version_, generated_at, cluster_id, country, occurred_on),
                 )
             conn.commit()
+        logger.info(
+            "제목 %s/%s — 붙음 %d · 전송실패 %d · 근거ID 검증실패 %d (요청 %d)",
+            country, occurred_on, titled_n, transport_n, invalid_n, len(requests),
+        )
     logger.info("report-generate done: %d requested", total_requested)
 
 

@@ -20,6 +20,23 @@ spring:
 
   flyway:
     locations: classpath:db/migration
+    # 적용 기록은 있는데 파일이 없는 마이그레이션을 검증 실패로 보지 않는다
+    # (S15P21E103-172). 목 seed(`R__001`~`R__006`)가 pm에 한 번 적용된 뒤 기록이
+    # `flyway_schema_history`에 남았고, seed 프로파일을 서버에서 걷어내자 그 여섯 개가
+    # "applied migration not resolved locally"로 잡혀 **백엔드가 기동하지 못했다.**
+    #
+    # 타입을 `repeatable`로 좁히지 못한다 — 커뮤니티 에디션은 타입에 `*`만 받고,
+    # `repeatable:missing`을 주면 migrate 시점에 `FlywayRedgateEditionRequiredException`으로
+    # 죽는다 — "not supported by OSS Edition" (flyway-core 10.10.0). 실측으로 확인했고
+    # `FlywayMissingRepeatableIT`가 그 사실을 고정한다.
+    #
+    # `*`라서 버전 마이그레이션이 사라진 경우도 함께 관용된다. 그 구멍은 `SchemaSyncIT`가
+    # 막는다 — 빈 DB에 마이그레이션을 다 돌린 결과와 `schema.sql`을 비교하므로, `V1`이
+    # 지워지면 그쪽이 먼저 깨진다.
+    #
+    # 근본 해소는 `flyway repair`로 그 여섯 행을 지우는 것이다. 운영 DB에 손을 대는
+    # 일이라 사람 확인이 필요하고(AGENTS.md), 지금은 기동을 되살리는 것이 먼저다.
+    ignore-migration-patterns: "*:missing"
 
   data:
     redis:

@@ -28,8 +28,8 @@ public final class RankingSearch {
     /** 검색어 최소 길이. 닉네임 자체가 2자 이상이다({@code Constants.NICKNAME_PATTERN}). */
     public static final int MIN_QUERY = 2;
 
-    /** 검색어 최대 길이. 닉네임보다 긴 검색어는 어차피 아무도 맞히지 못한다. */
-    public static final int MAX_QUERY = 12;
+    /** 검색어 최대 길이. 닉네임보다 긴 검색어는 어차피 아무도 맞히지 못한다({@code NICKNAME_PATTERN}이 16자다). */
+    public static final int MAX_QUERY = 16;
 
     private RankingSearch() {
     }

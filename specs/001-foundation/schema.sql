@@ -19,7 +19,7 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;
 CREATE TABLE users (
     id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     google_sub  TEXT        NOT NULL UNIQUE,                       -- 저장하는 유일한 구글 식별자 (헌법 VII)
-    nickname    TEXT        NOT NULL CHECK (nickname ~ '^[가-힣A-Za-z0-9]{2,12}$'),
+    nickname    TEXT        NOT NULL CHECK (nickname ~ '^[가-힣A-Za-z0-9_]{2,16}$'),  -- 2~16자 한글·영문·숫자·밑줄. `_`와 16자는 MVP 경품 이벤트 형식 `[지역]_[반]_[이름]`이 요구한다(V2)
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 -- 닉네임 중복은 대소문자 무시 (001 FR-004). 행은 닉네임 확정 시점에 만든다 — 그 전 상태는 세션에만 있다.

@@ -47,14 +47,14 @@ export function useRanking(tab: RankingTab, enabled: boolean) {
 }
 
 /**
- * 검색어 길이 — 계약 `q`의 `minLength`·`maxLength` 그대로다. 닉네임 자체가 2~12자라
+ * 검색어 길이 — 계약 `q`의 `minLength`·`maxLength` 그대로다. 닉네임 자체가 2~16자라
  * (`NICKNAME_PATTERN`) 그 밖의 검색어는 아무도 맞히지 못한다.
  *
  * 화면이 이 값을 직접 적지 않는 이유: 입력의 `maxLength`, 버튼 비활성 조건, 안내 문구가
  * 전부 같은 수를 써야 하는데 세 곳에 적으면 하나만 고쳐진다.
  */
 export const MIN_USER_QUERY = 2;
-export const MAX_USER_QUERY = 12;
+export const MAX_USER_QUERY = 16;
 
 /**
  * 닉네임으로 사람 찾기 (FR-010·011) — 랭킹 표 밖의 사람을 라이벌로 등록할 경로.

@@ -80,6 +80,8 @@ miss → SELECT rate, as_of FROM fx_rate ORDER BY as_of DESC LIMIT 1
 
 **Decision**: `GET /api/users/nickname-available?nickname=` — 서버는 정규식 검사(`^[가-힣A-Za-z0-9]{2,12}$`) 후 `SELECT 1 FROM users WHERE lower(nickname) = lower(?)`(`ux_users_nickname_ci` 인덱스). 프론트는 입력 후 **300ms 디바운스**, 응답 전엔 제출 버튼 비활성. 확정 `POST /api/users/me/nickname`은 **재검사 없이 INSERT** → 유니크 위반은 `NICKNAME_TAKEN`(409)로 변환(R-06 경계 변환). 계정 생성 + live 지갑 생성 + 시드 입금은 **한 트랜잭션**.
 
+> 2026-09-08 정정: 정규식이 `^[가-힣A-Za-z0-9_]{2,16}$`로 바뀌었습니다. MVP 경품 이벤트 형식인 `[지역]_[반]_[이름]`이 밑줄을 쓰기 때문이며, 근거는 spec.md FR-004에 있습니다. 이 절의 나머지 결정(디바운스, 재검사 없는 INSERT, 유니크 위반 변환)은 그대로 유효합니다.
+
 **Rationale**: FR-004 "입력 중 검사 + 제출 시 재검사" — 제출 시 재검사를 SELECT로 하면 그 사이 경합이 남는다(Edge Case "제출 순간 선점"). DB 유니크 제약이 최종 심판. 대소문자 무시는 `lower()` 함수 인덱스로 DB가 보장(data-model §3-1).
 
 **Alternatives considered**: 프론트만 검사(FR-004 위반) · 닉네임 예약 테이블(헌법 V, 불필요한 테이블) — 기각.

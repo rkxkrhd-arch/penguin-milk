@@ -10,13 +10,19 @@ import { GlobeStage } from "@/components/news/GlobeStage";
 import { IndustryStatCard } from "@/components/news/IndustryStatCard";
 import { OverlapCard } from "@/components/news/OverlapCard";
 import { PersonalColumn } from "@/components/news/PersonalColumn";
+import { TodayHeadlineCard } from "@/components/news/TodayHeadlineCard";
 import { TodaySummaryRow } from "@/components/news/TodaySummaryRow";
 import { TrendingKeywordCard } from "@/components/news/TrendingKeywordCard";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { getEngine } from "@/lib/globe/engine";
 import { useGlobeStore } from "@/lib/globe/store";
 import { markPanelClick } from "@/lib/perf";
-import { useNewsGlobe, useNewsOverlaps, useTrendingKeywords } from "@/lib/news";
+import {
+  useNewsGlobe,
+  useNewsHeadlines,
+  useNewsOverlaps,
+  useTrendingKeywords,
+} from "@/lib/news";
 
 /**
  * 뉴스 페이지 — 지구본 + 오늘 요약 + 개인 정보 (005 US1·US5 · 009 US2·US3·US4).
@@ -33,6 +39,13 @@ export default function NewsPage() {
   const globe = useNewsGlobe();
   const overlaps = useNewsOverlaps();
   const trending = useTrendingKeywords();
+  /*
+   * 오늘의 헤드라인 — **기사가 가장 많이 붙은 토픽 3건**이다(005 FR-037).
+   *
+   * 국가로 좁히지 않으므로 지구본 응답을 기다리지 않고 곧바로 나간다. 예전에는 "토픽이 가장
+   * 많은 나라"를 먼저 골라야 해서 `useNewsGlobe`에 매여 있었다.
+   */
+  const headlines = useNewsHeadlines();
 
   const selected = useGlobeStore((s) => s.selectedCountry);
   const select = useGlobeStore((s) => s.select);
@@ -62,7 +75,12 @@ export default function NewsPage() {
   const industries = globe.data?.industries ?? [];
   const overlapItems = overlaps.data?.items ?? [];
   const keywords = trending.data ?? [];
-  const hasIndicators = industries.length > 0 || overlapItems.length > 0 || keywords.length > 0;
+  const headlineItems = headlines.data?.items ?? [];
+  const hasIndicators =
+    headlineItems.length > 0 ||
+    industries.length > 0 ||
+    overlapItems.length > 0 ||
+    keywords.length > 0;
 
   /*
    * 나라를 고른 뒤에는 **지구본과 브리핑 패널만 남긴다**(005 FR-031).
@@ -138,9 +156,19 @@ export default function NewsPage() {
       <div className="flex w-full flex-col items-center gap-6 xl:flex-row xl:items-start xl:justify-between">
         {hasIndicators && !focused && (
           <div className="pointer-events-auto order-3 flex w-full flex-col gap-4 xl:order-1 xl:w-auto xl:max-w-[300px] xl:flex-1">
+            {/*
+              헤드라인이 맨 위다. 나머지 셋은 오늘을 **집계로** 읽는 장치이고 이것만 오늘
+              무슨 일이 있었는지를 말로 한다 — 읽는 순서가 그래야 카드 셋이 이유를 갖는다.
+            */}
+            {headlineItems.length > 0 && <TodayHeadlineCard items={headlineItems} />}
+            {/*
+              키워드가 헤드라인 바로 아래다(2026-09-08 오너 결정). 둘은 **오늘 무슨 말이
+              오갔나**를 말하고, 아래 둘은 **그것이 어디로 이어지나**(업종·종목)를 말한다 —
+              성격이 같은 것끼리 붙어 있어야 위에서 아래로 한 번에 읽힌다.
+            */}
+            {keywords.length > 0 && <TrendingKeywordCard keywords={keywords} />}
             {industries.length > 0 && <IndustryStatCard industries={industries} />}
             {overlapItems.length > 0 && <OverlapCard items={overlapItems} />}
-            {keywords.length > 0 && <TrendingKeywordCard keywords={keywords} />}
           </div>
         )}
 

@@ -49,6 +49,24 @@ const GLOBE = {
   ],
 };
 
+/** 계약 `Headline` = `TopicCard` + 국가 + 기사 수. */
+function headline(id: number, title: string, country: string, name: string, articleCount: number) {
+  return {
+    id,
+    industry: "semiconductor",
+    direction: "up",
+    impact: "direct",
+    title,
+    fallback: false,
+    summaryFirstLine: null,
+    changePct: 1.2,
+    sparkline: [1, 2, 3],
+    keywords: [],
+    country: { code: country, name, viewOnly: false },
+    articleCount,
+  };
+}
+
 function renderPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
@@ -134,19 +152,19 @@ describe("뉴스 페이지 — 나라를 고른 뒤 (005 FR-031)", () => {
   it("고르기 전에는 요약 줄·좌측 카드·우측 카드가 모두 있다", async () => {
     renderPage();
 
-    expect(await screen.findByText("업종별 토픽")).toBeInTheDocument();
+    expect(await screen.findByText("관심도 높은 업종")).toBeInTheDocument();
     expect(await screen.findByText("모의 투자 시작하기")).toBeInTheDocument();
     expect(screen.getByText(/오늘 토픽/)).toBeInTheDocument();
   });
 
   it("★ 나라를 고르면 요약 줄·좌측 카드·우측 카드가 자리까지 사라진다", async () => {
     renderPage();
-    await screen.findByText("업종별 토픽");
+    await screen.findByText("관심도 높은 업종");
 
     await userEvent.click(screen.getByRole("button", { name: /미국/ }));
 
     // 흐려지는 것이 아니라 없어야 한다 — 남아 있으면 확대된 지구본과 겹친다.
-    expect(screen.queryByText("업종별 토픽")).toBeNull();
+    expect(screen.queryByText("관심도 높은 업종")).toBeNull();
     expect(screen.queryByText("모의 투자 시작하기")).toBeNull();
     expect(screen.queryByText(/오늘 토픽/)).toBeNull();
   });
@@ -165,12 +183,130 @@ describe("뉴스 페이지 — 나라를 고른 뒤 (005 FR-031)", () => {
   it("패널을 닫으면 되돌아온다", async () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: /미국/ }));
-    expect(screen.queryByText("업종별 토픽")).toBeNull();
+    expect(screen.queryByText("관심도 높은 업종")).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: "닫기" }));
 
-    expect(await screen.findByText("업종별 토픽")).toBeInTheDocument();
+    expect(await screen.findByText("관심도 높은 업종")).toBeInTheDocument();
     expect(screen.getByText(/오늘 토픽/)).toBeInTheDocument();
+  });
+});
+
+/**
+ * 오늘의 헤드라인 (`TodayHeadlineCard` · 005 FR-037).
+ *
+ * ⚠️ **행마다 국가가 보이는지를 단언한다.** 이 목록은 국가를 넘나드는데 배지가 빠지면 읽는
+ * 사람이 전부 국내 뉴스로 읽는다. 그리고 **기사 수가 보이는지**도 본다 — 그 수가 정렬의
+ * 근거라, 없으면 왜 이 셋이 뽑혔는지 알 수 없어 순서가 자의적으로 보인다.
+ */
+describe("뉴스 페이지 — 오늘의 헤드라인 (FR-037)", () => {
+  const HEADLINES = {
+    date: "2026-08-31",
+    items: [
+      headline(7, "AI 칩 수요 급증", "us", "미국", 12),
+      headline(3, "기준금리 동결", "kr", "대한민국", 8),
+      headline(5, "독일 자동차 감산", "de", "독일", 5),
+    ],
+  };
+
+  beforeEach(() => {
+    routes.map.set("/api/news/headlines?limit=3", HEADLINES);
+  });
+
+  it("기사 수 상위 3건을 세운다", async () => {
+    renderPage();
+
+    expect(await screen.findByText("오늘의 헤드라인")).toBeInTheDocument();
+    expect(screen.getByText("AI 칩 수요 급증")).toBeInTheDocument();
+    expect(screen.getByText("기준금리 동결")).toBeInTheDocument();
+    expect(screen.getByText("독일 자동차 감산")).toBeInTheDocument();
+  });
+
+  it("★ 행마다 국가가 보인다 — 국가를 넘나드는 목록이다", async () => {
+    renderPage();
+    await screen.findByText("오늘의 헤드라인");
+
+    // 폴백 목록의 칩과 헤드라인의 배지가 둘 다 잡히므로 배지 쪽만 세지 않고 존재만 본다.
+    for (const name of ["미국", "대한민국", "독일"]) {
+      expect(screen.getAllByText(name).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("★ 기사 수가 보인다 — 이 수가 순서의 근거다", async () => {
+    renderPage();
+    await screen.findByText("오늘의 헤드라인");
+
+    expect(screen.getByText("기사 12건")).toBeInTheDocument();
+    expect(screen.getByText("기사 8건")).toBeInTheDocument();
+  });
+
+  it("제목을 누르면 토픽 레포트로 간다", async () => {
+    renderPage();
+
+    const link = await screen.findByRole("link", { name: /AI 칩 수요 급증/ });
+    expect(link).toHaveAttribute("href", "/topics/7");
+  });
+
+  it("★ 지구본 응답을 기다리지 않는다 — 국가를 먼저 고를 필요가 없다", async () => {
+    routes.map.delete("/api/news/globe");
+    renderPage();
+
+    // 지구본이 죽어도 헤드라인은 선다. 예전 구현은 지구본에서 나라를 고른 뒤에야 물었다.
+    expect(await screen.findByText("AI 칩 수요 급증")).toBeInTheDocument();
+  });
+
+  /**
+   * ⚠️ **순서는 결정이다**(2026-09-08 오너 결정 · 005 FR-030). 위 둘은 *오늘 무슨 말이
+   * 오갔나*를 말하고 아래 둘은 *그것이 어디로 이어지나*를 말한다. 렌더 결과만 보면
+   * 넷이 다 있으니 통과라, 순서를 바꿔도 아무도 모른다.
+   */
+  it("★ 좌측 카드 순서 — 헤드라인 · 키워드 · 관심 업종 · 거래 종목", async () => {
+    routes.map.set("/api/news/globe", {
+      ...GLOBE,
+      industries: [{ industry: "semiconductor", count: 4, countries: ["us", "kr"] }],
+    });
+    routes.map.set("/api/keywords/trending?limit=5", [{ id: 1, term: "반도체" }]);
+    routes.map.set("/api/news/overlaps", {
+      date: "2026-08-31",
+      items: [
+        {
+          company: { id: 1, code: "005930", name: "삼성전자", industry: "semiconductor", currency: "KRW" },
+          changePct: 1.1,
+          volumeRatio: 2.3,
+          topicCount: 2,
+        },
+      ],
+    });
+    renderPage();
+
+    await screen.findByText("거래가 활발한 종목");
+
+    // 화면에 그려진 순서 그대로 읽어 기대 순서와 통째로 비교한다 — 한 장이라도 자리를
+    // 옮기면 배열이 달라진다.
+    const expected = ["오늘의 헤드라인", "급증 키워드", "관심도 높은 업종", "거래가 활발한 종목"];
+    const rendered = screen
+      .getAllByRole("heading", { level: 2 })
+      .map((h) => h.textContent)
+      .filter((t): t is string => t !== null && expected.includes(t));
+
+    expect(rendered).toEqual(expected);
+  });
+
+  it("★ 토픽이 0건이면 카드를 통째로 숨긴다 — 빈 상자가 지구본을 밀어낸다 (FR-026)", async () => {
+    routes.map.set("/api/news/headlines?limit=3", { date: "2026-08-31", items: [] });
+    renderPage();
+
+    await waitFor(() => expect(routes.called).toContain("/api/news/headlines?limit=3"));
+    expect(screen.queryByText("오늘의 헤드라인")).toBeNull();
+  });
+
+  it("헤드라인 조회가 실패해도 지구본과 나머지 카드는 산다 (001 FR-029)", async () => {
+    routes.map.delete("/api/news/headlines?limit=3");
+    renderPage();
+
+    await waitFor(() => expect(routes.called).toContain("/api/news/headlines?limit=3"));
+    expect(screen.queryByText("오늘의 헤드라인")).toBeNull();
+    expect(await screen.findByRole("button", { name: /미국/ })).toBeInTheDocument();
   });
 });
 

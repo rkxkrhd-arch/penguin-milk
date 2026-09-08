@@ -11,7 +11,13 @@ import { InsightCard, InsightCardHeader } from "./InsightCardHeader";
 type Industry = NonNullable<NewsGlobe["industries"]>[number];
 
 /**
- * 업종별 토픽 통계 (T074 · FR-023).
+ * 관심도 높은 업종 — 업종별 토픽 통계 (T074 · FR-023).
+ *
+ * <p><b>아래 `거래가 활발한 종목`과 짝이다</b>(2026-09-08 오너 결정). 둘이 나란히
+ * <b>`관심은 여기에 · 돈은 여기로`</b>를 말한다 — 이쪽은 뉴스가 몰린 곳(업종), 저쪽은 실제로
+ * 거래가 붙은 곳(종목)이다. 제목이 `업종별 토픽`이던 동안에는 그냥 집계표였고, 아래 카드가
+ * 거래량만 말하게 되면서 <b>뉴스가 몰렸다는 사실을 말하는 자리가 화면에서 사라졌다.</b>
+ * 그 절반을 이 카드가 맡는다.
  *
  * **호버하면 그 업종 토픽이 있는 국가 마커만 밝아진다.** 지구본은 업종을 모르므로
  * 서버가 준 `industries[].countries`를 스토어에 넣어 렌더러가 읽게 한다 —
@@ -29,7 +35,7 @@ export function IndustryStatCard({ industries }: { industries: Industry[] }) {
 
   return (
     <InsightCard>
-      <InsightCardHeader title="업종별 토픽" hint={`오늘 ${total}건`} />
+      <InsightCardHeader title="관심도 높은 업종" hint={`오늘 ${total}건`} />
 
       <ul
         className="flex flex-col gap-2"

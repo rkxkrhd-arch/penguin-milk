@@ -6,6 +6,7 @@ import {
   type CountryCode,
   type CountryTopics,
   type NewsGlobe,
+  type NewsHeadlines,
   type NewsOverlaps,
   type TopicReport,
   type TrendingKeywords,
@@ -55,6 +56,22 @@ export function useTopicReport(topicId: number | null) {
     queryKey: qk.topic(topicId ?? 0),
     queryFn: () => newsApi.report(topicId as number),
     enabled: topicId !== null,
+  });
+}
+
+/**
+ * 오늘의 헤드라인 (FR-037) — 기사가 가장 많이 붙은 토픽 상위 N건.
+ *
+ * <p><b>`useCountryTopics`로 만들 수 없다.</b> 그쪽은 `country`가 필수이고 응답에 기사 수가
+ * 없다. 5개국을 따로 불러 합쳐도 <b>정렬 기준 자체가 어느 응답에도 없어서</b> 순위를 매길 수
+ * 없다 — 그래서 경로가 따로 있다.
+ *
+ * <p>비로그인도 열린다(FR-018). 0건이면 빈 배열이고 화면이 카드를 숨긴다.
+ */
+export function useNewsHeadlines(limit = 3) {
+  return useQuery<NewsHeadlines>({
+    queryKey: qk.newsHeadlines(limit),
+    queryFn: () => newsApi.headlines(limit),
   });
 }
 

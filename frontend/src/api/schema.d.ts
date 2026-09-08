@@ -1166,6 +1166,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/news/headlines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 오늘의 헤드라인 — 기사 수가 가장 많은 토픽 (국가 무관)
+         * @description 첫 화면(S1)이 오늘 **가장 크게 다뤄진** 뉴스를 세우는 자리다. 정렬은 `topic_article` 건수
+         *     내림차순이고, 같으면 `confidence` → `id` 내림차순으로 **결정적**이다 — 안 그러면 새로고침마다
+         *     순서가 바뀐다(005 research R-07과 같은 이유).
+         *     `/api/news/topics`와 달리 **국가로 좁히지 않는다.** 그래서 행마다 `country`가 실린다.
+         *     업종당 1건 규칙도 적용하지 않는다 — 그건 브리핑 패널이 6개 업종을 고르게 보여 주려는 규칙이고,
+         *     여기서 답하는 것은 "오늘 제일 큰 뉴스"다.
+         *     토픽이 없으면 빈 배열 → 화면이 카드를 숨긴다.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 성공 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: date */
+                            date: string;
+                            items: components["schemas"]["Headline"][];
+                        };
+                    };
+                };
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/news/overlaps": {
         parameters: {
             query?: never;
@@ -1927,6 +1979,16 @@ export interface components {
             /** Format: int64 */
             id: number;
             term: string;
+        };
+        /**
+         * @description `TopicCard` + 발생 국가 + 기사 수. 첫 화면 헤드라인 전용이다.
+         *     `TopicCard`를 그대로 품는 것이 요점이다 — 브리핑 패널과 **같은 모양의 행**이라 화면이
+         *     같은 컴포넌트로 그리고, 배지·스파크라인 규칙이 두 벌이 되지 않는다.
+         */
+        Headline: components["schemas"]["TopicCard"] & {
+            country: components["schemas"]["Country"];
+            /** @description 이 토픽으로 묶인 기사 수(`topic_article`). 정렬 기준이자 화면의 `기사 N건` */
+            articleCount: number;
         };
         TopicCard: {
             /** Format: int64 */

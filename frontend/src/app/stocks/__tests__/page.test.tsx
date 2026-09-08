@@ -11,6 +11,50 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+/**
+ * 주소창을 대신하는 아주 작은 라우터.
+ *
+ * <p>화면이 업종·정렬을 <b>URL에서만</b> 읽으므로(`page.tsx` §업종과 정렬은 URL에 있다),
+ * `replace`가 파라미터를 갈아 끼우고 <b>구독자를 깨우는</b> 것까지 흉내 내야 "칩을 누르면
+ * 서버 필터가 바뀐다"를 실제로 단언할 수 있다. `replace`를 기록만 하고 끝내면 그 다음 조회가
+ * 일어나지 않아, <b>URL은 쓰는데 그 값을 안 읽는 코드</b>도 통과한다.
+ *
+ * <p>`useSyncExternalStore`인 것은 진짜 라우터가 하는 일이 그것이어서다 — 렌더 중에 최신
+ * 스냅샷을 읽고, 바뀌면 구독자만 다시 그린다.
+ */
+const nav = vi.hoisted(() => ({
+  params: new URLSearchParams(),
+  replaced: [] as string[],
+  listeners: new Set<() => void>(),
+}));
+vi.mock("next/navigation", async () => {
+  const React = await import("react");
+  return {
+    useSearchParams: () =>
+      React.useSyncExternalStore(
+        (onChange: () => void) => {
+          nav.listeners.add(onChange);
+          return () => nav.listeners.delete(onChange);
+        },
+        () => nav.params,
+        () => nav.params,
+      ),
+    useRouter: () => ({
+      replace: (href: string) => {
+        nav.replaced.push(href);
+        nav.params = new URLSearchParams(href.split("?")[1] ?? "");
+        for (const listener of [...nav.listeners]) listener();
+      },
+      push: () => {},
+    }),
+  };
+});
+
+/** 링크로 들어온 주소를 세운다. 렌더 전에 부른다 — 진입값이라 도중에 바꾸지 않는다. */
+function enterWith(query: string) {
+  nav.params = new URLSearchParams(query);
+}
+
 const routes = vi.hoisted(() => ({ called: [] as string[], count: 4 }));
 vi.mock("@/api/client", () => {
   class ApiError extends Error {
@@ -72,6 +116,9 @@ function renderPage() {
 beforeEach(() => {
   routes.called.length = 0;
   routes.count = 4;
+  nav.params = new URLSearchParams();
+  nav.replaced.length = 0;
+  nav.listeners.clear();
 });
 
 describe("S6 스크리너 — T046 조립", () => {
@@ -228,5 +275,104 @@ describe("S6 스크리너 — T046 조립", () => {
     await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(4));
 
     expect(screen.getAllByRole("link")[0]).toHaveAttribute("href", "/stocks/1");
+  });
+});
+
+/**
+ * 업종·정렬이 URL에 있다 (`screens.md S6` 진입점 · `contracts/README.md` 요청 ⑮ 선택지 A).
+ *
+ * <p>두 방향을 모두 단언한다 — **읽기**(주소를 열면 그 조건으로 조회한다)와
+ * **쓰기**(컨트롤을 만지면 주소가 그렇게 바뀐다). 한쪽만 있으면 링크는 만드는데 안 읽거나,
+ * 읽기는 하는데 주소가 안 바뀌어 **공유해도 기본 화면이 열리는** 상태를 놓친다.
+ */
+describe("S6 스크리너 — 업종·정렬이 주소에 실린다", () => {
+  /** ★ S1 업종별 토픽 행·업종 뱃지가 만드는 주소(`screenerHref`)로 들어온 경우다. */
+  it("★ `?industry=`로 들어오면 그 업종으로 조회한다", async () => {
+    enterWith("industry=auto");
+    renderPage();
+
+    await waitFor(() => expect(routes.called).toContain("/api/companies?industry=auto&sort=change"));
+  });
+
+  /** ★ 그 업종 칩이 **켜진 채로** 열린다 — 목록만 바뀌고 칩이 첫 탭에 남으면 화면이 거짓말한다. */
+  it("★ `?industry=`로 들어오면 그 업종 칩이 켜져 있다", async () => {
+    enterWith("industry=telecom");
+    renderPage();
+
+    const group = screen.getByRole("group", { name: "업종" });
+    expect(within(group).getByRole("button", { name: "통신" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(group).getByRole("button", { name: "반도체" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  /** ★ 공유받은 링크가 **두 조건을 다 실어** 오는 경우 — 정렬까지 그대로 열려야 한다. */
+  it("★ 업종과 정렬을 함께 실은 주소가 그대로 열린다", async () => {
+    enterWith("industry=finance&sort=per");
+    renderPage();
+
+    await waitFor(() => expect(routes.called).toContain("/api/companies?industry=finance&sort=per"));
+    expect(screen.getByRole("combobox", { name: "정렬" })).toHaveValue("per");
+  });
+
+  /**
+   * ★ 모르는 값은 **그 축만** 기본값으로 떨어진다. 그대로 서버에 넘기면 400이라 목록을 통째로
+   * 잃는데, 낡은 링크 하나 때문에 화면이 죽는 것은 나쁜 거래다(`lib/industry`의 `industryOrNull`).
+   *
+   * `constructor`를 쓰는 것은 `Object.prototype` 때문이다 — `MAP[key] !== undefined`로 걸렀다면
+   * 함수를 얻어 통과하고 `?industry=constructor`가 그대로 서버로 나간다(`lib/lookup.ts`).
+   */
+  it("★ 계약에 없는 업종·정렬이 실려 오면 기본값으로 연다", async () => {
+    enterWith("industry=constructor&sort=toString");
+    renderPage();
+
+    await waitFor(() =>
+      expect(routes.called).toContain("/api/companies?industry=semiconductor&sort=change"),
+    );
+    expect(routes.called.some((path) => path.includes("constructor"))).toBe(false);
+  });
+
+  /** ★ 칩을 누르면 **주소가 바뀐다** — 이게 없으면 지금 보는 목록을 공유할 방법이 없다. */
+  it("★ 업종을 바꾸면 주소에 실린다", async () => {
+    renderPage();
+    await waitFor(() => expect(routes.called.length).toBeGreaterThan(0));
+
+    await userEvent.click(screen.getByRole("button", { name: "석유" }));
+
+    expect(nav.replaced).toContain("/stocks?industry=oil&sort=change");
+  });
+
+  /**
+   * ★ 한 축을 바꿔도 **다른 축이 주소에 남는다.** 안 그러면 정렬을 고른 사람이 업종을 바꾸는
+   * 순간 정렬이 조용히 기본값으로 돌아간다.
+   */
+  it("★ 정렬을 걸어 둔 채 업종을 바꾸면 정렬이 주소에 남는다", async () => {
+    enterWith("industry=auto&sort=revenueYoy");
+    renderPage();
+    await waitFor(() => expect(routes.called.length).toBeGreaterThan(0));
+
+    await userEvent.click(screen.getByRole("button", { name: "금융" }));
+
+    expect(nav.replaced).toContain("/stocks?industry=finance&sort=revenueYoy");
+    await waitFor(() =>
+      expect(routes.called).toContain("/api/companies?industry=finance&sort=revenueYoy"),
+    );
+  });
+
+  /**
+   * ★ 정렬이 기본값이어도 **주소에 적는다.** 생략하면 나중에 기본 정렬이 바뀔 때 옛 링크가
+   * 다른 목록을 열게 된다 — 공유한 사람이 보던 화면이 아니게 된다.
+   */
+  it("★ 기본 정렬도 주소에 적힌다", async () => {
+    renderPage();
+    await waitFor(() => expect(routes.called.length).toBeGreaterThan(0));
+
+    await userEvent.click(screen.getByRole("button", { name: "자동차" }));
+
+    expect(nav.replaced).toContain("/stocks?industry=auto&sort=change");
   });
 });

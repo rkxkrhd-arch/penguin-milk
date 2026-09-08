@@ -27,7 +27,12 @@ export function TopicCard({ card }: { card: Card }) {
 
   return (
     <Surface as="article" className="relative flex flex-col gap-2 transition-colors hover:border-neon-blue">
-      <div className="flex flex-wrap items-center gap-1.5">
+      {/*
+        키워드 칩과 같은 이유로 `relative z-10`이다 — 업종 뱃지가 링크(S6)가 되면서 늘어난
+        제목 링크(`after:inset-0`) 아래에 깔리면 눌러도 레포트로만 간다. 제목 링크가 DOM에서
+        뒤라 그냥 두면 배지 줄 위를 덮는다.
+      */}
+      <div className="relative z-10 flex flex-wrap items-center gap-1.5">
         <IndustryBadge industry={card.industry} />
         <DirectionBadge direction={card.direction} />
         <ImpactBadge impact={card.impact} />

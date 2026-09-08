@@ -93,7 +93,27 @@ const SORT_LABEL: Record<Sort, string> = {
 const INDUSTRIES = Object.keys(INDUSTRY_LABEL) as Industry[];
 const SORTS = Object.keys(SORT_LABEL) as Sort[];
 
-export { INDUSTRIES, SORTS, SORT_LABEL };
+/**
+ * 기본값 — 업종은 **첫 탭**, 정렬은 FR-003이 정한 `많이 오른 순`.
+ *
+ * <p>업종을 상수로 적지 않고 `INDUSTRIES[0]`으로 둔 것은 <b>"첫 탭"이 정의 자체</b>이기
+ * 때문이다. 둘을 따로 적어 두면 맵의 순서를 바꿀 때 기본값만 남아 <b>첫 탭이 꺼진 채로</b> 열린다.
+ */
+const DEFAULT_INDUSTRY: Industry = INDUSTRIES[0];
+const DEFAULT_SORT: Sort = "change";
+
+/**
+ * `?sort=` 진입값을 정렬로 바꾼다. 모르는 값이면 `null`이고 부르는 쪽이 기본값으로 열어 준다.
+ *
+ * <p>`lib/industry.ts`의 `industryOrNull`과 <b>같은 판단이고 같은 이유다</b> — 낡은 링크가 실어 온 값을
+ * 그대로 서버에 넘기면 400이 되어 목록을 통째로 잃는다. `Object.hasOwn`으로 보는 것도 같다
+ * — `?sort=constructor`가 `Object.prototype`의 함수를 얻어 통과한다(`lib/lookup.ts`).
+ */
+function sortOrNull(raw: string | null): Sort | null {
+  return raw !== null && Object.hasOwn(SORT_LABEL, raw) ? (raw as Sort) : null;
+}
+
+export { INDUSTRIES, SORTS, SORT_LABEL, DEFAULT_INDUSTRY, DEFAULT_SORT, sortOrNull };
 
 export function IndustryTabs({
   value,

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { lookup } from "@/lib/lookup";
 
@@ -70,6 +71,44 @@ export function Badge({
     >
       {children}
     </span>
+  );
+}
+
+/**
+ * 목적지가 있는 배지 — 업종 뱃지가 그 업종의 스크리너(S6)로 간다.
+ *
+ * <p><b>`Chip`/`ChipLink`와 같은 갈래다</b>(`ui/Chip.tsx`) — 모양은 그대로 두고 `<span>`을
+ * `<Link>`로만 바꾼다. 위 docblock이 배지를 <i>"누를 수 없는 표시"</i>로 정의한 것은 여전히
+ * 맞다: 누를 수 있게 된 것은 <b>토글이 아니라 이동</b>이고, 그래서 `aria-pressed`도 활성
+ * 상태도 없다.
+ *
+ * <p>호버에 글자만 1급으로 올린다. 테두리 색을 바꾸는 방식(`Chip` `idle="outline"`)은
+ * <b>테두리가 없는 `neutral` 톤에서 아무 일도 일어나지 않아</b> 토픽 카드의 업종 뱃지가
+ * 누를 수 있다는 신호를 잃는다. 포커스 표시는 브라우저 기본 링을 그대로 쓴다 —
+ * `LinkRow`·`ChipLink`와 같다(`outline-none`을 걷지 않으면 기본 링이 산다).
+ */
+export function BadgeLink({
+  href,
+  tone = "neutral",
+  size = "sm",
+  shape = "pill",
+  className = "",
+  children,
+}: {
+  href: string;
+  tone?: keyof typeof TONE;
+  size?: keyof typeof SIZE;
+  shape?: keyof typeof SHAPE;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className={`inline-flex items-center transition-colors hover:text-ink ${SHAPE[shape]} ${SIZE[size]} ${TONE[tone]} ${className}`}
+    >
+      {children}
+    </Link>
   );
 }
 

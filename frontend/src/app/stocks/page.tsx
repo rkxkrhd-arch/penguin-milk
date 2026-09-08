@@ -1,13 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { AreaState } from "@/components/shell/AreaState";
 import { CompanyCard } from "@/components/stock/CompanyCard";
-import { IndustryTabs, SortSelect, type Sort } from "@/components/stock/ScreenerFilters";
+import {
+  DEFAULT_INDUSTRY,
+  DEFAULT_SORT,
+  IndustryTabs,
+  SortSelect,
+  sortOrNull,
+  type Sort,
+} from "@/components/stock/ScreenerFilters";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Surface } from "@/components/ui/Surface";
 import { formatSignedPct } from "@/lib/format";
-import { INDUSTRY_LABEL, type Industry } from "@/lib/industry";
+import { INDUSTRY_LABEL, industryOrNull, type Industry } from "@/lib/industry";
+import { screenerHref } from "@/lib/routes";
 import { useScreener } from "@/lib/stocks";
 
 /**
@@ -55,24 +64,79 @@ import { useScreener } from "@/lib/stocks";
  * 두 라벨을 함께 올린 이유는 이제 **한 줄에 나란히 서기 때문**이다 — 한쪽만 올리면 같은
  * 역할의 두 말이 다른 급으로 보인다(`SortSelect`의 라벨은 그 컴포넌트가 들고 있다).
  *
- * ### S1에서 업종을 들고 들어온다 (미구현)
+ * ### 업종과 정렬은 URL에 있다 (2026-09-08 — `contracts/README.md` 요청 ⑮ 선택지 A)
  *
  * `screens.md S6`이 *"S1의 업종별 토픽 행을 클릭하면 **그 업종이 선택된 상태로** 들어온다"*로
- * 정했다. 그러려면 업종이 URL에 있어야 하는데 `useSearchParams`는 Suspense 경계를 요구하고
- * 그 아래가 클라이언트 렌더로 내려간다(AGENTS.md §8). **005가 S1을 만들 때 함께 정하는 것이
- * 맞아** 지금은 `useState`로 뒀다 — 요청을 기록했다(`contracts/README.md §2-6`).
+ * 정한 진입점을 이제 이행한다. 계약 문서가 A(쿼리 파라미터)·B(경로 세그먼트)·C(안 함) 셋을
+ * 올려 두고 *"005가 S1을 만들 때 함께 정한다"*고 미뤄 뒀던 것을, S1이 나온 뒤 **A로 정했다.**
+ * B는 라우트 구조를 바꿔야 하는데 얻는 것이 Suspense 경계 하나뿐이고, 정렬처럼 **경로가 아닌
+ * 조건**은 어차피 쿼리로 실어야 해서 한 화면의 상태가 두 곳으로 갈린다.
+ *
+ * **정렬도 함께 싣는 것은 주소를 공유할 수 있게 하려는 것이다** — 받은 사람이 링크를 열면
+ * 보낸 사람이 보던 그 목록을 본다. 그래서 이 화면에는 **`useState`가 없다.** 업종·정렬의
+ * 소유자는 URL 하나이고(AGENTS.md §4 — *"한 데이터의 소유자는 하나여야 한다"*), 화면은 그것을
+ * 읽어 그리기만 한다. 상태를 따로 들고 URL에 복사하면 뒤로 가기가 주소만 되돌리고 화면은
+ * 그대로인 어긋남이 생긴다.
+ *
+ * ⚠️ `useSearchParams`는 Suspense 경계를 요구하고 그 아래가 클라이언트 렌더로 내려간다
+ * (AGENTS.md §8). 이 화면은 원래 전부 `"use client"`라 새로 잃는 것은 **제목 줄뿐**이고,
+ * 그래서 `<h1>`을 경계 밖에 두었다.
+ *
+ * **`replace`이지 `push`가 아니다.** 칩을 누를 때마다 방문 기록이 쌓이면 업종 다섯 개를
+ * 훑어본 사용자는 뒤로 가기를 다섯 번 눌러야 오던 화면으로 돌아간다 — 스크리너는 훑는
+ * 화면이라 그 조작이 잦다. 주소창에는 똑같이 반영되므로 **공유는 그대로 된다.**
+ * `scroll: false`인 것은 같은 화면의 목록만 갈리는 이동이라 맨 위로 튈 이유가 없어서다.
  */
 export default function StocksPage() {
-  const [industry, setIndustry] = useState<Industry>("semiconductor");
-  const [sort, setSort] = useState<Sort>("change");
+  return (
+    <section>
+      <h1 className="font-display text-2xl font-bold">주식 거래소</h1>
+
+      {/*
+        fallback은 조회 중과 같은 스켈레톤이다(§3 — 로딩 자리는 `Skeleton`). 필터 줄은 파라미터를
+        읽어야 그릴 수 있으므로 **자리만 잡아 둔다** — 비워 두면 컨트롤이 나타나는 순간 목록이
+        통째로 아래로 밀린다(FR-028이 카드 스켈레톤을 그리드 모양으로 맞춘 것과 같은 이유다).
+      */}
+      <Suspense
+        fallback={
+          <>
+            <div className="mt-4 h-8" />
+            <ScreenerSkeleton />
+          </>
+        }
+      >
+        <Screener />
+      </Suspense>
+    </section>
+  );
+}
+
+/**
+ * 업종·정렬을 URL에서 읽어 목록을 그린다 — 위 §업종과 정렬은 URL에 있다.
+ *
+ * 모르는 값이 실려 오면(낡은 링크·손으로 고친 주소) 그 축만 기본값으로 연다. 400을 받아
+ * 목록을 통째로 잃는 것보다 낫고, 사용자는 켜져 있는 칩을 보고 다시 고르면 된다.
+ */
+function Screener() {
+  const router = useRouter();
+  const params = useSearchParams();
+
+  const industry = industryOrNull(params.get("industry")) ?? DEFAULT_INDUSTRY;
+  const sort = sortOrNull(params.get("sort")) ?? DEFAULT_SORT;
+
+  /*
+    바꾸지 않은 축도 **함께 싣는다.** 주소가 항상 두 조건을 다 말하므로 복사해 붙인 링크가
+    받는 쪽에서도 같은 목록을 연다 — 생략된 축을 기본값으로 채우면 그 기본값이 나중에 바뀔 때
+    옛 링크가 다른 목록을 열게 된다.
+  */
+  const go = (next: { industry?: Industry; sort?: Sort }) =>
+    router.replace(screenerHref(next.industry ?? industry, next.sort ?? sort), { scroll: false });
 
   // `market`을 보내지 않는다 — 두 시장이 한 목록에 온다(위 "시장 탭을 걷었다").
   const { data, isPending, error, refetch } = useScreener({ industry, sort });
 
   return (
-    <section>
-      <h1 className="font-display text-2xl font-bold">주식 거래소</h1>
-
+    <>
       {/*
         업종과 정렬이 한 줄이다 — 업종이 왼쪽, 정렬이 오른쪽 (2026-09-07 오너 결정).
 
@@ -85,9 +149,9 @@ export default function StocksPage() {
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="shrink-0 text-sm text-ink-dim">업종</span>
-          <IndustryTabs value={industry} onChange={setIndustry} />
+          <IndustryTabs value={industry} onChange={(next) => go({ industry: next })} />
         </div>
-        <SortSelect value={sort} onChange={setSort} />
+        <SortSelect value={sort} onChange={(next) => go({ sort: next })} />
       </div>
 
       <AreaState
@@ -113,7 +177,7 @@ export default function StocksPage() {
           </>
         )}
       </AreaState>
-    </section>
+    </>
   );
 }
 

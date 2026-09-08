@@ -1,5 +1,6 @@
-import { Badge } from "@/components/ui/Badge";
+import { Badge, BadgeLink } from "@/components/ui/Badge";
 import { industryLabel } from "@/lib/industry";
+import { screenerHref } from "@/lib/routes";
 import { directionLabel, directionTone, impactLabel } from "@/lib/topicMeta";
 
 /**
@@ -17,9 +18,18 @@ import { directionLabel, directionTone, impactLabel } from "@/lib/topicMeta";
  * 006 `SearchResults`와 각각 두 벌이었다.
  */
 
-/** 업종 — 분류다. 무채색. */
+/**
+ * 업종 — 분류다. 무채색. **누르면 그 업종의 스크리너(S6)로 간다**(2026-09-08).
+ *
+ * <p>방향·영향과 달리 업종만 목적지를 갖는다. 셋 중 <b>업종만 다른 화면의 조건</b>으로
+ * 그대로 쓰이기 때문이다 — S6은 업종으로 종목을 좁히지만 호재·악재로 좁히는 화면은 없다.
+ * 그래서 셋을 한 줄에 두고도 하나만 링크인 것이 어긋나 보이지 않는다.
+ *
+ * <p>주소를 만드는 것은 `lib/routes`의 `screenerHref` 하나다(AGENTS.md §10 — 목적지는 한
+ * 곳에서만 만든다). S1 업종별 토픽 행이 쓰던 것과 같은 함수다.
+ */
 export function IndustryBadge({ industry }: { industry: string }) {
-  return <Badge>{industryLabel(industry)}</Badge>;
+  return <BadgeLink href={screenerHref(industry)}>{industryLabel(industry)}</BadgeLink>;
 }
 
 /** 방향 — **의미색**. 호재 emerald · 악재 pink · 혼조는 판단 불가라 중립. */

@@ -155,6 +155,11 @@ if has_line kafka "$PMA_SERVICES"; then
   if has_line node-exporter "$PMA_SERVICES"; then
     docker compose --profile core --profile pma up -d node-exporter
   fi
+  # S15P21E103-171 — 컨테이너 로그를 pm의 Loki로 보낸다. pm에 닿지 못해도 Alloy는 WAL에 쌓아 두고
+  # 재시도하므로, pm이 잠시 내려가 있어도 pma 배포가 여기서 막히지 않는다.
+  if has_line alloy "$PMA_SERVICES"; then
+    docker compose --profile core --profile pma up -d alloy
+  fi
 
   # 수집기·스트림은 KIS·수출입은행 실키가 있어야 뜬다(collector-price는 키 없으면 기동
   # 거부 — base compose 주석, D0 결정 8). 키가 아직 없으면 브로커·관측만 올린 채 넘어간다 —

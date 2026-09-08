@@ -659,12 +659,18 @@ services:
     image: grafana/grafana:12.3.1
     profiles: ["full"]
     environment:
-      # 발표용 서버라 익명 열람을 허용한다 — 편집은 막혀 있고(allowUiUpdates false)
-      # 외부 노출은 nginx가 통제한다.
-      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      # 익명 열람은 끈다. 접근 경로가 SSH 터널뿐이었을 때에는 터널을 여는 행위 자체가
+      # 사실상의 인증이었지만, S15P21E103-171에서 Tailscale로 브라우저 접근을 열면서 tailnet에
+      # 들어온 사람은 URL만으로 닿게 됐다. Tailscale이 1차 인증이고 Grafana 로그인이
+      # 2차 인증이다. 로컬 개발에서 로그인이 번거로우면 `.env`로 되돌릴 수 있다.
+      GF_AUTH_ANONYMOUS_ENABLED: ${GRAFANA_ANONYMOUS:-false}
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-changeme}
       GF_USERS_DEFAULT_THEME: light
+      # Tailscale Serve가 TLS를 끝내고 http://127.0.0.1:3001로 넘겨준다. Grafana가
+      # 자기 주소를 알아야 공유 링크 같은 절대 경로가 올바른 곳을 가리킨다.
+      # tailnet 이름은 서버 `.env`에만 두고 레포에는 남기지 않는다.
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3001/}
     volumes:
       - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./infra/grafana/dashboards:/etc/grafana/dashboards:ro
@@ -703,6 +709,65 @@ services:
       - /:/host:ro,rslave
     mem_limit: 128m
 
+  # ── S15P21E103-171 로그 — Loki와 Alloy ───────────────────────────────────────────────
+  # Loki는 pm에만 둔다. Grafana와 같은 compose 네트워크에 있어야 데이터소스가
+  # `http://loki:3100`으로 붙고, 그러면 조회 경로에는 공개 포트가 아예 필요 없다.
+  # 공개는 pma의 Alloy 하나 때문에 하며, 그 출처 제한은 `DOCKER-USER`가 맡는다
+  # (infra/firewall/docker-postgres-allowlist.sh의 PORTS에 3100이 들어 있다).
+  loki:
+    image: grafana/loki:3.7.7
+    profiles: ["full"]
+    command:
+      - -config.file=/etc/loki/loki.yml
+    volumes:
+      - ./infra/loki/loki.yml:/etc/loki/loki.yml:ro
+      - lokidata:/loki
+    ports:
+      # 기본은 루프백이다. pm 서버에서만 `.env`의 LOKI_PUBLISHED_PORT를
+      # `172.26.6.120:3100`으로 올려 pma의 Alloy가 닿게 한다. **Docker 공개 포트는
+      # ufw를 우회하므로**(infra/firewall/README.md) 그 값을 바꿀 때는 반드시
+      # `DOCKER-USER` 규칙을 함께 넣어야 한다.
+      - "${LOKI_PUBLISHED_PORT:-127.0.0.1:3100}:3100"
+    # healthcheck를 두지 않은 것은 빠뜨린 것이 아니다. grafana/loki 이미지는
+    # distroless라 `/usr/bin/loki` 하나만 들어 있고 셸도 wget도 curl도 없어서,
+    # 컨테이너 안에서 실행할 수 있는 검사 명령 자체가 존재하지 않는다.
+    # 준비 상태는 밖에서 `curl http://127.0.0.1:3100/ready`로 확인한다.
+    mem_limit: 512m
+
+  # 컨테이너 로그를 Docker API로 읽어 Loki로 보낸다. pm과 pma 양쪽에 뜨며,
+  # 서버별 차이는 환경 변수 세 개뿐이다(deploy/compose.pm.yml·compose.pma.yml).
+  #
+  # **`/var/run/docker.sock`을 마운트하면 이 컨테이너는 사실상 호스트 root 권한을 갖는다.**
+  # `:ro`를 붙여도 Docker API 자체가 컨테이너 생성을 허용하므로 실질적인 제한이 되지
+  # 않는다. 그래서 호스트 파일 시스템은 한 조각도 마운트하지 않고, 설정 파일도 우리가
+  # 직접 쓴 것만 읽기 전용으로 넣는다. 로그를 파일이 아니라 API로 받기 때문에
+  # `/var/lib/docker/containers`를 마운트할 이유도 없다.
+  alloy:
+    image: grafana/alloy:v1.19.2
+    profiles: ["full", "pma"]
+    command:
+      - run
+      # UI와 자체 지표는 컨테이너 루프백에만 연다. 포트를 공개하지 않으므로
+      # 밖에서는 닿지 않고, 필요하면 `docker exec`로 본다.
+      - --server.http.listen-addr=127.0.0.1:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    environment:
+      ALLOY_HOST: ${ALLOY_HOST:-pm}
+      ALLOY_ENVIRONMENT: ${ALLOY_ENVIRONMENT:-dev}
+      LOKI_URL: ${LOKI_URL:-http://loki:3100/loki/api/v1/push}
+    volumes:
+      - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # 보내지 못한 로그가 WAL로 쌓이는 곳. 볼륨이 없으면 Alloy를 다시 만들 때마다
+      # 그 사이에 밀린 로그가 사라진다.
+      - alloydata:/var/lib/alloy/data
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    # Docker 소켓은 root:docker 소유라 이미지 기본 사용자로는 읽지 못한다.
+    user: root
+    # loki와 같은 이유로 healthcheck가 없다 — grafana/alloy 이미지에도 wget과 curl이
+    # 없다. 동작 확인은 밖에서 Loki에 실제 로그가 들어왔는지로 한다.
+    mem_limit: 256m
+
   # FR-018 — 컨슈머 랙. 007 stream-realtime이 상시 실행되면 값이 채워진다.
   kafka-exporter:
     image: danielqsj/kafka-exporter:v1.9.0
@@ -731,4 +796,6 @@ volumes:
   nginxstate:
   promdata:
   grafanadata:
+  lokidata:          # S15P21E103-171 로그 저장소 — 보존 기간은 infra/loki/loki.yml이 정한다(14일)
+  alloydata:         # S15P21E103-171 Alloy WAL — Loki가 잠시 없을 때 밀린 로그를 여기 담는다
   aimodels:          # 007 임베딩 모델 캐시 — 컨테이너 재생성마다 재다운로드하지 않는다

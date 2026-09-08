@@ -1,0 +1,86 @@
+# S15P21E103-171 — Loki 단일 바이너리 설정.
+#
+# 규모가 하루 260MB(원본) 남짓이라 마이크로서비스 모드나 오브젝트 스토리지를 쓸 이유가 없다.
+# 전부 한 프로세스에서 돌리고 파일 시스템(`lokidata` 볼륨)에 쓴다.
+#
+# 포트는 compose에서 pm 사설 IP(172.26.6.120:3100)에만 공개한다. Grafana는 같은 compose
+# 네트워크라 `http://loki:3100`으로 붙고, pma의 Alloy만 사설 IP로 들어온다
+# (DOCKER-USER가 172.26.7.47 하나만 허용 — infra/firewall/).
+
+auth_enabled: false
+
+# `/ready`를 오랜만에 한 번만 찔러 보면 503과 함께
+# "Ingester not ready: waiting for 15s after being ready"가 나올 수 있다. 고장이 아니다 —
+# 링 준비 판정이 연속 호출을 전제로 하는데, healthcheck를 걸 수 없어서(아래 compose 주석)
+# 아무도 주기적으로 부르지 않기 때문이다. 8초 간격으로 두세 번 부르면 ready가 된다.
+# 수집과 조회는 이 응답과 무관하게 그동안에도 정상으로 동작한다(2026-09-08 실측).
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  # 기본값 info로 두면 마이크로배치마다 push 로그가 쌓여, Loki 자신의 로그가
+  # Alloy를 통해 다시 Loki로 들어오는 되먹임이 눈에 띄게 커진다.
+  log_level: warn
+
+common:
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    instance_addr: 127.0.0.1
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    # tsdb + v13은 Loki 3.x가 권장하는 조합이다. 이 프로젝트는 신규 구축이라
+    # 과거 스키마를 끌고 올 이유가 없어 처음부터 v13 하나만 둔다.
+    - from: 2026-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  # 보존 기간 14일. 하루 30~50MB(압축 후)이므로 14일치가 1GB에 못 미치고,
+  # pm의 여유 디스크가 130GB라 여유가 충분하다.
+  #
+  # **이 값만으로는 로그가 지워지지 않는다.** 실제 삭제는 아래 compactor가 하고,
+  # 거기서 `retention_enabled: true`를 켜지 않으면 이 값은 조회 범위만 제한한다.
+  retention_period: 336h
+  # 컨테이너가 오래 멈춰 있다 되살아나면서 밀어 넣는 옛 로그를 거른다.
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+  ingestion_rate_mb: 8
+  ingestion_burst_size_mb: 16
+  # Grafana 로그 대시보드의 볼륨 패널이 이 API를 쓴다.
+  volume_enabled: true
+  allow_structured_metadata: true
+  # Loki 3.x는 스스로 `service_name` 라벨을 만들어 붙인다. Alloy가 이미 `service`를
+  # 정확히 채워 넣고 있어서 값이 그대로 겹치고, 스트림 수만 늘어난다. 빈 목록을 주면
+  # 그 자동 부여가 꺼진다(2026-09-08 실측 — 끄기 전에는 라벨 목록에 둘 다 나왔다).
+  discover_service_name: []
+
+compactor:
+  working_directory: /loki/compactor
+  # 보존 기간이 지난 청크를 실제로 지우는 주체다. limits_config의 retention_period만
+  # 두고 이것을 빼면 디스크가 조용히 계속 찬다.
+  retention_enabled: true
+  retention_delete_delay: 2h
+  delete_request_store: filesystem
+  compaction_interval: 10m
+
+ruler:
+  storage:
+    type: local
+    local:
+      directory: /loki/rules
+
+# 익명 사용 통계를 밖으로 보내지 않는다.
+analytics:
+  reporting_enabled: false

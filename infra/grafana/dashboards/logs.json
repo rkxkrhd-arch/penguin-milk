@@ -1,0 +1,226 @@
+{
+  "uid": "pm-logs",
+  "title": "로그",
+  "description": "pm과 pma의 Docker 컨테이너 로그입니다. Alloy가 Docker API로 읽어 Loki로 보내고, 보존 기간은 14일입니다. 라벨은 host·service·environment·compose_project 네 개뿐이며, 로그 본문 검색은 라벨이 아니라 아래 '검색어' 입력칸이 만드는 행 필터가 담당합니다.",
+  "tags": [
+    "logs",
+    "loki",
+    "S15P21E103-171"
+  ],
+  "editable": true,
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "host",
+        "label": "서버",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "query": {
+          "refId": "LokiVariableQueryEditor-VariableQuery",
+          "type": 1,
+          "label": "host"
+        },
+        "refresh": 1,
+        "sort": 1,
+        "includeAll": false,
+        "multi": false,
+        "current": {},
+        "options": []
+      },
+      {
+        "name": "service",
+        "label": "서비스",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "query": {
+          "refId": "LokiVariableQueryEditor-VariableQuery",
+          "type": 1,
+          "label": "service",
+          "stream": "{host=\"$host\"}"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "includeAll": true,
+        "allValue": ".+",
+        "multi": true,
+        "current": {},
+        "options": []
+      },
+      {
+        "name": "search",
+        "label": "검색어",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "options": [],
+        "description": "로그 본문에서 찾을 문자열입니다. 비워 두면 전부 보여 줍니다."
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "서비스별 로그 발생량",
+      "type": "timeseries",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "초당 줄 수입니다. 특정 서비스가 갑자기 치솟으면 그 서비스부터 봅니다.",
+      "gridPos": {
+        "h": 8,
+        "w": 16,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "refId": "A",
+          "queryType": "range",
+          "expr": "sum by (service) (rate({host=\"$host\", service=~\"$service\"} |= \"$search\" [$__auto]))",
+          "legendFormat": "{{service}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "logs/s",
+          "custom": {},
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "자주 쓰는 LogQL",
+      "type": "text",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 0
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Explore 화면에서 **Loki**를 고른 뒤 그대로 붙여 넣으시면 됩니다.\n\n```logql\n{host=\"pma\", service=\"stream-realtime\"}\n{host=\"pm\", service=\"backend-blue\"}\n{host=\"pm\", service=\"nginx\"}\n{host=\"pma\", service=\"collector-price\"}\n```\n\n오류만 추리려면 행 필터를 붙입니다.\n\n```logql\n{host=\"pm\"} |= \"ERROR\"\n{host=~\"pm|pma\"} |~ \"(?i)error|exception\"\n{host=\"pm\", service=\"backend-blue\"} != \"health\"\n```\n\n발생량을 세려면 이렇게 씁니다.\n\n```logql\nsum by (service) (rate({host=\"pm\"} |= \"ERROR\" [5m]))\n```\n"
+      }
+    },
+    {
+      "id": 3,
+      "title": "오류로 보이는 줄의 발생량",
+      "type": "timeseries",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "error·exception·fatal이 대소문자 구분 없이 들어간 줄만 셉니다. 서비스마다 로그 형식이 달라 정확한 수준 판정이 아니라 어림값입니다.",
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "refId": "A",
+          "queryType": "range",
+          "expr": "sum by (service) (rate({host=\"$host\", service=~\"$service\"} |~ \"(?i)(error|exception|fatal)\" [$__auto]))",
+          "legendFormat": "{{service}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "logs/s",
+          "custom": {},
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "로그",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "위에서 고른 서버와 서비스, 검색어가 그대로 적용됩니다.",
+      "gridPos": {
+        "h": 17,
+        "w": 24,
+        "x": 0,
+        "y": 14
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "refId": "A",
+          "queryType": "range",
+          "expr": "{host=\"$host\", service=~\"$service\"} |= \"$search\"",
+          "maxLines": 2000
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending"
+      }
+    }
+  ]
+}

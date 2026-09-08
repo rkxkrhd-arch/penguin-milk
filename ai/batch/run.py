@@ -23,7 +23,7 @@ from pyarrow import fs as pafs
 from batch import cluster as clustering
 from batch import embed as embedding
 from batch import keywords as kw
-from batch import mapping, persist
+from batch import mapping, persist, syndication
 from batch.rep_keywords import top_keywords
 from common import config, metrics, pg
 from common.dictionaries import load_dictionaries
@@ -118,6 +118,11 @@ def run_partition(
 ) -> tuple[list[dict], dict[tuple[str, str], int], dict[tuple[str, str], str]]:
     """파티션 하나의 (토픽 목록, 키워드별 문서 수, 별칭). 저장·IO 없는 순수 계산 —
     테스트와 백필이 이걸 공유한다."""
+    # 신디케이션 병합을 **가장 먼저** 한다 (S15P21E103-165). 아래 계산이 전부 기사 단위라
+    # 사본이 남아 있으면 doc_counts·대표 키워드 가중·매핑 비율·노이즈 비율이 함께 부풀려진다.
+    # 멱등이므로 process_partition이 이미 접어 둔 목록을 받아도 아무 일도 하지 않는다.
+    articles, _ = syndication.merge_syndicated(articles)
+
     excluded = kw.media_excluded_entities(articles)
 
     # ① 키워드 후보 — 기사별 (정규화·블랙리스트·오염 제외 통과분)
@@ -221,6 +226,17 @@ def process_partition(
     if not articles:
         LOG.info(f"입력 없음: raw/news/{country}/{date_str}")
         return {"skipped": False, "topics": 0, "labeled": 0, "articles": 0, "seconds": 0.0}
+
+    # 신디케이션 병합 (S15P21E103-165). **여기서 접어야** 아래 세 곳이 같은 목록을 본다 —
+    # news_by_key, 지표용 media_excluded_entities 재계산, qa.check_partition의 분모다.
+    # run_partition 안에서만 접으면 이 함수는 원본 건수를 계속 보게 되고, 노이즈 비율의
+    # 분모와 오염 제외 판정이 배치가 실제로 쓴 값과 조용히 어긋난다.
+    articles, syndicated = syndication.merge_syndicated(articles)
+    if syndicated:
+        LOG.info(
+            "신디케이션 병합 — %d건 접음 · 남은 기사 %d건 (제목 동일, FR-005 확장)",
+            syndicated, len(articles),
+        )
 
     macro_rows = _load_macro_rows(config.PG_DSN, macro_csv)
     occurred_on = date.fromisoformat(date_str)

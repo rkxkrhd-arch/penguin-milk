@@ -90,13 +90,16 @@ describe("MetricStrip — 표시 규칙", () => {
   });
 
   /**
-   * ★ **FR-023a — 업종 평균이 없으면 값이 있어도 렌더하지 않는다.**
+   * ★ **FR-023a — 업종 평균이 없으면 자리는 남기되 숫자는 감춘다.**
    *
    * 헌법 II가 *"3급 숫자는 업종 평균 없이 표시하지 않는다"*를 요구한다 — 비교 기준 없는
-   * `PER 18.4`는 사용자가 판단할 수 없는 숫자다. 이 필터를 지우면 **SC-002**
+   * `PER 18.4`는 사용자가 판단할 수 없는 숫자다. **`18.4`가 새어 나오면 SC-002**
    * (*"업종 평균 없이 표시된 지표 0건"*)가 조용히 깨진다.
+   *
+   * 동시에 라벨과 ⓘ는 남아야 한다 — 2026-09-07 전에는 칸을 통째로 지워서 재무 수집 전
+   * 업종의 스트립이 제목만 남은 빈 상자였다.
    */
-  it("★ 업종 평균이 없는 지표는 값이 있어도 안 그린다 (FR-023a)", async () => {
+  it("★ 업종 평균이 없으면 값이 있어도 숫자를 감추고 `—`를 둔다 (FR-023a)", async () => {
     routes.items = [
       metric({ metric: "per", value: 18.4, industryAvg: null, industryCount: 0 }),
       metric({ metric: "pbr", value: 4.2, industryAvg: 3.8 }),
@@ -104,24 +107,55 @@ describe("MetricStrip — 표시 규칙", () => {
     renderStrip();
 
     await waitFor(() => expect(screen.getByText("PBR")).toBeInTheDocument());
-    expect(screen.queryByText("PER")).toBeNull();
-    // 값도 새지 않는다
+    // 자리는 남는다 — 라벨과 없음 표시
+    expect(screen.getByText("PER")).toBeInTheDocument();
+    expect(screen.getByText("—")).toBeInTheDocument();
+    // ★ 숫자는 새지 않는다 (헌법 II · SC-002)
     expect(screen.queryByText("18.4")).toBeNull();
+    // 왜 없는지 말해 준다 — `screens.md §7`의 문구
+    expect(screen.getByText("업종 비교 불가")).toBeInTheDocument();
   });
 
   /**
-   * ★ FR-023과 FR-023a를 혼동하면 화면이 반대로 동작한다.
-   * **값만 없고 업종 평균은 있는 경우**는 `공시 자료 없음`으로 **그린다**.
+   * ★ 값만 없는 경우도 같은 `—`다(FR-023). 예전에는 `공시 자료 없음` 일곱 글자였고
+   * 3열 380px에서 두 줄로 접혀 옆 칸과 기준선이 어긋났다.
    */
-  it("★ 값만 없고 업종 평균은 있으면 `공시 자료 없음`으로 그린다 (FR-023)", async () => {
+  it("★ 값만 없고 업종 평균은 있으면 `—`로 그리고 업종 평균은 남긴다 (FR-023)", async () => {
     routes.items = [metric({ metric: "per", value: null, industryAvg: 22.1 })];
     renderStrip();
 
-    expect(await screen.findByText("공시 자료 없음")).toBeInTheDocument();
+    expect(await screen.findByText("—")).toBeInTheDocument();
     expect(screen.getByText("PER")).toBeInTheDocument();
-    // SC-008 — 0이나 `-`로 때우지 않는다
+    expect(screen.getByText("업종 22.1")).toBeInTheDocument();
+    // 0으로 때우지 않는다 — `—`는 "없다"이고 `0`은 "0이다"라는 거짓말이다
     expect(screen.queryByText("0.0")).toBeNull();
-    expect(screen.queryByText("-")).toBeNull();
+    expect(screen.queryByText("공시 자료 없음")).toBeNull();
+  });
+
+  /**
+   * ★ 이 테스트가 "빈 상자" 회귀를 붙잡는다.
+   *
+   * 일곱 개가 전부 업종 평균이 없는 상태(재무 수집 전 업종)에서, 예전 코드는 `<dl>`을
+   * 비워 제목만 남겼다. 지표 이름도 ⓘ 설명도 볼 방법이 없었다.
+   */
+  it("★ 일곱 개가 전부 업종 평균이 없어도 카드가 비지 않는다", async () => {
+    routes.items = ALL.map((m) => ({ ...m, industryAvg: null, industryCount: 0 }));
+    renderStrip();
+
+    await waitFor(() => expect(screen.getByText("PER")).toBeInTheDocument());
+    for (const label of ["PER", "PBR", "매출", "영익", "영익률", "부채", "현금흐름"]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+    // ⓘ 일곱 개가 살아 있어야 설명을 읽을 수 있다 (FR-021)
+    expect(screen.getAllByRole("button", { name: /설명/ })).toHaveLength(7);
+  });
+
+  /** `—`는 값이 아니다 — 보조 기술에는 "대시"가 아니라 없다는 사실이 가야 한다. */
+  it("★ `—` 자리에 보조 기술용 `자료 없음`이 함께 있다", async () => {
+    routes.items = [metric({ metric: "per", value: null, industryAvg: 22.1 })];
+    renderStrip();
+
+    expect(await screen.findByText("자료 없음")).toBeInTheDocument();
   });
 
   it("★ PER 음수는 `적자`다 — 낮은 값으로 그리지 않는다", async () => {
@@ -205,9 +239,28 @@ describe("MetricStrip — 색 판정 (FR-022)", () => {
     routes.items = [metric({ metric: "per", value: null, industryAvg: 22.1, verdict: "na" })];
     renderStrip();
 
-    const value = await screen.findByText("공시 자료 없음");
-    expect(value.className).toContain("text-ink-dim");
-    expect(value.className).not.toContain("neon");
+    // `—`는 `aria-hidden` span 안이고 색은 그 위 `<dd>`에 있다
+    const cell = (await screen.findByText("—")).closest("dd")!;
+    expect(cell.className).toContain("text-ink-dim");
+    expect(cell.className).not.toContain("neon");
+  });
+
+  /**
+   * ★ **서버가 `good`을 줘도 `—`는 초록이 아니다.**
+   *
+   * 업종 평균이 없어 화면이 숫자를 감춘 경우, 서버는 그 종목의 값만 보고 판정을 보낼 수 있다.
+   * 그 색을 그대로 쓰면 **값도 기준도 안 보이는 자리가 초록으로 물든다** — 사용자는 근거 없이
+   * 유리하다고 읽는다. 이 가드를 지우면 이 테스트만 빨개진다.
+   */
+  it("★ 업종 평균이 없어 감춘 자리는 서버 판정과 무관하게 흐림이다", async () => {
+    routes.items = [
+      metric({ metric: "per", value: 18.4, industryAvg: null, industryCount: 0, verdict: "good" }),
+    ];
+    renderStrip();
+
+    const cell = (await screen.findByText("—")).closest("dd")!;
+    expect(cell.className).toContain("text-ink-dim");
+    expect(cell.className).not.toContain("neon");
   });
 });
 
@@ -390,15 +443,18 @@ describe("MetricStrip — 실패와 빈 상태 (FR-028)", () => {
   });
 
   /**
-   * ★ 일곱 개가 전부 업종 평균이 없으면 **빈 컨테이너**다. `AreaState`의 `empty`에 빈 문자열을
-   * 넘기면 `py-6` 패딩이 붙은 빈 `<p>`가 그려져 3rem 죽은 공간이 생긴다(코드리뷰 2026-09-02).
+   * ★ 일곱 개가 전부 업종 평균이 없어도 **일곱 칸이 그대로 있다**(2026-09-07 FR-023a 정정).
+   *
+   * 예전에는 여기서 `<dt>`가 0개인 빈 컨테이너가 됐다. `AreaState`의 `empty`에 빈 문자열을
+   * 넘기면 `py-6` 패딩이 붙은 빈 `<p>`가 그려져 3rem 죽은 공간이 생기는 것도 그때 문제였고
+   * (코드리뷰 2026-09-02), 지금은 `empty` 자체를 쓰지 않는다.
    */
-  it("★ 하나도 못 그릴 때 빈 문단을 만들지 않는다", async () => {
+  it("★ 하나도 값을 못 그려도 일곱 칸과 빈 문단 없음을 지킨다", async () => {
     routes.items = ALL.map((m) => ({ ...m, industryAvg: null, industryCount: 0 }));
     const { container } = renderStrip();
 
     await waitFor(() => expect(container.querySelector("dl")).toBeInTheDocument());
-    expect(container.querySelectorAll("dt")).toHaveLength(0);
+    expect(container.querySelectorAll("dt")).toHaveLength(7);
     // 빈 <p> + py-6 패딩이 없다
     expect(container.querySelector("p.py-6")).toBeNull();
   });

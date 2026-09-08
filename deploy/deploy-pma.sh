@@ -64,8 +64,17 @@ docker compose --profile core config --quiet
 # pma 최종 프로파일(kafka·경량 수집기·local[*] 스트림·node-exporter, 008 T048). 이
 # 커밋에 프로파일이 없으면(구 릴리스 롤백) config가 빈 목록을 내므로 아래 bring-up이
 # 조용히 건너뛴다.
-docker compose --profile pma config --quiet
-PMA_SERVICES="$(docker compose --profile pma config --services 2>/dev/null || true)"
+#
+# **`core`를 반드시 함께 켠다.** `pma` 프로파일만으로는 compose 프로젝트가 성립하지
+# 않는다 — `collector-price`·`collector-fx`·`stream-realtime`이 `postgres`에
+# `depends_on`을 걸고 있는데 `postgres`의 프로파일은 `core`·`data`·`full`이라
+# `pma`에 없다. 단독으로 켜면 config가
+# `service "stream-realtime" depends on undefined service "postgres"`로 죽고,
+# `set -eu` 아래라 배포가 여기서 끝난다 — 2026-09-08 첫 pma 배포(main #5)가 승인
+# 직후 실제로 이렇게 실패했다. 아래 bring-up들이 이미 `--profile core --profile pma`를
+# 쓰고 있어 여기만 어긋나 있었다(T048의 실측도 그 조합으로 했다).
+docker compose --profile core --profile pma config --quiet
+PMA_SERVICES="$(docker compose --profile core --profile pma config --services 2>/dev/null || true)"
 
 # 파이프 오른쪽의 `grep -q`는 첫 매치에서 즉시 끝나며 파이프를 닫는다. 그러면 왼쪽
 # `docker compose`가 SIGPIPE로 죽고, `set -o pipefail`이 그 실패를 파이프라인 결과로

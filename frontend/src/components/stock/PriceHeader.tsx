@@ -2,11 +2,12 @@
 
 import { DelayedBadge } from "@/components/shell/DelayedBadge";
 import { DualCurrency } from "@/components/shell/DualCurrency";
-import { Badge } from "@/components/ui/Badge";
+import { BadgeLink } from "@/components/ui/Badge";
 import { FxRateLabel } from "@/components/shell/FxRateLabel";
 import { useCompanyDetail } from "@/lib/stocks";
 import { formatSignedPct } from "@/lib/format";
 import { industryLabel } from "@/lib/industry";
+import { screenerHref } from "@/lib/routes";
 import { pctTone } from "@/lib/tone";
 import { AreaState } from "@/components/shell/AreaState";
 import { TermTooltip } from "./TermTooltip";
@@ -68,10 +69,21 @@ function HeaderBody({ detail }: { detail: NonNullable<ReturnType<typeof useCompa
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        {/* 업종 칩 — 국가 배지와 같은 형태(`screens.md S2`). 업종은 의미색도 국가색도 아니다 */}
-        <Badge tone="soft" size="md" shape="rounded">
+        {/*
+          업종 칩 — 국가 배지와 같은 형태(`screens.md S2`). 업종은 의미색도 국가색도 아니다.
+
+          **누르면 그 업종의 스크리너로 돌아간다**(2026-09-08). 이 줄 위에 이미 `목록으로`가
+          있지만 그것은 **떠나온 목록**이 아니라 기본 업종으로 연 `/stocks`다 —
+          `/stocks/{id}`로 바로 들어온 사용자(공유 링크·검색)에게는 옆 종목을 볼 길이 없었다.
+        */}
+        <BadgeLink
+          href={screenerHref(company.industry)}
+          tone="soft"
+          size="md"
+          shape="rounded"
+        >
           {industryLabel(company.industry)}
-        </Badge>
+        </BadgeLink>
         <span className="num text-lg font-bold text-ink">{company.code}</span>
         <span className="text-lg text-ink-dim">{company.name}</span>
       </div>

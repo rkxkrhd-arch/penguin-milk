@@ -3,7 +3,8 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { SearchScreen } from "@/features/search/SearchScreen";
-import { companyIdOrNull, industryOrNull } from "@/lib/search";
+import { industryOrNull } from "@/lib/industry";
+import { companyIdOrNull } from "@/lib/search";
 
 /**
  * S4 키워드 검색 라우트 — 006 US1·US2.

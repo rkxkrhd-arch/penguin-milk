@@ -21,9 +21,20 @@ export function companyHref(companyId: number): string {
   return `/stocks/${companyId}`;
 }
 
-/** 스크리너(S6)를 그 업종으로 연 상태. */
-export function screenerHref(industry: string): string {
-  return `/stocks?industry=${industry}`;
+/**
+ * 스크리너(S6)를 그 업종으로 연 상태 — `screens.md S6` 진입점.
+ *
+ * <p>S1 업종별 토픽 행과 업종 뱃지(토픽 카드 · 토픽 레포트 · S5 헤더)가 업종만 싣는다.
+ * <b>정렬은 스크리너 자신이 싣는다</b> — 필터를 바꿀 때마다 주소를 이 함수로 다시 만들어
+ * 주소창에 반영하므로, 그 주소를 복사해 주면 받은 사람도 같은 조건의 목록을 본다.
+ *
+ * <p>업종을 생략할 수 없게 둔 것은 요약 줄이 `업종 · N종목 · 업종 평균`이라 <b>전체를 쓸
+ * 자리가 없기</b> 때문이다(`app/stocks/page.tsx`). 정렬만 있는 주소는 만들지 않는다.
+ */
+export function screenerHref(industry: string, sort?: string): string {
+  const params = new URLSearchParams({ industry });
+  if (sort) params.set("sort", sort);
+  return `/stocks?${params}`;
 }
 
 /** 남의 포트폴리오(S9). `me`도 그대로 실린다(계약 `UserIdOrMe`). */

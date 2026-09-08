@@ -26,6 +26,7 @@
 | 고르는 칩·탭 | **`Chip`** | `size` xs·sm·compact·md·lg / `idle` plain·outline·filled / `active` / `role="tab"` |
 | 목적지가 있는 칩 | **`ChipLink`** | 같음. 선택 상태가 없다 |
 | 못 누르는 표시 | **`Badge`** | `tone` neutral·outline·soft·nested·up·down·mixed / `size` sm·md / `shape` pill·rounded |
+| 목적지가 있는 배지 | **`BadgeLink`** | 같음. 선택 상태가 없다 — 토글이 아니라 이동이다. 업종 뱃지가 S6으로 간다 |
 | 국가 배지 | **`CountryBadge`** | tint는 **10%** 고정(`screens.md §2-8`) |
 | 카드·패널 껍데기 | **`Surface`** | `radius` sm·md·lg / `pad` none·sm·md·lg·xl / `as` |
 | 제목이 붙은 섹션 카드 | **`SectionCard`** | `title` + 위 두 가지 |
@@ -89,6 +90,7 @@
 | 손익·등락의 **색** | `lib/tone` — `signTone` · `pctTone` |
 | 링크 목적지 | `lib/routes` — `topicHref` · `companyHref` · `screenerHref` · `portfolioHref` · `searchByKeyword` · `industryNewsHref` |
 | 업종 · 국가(이름·국기) · 방향/영향 라벨 | `lib/industry` · `lib/country` · `lib/topicMeta` |
+| **`?industry=` 진입값 검사** | `lib/industry` — `industryOrNull`. 정렬은 `stock/ScreenerFilters`의 `sortOrNull` (§8) |
 | 확인 항목 4개 | `lib/saw` |
 | **주식 용어 3줄 설명**(MA20·거래량 급증·등락률 등) | `lib/stockTerms` — `STOCK_TERMS`. 참고 지표 7개는 서버(`Metric.help`)가 준다 |
 | 코드 → 라벨·클래스 조회 | `lib/lookup` — **`??`를 쓰지 않는다**(아래 §1) |
@@ -387,6 +389,20 @@ useOrderDialog.open({ company: {…시세·재무 전부} })    // ✗ 쿼리가
 `window`·`document`는 `"use client"` 안에서만. 모듈 최상단에서 만지지 않는다.
 
 **클라이언트 경계는 조회하는 영역까지만 내린다.** 배치만 하는 껍데기는 서버 컴포넌트로 남긴다.
+
+### 화면의 조건이 주소에 있으면 소유자는 URL 하나다
+
+S6 스크리너의 업종·정렬이 그렇다(`app/stocks/page.tsx`). **`useState`로 한 벌 더 들지 않는다** —
+뒤로 가기가 주소만 되돌리고 화면은 그대로인 어긋남이 생긴다(§4 — 한 데이터의 소유자는 하나다).
+
+- 진입값이 계약 enum에 없으면 **그 축만 기본값으로** 떨어뜨린다. 그대로 서버에 넘기면 400이라
+  낡은 링크 하나가 목록을 통째로 죽인다. `MAP[key] !== undefined`로 거르지 않는다(§1).
+- 쓸 때는 **바꾸지 않은 축도 함께 적는다.** 생략한 축은 나중에 기본값이 바뀌면 다른 화면을 연다.
+- 주소는 `lib/routes`의 함수가 만든다. 화면에서 문자열을 잇지 않는다.
+- 목록을 좁히는 컨트롤은 `replace`다 — `push`면 칩을 누른 횟수만큼 뒤로 가기가 쌓인다.
+
+**진입값만 받고 그 뒤로는 안 따라가는 화면도 있다.** S4 검색이 그쪽이고(`app/search/page.tsx`),
+`key`로 다시 마운트해 진입값을 초기값으로 되쓴다. 갈림길은 **주소를 공유할 수 있어야 하는가**다.
 
 ---
 

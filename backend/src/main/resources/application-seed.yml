@@ -1,4 +1,19 @@
-# seed 프로파일 — 목 데이터(R__*.sql)를 Flyway 위치에 추가한다. 운영 프로파일에는 없다(R-10).
+# seed 프로파일 — 참조 데이터(`/seed/ref`)만 Flyway 위치에 추가한다. 운영 프로파일에는 없다(R-10).
+#
+# `/seed/mock`은 여기 없다. 그쪽 `R__`은 `topic`·`keyword`·`financial_*`를 TRUNCATE하는데,
+# 그 테이블들은 007 파이프라인이 채우는 것이다. `R__`은 repeatable이라 백엔드가 뜰 때마다
+# 다시 돈다 — pm에 `core,seed`가 걸려 있어 **배포 한 번마다 백필 결과가 지워졌다**
+# (2026-09-08 06:28 배포에서 6월 백필 1,474행이 사라져 확인했다). 목 데이터가 필요한
+# 화면 개발은 `seed-mock`을 함께 켠다.
 spring:
   flyway:
-    locations: classpath:db/migration,filesystem:/seed
+    locations: classpath:db/migration,filesystem:/seed/ref
+    # 이미 `seed-mock`의 R__을 적용한 적이 있는 DB에는 `flyway_schema_history`에 그 행이
+    # 남는다(pm에 `004 topics`·`005 financial`이 있다). 그 파일이 locations에서 빠지면
+    # Flyway는 "적용됐는데 로컬에 없다"로 보고 **기동을 거부한다.**
+    #
+    # 타입을 `repeatable`로 좁히고 싶지만 **OSS 에디션이 거부한다** — 실제로 기동이
+    # 죽는다: "ignoreMigrationPattern with type 'repeatable' is not supported by OSS
+    # Edition". 타입 없는 `*`만 받으므로 그것을 쓴다. 대가로 versioned 누락도 함께
+    # 넘어가니, `db/migration`에서 파일을 지우면 조용히 통과한다는 점을 알고 있어야 한다.
+    ignore-migration-patterns: "*:missing"

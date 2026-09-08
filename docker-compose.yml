@@ -60,7 +60,12 @@ services:
       ANTHROPIC_API_KEY: ""
       POSTGRES_HOST: postgres
       REDIS_HOST: redis
-      SPRING_PROFILES_ACTIVE: core,seed          # seed = 목 데이터(R__) + SeedRunner (R-10). 운영에선 core만
+      # seed = 참조 데이터(company·calendar·fx·price·users·metric_help) + SeedRunner (R-10).
+      # 목 토픽·키워드·재무까지 원하면 `SPRING_PROFILES=core,seed,seed-mock`을 .env에 둔다.
+      # 기본값에서 `seed-mock`을 뺀 이유: 그쪽 R__이 007이 채우는 테이블을 TRUNCATE하는데
+      # repeatable이라 백엔드가 뜰 때마다 돈다. 기본값이 켜져 있으면 .env를 빠뜨린 서버에서
+      # 배포마다 백필 결과가 조용히 사라진다(2026-09-08 pm에서 1,474행 소실).
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES:-core,seed}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-unset}        # 실로그인 시나리오에만 필요 — 없어도 기동 (quickstart §0)
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-unset}
       SEED_KRW: ${SEED_KRW:-10000000}                     # 개발용 오버라이드 — 값의 진실은 Constants(spec/plan.md §14)
@@ -97,7 +102,7 @@ services:
       ANTHROPIC_API_KEY: ""
       POSTGRES_HOST: postgres
       REDIS_HOST: redis
-      SPRING_PROFILES_ACTIVE: core,seed
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES:-core,seed}   # blue 쪽 주석 참조
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-unset}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-unset}
       SEED_KRW: ${SEED_KRW:-10000000}

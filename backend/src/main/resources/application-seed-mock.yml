@@ -1,0 +1,10 @@
+# seed-mock 프로파일 — 파이프라인이 채우는 테이블의 목 데이터까지 얹는다.
+#
+# `topic`·`keyword`·`financial_fact`·`financial_snapshot`을 TRUNCATE하고 목 행을 넣으므로
+# **007이 실데이터를 넣는 환경에서는 켜지 않는다.** 화면을 파이프라인 없이 개발할 때만 쓴다.
+#
+# `locations`는 프로파일 사이에서 합쳐지지 않고 나중 프로파일이 통째로 이긴다. 그래서
+# `seed`의 값을 여기 다시 적는다 — `core,seed,seed-mock` 순으로 켜야 셋이 다 붙는다.
+spring:
+  flyway:
+    locations: classpath:db/migration,filesystem:/seed/ref,filesystem:/seed/mock

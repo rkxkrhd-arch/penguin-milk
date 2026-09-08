@@ -880,7 +880,7 @@ export interface paths {
         get: {
             parameters: {
                 query: {
-                    /** @description 닉네임 일부. 앞뒤 공백을 다듬은 뒤 2~12자여야 한다(`Nickname` 자체가 2~12자다) */
+                    /** @description 닉네임 일부. 앞뒤 공백을 다듬은 뒤 2~16자여야 한다(`Nickname` 자체가 2~16자다) */
                     q: string;
                 };
                 header?: never;
@@ -898,7 +898,7 @@ export interface paths {
                         "application/json": components["schemas"]["UserSearch"];
                     };
                 };
-                /** @description `VALIDATION` — 다듬은 뒤 2자 미만이거나 12자 초과 */
+                /** @description `VALIDATION` — 다듬은 뒤 2자 미만이거나 16자 초과 */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -936,7 +936,7 @@ export interface paths {
         get: {
             parameters: {
                 query: {
-                    /** @description 닉네임 일부. `/api/ranking/search`와 같은 규칙 — 다듬은 뒤 2~12자 */
+                    /** @description 닉네임 일부. `/api/ranking/search`와 같은 규칙 — 다듬은 뒤 2~16자 */
                     q: string;
                 };
                 header?: never;
@@ -954,7 +954,7 @@ export interface paths {
                         "application/json": components["schemas"]["UserSuggest"];
                     };
                 };
-                /** @description `VALIDATION` — 다듬은 뒤 2자 미만이거나 12자 초과 */
+                /** @description `VALIDATION` — 다듬은 뒤 2자 미만이거나 16자 초과 */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -1496,7 +1496,7 @@ export interface components {
         Impact: "direct" | "indirect";
         /** @enum {string} */
         Side: "buy" | "sell";
-        /** @description 2~12자 한글·영문·숫자. 대소문자 무시 중복(001 Assumptions) */
+        /** @description 2~16자 한글·영문·숫자·밑줄. 대소문자 무시 중복(001 Assumptions). `_`와 16자 상한은 MVP 경품 이벤트 형식 `[지역]_[반]_[이름]`(예: `부울경_4반_우재현`)이 요구한다(2026-09-08 오너 결정 — 종전 `^[가-힣A-Za-z0-9]{2,12}$`). 이벤트 형식 자체는 계약이 강제하지 않는다. 확정 직전에 프론트가 한 번 경고할 뿐이고, 이벤트에 참여하지 않는 사용자도 같은 규칙으로 가입한다. */
         Nickname: string;
         /**
          * Format: int64

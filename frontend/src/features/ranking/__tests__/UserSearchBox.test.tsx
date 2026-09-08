@@ -146,6 +146,6 @@ describe("UserSearchBox", () => {
   it("닉네임보다 긴 검색어는 애초에 들어가지 않는다", () => {
     renderBox();
 
-    expect(input()).toHaveAttribute("maxlength", "12");
+    expect(input()).toHaveAttribute("maxlength", "16");
   });
 });

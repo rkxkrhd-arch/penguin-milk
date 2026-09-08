@@ -270,3 +270,23 @@ describe("ChartSection — 용어 설명", () => {
     expect(screen.queryByRole("button", { name: "MA60 설명" })).toBeNull();
   });
 });
+
+/**
+ * 확인 4항목의 차트 표시가 이 섹션에 붙어 있는가 (003 FR-007 · S15P21E103-177).
+ *
+ * <p>`useSawWatch`는 `data-saw` 속성 하나로 판정하므로, <b>속성이 떨어져 나가도 화면은
+ * 멀쩡해 보인다.</b> 확인율만 조용히 0%로 돌아간다. 그 침묵을 막는 단언이다.
+ *
+ * <p>표시가 플롯이 아니라 **섹션**에 있어야 하는 이유는 스펙이 인정하는 신호 셋 중
+ * `기간 탭 변경`이 플롯 밖에 있기 때문이다.
+ */
+describe("ChartSection — 확인 판정 표시", () => {
+  it("섹션이 차트 확인 표시를 갖고, 기간 탭도 그 안에 있다", async () => {
+    const { container } = renderSection();
+
+    const marked = container.querySelector('[data-saw="chart"]');
+    expect(marked).not.toBeNull();
+    await waitFor(() => expect(screen.getByRole("button", { name: "3M" })).toBeInTheDocument());
+    expect(marked?.contains(screen.getByRole("button", { name: "3M" }))).toBe(true);
+  });
+});

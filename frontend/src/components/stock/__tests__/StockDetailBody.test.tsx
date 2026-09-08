@@ -326,3 +326,24 @@ describe("StockDetailBody — T037 기간 연동", () => {
     expect(screen.queryByText(/거래량 .*×/)).toBeNull();
   });
 });
+
+/**
+ * 확인 4항목의 뉴스 표시 (003 FR-007 · S15P21E103-177).
+ *
+ * <p>표시가 카드가 아니라 <b>목록</b>에 있어야 한다. 스펙이 세는 것은 `관련 뉴스 항목`이므로
+ * 제목 줄과 `더 보기`까지 감싸는 카드에 붙이면 목록을 보지 않고 헤더만 스친 것도 확인이 된다.
+ *
+ * <p>속성이 떨어져 나가도 화면은 멀쩡해 보이고 확인율만 조용히 0%로 돌아간다.
+ */
+describe("관련 뉴스 — 확인 판정 표시", () => {
+  it("뉴스 확인 표시가 목록에 붙고 제목이 그 안에 있다", async () => {
+    const { container } = renderBody();
+
+    await waitFor(() => expect(screen.getByText("AI 칩 수요 급증")).toBeInTheDocument());
+    const marked = container.querySelector('[data-saw="news"]');
+    expect(marked).not.toBeNull();
+    expect(marked?.contains(screen.getByText("AI 칩 수요 급증"))).toBe(true);
+    // 카드가 아니라 목록이다 — 헤더의 `더 보기`는 표시 밖에 있어야 한다.
+    expect(marked?.contains(screen.getByRole("link", { name: /더 보기/ }))).toBe(false);
+  });
+});

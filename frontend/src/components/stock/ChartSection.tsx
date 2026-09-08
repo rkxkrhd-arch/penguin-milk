@@ -78,7 +78,17 @@ export function ChartSection({
    * 차트 상단만 24px 내려가 **우측 주문 패널의 상단과 어긋난다**(2026-09-04).
    */
   return (
-    <Surface as="section" aria-label="차트" radius="lg" pad="lg">
+    /*
+      `data-saw="chart"`가 이 섹션에 있는 이유 (003 FR-007 · `lib/useSawWatch.ts`).
+
+      스펙이 차트 확인으로 인정하는 신호가 셋이다 — **기간 탭 변경**·마커 클릭·차트 호버.
+      그 셋이 이 섹션 안에 흩어져 있고, 기간 탭은 플롯 밖(위 줄)에 있다. 플롯에만 표시를
+      붙이면 탭을 눌러 3M·1Y를 오간 사람이 차트를 안 본 것이 된다.
+
+      **거래량은 이 안에 있지만 따로 센다.** 판정이 `closest`로 가장 가까운 표시를 집으므로
+      `VolumeChart`의 `data-saw="volume"`이 먼저 걸린다 — 거래량을 만져도 차트는 켜지지 않는다.
+    */
+    <Surface as="section" data-saw="chart" aria-label="차트" radius="lg" pad="lg">
       <div className="flex items-center justify-end">
         <RangeTabs value={range} onChange={onRangeChange} />
       </div>

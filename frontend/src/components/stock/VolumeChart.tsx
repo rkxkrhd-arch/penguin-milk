@@ -80,7 +80,7 @@ export function VolumeChart({ bars }: { bars: readonly Bar[] }) {
   }));
 
   return (
-    <div>
+    <div data-saw="volume">
       {/* 커서 오버레이가 여기를 덮는다 — 범례까지 덮지 않게 SVG만 감싼다. */}
       <div className="relative">
         <svg

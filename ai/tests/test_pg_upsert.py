@@ -1,12 +1,9 @@
 """T016 통합 테스트 — data-model.md §2 upsert 규약 (실제 PostgreSQL 필요).
 
 실행: PG_DSN 환경 변수 + `pytest -m integration`
-스키마는 매 실행 임시 스키마에 specs/001-foundation/schema.sql을 적용해 격리한다.
+스키마는 매 실행 임시 스키마에 specs/001-foundation/schema.sql을 적용해 격리한다(conftest `conn`).
 """
 
-import os
-import pathlib
-import uuid
 from datetime import UTC, date
 
 import pytest
@@ -18,30 +15,6 @@ from batch import persist  # noqa: E402
 from common import pg  # noqa: E402
 
 pytestmark = pytest.mark.integration
-
-SCHEMA_SQL = pathlib.Path(__file__).parents[2] / "specs" / "001-foundation" / "schema.sql"
-
-
-@pytest.fixture
-def conn():
-    dsn = os.environ.get("PG_DSN")
-    if not dsn:
-        pytest.skip("PG_DSN 없음 — data 프로파일에서 실행")
-    schema = f"t007_{uuid.uuid4().hex[:8]}"
-    with psycopg.connect(dsn) as c:
-        with c.cursor() as cur:
-            cur.execute(f"CREATE SCHEMA {schema}")
-            cur.execute(f"SET search_path TO {schema}")
-            cur.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
-            cur.execute(SCHEMA_SQL.read_text(encoding="utf-8"))
-        c.commit()
-        with c.cursor() as cur:
-            cur.execute(f"SET search_path TO {schema}")
-            yield cur
-        c.rollback()
-        with c.cursor() as cur:
-            cur.execute(f"DROP SCHEMA {schema} CASCADE")
-        c.commit()
 
 
 def _topic_row(**over):

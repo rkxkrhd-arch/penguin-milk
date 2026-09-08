@@ -3,7 +3,10 @@ import type { CountryTopics } from "@/api/news";
 import { DirectionBadge, ImpactBadge, IndustryBadge } from "./badges";
 import { KeywordChip } from "./KeywordChip";
 import { Sparkline } from "./Sparkline";
-import { topicReport } from "./routes";
+import { formatSignedPct } from "@/lib/format";
+import { Surface } from "@/components/ui/Surface";
+import { topicHref } from "@/lib/routes";
+import { pctTone } from "@/lib/tone";
 
 type Card = CountryTopics["items"][number];
 
@@ -23,15 +26,20 @@ export function TopicCard({ card }: { card: Card }) {
   const change = card.changePct;
 
   return (
-    <article className="glass relative flex flex-col gap-2 rounded-2xl p-4 transition-colors hover:border-neon-blue">
-      <div className="flex flex-wrap items-center gap-1.5">
+    <Surface as="article" className="relative flex flex-col gap-2 transition-colors hover:border-neon-blue">
+      {/*
+        키워드 칩과 같은 이유로 `relative z-10`이다 — 업종 뱃지가 링크(S6)가 되면서 늘어난
+        제목 링크(`after:inset-0`) 아래에 깔리면 눌러도 레포트로만 간다. 제목 링크가 DOM에서
+        뒤라 그냥 두면 배지 줄 위를 덮는다.
+      */}
+      <div className="relative z-10 flex flex-wrap items-center gap-1.5">
         <IndustryBadge industry={card.industry} />
         <DirectionBadge direction={card.direction} />
         <ImpactBadge impact={card.impact} />
       </div>
 
       <h3 className="font-display text-base leading-snug font-bold text-ink">
-        <Link href={topicReport(card.id)} className="after:absolute after:inset-0">
+        <Link href={topicHref(card.id)} className="after:absolute after:inset-0">
           {card.title}
         </Link>
       </h3>
@@ -42,13 +50,8 @@ export function TopicCard({ card }: { card: Card }) {
       */}
       {change !== null && change !== undefined && (
         <div className="flex items-center gap-2">
-          <span
-            className={
-              "num text-sm " + (change < 0 ? "text-neon-pink" : "text-neon-emerald")
-            }
-          >
-            업종 평균 {change >= 0 ? "+" : ""}
-            {change.toFixed(2)}%
+          <span className={`num text-sm ${pctTone(change)}`}>
+            업종 평균 {formatSignedPct(change)}
           </span>
           <Sparkline values={card.sparkline} />
         </div>
@@ -66,6 +69,6 @@ export function TopicCard({ card }: { card: Card }) {
           ))}
         </div>
       )}
-    </article>
+    </Surface>
   );
 }

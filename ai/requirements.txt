@@ -1,5 +1,7 @@
 # 007-pipeline 공통 런타임 의존성 — collector·ai-batch·quality·backfill 이미지 공용
 # 버전 핀 (008 FR-003 준용). 갱신은 MR로.
+torch==2.14.0                # sentence-transformers의 전이 의존성을 명시 핀(상한 없음 → 재현성, 008 FR-003).
+                             # CPU 변형은 ai/Dockerfile의 CPU 인덱스 선설치가 결정 — 2.14.0+cpu가 이 핀을 만족(PEP 440)
 sentence-transformers==6.0.1
 scikit-learn==1.9.0          # HDBSCAN 내장 (research R2 — hdbscan 별도 패키지 대신)
 kiwipiepy==0.23.2            # 한국어 형태소 (research R3)
@@ -10,3 +12,6 @@ confluent-kafka==2.15.0
 psycopg[binary]==3.3.4
 prometheus-client==0.26.0
 redis==6.4.0                 # jobs/stream_realtime.py (T040) — spark-client 제출 환경에도 필요
+requests==2.34.2             # common.partition_io의 webhdfs:// 경로 — fsspec WebHDFS가 requests를 쓴다.
+                             # pm에서 pyarrow 쪽(ai-batch·backfill·quality)이 HDFS raw/news를 읽는 유일한 길이다
+                             # (이 이미지엔 libhdfs·JVM이 없다). 로컬 경로만 쓰는 개발에선 import되지 않는다.

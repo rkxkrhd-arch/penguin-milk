@@ -3,8 +3,11 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ApiError } from "@/api/client";
-import { AreaState } from "@/components/stock/AreaState";
-import { Skeleton } from "@/components/stock/Skeleton";
+import { AreaState } from "@/components/shell/AreaState";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { Stat } from "@/components/ui/Stat";
+import { Surface } from "@/components/ui/Surface";
 import { RankingDisclaimer } from "@/components/shell/RankingDisclaimer";
 import { RequireAuth } from "@/components/shell/RequireAuth";
 import { HoldingsList } from "@/features/ranking/HoldingsList";
@@ -12,7 +15,8 @@ import { MyOrdersList } from "@/features/ranking/MyOrdersList";
 import { RivalButton } from "@/features/ranking/RivalButton";
 import { Scorecard } from "@/features/ranking/Scorecard";
 import { CutInLayer } from "@/features/trade/CutInLayer";
-import { formatKrw, formatPct, formatSignedPct, roundedPct } from "@/lib/format";
+import { formatKrw, formatPct, formatSignedPct } from "@/lib/format";
+import { pctTone } from "@/lib/tone";
 import { useMyOrders, usePortfolio } from "@/lib/ranking";
 import { useAuth } from "@/lib/session";
 
@@ -56,9 +60,9 @@ function Portfolio() {
         <Link href="/ranking" className="text-sm text-ink-dim hover:text-neon-blue">
           ← 랭킹으로
         </Link>
-        <p className="glass rounded-3xl p-8 text-center text-sm text-ink-dim">
-          찾을 수 없는 사용자입니다
-        </p>
+        <Surface radius="lg" pad="xl">
+          <EmptyState message="찾을 수 없는 사용자입니다" />
+        </Surface>
       </section>
     );
   }
@@ -78,7 +82,7 @@ function Portfolio() {
       >
         {data && (
           <>
-            <header className="glass flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-3xl p-5">
+            <Surface as="header" radius="lg" pad="md" className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
               <h1 className="text-lg font-semibold text-ink">{data.nickname}</h1>
               {/* 순위 0은 "아직 순위표에 없다"는 뜻이다 — 1위로 착각시키지 않는다 */}
               <span className="num text-sm text-ink-dim">
@@ -91,23 +95,22 @@ function Portfolio() {
               </div>
 
               <dl className="mt-2 flex w-full flex-wrap gap-x-6 gap-y-1 text-sm">
-                <div className="flex items-baseline gap-2">
-                  <dt className="text-ink-faint">총 평가자산</dt>
-                  <dd className="num text-ink">{formatKrw(data.totalAssetKrw)}</dd>
-                </div>
-                <div className="flex items-baseline gap-2">
-                  <dt className="text-ink-faint">수익률</dt>
-                  <dd className={`num ${tone(data.returnPct)}`}>{formatSignedPct(data.returnPct)}</dd>
-                </div>
-                <div className="flex items-baseline gap-2">
-                  <dt className="text-ink-faint">확인율</dt>
-                  {/* 주문 0건은 0%가 아니다 — 확인 없이 산 사람과 구분해야 한다 */}
-                  <dd className="num text-ink-dim">
+                <Stat label="총 평가자산" layout="inline">
+                  <span className="num text-ink">{formatKrw(data.totalAssetKrw)}</span>
+                </Stat>
+                <Stat label="수익률" layout="inline">
+                  <span className={`num ${pctTone(data.returnPct)}`}>
+                    {formatSignedPct(data.returnPct)}
+                  </span>
+                </Stat>
+                {/* 주문 0건은 0%가 아니다 — 확인 없이 산 사람과 구분해야 한다 */}
+                <Stat label="확인율" layout="inline">
+                  <span className="num text-ink-dim">
                     {data.checkRatePct === null ? "—" : formatPct(data.checkRatePct)}
-                  </dd>
-                </div>
+                  </span>
+                </Stat>
               </dl>
-            </header>
+            </Surface>
 
             <HoldingsList holdings={data.holdings} cashRatioPct={data.cashRatioPct} />
 
@@ -135,12 +138,6 @@ function Portfolio() {
 /** 없는 사용자는 재시도 버튼이 아니라 이 문구를 받아야 한다(`retryable: false`). */
 function notFound(error: unknown): boolean {
   return error instanceof ApiError && error.code === "NOT_FOUND";
-}
-
-function tone(returnPct: number): string {
-  const shown = roundedPct(returnPct);
-  if (shown === 0) return "text-ink-dim";
-  return shown < 0 ? "text-neon-pink" : "text-neon-emerald";
 }
 
 /** 화면 모양을 닮은 스켈레톤 — 그럴듯한 값을 먼저 그리지 않는다(AGENTS.md §3). */

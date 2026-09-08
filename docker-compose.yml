@@ -27,7 +27,12 @@ services:
     image: redis:7.4.11
     profiles: ["core", "data", "full"]
     # notify-keyspace-events: Spring Session indexed 저장소가 만료된 세션을 정리할 때 쓴다(001 FR-009).
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction", "--notify-keyspace-events", "Egx"]
+    # maxmemory를 명시해야 noeviction이 걸릴 지점이 생긴다(FR-010, T055). 값이 없으면
+    # 정책이 있어도 Redis가 mem_limit(512m)까지 자라 OOM kill을 당하고, 그러면 TTL 없는
+    # 세 키(ranking:live·fx:usdkrw:last·ranking:updated_at)가 통째로 사라진다 —
+    # noeviction이 막으려던 바로 그 상황이다. 컨테이너 상한보다 낮게 두어 축출 대신
+    # 쓰기 거절로 드러나게 한다(fork·단편화 여유 25%).
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "384mb", "--maxmemory-policy", "noeviction", "--notify-keyspace-events", "Egx"]
     ports:
       - "${REDIS_PUBLISHED_PORT:-6379}:6379"
     volumes:
@@ -46,6 +51,13 @@ services:
       - path: .env
         required: false
     environment:
+      # `env_file: .env`는 .env의 모든 키를 이 컨테이너에 넣는다. 백엔드는 언어 모델을
+      # 부르지 않는데(헌법 IV) 서버 .env의 `GMS_KEY`가 그대로 들어와 있었다 —
+      # 2026-09-03 pm 실측에서 backend-blue·green 둘 다 47자 값을 갖고 있었다(T026).
+      # `environment`가 `env_file`을 덮으므로 여기서 빈 값으로 눌러 둔다. 새 키 이름이
+      # 생기면 `scripts/check-llm-key-isolation.sh`가 CI에서 잡는다.
+      GMS_KEY: ""
+      ANTHROPIC_API_KEY: ""
       POSTGRES_HOST: postgres
       REDIS_HOST: redis
       SPRING_PROFILES_ACTIVE: core,seed          # seed = 목 데이터(R__) + SeedRunner (R-10). 운영에선 core만
@@ -76,6 +88,13 @@ services:
       - path: .env
         required: false
     environment:
+      # `env_file: .env`는 .env의 모든 키를 이 컨테이너에 넣는다. 백엔드는 언어 모델을
+      # 부르지 않는데(헌법 IV) 서버 .env의 `GMS_KEY`가 그대로 들어와 있었다 —
+      # 2026-09-03 pm 실측에서 backend-blue·green 둘 다 47자 값을 갖고 있었다(T026).
+      # `environment`가 `env_file`을 덮으므로 여기서 빈 값으로 눌러 둔다. 새 키 이름이
+      # 생기면 `scripts/check-llm-key-isolation.sh`가 CI에서 잡는다.
+      GMS_KEY: ""
+      ANTHROPIC_API_KEY: ""
       POSTGRES_HOST: postgres
       REDIS_HOST: redis
       SPRING_PROFILES_ACTIVE: core,seed
@@ -159,18 +178,40 @@ services:
   # data 프로파일 — Kafka(KRaft, ZooKeeper 없음) + 채널 5개 초기화 (T016·T017, data-model.md §2)
   kafka:
     image: apache/kafka:3.9.2
-    profiles: ["data", "full"]
+    # "pma"는 pma 최종 프로파일(008 T048, FR-024) — core + kafka + 경량 수집기 2종 +
+    # local[*] 스트림. pm에 두는 나머지(ai-batch·report-generate·collector-batch·
+    # collector-news-*·scheduler·spark-client·관측)는 이 프로파일에 넣지 않는다.
+    profiles: ["data", "full", "pma"]
     ports:
-      - "9092:9092"
+      # 컨테이너끼리는 이름으로 붙으므로 이 포트를 밖에 열 이유가 없다. 기본을 루프백으로
+      # 조였다 — 2026-09-03까지 `"9092:9092"`로 적혀 있어 사설망 전체에 열려 있었고
+      # 출처를 제한하는 규칙도 없었다(Docker 공개 포트는 ufw를 우회한다).
+      - "${KAFKA_PUBLISHED_PORT:-127.0.0.1:9092}:9092"
+      # 호스트에서 도는 YARN executor용 리스너. 아래 EXTERNAL 설명 참고.
+      - "${KAFKA_EXTERNAL_PUBLISHED_PORT:-127.0.0.1:9094}:9094"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      # 리스너가 둘인 이유: 브로커는 클라이언트에게 "브로커는 여기 있다"고 **자기가 아는
+      # 주소를 되돌려 준다**. `kafka:9092` 하나만 알려 주면 Docker 밖의 클라이언트는
+      # 부트스트랩까지는 성공하고 그 다음 단계에서 이름을 해석하지 못해 죽는다.
+      # 그래서 안쪽(PLAINTEXT)과 바깥쪽(EXTERNAL)이 각자의 주소를 알려 준다.
+      # `KAFKA_EXTERNAL_HOST`를 주지 않으면 둘 다 `kafka`라 로컬 개발은 그대로다.
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,EXTERNAL://0.0.0.0:9094,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://${KAFKA_EXTERNAL_HOST:-kafka}:9094
+      # 리스너가 둘 이상이면 브로커 사이 통신에 쓸 것을 명시해야 한다 — 하나일 때는
+      # Kafka가 알아서 골랐다.
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      # 이 한 줄이 없으면 `kafkadata` 볼륨이 **한 번도 쓰이지 않는다.**
+      # `apache/kafka` 이미지의 기본 `log.dirs`는 `/tmp/kafka-logs`이고
+      # (Confluent 이미지의 `/var/lib/kafka/data`가 아니다), 그래서 채널 5개가
+      # 컨테이너를 다시 만들 때마다 사라졌다 — 2026-09-03에 확인했다.
+      # 볼륨은 비어 있었고 메타데이터는 `/tmp/kafka-logs`에 있었다.
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
     volumes:
       - kafkadata:/var/lib/kafka/data
     healthcheck:
@@ -183,7 +224,7 @@ services:
   # 기동 1회용 잡 — 채널 5개 생성 후 종료(data-model.md §2 표 그대로, FR-006)
   kafka-init:
     image: apache/kafka:3.9.2
-    profiles: ["data", "full"]
+    profiles: ["data", "full", "pma"]     # pma 최종 프로파일 — 채널 5개는 pma에도 필요(T048)
     depends_on:
       kafka:
         condition: service_healthy
@@ -197,18 +238,72 @@ services:
       /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic order.placed --partitions 3 --replication-factor 1 --config retention.ms=2592000000 &&
       /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
       "
+    # 채널 5개를 만들고 끝나는 1회용 JVM이다. 22종 중 유일하게 상한이 없어 채웠다 —
+    # 하나만 비어 있으면 FR-004가 규칙으로 읽히지 않는다(T058, arch/infra.md §2 "기타" 몫 안).
+    mem_limit: 512m
 
   # data 프로파일 — Spark on YARN (research.md R7, data-model.md §1)
   # 실제 연산은 네이티브 YARN(pm+pma)이 배정하므로 이 컨테이너는 얇은 제출 클라이언트일 뿐이다.
   # Standalone spark-master/spark-worker/spark-stream은 두지 않는다 — YARN 클러스터가 안 쓰이는 모순이었다.
   spark-client:
-    image: apache/spark:3.5.7-scala2.12-java17-python3-r-ubuntu
+    # apache/spark 3.5.7 위에 psycopg[binary]만 얹는다 — jobs/financial_normalize.py가
+    # Spark 없이 psycopg로 PG에 직접 쓰는데 원본 이미지에 없다(008 T050·T062, infra/spark-client/Dockerfile).
+    build: ./infra/spark-client
+    image: penguinmilk/spark-client:3.5.7
     profiles: ["data", "full"]
     environment:
       HADOOP_CONF_DIR: /opt/hadoop-conf
       YARN_CONF_DIR: /opt/hadoop-conf
+      # 잡이 PostgreSQL·Kafka·웨어하우스를 읽고 쓴다. 이 컨테이너에는 아무것도 없어
+      # `ValueError: PG_DSN 없음`으로 죽었다(2026-09-03) — 007 컨테이너 셋과 같은 값을 준다.
+      # **여기만 `postgres`가 아니다.** 이 컨테이너가 만든 JDBC URL은 드라이버를 거쳐
+      # **호스트에서 도는 YARN executor에게 그대로 전달된다**. executor는 Docker 네트워크
+      # 밖이라 `postgres`를 해석하지 못한다(`UnknownHostException: postgres`, 2026-09-03).
+      # 그래서 executor도 닿는 주소를 쓴다 — 기본값은 다른 컨테이너와 같은 `postgres`이므로
+      # `SPARK_PG_HOST`를 주지 않는 환경(로컬 개발)에서는 아무것도 바뀌지 않는다.
+      # 그 주소를 여는 것은 `infra/firewall/`이 맡는다(ufw로는 표현할 수 없다 — 그 README).
+      # 기본값을 `${POSTGRES_HOST}`로 겹쳐 쓰면 안 된다 — compose는 `${A:-${B}}` 꼴의
+      # 중첩 기본값을 처리하지 못하고 조용히 앞의 이름만 읽는다(2026-09-03 확인).
+      # 그래서 글자값으로 적는다. 다른 서비스와 같은 기본값이다.
+      PG_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${SPARK_PG_HOST:-postgres}:${SPARK_PG_PORT:-5432}/${POSTGRES_DB}
+      # PG_DSN과 같은 이유로 여기만 다르다 — executor가 브로커에 직접 붙는다.
+      KAFKA_BOOTSTRAP: ${SPARK_KAFKA_BOOTSTRAP:-kafka:9092}
+      REDIS_URL: redis://${REDIS_HOST}:${REDIS_PORT}
+      # 글자값으로 고정한다 — `${WAREHOUSE_ROOT}`로 두면 안 된다. pm `.env`는
+      # `WAREHOUSE_ROOT=webhdfs://...`(pyarrow 쪽 ai-batch·backfill·quality가 HDFS를 읽는 길)로
+      # 두는데, Spark 잡(`etl_news.py`)의 쓰기 경로는 스킴 없는 절대경로여야 `fs.defaultFS`로
+      # `hdfs://`에 해소된다. Spark는 `webhdfs://` 스킴을 모른다.
+      WAREHOUSE_ROOT: /warehouse
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
+      # `jobs/`의 잡이 `from common import config`로 007의 공용 모듈을 쓴다
+      # (`etl_news.py`·`financial_normalize.py`). `./jobs`만 붙이면
+      # `ModuleNotFoundError: No module named 'common'`로 죽는다 — 2026-09-03 확인.
+      PYTHONPATH: /opt/ai
+      # HDFS는 OS 계정이 아니라 클라이언트가 알려 준 이름으로 권한을 본다. 이 값이 없으면
+      # 컨테이너 사용자 `spark`(uid 185)로 접속하는데 HDFS 루트가 `ubuntu:supergroup
+      # drwxr-xr-x`라 `etl_news.py`·`financial_normalize.py`가 `/warehouse`를 만들지 못한다
+      # (`AccessControlException: access=WRITE, inode="/warehouse":ubuntu:supergroup`,
+      # 2026-09-06 백필 첫 write에서 확인). `stream-realtime`이 체크포인트 쓰기에 같은
+      # 이유로 이 값을 갖는다(008 T054f). 서버에 mkdir·chown하는 대신 여기서 신원을 맞춘다.
+      HADOOP_USER_NAME: ${HADOOP_USER_NAME:-ubuntu}
+    # 드라이버는 이 컨테이너 안에서 도는데 YARN NodeManager는 호스트에 네이티브로 있다.
+    # 아무 설정 없이 제출하면 드라이버가 자기 호스트명을 컨테이너 ID로 알려 주고,
+    # ApplicationMaster가 그것을 해석하지 못해 죽는다
+    # (`UnknownHostException: 9e8683a22b51`, 2026-09-03 첫 실제 제출에서 확인).
+    # 그래서 밖에서 닿는 주소(호스트 IP)와 바인드 주소(0.0.0.0)를 나누고 포트를 고정해
+    # 공개한다 — 고정하지 않으면 임의 포트라 공개할 수 없다.
+    ports:
+      # 루프백으로 둘 수 없다 — pma의 NodeManager가 여기 붙는다. 그래서 사설 IP로
+      # 열고 출처는 `infra/firewall/`이 제한한다(ufw로는 표현할 수 없다).
+      - "${SPARK_DRIVER_PORT:-127.0.0.1:7078}:7078"
+      - "${SPARK_BLOCKMANAGER_PORT:-127.0.0.1:7079}:7079"
     volumes:
       - ./jobs:/opt/spark-jobs
+      - ./ai:/opt/ai:ro
+      # `--packages`로 받은 jar를 여기 캐시한다. 볼륨이 아니라 공유 데이터에 두는 이유는
+      # 소유자를 컨테이너 사용자(uid 185, spark)로 맞춰 둘 수 있어서다 — 이름 붙인
+      # 볼륨은 root 소유로 만들어져 쓰기가 막힌다.
+      - ./data/spark-ivy:/opt/ivy
       - ${HADOOP_CONF_HOST_DIR:-/opt/hadoop/etc/hadoop}:/opt/hadoop-conf:ro
     # 상시 서버가 아니라 spark-submit --master yarn을 실행하는 클라이언트라 컨테이너 자체 프로세스는 대기만 한다.
     entrypoint: ["tail", "-f", "/dev/null"]
@@ -232,6 +327,8 @@ services:
         condition: service_healthy
     environment:
       PG_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
+      # `batch/` 자체는 Kafka를 쓰지 않는다. 이 이미지가 **아카이브 백필**
+      # (`backfill.gdelt_archive`)도 돌리는데 그쪽이 `ingest.news`로 발행해서 필요하다.
       KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
       REDIS_URL: redis://${REDIS_HOST}:${REDIS_PORT}
       WAREHOUSE_ROOT: ${WAREHOUSE_ROOT:-/warehouse}
@@ -244,7 +341,7 @@ services:
     entrypoint: ["tail", "-f", "/dev/null"]
     mem_limit: 4g                                            # arch/infra.md §2 "2~4G" 상한
 
-  # ⑤ 제목·요약. **ANTHROPIC_API_KEY를 가진 유일한 컨테이너**(헌법 IV, 008 FR-011 기동검사)
+  # ⑤ 제목·요약. **GMS_KEY를 가진 유일한 컨테이너**(헌법 IV, 008 FR-011 기동검사)
   report-generate:
     build:
       context: ./ai
@@ -257,14 +354,37 @@ services:
       PG_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
       WAREHOUSE_ROOT: ${WAREHOUSE_ROOT:-/warehouse}
       PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      GMS_KEY: ${GMS_KEY}
     volumes:
       - ./ai:/app
     entrypoint: ["tail", "-f", "/dev/null"]
     mem_limit: 512m
 
-  # 15분 폴링 — GDELT · 국내 RSS 6피드 · KIS 시세 · 수출입은행 환율 → Kafka ingest.*
-  collector-stream:
+  # ── 상시 수집기 4종 (008 FR-008·T054, Clarifications 2026-09-04) ──────
+  # 舊 `collector-stream` 한 서비스가 `entrypoint: tail -f /dev/null`로 떠 있고 안에서
+  # 아무 프로세스도 돌지 않았다. 그래서 Kafka 다섯 토픽이 비어 있었고, 그것이 새벽
+  # 배치 체인 단계 ②의 마지막 막힘이었다(T050 · T054, 2026-09-04). 컨테이너가 healthy인
+  # 것과 안에서 수집이 도는 것은 별개다 — 그 둘이 갈라져 있던 것이 결함의 본질이다.
+  #
+  # **데몬마다 서비스를 가른 이유.** 넷을 한 컨테이너에 몰면 하나가 죽어도 컨테이너는
+  # 살아 있어 조용히 반쪽이 된다 — 위와 똑같은 결함이 재발한다. 갈라 두면 `docker ps`
+  # 상태·로그·재시작이 데몬 하나에 걸린다. 상태 파일도 서로 다르다(GDELT는 처리한
+  # 파일명 오프셋, RSS는 피드별 ETag).
+  #
+  # **상주 정책(`restart:`)은 여기 두지 않는다.** 서버 오버레이
+  # (`deploy/compose.pm.yml`·`deploy/compose.pma.yml`)에서만 켠다 — 로컬에는 KIS 앱키가
+  # 없어 `collector-price`가 기동을 거부하는데(D0 결정 8), 본체에 restart를 달면 무한
+  # 재시작 루프가 되어 "data 프로파일이 깨졌다"로 읽힌다(008 FR-002).
+  # 로컬에서 한 번만 돌려 볼 때는 `--once`를 쓴다:
+  #   docker compose run --rm collector-news-gdelt python -m collector.news_gdelt --once
+  #
+  # **상태를 `./data`에 둔다.** `news_gdelt`의 `--offset-file`·`news_rss`의 `--state-dir`
+  # 기본값은 상대 경로라 `./ai` 마운트 안(= 릴리스 디렉터리 안)에 떨어진다. 배포마다
+  # 릴리스가 바뀌므로 그대로 두면 오프셋이 초기화되고, GDELT의 "놓친 폴링 자동 회수"가
+  # 배포 때마다 끊긴다. 스케줄러 로그·백업과 같은 이유로 공유 데이터에 둔다.
+
+  # GDELT GKG 2.1 — 15분마다 새 파일. 마지막 처리 파일명이 오프셋이다(007 FR-027).
+  collector-news-gdelt:
     build:
       context: ./ai
       dockerfile: Dockerfile
@@ -274,16 +394,132 @@ services:
         condition: service_healthy
     environment:
       KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
+    volumes:
+      - ./ai:/app
+      - ./data/collector-state:/state
+    command: ["python", "-m", "collector.news_gdelt", "--offset-file", "/state/gdelt_offset.txt"]
+    mem_limit: 512m
+
+  # 국내 RSS 확정 6피드 — 조건부 GET(ETag/Last-Modified) 상태가 피드별로 남는다.
+  collector-news-rss:
+    build:
+      context: ./ai
+      dockerfile: Dockerfile
+    profiles: ["data", "full"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
+    volumes:
+      - ./ai:/app
+      - ./data/collector-state:/state
+    command: ["python", "-m", "collector.news_rss", "--state-dir", "/state/rss"]
+    mem_limit: 512m
+
+  # KIS 현재가 — 국내·미국(15분 지연). 종목 목록을 `company` 테이블에서 읽어 PG_DSN이
+  # 필요하다(네 수집기 중 이것만 DB를 본다). 앱키가 없으면 기동을 거부한다(D0 결정 8).
+  collector-price:
+    build:
+      context: ./ai
+      dockerfile: Dockerfile
+    profiles: ["data", "full", "pma"]     # pma 경량 수집기 (T048, FR-024)
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
       PG_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
       PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
-      KIS_APP_KEY: ${KIS_APP_KEY:-}                          # 미발급이면 빈 값 — 목 시세로 돈다
+      KIS_APP_KEY: ${KIS_APP_KEY:-}
       KIS_APP_SECRET: ${KIS_APP_SECRET:-}
       KIS_ACCOUNT_NO: ${KIS_ACCOUNT_NO:-}
+    volumes:
+      - ./ai:/app
+    command: ["python", "-m", "collector.price_kis", "--interval", "${PRICE_POLL_INTERVAL:-60}"]
+    mem_limit: 512m
+
+  # 수출입은행 고시환율 — 매 영업일 11:00 KST 데몬. 일 1,000회 제한이라 폴링이 아니다.
+  collector-fx:
+    build:
+      context: ./ai
+      dockerfile: Dockerfile
+    profiles: ["data", "full", "pma"]     # pma 경량 수집기 (T048, FR-024)
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
       KOREAEXIM_API_KEY: ${KOREAEXIM_API_KEY:-}
     volumes:
       - ./ai:/app
-    entrypoint: ["tail", "-f", "/dev/null"]
+    command: ["python", "-m", "collector.fx_koreaexim"]
     mem_limit: 512m
+
+  # data 프로파일 — 상시 스트림 (008 FR-008·FR-012, T054)
+  # `spark-client`와 **다른 서비스**다. 같은 컨테이너에 두면 새벽 배치 드라이버와
+  # 드라이버 포트(7078/7079)가 겹친다 — 그래서 7080/7081을 쓴다(Clarifications 2026-09-04).
+  # cron이 부르지 않는다. FR-012의 잡 목록에 있지만 스케줄러 소관이 아니다 — 상시 잡은
+  # cron으로 표현할 수 없다. 죽으면 Docker가 되살리고 이어 읽기는 체크포인트가 맡는다.
+  # 이미지를 따로 빌드하는 이유는 `infra/stream-realtime/Dockerfile` 주석에 있다.
+  stream-realtime:
+    build: ./infra/stream-realtime
+    # pma는 이 서비스를 --master local[*]로 재사용한다(오버레이가 STREAM_MASTER를 덮는다,
+    # 008 T048·FR-024). pm YARN에 의존하지 않는다.
+    profiles: ["data", "full", "pma"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      HADOOP_CONF_DIR: /opt/hadoop-conf
+      YARN_CONF_DIR: /opt/hadoop-conf
+      # 기본값은 로컬 개발용이다. `pm`은 오버레이에서 `yarn`으로, `pma`는 `local[*]`를
+      # 그대로 쓴다(008 FR-024 — pma의 스트림은 pm YARN에 의존하지 않는다).
+      STREAM_MASTER: ${STREAM_MASTER:-local[*]}
+      # `pm`은 오버레이에서 HDFS 경로로 바꾼다(FR-008 — YARN 실행에서는 HDFS 필수).
+      # 로컬·pma는 공유 데이터의 경로다. 이름 붙인 볼륨을 쓰지 않는 이유는 spark-ivy와
+      # 같다 — 볼륨은 root 소유로 만들어져 컨테이너 사용자(uid 185)가 쓰지 못한다.
+      STREAM_CHECKPOINT: ${STREAM_CHECKPOINT:-/checkpoint/stream_realtime}
+      STREAM_DRIVER_HOST: ${STREAM_DRIVER_HOST:-}
+      # HDFS가 보는 신원. 이 이미지는 uid 185(`spark`)로 도는데 pm의 HDFS 루트는
+      # `ubuntu:supergroup` 소유의 drwxr-xr-x다(실측 2026-09-04) — 그대로 두면 드라이버가
+      # 체크포인트 디렉터리를 만들지 못해 첫 마이크로배치에서 죽는다. HDFS는 OS 계정이
+      # 아니라 클라이언트가 알려 준 이름으로 권한을 보므로 이 한 줄이면 서버에서 mkdir·
+      # chown을 손으로 할 필요가 없다. `local[*]`(로컬·pma)에서는 아무 영향이 없다.
+      HADOOP_USER_NAME: ${HADOOP_USER_NAME:-ubuntu}
+      # **여기가 spark-client와 갈리는 자리다.** 이 잡은 Kafka만 executor에서 읽고,
+      # PostgreSQL·Redis 쓰기는 foreachBatch 안에서 **드라이버 프로세스**로 나간다
+      # (jobs/stream_realtime.py §process_batch). 그래서 브로커 주소만 executor가 닿는
+      # 것이어야 하고, PG·Redis는 Docker 네트워크 이름으로 충분하다 — spark-client는
+      # JDBC가 executor로 전달돼 PG_DSN까지 호스트 주소여야 했다.
+      KAFKA_BOOTSTRAP: ${SPARK_KAFKA_BOOTSTRAP:-kafka:9092}
+      PG_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
+      REDIS_URL: redis://${REDIS_HOST}:${REDIS_PORT}
+      SPARK_EXECUTOR_PYTHON: ${SPARK_EXECUTOR_PYTHON:-}
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
+    ports:
+      # 배치(7078/7079)와 겹치지 않는 쌍. 루프백으로 둘 수 없다 — `--master yarn`일 때
+      # pma의 NodeManager가 여기 붙는다. 출처 제한은 `infra/firewall/`이 맡는다.
+      - "${STREAM_DRIVER_PORT:-127.0.0.1:7080}:7080"
+      - "${STREAM_BLOCKMANAGER_PORT:-127.0.0.1:7081}:7081"
+    volumes:
+      - ./jobs:/opt/spark-jobs
+      - ./ai:/opt/ai:ro
+      # 스크립트를 이미지에 넣지 않고 마운트한다 — 수정이 재빌드 없이 반영된다
+      # (infra/backup을 scheduler에 붙이는 것과 같은 이유).
+      - ./infra/stream-realtime:/opt/stream:ro
+      - ./data/spark-ivy:/opt/ivy
+      - ./data/stream-checkpoint:/checkpoint
+      - ${HADOOP_CONF_HOST_DIR:-/opt/hadoop/etc/hadoop}:/opt/hadoop-conf:ro
+    entrypoint: ["/bin/bash", "/opt/stream/submit.sh"]
+    mem_limit: 1g
 
   # 일별 배치 — EDGAR·DART 공시 · 매크로 4변수 · 시장 캘린더 · 일봉
   collector-batch:
@@ -296,17 +532,193 @@ services:
         condition: service_healthy
     environment:
       PG_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
+      # 환율 수집기(collector.fx_koreaexim)가 `ingest.fx`로 발행한다 — 이 주입이 없으면
+      # 브로커 주소가 빈 문자열이라 붙지 못한다. 2026-09-03까지 빠져 있었다.
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
       PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
       DART_API_KEY: ${DART_API_KEY:-}
       EDGAR_USER_AGENT: ${EDGAR_USER_AGENT}                  # SEC 필수 — 실제 연락처여야 한다
+      # 매크로 실모드(T063·T065)가 요구하는 키들 — 없으면 real_macro_rows가 SystemExit
+      ECOS_API_KEY: ${ECOS_API_KEY:-}                        # rate (국고채 3년 일별)
+      KOREAEXIM_API_KEY: ${KOREAEXIM_API_KEY:-}              # fx (searchdate 소급)
+      KIS_APP_KEY: ${KIS_APP_KEY:-}                          # oil·gold (해외 ETF USO·GLD 일봉)
+      KIS_APP_SECRET: ${KIS_APP_SECRET:-}
     volumes:
       - ./ai:/app
     entrypoint: ["tail", "-f", "/dev/null"]
     mem_limit: 512m
 
+  # data 프로파일 — 새벽 배치 스케줄러 (008 FR-012, T025b)
+  # 잡을 직접 실행하지 않고 Docker 소켓으로 다른 컨테이너에 docker exec한다(arch/infra.md §1).
+  # 체인·시각은 infra/scheduler/{pipeline-daily.sh,crontab} 참고.
+  scheduler:
+    build: ./infra/scheduler
+    profiles: ["data", "full"]
+    environment:
+      # docker exec 대상 컨테이너 이름을 <project>-<service>-1로 조립한다.
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-s15p21e103}
+      PIPELINE_LOG_DIR: /data/pipeline-logs
+      # 체인이 성공했는지 실패했는지를 지표로도 보낸다. 배치는 짧게 살다 죽어
+      # Prometheus가 긁어갈 수 없으므로 Pushgateway로 밀어 넣는다(FR-018).
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
+      # 일봉·매크로 원천이 미계약이라 목 데이터로 돈다. 키가 생기면 0으로 바꾼다.
+      PIPELINE_COLLECTOR_MOCK: ${PIPELINE_COLLECTOR_MOCK:-1}
+      # 컨테이너 드라이버가 YARN에 알려 줄 주소. 비어 있으면 체인이 관련 conf를
+      # 붙이지 않는다 — `local[*]`로 도는 pma에서는 필요 없다.
+      SPARK_DRIVER_HOST: ${SPARK_DRIVER_HOST:-}
+      # executor가 쓸 파이썬. 드라이버와 마이너 버전이 같아야 한다 — 자세한 이유는
+      # pipeline-daily.sh의 SPARK_PY 주석에 있다.
+      SPARK_EXECUTOR_PYTHON: ${SPARK_EXECUTOR_PYTHON:-}
+    volumes:
+      # 잡을 부르는 유일한 통로. 이 컨테이너는 소켓 외에 아무것도 필요 없다.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # 배치 로그·백업은 릴리스가 아니라 공유 데이터에 남는다 — 배포해도 이어진다.
+      - ./data:/data
+      # 백업·스냅샷 스크립트. 이미지에 넣지 않고 마운트한다 — 빌드 컨텍스트를
+      # infra/scheduler로 좁게 유지하고, 스크립트 수정이 재빌드 없이 반영된다.
+      - ./infra/backup:/opt/backup:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+    mem_limit: 256m
+
+  # ── full 프로파일 — 관측 (008 US4·FR-018, T033) ───────────────────────────
+  # 전부 pm에만 둔다. pma는 관측 컨테이너 없이 사설망으로 원격 scrape된다(adr/0001 2026-09-02).
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    profiles: ["full"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # 발표까지 2주면 충분하고, 디스크가 조용히 차오르는 것을 막는다.
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    # node-exporter는 network_mode: host라 compose 네트워크 밖에 있다 — 컨테이너 이름으로
+    # 부를 수 없고, 리눅스에서는 host.docker.internal도 기본으로 해석되지 않는다.
+    # 이 줄이 없으면 node 타깃이 "dial tcp: lookup host.docker.internal" 로 DOWN이 된다.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      # 서버에서는 127.0.0.1에만 묶는다 — 외부 진입점은 nginx 하나다.
+      # 기본을 루프백으로 둔다. 컨테이너끼리는 이름으로 붙으므로 이 포트를 밖에 열
+      # 이유가 없고, **Docker 공개 포트는 ufw를 우회한다** — 2026-09-04에 pm의
+      # 3001·9090·9091이 ufw가 22/80/443만 허용한 상태에서 **인터넷에서 열려**
+      # 있었다(Grafana는 익명 열람, Pushgateway는 쓰기까지). 사람이 봐야 하면
+      # SSH 터널을 쓴다: ssh -L 3001:127.0.0.1:3001 pm
+      - "${PROMETHEUS_PUBLISHED_PORT:-127.0.0.1:9090}:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:9090/-/healthy || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 1g
+
+  # 짧게 살다 끝나는 배치·수집 잡이 지표를 밀어 넣는 곳(PUSHGATEWAY_URL).
+  # scrape로는 잡히지 않는 잡 성공/실패·소요 시간이 여기로 온다.
+  pushgateway:
+    image: prom/pushgateway:v1.11.1
+    profiles: ["full"]
+    ports:
+      # 기본을 루프백으로 둔다. 컨테이너끼리는 이름으로 붙으므로 이 포트를 밖에 열
+      # 이유가 없고, **Docker 공개 포트는 ufw를 우회한다** — 2026-09-04에 pm의
+      # 3001·9090·9091이 ufw가 22/80/443만 허용한 상태에서 **인터넷에서 열려**
+      # 있었다(Grafana는 익명 열람, Pushgateway는 쓰기까지). 사람이 봐야 하면
+      # SSH 터널을 쓴다: ssh -L 3001:127.0.0.1:3001 pm
+      - "${PUSHGATEWAY_PUBLISHED_PORT:-127.0.0.1:9091}:9091"
+    mem_limit: 128m
+
+  # FR-018 — DB 커넥션·슬로우 쿼리. 백엔드의 hikaricp 지표는 커넥션 풀만 보여준다.
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.18.1
+    profiles: ["full"]
+    environment:
+      DATA_SOURCE_NAME: "postgresql://${POSTGRES_USER:-penguinmilk}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/${POSTGRES_DB:-penguinmilk}?sslmode=disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 128m
+
+  # FR-018 — Redis 메모리·히트율·ZSET 크기. 마지막 항목이 랭킹 정확성의 조기 경보다.
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.80.0
+    profiles: ["full"]
+    command:
+      - --redis.addr=redis://redis:6379
+      # ranking:live가 비면 랭킹이 통째로 사라진 것이다 — 크기를 지표로 남긴다.
+      - --check-keys=ranking:live,fx:usdkrw:last,ranking:updated_at
+    depends_on:
+      redis:
+        condition: service_healthy
+    mem_limit: 128m
+
+  # FR-019 — 대시보드 4장. 프로비저닝 파일이 진실이고 UI 편집은 재생성 시 사라진다.
+  grafana:
+    image: grafana/grafana:12.3.1
+    profiles: ["full"]
+    environment:
+      # 발표용 서버라 익명 열람을 허용한다 — 편집은 막혀 있고(allowUiUpdates false)
+      # 외부 노출은 nginx가 통제한다.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-changeme}
+      GF_USERS_DEFAULT_THEME: light
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports:
+      # 기본을 루프백으로 둔다. 컨테이너끼리는 이름으로 붙으므로 이 포트를 밖에 열
+      # 이유가 없고, **Docker 공개 포트는 ufw를 우회한다** — 2026-09-04에 pm의
+      # 3001·9090·9091이 ufw가 22/80/443만 허용한 상태에서 **인터넷에서 열려**
+      # 있었다(Grafana는 익명 열람, Pushgateway는 쓰기까지). 사람이 봐야 하면
+      # SSH 터널을 쓴다: ssh -L 3001:127.0.0.1:3001 pm
+      - "${GRAFANA_PUBLISHED_PORT:-127.0.0.1:3001}:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 512m
+
+  # FR-019 시스템 대시보드 — CPU·메모리·디스크는 호스트 지표라 백엔드 JVM 지표로는 안 된다.
+  # pid/net 네임스페이스를 호스트와 공유해야 실제 호스트를 본다.
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    # "pma"도 — pm Prometheus가 pma 호스트 CPU·메모리·디스크를 사설망으로 원격 scrape한다
+    # (FR-018·FR-019, prometheus.yml `node` job의 172.26.7.47:9100). pma에 두는 유일한
+    # 관측 컨테이너다 — prometheus·grafana는 끝까지 pm 전용(adr/0001).
+    profiles: ["full", "pma"]
+    command:
+      - --path.rootfs=/host
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc|var/lib/docker)($$|/)
+    pid: host
+    network_mode: host
+    volumes:
+      - /:/host:ro,rslave
+    mem_limit: 128m
+
+  # FR-018 — 컨슈머 랙. 007 stream-realtime이 상시 실행되면 값이 채워진다.
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.9.0
+    profiles: ["full"]
+    command:
+      - --kafka.server=kafka:9092
+    depends_on:
+      kafka:
+        condition: service_healthy
+    mem_limit: 128m
+
 networks:
   # 기본은 Spark/Hadoop용 172.18.0.0/16으로 고정한다. Jenkins verify는 pm의 상시
   # 스테이징 네트워크와 겹치지 않도록 COMPOSE_SUBNET=172.28.0.0/16을 주입한다.
+  # Jenkins test(파이썬 테스트)도 같은 이유로 10.201.0.0/16을 주입한다 — 거기는
+  # 프로젝트 이름까지 workspace에서 떼어 고정한다(Jenkinsfile의 그 자리 주석).
   default:
     ipam:
       config:
@@ -317,4 +729,6 @@ volumes:
   redisdata:
   kafkadata:
   nginxstate:
+  promdata:
+  grafanadata:
   aimodels:          # 007 임베딩 모델 캐시 — 컨테이너 재생성마다 재다운로드하지 않는다

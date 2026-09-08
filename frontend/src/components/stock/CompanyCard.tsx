@@ -1,8 +1,14 @@
 import Link from "next/link";
 import { Zap } from "lucide-react";
 import type { components } from "@/api/schema";
-import { formatMetricValue, formatMultiple, formatSignedPct, roundedPct } from "@/lib/format";
-import { DualCurrency } from "./DualCurrency";
+import { formatMetricValue, formatMultiple, formatSignedPct } from "@/lib/format";
+import { DualCurrency } from "@/components/shell/DualCurrency";
+import { Badge } from "@/components/ui/Badge";
+import { Surface } from "@/components/ui/Surface";
+import { countryFlag, countryLabel, marketCountry } from "@/lib/country";
+import { companyHref } from "@/lib/routes";
+import { pctTone } from "@/lib/tone";
+
 
 type Card = components["schemas"]["CompanyCard"];
 
@@ -14,9 +20,8 @@ const SPIKE_MULTIPLE = 2;
  *
  * ```
  * ┌────────────────────────┐
- * │ NVDA        엔비디아    │
- * │ $205.83                │  ← 달러 보조 (미국만)
- * │ ₩284,916               │  ← 원화 주
+ * │ 엔비디아     🇺🇸 NVDA   │
+ * │ ₩284,916  $205.83      │  ← 원화 주 · 달러 보조(미국만)를 한 줄에
  * │ +2.40%          ▲      │
  * │ 거래량 3.2× ⚡  뉴스 2건 │
  * └────────────────────────┘
@@ -35,31 +40,38 @@ const SPIKE_MULTIPLE = 2;
  * FR-026이 *"통화 표시는 단일 규칙을 모든 위치에서"*를 요구한다. `DualCurrency`(T023)를
  * `size="card"`로 재사용한다 — 카드가 제 나름으로 조립하면 같은 종목의 달러가 목록과 상세에서
  * 다른 자리·다른 크기로 나온다.
+ *
+ * ### 카드에서는 병기가 한 줄이다 (2026-09-07 오너 결정)
+ *
+ * 달러 줄은 미국 종목에만 붙는데, 시장 탭을 걷은 뒤로 이 그리드에는 두 시장이 **섞여** 있다.
+ * 병기를 두 줄로 쌓으면 미국 카드만 한 줄 길어져 같은 행의 국내 카드 아래가 비고, 카드
+ * 테두리가 행마다 어긋난다. 그래서 `card` variant가 원화·달러를 한 줄에 눕힌다 —
+ * **이 카드가 높이를 맞추려고 무언가를 더 얹지 않는다는 뜻이다.** 규칙은 그쪽 한 곳에 있다
+ * (`DualCurrency` §카드만 한 줄인 이유). 여기서 `min-h-*`나 빈 줄로 메우면 같은 문제를 두
+ * 군데에서 다르게 풀게 된다 — `ChipRow`의 `h-4`와 같은 계열의 판단이다.
  */
 export function CompanyCard({ card }: { card: Card }) {
   const { company, price, priceKrw, changePct, volumeRatio, newsCount, badge } = card;
 
   return (
     <li>
-      <Link
-        href={`/stocks/${company.id}`}
-        /*
-         * 호버 `border-neon-blue` + `scale-[1.02]` — `screens.md S6`.
-         * `glass`는 4단 그림자 램프를 이미 품고 있어 `shadow-*`를 더 얹지 않는다(§2-8).
-         */
-        className="glass block rounded-2xl p-5 transition-transform hover:scale-[1.02] hover:border-neon-blue"
+      {/*
+        호버 `border-neon-blue` + `scale-[1.02]` — `screens.md S6`.
+        `glass`는 4단 그림자 램프를 이미 품고 있어 `shadow-*`를 더 얹지 않는다(§2-8).
+      */}
+      <Surface
+        as={Link}
+        pad="md"
+        href={companyHref(company.id)}
+        className="block transition-transform hover:scale-[1.02] hover:border-neon-blue"
       >
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="num text-sm font-bold text-ink">{company.code}</span>
-          <span className="min-w-0 truncate text-sm text-ink-dim">{company.name}</span>
-        </div>
+        <NameRow market={company.market} code={company.code} name={company.name} />
 
         <div className="mt-3">
           <DualCurrency
-            priceKrw={priceKrw}
-            price={price}
-            currency={company.currency}
-            size="card"
+            krw={priceKrw}
+            usd={company.currency === "USD" ? price : null}
+            variant="card"
           />
         </div>
 
@@ -69,8 +81,54 @@ export function CompanyCard({ card }: { card: Card }) {
         <ChipRow volumeRatio={volumeRatio} newsCount={newsCount} />
 
         {badge && <SortBadge badge={badge} />}
-      </Link>
+      </Surface>
     </li>
+  );
+}
+
+/**
+ * 첫 줄 — **이름이 왼쪽, 국기 + 코드가 오른쪽**이다 (2026-09-07 오너 결정).
+ *
+ * ### 코드와 이름을 맞바꾼 이유
+ *
+ * 원래는 코드가 왼쪽 1급(`font-bold text-ink`)이고 이름이 오른쪽 보조였다. 같은 날 시장 탭을
+ * 걷어 **두 시장을 한 목록에 섞으면서**(`ScreenerFilters`) 카드를 훑어 찾는 단위가 코드에서
+ * 이름으로 바뀌었다 — `005930`과 `NVDA`가 나란히 서면 어느 쪽이 무슨 회사인지는 이름만 말해
+ * 준다. **자리만 바꾸지 않고 강조도 함께 옮긴 것**이 의도다. 왼쪽에 흐린 이름, 오른쪽에 굵은
+ * 코드를 두면 눈이 오른쪽으로 끌리면서 읽는 순서가 어긋난다.
+ *
+ * ### 국기는 이모지 금지 규칙의 예외다 (AGENTS.md §6)
+ *
+ * `lib/country`의 {@link countryFlag}를 쓴다 — 맵을 새로 만들지 않는다(005에서 네 벌이었다).
+ * 시장(`KR`·`US`)을 국가 코드로 옮기는 것은 {@link marketCountry}가 한다.
+ *
+ * ⚠️ **§6은 국기에 국가명을 병기하라고 요구하는데 여기서는 이름이 눈에 보이지 않는다.**
+ * 그 조항의 근거는 §2-3의 **국가 식별색** 대비가 AA 경계라 색이 못 하는 구분을 국기가 맡는
+ * 구조였고, 이 카드에는 국가색이 없다. 국기는 여기서 보조가 아니라 **유일한 시각 채널**이다 —
+ * 시장을 알려 주는 다른 요소는 통화 기호(`$`)뿐이고 그건 국내 종목에는 없다.
+ *
+ * 그래서 국가명을 `sr-only`로 남긴다. **스크린리더는 국기 이모지를 읽지 않으므로**
+ * (`aria-hidden`을 걸지 않아도 읽히지 않는 플랫폼이 있다) 이름을 텍스트로 두지 않으면
+ * 그 사용자에게는 시장 정보가 통째로 사라진다. 읽히는 순서는 `엔비디아 · 미국 · NVDA`다.
+ *
+ * 국가명을 눈에 보이게 넣지 않은 것은 오너가 **국기만**을 요청했기 때문이고(첫 줄이 세
+ * 토막이 되면 이름 쪽이 먼저 잘린다), 조항 자체는 국가색을 전제로 쓰여 있어 이 자리를 덮지
+ * 않는다. **`screens.md §10`의 "국기 이모지 ↔ 국가색 배지가 충돌한다" 항목에 이 자리를 세
+ * 번째 경우로 올려 두었다** — 조용히 다르게 짜지 않는다(AGENTS.md).
+ */
+function NameRow({ market, code, name }: { market: string; code: string; name: string }) {
+  const country = marketCountry(market);
+
+  return (
+    <div className="flex items-baseline justify-between gap-2">
+      {/* 이름이 길면 여기서 잘린다 — 코드는 여섯 자 이하라 `shrink-0`으로 지킨다 */}
+      <span className="min-w-0 truncate text-sm font-bold text-ink">{name}</span>
+      <span className="flex shrink-0 items-baseline gap-1 text-sm text-ink-dim">
+        <span aria-hidden>{countryFlag(country)}</span>
+        <span className="sr-only">{countryLabel(country)}</span>
+        <span className="num">{code}</span>
+      </span>
+    </div>
   );
 }
 
@@ -81,9 +139,11 @@ export function CompanyCard({ card }: { card: Card }) {
  * 포맷은 `lib/format`의 `formatSignedPct`를 지난다 — 화면마다 자릿수가 달라지지 않게.
  */
 function ChangePct({ changePct }: { changePct: number }) {
-  const shown = roundedPct(changePct);
-  const tone = shown > 0 ? "text-neon-emerald" : shown < 0 ? "text-neon-pink" : "text-ink-dim";
-  return <p className={`num mt-2 text-sm font-bold ${tone}`}>{formatSignedPct(changePct)}</p>;
+  return (
+    <p className={`num mt-2 text-sm font-bold ${pctTone(changePct)}`}>
+      {formatSignedPct(changePct)}
+    </p>
+  );
 }
 
 /**
@@ -125,7 +185,9 @@ function ChipRow({ volumeRatio, newsCount }: { volumeRatio: number | null; newsC
         </span>
       )}
       {newsCount > 0 && (
-        <span className="num rounded-md bg-void-2 px-2 py-0.5 text-ink-dim">뉴스 {newsCount}건</span>
+        <Badge shape="rounded" className="num">
+          뉴스 {newsCount}건
+        </Badge>
       )}
     </div>
   );

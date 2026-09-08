@@ -6,31 +6,42 @@
 
 **Organization**: 스펙의 US1~US5 우선순위(P1·P1·P2·P2·P2) 그대로. 전제 — 실행 자원(컨테이너·Kafka·스케줄러)은 008 tasks가 만든다. 여기의 모든 실행은 `data` 프로파일 위에서다.
 
-> **진행 상태** (2026-09-02): **57/64 완료.**
-> 구현이 끝난 것 — Phase 1~5(US1·US2·US3) · US4 백필 · US5 품질 루프 · T059 사전 · T062 GDELT 아카이브 · T063 매크로 ECOS · **T048 커버리지 1차 실측**.
-> dev 머지: `c9d5a20`(US1) · `9ad3408`(US2) · `61670fe`(US3) · !72(US4) · !73·!81(US5·사전·컨테이너) · !92·!93(T062·T063) · !95(고아 행 정리, S15P21E103-130) · !97(사전 검증) · !103(GDELT 실데이터 결함 4건 + T048).
+> **진행 상태** (2026-09-07): **68/78 완료.** **실데이터가 pm에 흐른다** — 미완 8건은 전부 실데이터로 닫는 일이고, 그 데이터가 2026-09-06부터 있다.
+> 구현이 끝난 것 — Phase 1~5(US1·US2·US3) · US4 백필 · US5 품질 루프 · T059 사전 · T062 GDELT 아카이브 · T063 매크로 · **T048 커버리지 1차 실측 · T054 임베딩 모델 · T064 국가 판정 · T065 유가·금값 원천 · T067 GMS 전환 · T069 은행 매출 태그 · T070 기간 라벨 · T073 FR-027 정정 · T075 빈 파티션 · T076 레이트리밋 백오프**.
+> dev 머지: `c9d5a20`(US1) · `9ad3408`(US2) · `61670fe`(US3) · !72(US4) · !73·!81(US5·사전·컨테이너) · !92·!93(T062·T063) · !95(고아 행 정리, S15P21E103-130) · !97(사전 검증) · !103(GDELT 실데이터 결함 4건 + T048) · !107(관련성 게이트) · **이미지 다이어트(S15P21E103-133, 인프라)** · !126(ECOS·T064·T065) · T067 GMS·gemini(dev 선반영) · **!177(T069·T070·T073) · !182(SC 대조표·T057 절차 초안) · !183(검수 시트) · !184(`quality.measure`) · !185(US5 로컬 리허설) · 2026-09-06 실경로 결함 5건(S15P21E103-15, 아래)**.
 >
-> **T048이 파이프라인의 방향을 바꿨다.** 실데이터에서 라벨 없음 93.8%가 나왔고, 원인이
-> 매핑 실패가 아니라 무관한 입력이어서 **수집 관련성 게이트**(결정 A)를 도입했다.
-> 3순위 폴백은 미채택 확정. FR-030의 행동 기준이 커버리지에서 `pipeline_ingest_relevance_ratio`로
-> 옮겨왔다. 근거: [t048-coverage-measurement.md](t048-coverage-measurement.md).
+> **실데이터가 계획을 두 번 바꿨다.**
+> ① T048 — 라벨 없음 93.8%의 원인이 매핑 실패가 아니라 무관한 입력이어서 **수집 관련성
+> 게이트**(결정 A)를 넣고 3순위 폴백은 미채택 확정. FR-030의 행동 기준이 커버리지에서
+> `pipeline_ingest_relevance_ratio`로 옮겨왔다.
+> ② T063·T065 — 매크로 통계코드 3종 중 2종이 실재하지 않았고, 유가·금값에는 ECOS 일별
+> 계열이 아예 없었다. `rate`도 기준금리로는 2σ 식이 이진값이 된다(400일 중 변동 2일).
+> 지금은 rate=국고채3년(ECOS) · oil·gold=KIS ETF 일봉 · fx=수출입은행으로 **4변수 전부 일별**.
+> 근거: [t048-coverage-measurement.md](t048-coverage-measurement.md).
 >
-> | 태스크 | 막고 있는 것 |
-> | --- | --- |
-> | **T064 국가 판정 규칙** | **없음 — 007 오너 결정만 남았다. 다음 차단 지점** |
-> | T060 커버리지 2차·오픈 게이트 | `data` 프로파일 기동 + 실데이터 백필 |
-> | T053 US5 통합 검증 | 〃 (PostgreSQL만 연결돼도 부분 진행 가능) |
-> | T054 임베딩 모델 확정 · T057 성능 실측 | 〃 (실모델·실 Spark. `torch` 미설치) |
-> | T055 LLM 티어 A/B | `ANTHROPIC_API_KEY` (`.env` 비어 있음) |
-> | T063 실행(구현은 완료) | ECOS 키 발급 |
-> | T058 SC 대조표 | 위가 끝난 뒤 |
+> **실데이터 유입 (2026-09-06~07, 008 담당 pm 실측 — [`../008-platform/HANDOFF.md`](../008-platform/HANDOFF.md) §3·§8).**
+> 수집기 4종(`collector-news-gdelt`·`collector-news-rss`·`collector-price`·`collector-fx`)이 서비스로 갈려 상주한다(008 T054). Kafka 오프셋 합 `ingest.news` 44,402 · `ingest.price.kr` 75,168 · `ingest.price.us` 75,009. **Phase 0 관통** — `gdelt_archive` → `etl_news` → `batch.run` 3일×5국(2026-08-26~28) → `report.run`. 이 경로는 그전까지 한 번도 실제로 돈 적이 없었고, 도달하자 결함 5건이 연달아 드러나 008 담당이 고쳤다: ETL 거래일 UDF가 date를 문자열로 못 넘김 · `spark-client`가 HDFS에 spark uid로 접속 · 이미지에 없는 `hdfs` CLI로 rename · pyarrow 쪽(`batch`·`report`)이 HDFS `raw/news`를 못 읽어 토픽 0건(`webhdfs://` 분기 추가, pm `WAREHOUSE_ROOT=webhdfs://…`) · LLM 제목이 40자 CHECK를 넘겨 국가 단위 롤백(`clamp_title`).
+> 2026-09-07 체인(`pipeline-daily.sh`): ①②③ 통과(③은 `spark-client`에 psycopg가 없어 이틀 죽었다가 !197로 이미지 신설) · ④ `batch.run` kr 13토픽/10라벨 · us 140/92 · cn 5/4 · jp 0/0 · de 2/2 · ⑤ `report.run` 108요청 → LLM 성공 101·실패 7, titled kr 10·us 88·cn 3·de 2, 40자 초과 0. PG 누적 `topic` 1,291 · `topic_article` 8,632 · `keyword` 85 → 7,556(008 T060의 "키워드가 안 찬다" 의문 해소). 남은 008 결함 하나 — `pipeline-daily.sh`의 `COUNTRIES` 기본값이 대문자라 ④⑤가 파티션을 못 찾는다(MR !205, 머지 후 통짜 관통 1회로 008 T050 마감).
+> **008이 발견해 007에 넘긴 후속(T075~T078로 등록, ⓐⓑ는 2026-09-07 수정 완료):** ⓐ `report.run`이 빈 파티션에 `FileNotFoundError` — 뉴스 없는 날 새벽 cron이 깨진다, `batch.run`처럼 "입력 없음"으로 넘겨야 · ⓑ GMS 레이트리밋 — 3일치 재실행에서 titled 72~96%, `LLM_CONCURRENCY` 인하/백오프 · ⓒ 노이즈 48%(3일치 실측, T068 입력) · ⓓ 90일 실발행 백필은 아직 안 함(007 범위) · ⓔ 외국어 제목·`summary` 길이는 T055 검수에서 · ⓕ ETL UDF 반환 타입 회귀 테스트를 `ai/tests`에 · ⓖ `collector-price` KIS `EGW00201` 초당 한도 백오프 — 주기·종목 수는 007 판단.
+> 백필 규모는 하루치 드라이런으로 실측했다(2026-09-04) — **90일 ≈ 126GB 다운로드, 20Mbit/s 기준 ≈ 14시간**, 파일은 파싱 직후 삭제라 디스크는 동시에 ≤15MB. 상태 파일 재개는 강제 종료 후 재실행이 완주 값(5,568건)과 일치했다.
+>
+> | 태스크 | 준비된 것 | 남은 것 |
+> | --- | --- | --- |
+> | **T060 커버리지 2차·오픈 게이트 ★** | `python -m quality.measure --from --to` (!184) — PG 토픽 테이블에서 기간 지표 표 출력 | **90일 백필**(ⓓ). 3일치로는 게이트 판정 안 한다 |
+> | T068 노이즈 목표치 재검토 | 같은 표에 `min_cluster_size` 2~5 노이즈(T054 수치 인용). 3일치 실측 48% | T060과 함께 판정 |
+> | T055 실토픽 검수 · T066 국가 표본 검수 | 검수 시트 `review-guide.md §8` (!183) — 층화 추출 SQL 4문·판정 항목 4개·기록 양식 | **지금 시작 가능** — pm `topic` 1,291행. SQL 첫 실행이 곧 검증 |
+> | T053 US5 통합 검증 | 로컬 리허설 **5/5 통과** (!185, `tests/test_us5_local.py`) | pm에서만 되는 것 2: Grafana 표시 · report-generate 사용량 지표 — 지금 확인 가능 |
+> | T057 성능 실측 | 읽는 절차 `quickstart.md` "성능 실측 절차" (!182) | !205 머지 후 통짜 관통 1회의 로그·`pipeline_daily_duration_seconds` |
+> | T058 SC 대조표 | `quickstart.md` "SC 대조표" (!182) — 12건 중 5건 값 채움 | 백필 후 7건 값 갱신 → MR 본문 |
+> | T071 keyword_blacklist 시드 | `ai/filters/keyword_blacklist_seed.csv` 35행 | pm PostgreSQL 1회 적재 — 지금 가능 |
 >
 > 사전 6종 현황 — alias 161 · foreign_industry 128 · keyword_normalize 79 · sensitivity 14 ·
-> macro_keywords 13 · ticker_industry 48. T014 검증 통과로 마감(`pytest tests/test_dictionaries.py`
-> 15 passed, 실물 파일을 읽는 5건 포함). 정밀화는 T048 실측 결과를 보고 한다.
+> **macro_keywords 69**(4변수 × ko·en·zh·ja·de — T048에서 한국어 전용의 대가가 드러났다) ·
+> ticker_industry 48. T014 검증 통과로 마감(`pytest tests/test_dictionaries.py` 15 passed,
+> 실물 파일을 읽는 5건 포함).
 >
-> 검증 상태: `pytest` 205 passed · `ruff` 0 (2026-09-02, 로컬 uv 환경).
-> `data` 프로파일 컨테이너 4종은 정의만 머지됐고 **`pm`에서 첫 이미지 빌드는 미검증**이다.
+> 검증 상태: `pytest` **324 passed** + `-m integration` **14 passed**(로컬 `postgres:16.15`, 2026-09-04 !185 병합 시점) · `ruff` 0. 2026-09-06 결함 5건의 검증은 각 MR 본문(S15P21E103-15)에 있다.
+> `data` 프로파일 컨테이너는 pm에서 빌드·상주하며 체인 ①~⑤를 실데이터로 돌았다(008 T050·T054, 2026-09-07) — "첫 이미지 빌드 미검증"은 닫혔다.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -39,10 +50,10 @@
 
 ## Phase 1: Setup
 
-- [x] T001 plan 구조대로 디렉터리 생성 — `ai/{collector,batch,report,quality,backfill,common,dictionaries,filters,prompts,tests}`, `jobs/`, `seed/pipeline/`. requirements 분리: `ai/requirements.txt`(공통 — sentence-transformers·scikit-learn≥1.3·kiwipiepy·feedparser·pandas·pyarrow·kafka 클라이언트·prometheus-client)와 `ai/report/requirements.txt`(+`anthropic` — **여기에만**, 헌법 IV 빌드 강제)
+- [x] T001 plan 구조대로 디렉터리 생성 — `ai/{collector,batch,report,quality,backfill,common,dictionaries,filters,prompts,tests}`, `jobs/`, `seed/pipeline/`. requirements 분리: `ai/requirements.txt`(공통 — sentence-transformers·scikit-learn≥1.3·kiwipiepy·feedparser·pandas·pyarrow·kafka 클라이언트·prometheus-client)와 `ai/report/requirements.txt`(당시 +`anthropic` — 헌법 IV 빌드 강제. GMS 전환으로 SDK 불필요, T067)
 - [x] T002 [P] `ai/pyproject.toml` — pytest·ruff 설정, `cd ai && pytest`가 인프라 없이 도는 마커 구분(unit / integration)
-- [x] T003 [P] 설정 단일 지점 `ai/common/config.py` — 튜닝 파라미터 전부(직접 매핑 0.3 · min_conf 0.4 · 최소 군집 5 · 오염 70%/20건 · 확신식 k=2/N=20 · 후병합 임계 초기 0.95 · 대표 키워드 8) + 환경 변수 오버라이드. 코드 다른 곳에 리터럴 금지(헌법 추가 제약 준용)
-- [x] T004 [P] 구조화 로깅 + Prometheus 메트릭 상수 `ai/common/metrics.py` — data-model.md §4의 메트릭 13종 이름을 상수로 고정
+- [x] T003 [P] 설정 단일 지점 `ai/common/config.py` — 튜닝 파라미터 전부(직접 매핑 0.3 · min_conf 0.4 · 최소 군집 3(T054 실측 후 5→3) · 오염 70%/20건 · 확신식 k=2/N=20 · 후병합 임계 초기 0.95 · 대표 키워드 8) + 환경 변수 오버라이드. 코드 다른 곳에 리터럴 금지(헌법 추가 제약 준용)
+- [x] T004 [P] 구조화 로깅 + Prometheus 메트릭 상수 `ai/common/metrics.py` — data-model.md §4의 메트릭 이름을 상수로 고정(현재 14종)
 
 ---
 
@@ -87,10 +98,10 @@
 
 - [x] T024 [P] [US1] GDELT 수집기 `ai/collector/news_gdelt.py` — GKG 2.1 15분 파일 폴링·주제 태그 1차 + 도메인 블랙리스트·마지막 파일명 오프셋(누락 자동 회수)·`ingest.news` 발행 (FR-001·003, R8)
 - [x] T025 [P] [US1] RSS 수집기 `ai/collector/news_rss.py` — feedparser·조건부 GET·6피드 화이트리스트·제목/요약/시각만(본문·기자명 저장 금지) (FR-001)
-- [x] T026 [US1] Spark ETL `jobs/etl_news.py` — `ingest.news` → 소스별 필터 → URL 정규화 병합(T006) → 거래일 귀속(`market_calendar`, FR-004) → `raw/news` Parquet + `_SUCCESS` (contracts/parquet-layout.md 스키마, `entities` 원본 보존)
-- [x] T027 [US1] 키워드 후보 `ai/batch/keywords.py` — kiwipiepy 명사(한) + 불용어 제거(영) + 언어별 분절(중·일·독) + TF-IDF n-gram + 오염 제외 통과 개체명(T019 로직) + 블랙리스트 제외(FR-013) + 정규화 사전 경유(FR-011)
+- [x] T026 [US1] Spark ETL `jobs/etl_news.py` — `ingest.news` → 소스별 필터 → URL 정규화 병합(T006) → 거래일 귀속(`market_calendar`, FR-004) → 국가별 분기(T064 `country` 컬럼) → `raw/news` Parquet + `_SUCCESS` (contracts/parquet-layout.md 스키마, `entities` 원본 보존). **2026-09-03 정정** — `spark.read.jdbc(url=None, ...)` placeholder가 남아 있어 그대로 실행하면 첫 파티션에서 죽었다. `jdbc_options()`로 `PG_DSN`을 Spark JDBC 옵션으로 변환하고(접속 정보를 두 벌로 두지 않는다), `market_calendar`를 국가 루프 밖에서 한 번만 읽도록 고쳤다(왕복 5배 방지). ⚠️ **PySpark 잡은 여전히 한 번도 실행된 적이 없다** — 순수 로직만 `--selfcheck`로 검증된 상태다
+- [x] T027 [US1] 키워드 후보 `ai/batch/keywords.py` — kiwipiepy 명사(한) + 불용어 제거(영) + 언어별 분절(중·일·독) + TF-IDF n-gram + 오염 제외 통과 개체명(T019 로직) + 블랙리스트 제외(FR-013) + 정규화 사전 경유(FR-011) **2026-09-03 실데이터 검증** — 대표 키워드에 잡음이 새던 근본 원인 셋을 고쳤다. (1) `_WORD_RE`가 ASCII 전용이라 라틴 확장 문자가 든 단어가 통째로 조각났다 (`Grünheide`→`gr`+`nheide`, `Europäischer`→`europ`+`ischer`, `Straße`→`stra`) — 독일어 파티션이 사실상 무의미했다. (2) 불용어를 n-gram 생성 **뒤에** 걸러서 원문에 붙어 있지도 않은 조합이 만들어졌다(`what we know about` → `what know`) — 이제 원문 인접 바이그램만 만들고 불용어가 낀 조합은 버린다. (3) 관측된 닫힌 품사만 `_STOPWORDS`에 보강(en 약 60 · de 약 30). 열린 품사(`know`·`stay`)는 코드가 아니라 블랙리스트의 일이다. 51군집 중 18개의 상위 키워드가 바뀌었다
 - [x] T028 [US1] 임베딩 `ai/batch/embed.py` — `multilingual-e5-small`(R1 기본값)·시드 고정·`emb` Parquet(재계산 금지, FR-028)
-- [x] T029 [US1] 군집 `ai/batch/cluster.py` — L2 정규화 + sklearn HDBSCAN(min 5)·노이즈 버림·후병합·cluster_id(T008) (FR-007·014)
+- [x] T029 [US1] 군집 `ai/batch/cluster.py` — L2 정규화 + sklearn HDBSCAN(min 3 — T054 실측 후 5→3)·노이즈 버림·후병합·cluster_id(T008) (FR-007·014)
 - [x] T030 [US1] 대표 키워드 `ai/batch/rep_keywords.py` — 자체 c-TF-IDF 상위 8(T022 통과). **입력 어휘 = T027 통과분(정규화·블랙리스트·오염 제외 후)** — 원문 토큰으로 계산하면 US1 시나리오 9(`semiconductor`→`반도체` 저장)가 깨진다 (FR-008, analyze M4)
 - [x] T031 [US1] 업종 매핑 `ai/batch/mapping.py` — 직접(비율 0.3·군집 원문 기준) + 간접(2σ 확신식·`macro_daily` σ₂₀ as-of 산출)·다중 라벨·확신 미달 = 라벨 없음 (FR-009·010, T020·T021 통과)
 - [x] T032 [US1] PG 적재 `ai/batch/persist.py` — `topic`(다중 업종 행 복수)·`topic_article`·`topic_company`·`keyword`(+`term_jamo` T010)·`keyword_alias`·`topic_keyword`·`keyword_daily`(기사 단위)·`keyword_related`(배치 재계산·상위 20·5건 미만 제외) — 전부 T016 규약 (FR-012·014)
@@ -110,7 +121,7 @@
 **Independent Test**: quickstart US2 — 목 시세 변경 → 30초 내 `price:*`·랭킹 반영, 수집기 재시작 시 유실·중복 0.
 
 - [x] T061 [P] [US2] 재계산 산식 테스트 `ai/tests/test_valuation.py` — 총 평가자산 = 현금 + Σ(수량 × 현재가 × 환율)(001 FR-026 대조 벡터)·국내 환율 1·미국은 `fx:usdkrw:last` 값 사용(자체 환율 조회 없음)·현재가 갱신 = 보유자만/환율 갱신 = 전체 선별·랭킹 점수 = 지갑 총 평가자산 동일 환율(NF-01 대조 벡터) — **T040 선행**(헌법 IX 테스트 먼저, 돈 경로)
-- [x] T037 [P] [US2] KIS 시세 수집기 `ai/collector/price_kis.py` — 토큰 24h 자동 재발급·초당 한도 지수 백오프·미국 15분 지연·**목 모드**(앱키 발급 전, D0 결정 8 — quickstart US2의 `collector.mock_price` 진입점 포함) → `ingest.price.us/kr` (FR-001·024)
+- [x] T037 [P] [US2] KIS 시세 수집기 `ai/collector/price_kis.py` — 토큰 24h 자동 재발급·초당 한도 지수 백오프·미국 15분 지연·**목 모드**(앱키 발급 전, D0 결정 8 — quickstart US2의 `collector.mock_price` 진입점 포함) → `ingest.price.us/kr` (FR-001·024) **실키 검증 완료 2026-09-03** (국내장 개장 중·미국장 마감 후). KR 005930 `price=253500`, US NVDA `224.41`(NAS), JPM `356.22`(NYS 폴스루) 정상. 고친 것 4건 — (1) **토큰 발급 한도(1분당 1회)로 실제 크래시했다**: 403을 토큰 만료로 오인해 폐기 후 0.5초 백오프로 즉시 재발급 → 무조건 또 403 → 예외가 그대로 튄다. 403은 백오프만, 토큰 폐기는 401만, 발급은 65초 대기 재시도. (2) `prdy_vrss`는 부호를 별도 필드로 주는 규약이라 `현재가 - 전일대비`가 **하락일에 뒤집힌다** → `stck_sdpr`(기준가)을 직접 쓴다. (3) `KIS_US_EXCHANGES` 환경변수를 `fetch_quote`(NAS 우선)와 `_overseas_exchanges`(AMS 우선)가 **같이 읽어** 설정 시 한쪽이 반드시 틀린 순서로 돌았다(T065 회귀) → 기본값 인자를 받는 한 함수로 통합. (4) 거래소 탐색 결과를 종목별로 캐시(폴링마다 3콜씩 태우던 것). **운영 주의**: 미국장 마감 후에도 `last`는 비지 않고 직전 종가가 온다 — `None`이 오면 장 시간이 아니라 종목·거래소 불일치다
 - [x] T038 [P] [US2] 환율 수집기 `ai/collector/fx_koreaexim.py` — 영업일 11시 고시 + 실패 재시도 → `ingest.fx`. **환산 코드 금지 — 값 전달만**(헌법 III) (FR-001)
 - [x] T039 [P] [US2] 배치 수집기 `ai/collector/batch_daily.py` — `market_calendar` 다음 1년(서머타임 반영 TIMESTAMPTZ)·`daily_price` 1~2년 일봉·`macro_daily` 4변수 upsert (FR-002, US2 시나리오 5·6)
 - [x] T040 [US2] 스트림 잡 `jobs/stream_realtime.py` — `ingest.price.*` → Redis `price:{mkt}:{code}`(60s, **값 형식은 001 현재가 공유 계약 준수 — 가격 + 기준 시각(asOf)**, FR-024 "기준 시각이 드러난다") / `ingest.fx` → `fx_rate` insert / **총 평가자산 재계산 수행**(008 FR-008, 008 담당 합의 2026-08-31): 현재가 갱신 → 그 종목 보유자만, 환율 갱신 → 전체 — `wallet`·`position` 읽기, 산식 001 FR-026, **환율은 `fx:usdkrw:last` 읽기 전용(자체 조회·계산·캐시 금지 — 헌법 III, plan Constitution Check 해석 참조)** → `ranking:live` ZSET 갱신(004 소비). 5초 마이크로배치, 체크포인트는 **HDFS 경로**(008 Clarifications 2026-08-31 — Docker 볼륨 `streamckpt` 폐기). ⚠️ **돈 경로** — NF-01 게이트 대상, MR 리뷰어 2명(헌법 IX·워크플로), **T061 테스트 선행** (FR-023·024, analyze M2)
@@ -127,7 +138,7 @@
 **Independent Test**: quickstart US3 — 목 공시 48종목 → 스냅샷 48행·0 채움 0건·업종 평균 6행.
 
 - [x] T042 [P] [US3] 재무 태그 사전 채움 `ai/dictionaries/financial_tags.csv` — 지표 7종 × EDGAR us-gaap 우선순위 태그 + DART 계정과목 (R9, **조사 작업** — 48종목 실공시로 커버리지 확인)
-- [x] T043 [P] [US3] 재무 수집기 `ai/collector/financial.py` — EDGAR companyfacts(UA 필수·10req/s)·OpenDART → `financial_fact` insert(회계기간·공시일 기록, 혼동 금지 — as-of 필터는 공시일) (FR-002·021)
+- [x] T043 [P] [US3] 재무 수집기 `ai/collector/financial.py` — EDGAR companyfacts(UA 필수·10req/s)·OpenDART → `financial_fact` insert(회계기간·공시일 기록, 혼동 금지 — as-of 필터는 공시일) (FR-002·021). **DART 실키 검증 완료 2026-09-03** — 삼성전자(`00126380`) 2025FY 실호출: `extract_dart_facts`가 매출액 333.6조·영업이익 43.6조·당기순이익 45.2조·자산총계 566.9조를 정상 추출, `stockTotqySttus`의 `istc_totqy`(5,919,637,922)도 확인. "미검증 초안" 딱지를 뗀다. **남은 검증 항목**: 반기·3분기 보고서의 누적치 대 분기 단독치(`thstrm_add_amount` 대조), EDGAR 경로(`EDGAR_USER_AGENT`가 아직 `contact@example.com`) **EDGAR 실호출 검증 완료 2026-09-03** — SEC는 UA **문자열의 존재 여부만** 본다(`contact@example.com`도 `.invalid` 도메인도 200, 빈 UA·기본 urllib UA는 403). **치명적 버그 발견**: 기간 라벨을 `(month-1)//3+1` 달력 월 절단으로 만들어 52/53주 회계력 기업에서 깨졌다. 엔비디아(1월 결산)는 2026-01-25 마감 연간이 `2026FY`가 되어 **8월 공시 분기를 2월 공시가 이겼고, 스냅샷이 반년 묵은 값을 썼다**(`revenue_yoy` 0.6547 → 1.0585). 애플은 회계 3분기말 7/1과 연도말 9/30이 같은 `2023Q3`로 뭉쳐 **한 값이 조용히 버려졌다**. → 기간 말일을 가장 가까운 달력 분기말로 반올림(SEC가 일부 행에 주는 `frame` 필드와 정확히 일치: 7/1→`CY2023Q2I`, 2026-01-25→`CY2025`). 라벨 충돌 7건 → 0건. **원래 옳았던 것**: 서류의 `fy`를 안 믿고 `end` 기준으로 라벨한 판단 — 같은 2025-07-27 마감 분기가 `fy:2026`·`fy:2027` 두 서류에 실려 있어 `fy`를 믿었으면 1년 밀렸다
 - [x] T044 [US3] 정규화 잡 `jobs/financial_normalize.py` — 태그 우선순위 첫 매칭·PER/PBR은 현재가 결합·**결손 NULL(0 금지)**·`financial_snapshot` upsert·이전 팩트 보존 (FR-021·022, SC-010)
 - [x] T045 [US3] US3 통합 검증 — quickstart US3: 48행·`WHERE per=0 ...` 0건·`industry_metric_avg` 자료 있는 종목만·OCF 양수 비율
 
@@ -145,10 +156,12 @@
 - [x] T046 [US4] 백필 진입점 `ai/backfill/run.py` — `--from/--to` 파티션 루프로 T033 재사용(새 로직 금지)·`_SUCCESS` 스킵·LLM 비용 카운터($40 가드·초과 시 중단) (FR-025·031 — 2차 10년 백필이 이 코드를 그대로 쓴다)
 - [x] T047 [US4] 백필 검증 — quickstart US4: 90일 실행 중 강제 중단 → 재실행 → 토픽 수 동일·`cluster_id` 중복 0·1시간 이내 (SC-007)
 - [x] T062 [P] [US4] GDELT 아카이브 다운로더 `ai/backfill/gdelt_archive.py` — 백필 **선행 수집 단계**(1시간 게이트 밖): masterfilelist 기반 90일 15분 파일(gkg+번역, ≈170GB) 스트리밍 다운로드 → 주제 태그·도메인 필터 후 `ingest.news` 경로로 — 마지막 파일명 오프셋 재개(T024 패턴 재사용), 필터 후 원본 폐기. **KR은 GDELT-only** — RSS 소급 불가 실측(피드 보관 120건 < 일 발행 151건), 주요 경제지 공백은 T048·T060 KR path=none으로 관찰 후 네이버 API 투입(FR-001 정정) 재논의 (S15P21E103-129 결정 1, FR-025)
-- [x] T063 [P] [US2] 매크로 실데이터 연결 `ai/collector/batch_daily.py` — **ECOS**(한국은행, 키 발급 선행): rate 기준금리·oil 유가·gold 금값 시계열 + **fx는 수출입은행 searchdate 소급 재사용**(일 1,000회 제한, 110일 = 110콜). `--days` 소급 upsert로 σ₂₀ 워밍업 자동. "원천 미계약" SystemExit 제거 (S15P21E103-129 결정 2, FR-002)
+- [x] T063 [P] [US2] 매크로 실데이터 연결 `ai/collector/batch_daily.py` — **ECOS**(한국은행) + **fx는 수출입은행 searchdate 소급 재사용**(일 1,000회 제한). `--days` 소급 upsert로 σ₂₀ 워밍업 자동. ✅ **2026-09-03 키 발급 후 실호출로 통계코드 확정** — 발급 전 추정값은 3종 중 2종이 존재하지 않는 코드였고 조용히 0건이었다: `rate`는 **기준금리가 아니라 국고채(3년) 817Y002/D/010200000**(기준금리는 400일 중 2일만 움직여 ADR-0002의 2σ 식이 이진값이 된다 — 임계 통과 0.5% vs 국고채 17.4%), `oil`·`gold`는 **월별**(902Y003/M/010102·040101 — ECOS 통계표 839개 중 일별은 7개뿐이고 국제상품가격은 월별이 최소 단위). 실측 확인: 간접 매핑이 2026-08-27 Δ−1.599%·σ1.016에서 반도체 확신 0.472로 발동 (S15P21E103-129 결정 2, FR-002)
+- [x] T065 [US2] ★ **유가·금값 일별 원천 (007 오너)** ✅ 2026-09-03 — **KIS 해외 ETF 일봉 채택**(USO·GLD, 거래소 `AMS`). ECOS 국제상품가격은 월별이 최소 단위에 관측도 2개월 지연이라 `sensitivity.csv` 최대 계수인 `oil,oil=0.8`이 월 1회만 발동했다. EIA 무료 키는 금이 없고, stooq는 JS 챌린지로 서버 배치 불가(실측). ETF는 현물이 아니지만 우리가 쓰는 값은 절대가가 아니라 `change_pct`와 σ₂₀ 대비 크기(ADR-0002)라 추종 오차가 판정에 들어오지 않는다. `price_kis.fetch_overseas_daily`(1콜 100행 → `BYMD` 과거 페이징) 신설. **실측 200일**: 4변수 전부 일별 확보(rate 133 · oil 138 · gold 138 · fx 133행, 변동일 98~99%), 간접 매핑이 최근 8거래일 중 5일 발동(9/1 유가 Δ+5.46% → `oil` 확신 0.80, 8/24 금리 Δ−0.47% → 반도체·자동차 down 0.50)
 - [x] T048 [US4] ★ **커버리지 1차 실측 (007 오너)** ✅ 2026-09-02 — 2026-09-01 GDELT 하루치(16슬롯 × 2스트림, 59,826행)를 Kafka·Spark·PG 없이 관통. **라벨 없음 93.8%**(kr 93.9 · us 93.2 · cn 94.2 · jp 93.8 · de 96.1). 행동 기준상 >50%지만 원인이 매핑 실패가 아니라 **입력이 6업종과 무관**(경제 필터 통과분 중 제목에 업종 단서 3.2%)이어서 **결정 A 채택 — 수집 관련성 게이트**, 3순위 폴백은 미채택 확정(오매핑 0 위반). 함께 발견한 수집 결함 4건(csv 한도·tone 컬럼·제목 미추출·`TAX_` 필터 무력화)도 수정. 측정·판정·검증 전문은 [t048-coverage-measurement.md](t048-coverage-measurement.md), 결정 기록은 spec Assumptions·Cushion `arch/ai-pipeline.md §8`. **남은 절반: 국가 판정 규칙 확정**(`source_country`가 아직 None, ETL 국가별 루프 미구현) (FR-030, US4 시나리오 5 전반)
-- [ ] T064 [US4] ★ **국가 판정 규칙 확정 (007 오너)** — T048에서 드러난 미구현 지점. GDELT 레코드의 `source_country`를 무엇으로 정할지(번역 스트림 `srclc` / 도메인 TLD / GKG V2Locations) 정하고 `jobs/etl_news.py`의 국가별 루프를 실제 분기로 바꾼다 — 현재는 5개국 파티션에 **같은 데이터**를 쓴다. T060의 국가별 산출과 002·005 지구본이 이 값에 걸려 있다
-- [ ] T060 [US4] ★ **커버리지 2차 산출 + 오픈 게이트 (007 오너)** — 실데이터 백필 완료 후 같은 지표를 3개월치로 산출, 노이즈 비율·업종명 잔존율·제목-키워드 겹침률·근거 ID 통과율·비용과 함께 검토 — **이 검토 전에는 오픈하지 않는다.** 결과가 임계 조정(FR-007·009·010)·3순위 폴백 논의(스펙 변경)의 입력. FR-028 "LLM 생성물 백업"이 008 백업 잡에 실제 존재하는지 이 시점에 함께 확인 (US4 시나리오 5 후반, analyze C1)
+- [x] T064 [US4] ★ **국가 판정 규칙 확정 (007 오너)** ✅ 2026-09-03 — **3단 폴백 채택**: ① 매핑된 종목의 시장 → ② 기사가 다루는 지역(GKG V1Locations 첫 위치, **FIPS** 코드) → ③ 매체 국적(원문 언어 → 도메인 TLD). 판정은 **수집 단계**(`batch/relevance.decide_country`)에서 한다 — 1순위인 시장은 매핑 결과라 ETL 시점에는 아직 없고, 게이트가 이미 `map_direct`를 부르므로 추가 비용이 0이다. 국가를 못 정한 기사는 지구본에 놓을 자리가 없어 `nocountry`로 거절한다. `jobs/etl_news.py`는 이제 `country` 컬럼으로 나누기만 한다(판정 규칙이 두 군데 있으면 반드시 어긋난다). `raw/news`에 `country` 컬럼 추가 — `source_country`(매체 국적)와 **다른 것**이다. **실측**(2026-09-01 8슬롯 × 2스트림, 30,429행): kr 6.4% · us 68.1% · cn 13.7% · jp 3.5% · de 8.3%, `nocountry` 0.1%. 판정 순위별로는 시장 58% · 지역 24% · 매체 18%
+- [ ] T066 [US4] 국가 판정 정확도 표본 검수 — T064 실측에서 오배정이 관측됐다: `rttnews.com`의 "Japanese Market Modestly Lower"가 V1Locations 첫 위치 때문에 `de`로 갔다. "첫 위치" 휴리스틱의 오차이며, 빈도와 개선 여지(상위 N개 위치 다수결 / 매체 국적 가중)를 T060 표본 20건 검수에 포함해 판단한다. 검수 시트(추출 SQL·판정 항목 ③·기록 양식)는 `review-guide.md §8`에 있다. 함께 볼 것 — GDELT가 태깅한 **본문 개체명**으로 게이트를 통과한 기사(제목만으로는 무관해 보이는 `minyu-net.com` 지역 라멘 기사): 본문을 안 보므로 오탐인지 실제 언급인지 표본 검수로만 갈린다
+- [ ] T060 [US4] ★ **커버리지 2차 산출 + 오픈 게이트 (007 오너)** — 실데이터 백필 완료 후 같은 지표를 3개월치로 산출, 노이즈 비율·업종명 잔존율·제목-키워드 겹침률·근거 ID 통과율·비용과 함께 검토 — **이 검토 전에는 오픈하지 않는다.** 결과가 임계 조정(FR-007·009·010)·3순위 폴백 논의(스펙 변경)의 입력. FR-028 "LLM 생성물 백업"이 008 백업 잡에 실제 존재하는지 이 시점에 함께 확인 (US4 시나리오 5 후반, analyze C1) — **산출 도구 준비 완료(`quality.measure`)**: `python -m quality.measure --from --to`가 PG 토픽에서 같은 지표를 표 하나로 낸다(노이즈는 Parquet `noise_count`, min_cluster_size 스윕은 T054 인용)
 
 **Checkpoint**: 데모 무기(마커·검색 3개월치) 확보 + 임계 튜닝의 입력 확보 + 오픈 가부 판정
 
@@ -164,17 +177,29 @@
 - [x] T050 [P] [US5] 품질 지표 `ai/quality/metrics.py` — data-model.md §4 13종 계산(커버리지 직접/간접/없음 국가별·업종명 잔존율·제목-키워드 겹침률·매체별 제외 수) (FR-030)
 - [x] T051 [US5] 배치 훅 연결 — `ai/batch/run.py`·`ai/report/run.py` 종료 시 T049·T050 실행, Grafana(008)에서 보이는지 확인 (US5 시나리오 1·6)
 - [x] T052 [US5] 주간 검수 런북 — Cushion `runbook/pipeline-review.md` 신설(`doc_put`): 샘플 20건 추출 방법·오매핑 판정 기준·사전/민감도 맵 수정 절차·검수 기록 양식 (SC-004, US5 시나리오 5)
-- [ ] T053 [US5] US5 통합 검증 — quickstart US5 5개 시나리오 전부 (SC-008, FR-013·019·028)
+- [ ] T053 [US5] US5 통합 검증 — quickstart US5 5개 시나리오 전부 (SC-008, FR-013·019·028) — **로컬 리허설 4/5 통과, 나머지 pm**(`tests/test_us5_local.py`, integration 5건: 블랙리스트·재현성·프롬프트 버전·QA 위반 방출은 로컬 PG로 통과, Grafana 표시·report-generate 사용량 방출은 pm. 캐시 FR-019는 지표 삭제로 해당 없음)
+- [x] T072 [US5] **로컬 PG 관통 검증** ✅ 2026-09-03 — Docker로 `postgres:16.15`(pm과 동일 버전)를 띄우고 001 `schema.sql`(24테이블)·48종목을 적재한 뒤 **실 GDELT 하루치로 관통**했다. Kafka·Spark만 우회하고(ETL과 같은 스키마·파티션 경로의 Parquet을 직접 생성) 게이트·임베딩·군집·매핑·PG적재·LLM은 전부 실제 코드다. `collector-batch` 실 매크로(ECOS·KIS·수출입은행) → `ai-batch` 5개국 → `report-generate` GMS 실호출 45토픽. 결과: `topic` 66행/51군집 · `topic_article` 456 · `topic_company` 97(NVDA 18 · CVX·XOM 11) · `keyword` 385 · `topic_keyword` 528. **여기서 결함 6건이 나왔다** — 상세는 커밋 메시지. `pytest -m integration` 8건도 처음 돌았다(확장 유무 두 조건 모두).
 
 ---
 
 ## Phase 8: Polish & 확정 대기 항목
 
-- [ ] T054 [P] 임베딩 모델 확정 (2주차) — 실데이터 하루치로 e5-small vs MiniLM-L12-v2 군집 대조·검수, 결정을 `ai/common/config.py`와 Cushion `arch/ai-pipeline.md §3`·§11에 기록 (R1)
-- [ ] T055 [P] LLM 티어 A/B (3주차) — 주 20건 검수 절차 재사용, Opus 5 vs 하위 티어 제목 적절성 대조 → `arch/ai-pipeline.md §5-3`·§11 갱신 (R5)
+- [x] T054 [P] 임베딩 모델 확정 ✅ 2026-09-03 — **e5-small 유지 확정**(research R1 기본값을 실측으로 확인). 2026-09-01 us 파티션 518건(관련성 게이트 통과분)으로 MiniLM-L12-v2와 대조: 처리량 e5 15.4 vs MiniLM 59.7 건/초(MiniLM 4배 빠름), 노이즈·군집 수는 거의 동일, **적중 업종 e5 6종 전부 vs MiniLM 5종**. 결정적 차이는 **다국어 병합** — 같은 사건(미국-베네수엘라 원유 합의)을 e5는 영어·스페인어 8건 한 군집으로 묶었고 MiniLM은 스페인어 4건을 따로 떼어 냈다. 5개국 뉴스를 다루는 파이프라인에서 그게 다국어 모델을 쓰는 이유다. 속도는 문제가 아니다(하루 4,400건 약 4.8분, 1시간 게이트에 여유). 함께 **`MIN_CLUSTER_SIZE` 5→3** — 5에서는 군집이 13개로 뭉쳐 3업종만 나왔다. 근거는 `ai/common/config.py` 주석·Cushion `arch/ai-pipeline.md §3`. 부수 발견: `ai/Dockerfile`이 CUDA torch를 끌어오고 있었다 — **인프라 담당이 독립적으로 먼저 고쳤고 그쪽이 낫다**(S15P21E103-133: 버전 핀 `torch==2.14.0` + `build-essential` 통째 제거 — kiwipiepy 0.23.2가 cp39-abi3 휠이라 컴파일 불필요. 이미지 10.6GB의 원인이었다). dev 버전을 채택했다
+- [x] T073 [US1] ★ **FR-027 스트림 오프셋 — `consume_forever`가 죽은 코드다 (007 오너)** ✅ 2026-09-04 **(a) 채택** — `consume_forever` 삭제, FR-027·plan·data-model 문구를 실상(Spark 배치는 커밋 없이 보존 기간 전량 읽기 + 파티션 덮어쓰기, 상시 스트림은 체크포인트, 수집기는 상태 파일)에 맞게 정정. 비용 우려는 008 FR-006이 `ingest.news` 보존을 7일로 이미 묶어 두어 하루 재파싱량이 최대 7일치로 상한이 있다 — (b) 체크포인트 관리는 그 상한 아래에서 얻는 것이 없고, (c) 수집기 컨슈머 복귀는 Spark ETL을 버리는 재설계다. 008 data-model §2의 "수동 오프셋 커밋" 한 줄은 008 파일이라 손대지 않고 MR에서 알린다. 조사 기록 — `ai/common/kafka.py`의 `consume_forever`(처리 완료 후 수동 커밋)는 **호출자가 0이다**. 실제 Kafka 읽기는 `jobs/etl_news.py`의 Spark `read.format("kafka")` + `startingOffsets: earliest`라 **오프셋 커밋이 없고 매 실행이 토픽 전량을 재파싱한다.** 데이터는 틀리지 않는다(하류 `_SUCCESS` 파티션이 멱등을 잡는다) — 문제는 비용과 스펙 불일치다. 보존 기간이 길어지면 매일 그만큼을 다시 읽는다. 선택지 — (a) `consume_forever`를 지우고 FR-027의 "스트림은 위치를 기록"을 배치 파티션 멱등으로 재해석해 스펙을 정정, (b) Spark 쪽을 `startingOffsets`를 체크포인트로 관리하도록 바꾼다, (c) 수집기를 Kafka 소비 구조로 되돌린다. **브로커 없이는 검증 불가라 손대지 않았다** (2026-09-03 조사)
+- [x] T074 [US2] `collector-batch`에 `KAFKA_BOOTSTRAP` 누락 ✅ 2026-09-03 — 환율 수집기(`collector.fx_koreaexim`)가 `ingest.fx`로 발행하는데 그 컨테이너에 브로커 주소 주입이 없어 빈 문자열로 돌았다. `ai-batch`에는 주입돼 있었는데 `batch/` 자체는 Kafka를 쓰지 않는다(그 이미지가 아카이브 백필도 돌려 필요하긴 하다) — 주입 대상이 한 칸씩 어긋나 있었다. 양쪽에 왜 필요한지 주석으로 못 박았다
+- [x] T069 [US3] ★ **은행 종목 매출 태그 우선순위 (007 오너)** ✅ 2026-09-04 — 업종별 태그표 대신 `resolve_facts`의 선택 규칙을 **"priority 순서로 분기 행이 있는 첫 태그"**로 바꿨다(어디에도 분기가 없으면 원래 첫 매칭). 비은행은 1순위에 분기가 있어 결과 불변, JPM만 `RevenuesNetOfInterestExpense` 분기를 얻는다. CSV 형식·R9(태그 혼합 금지)는 그대로. 계약 문구 갱신(contracts/dictionaries.md). 조사 기록 — `financial_tags.csv`의 매출 1순위가 `us-gaap:Revenues`인데 JPM은 이 태그를 10-K에만 쓴다(연간 9행). 분기 매출은 `RevenuesNetOfInterestExpense`(149행)에 있는데 첫 매칭 규칙 때문에 도달하지 못해 **JPM은 분기 신선도가 없고 연간 기준 YoY(+2.75%)만 나온다**. 은행을 유니버스에 넣을 거면 태그 우선순위를 업종별로 갈라야 한다 (2026-09-03 EDGAR 실측)
+- [x] T070 [US3] **회계기간 라벨 규약 명시** ✅ 2026-09-04 — 규약은 이미 contracts/dictionaries.md "회계기간 라벨은 달력 기준" 절에 있었다(2026-09-03). data-model의 `financial_fact` 행에서 그 절을 가리키게 했다. 조사 기록 — 라벨을 달력 분기 기준으로 정규화한 결과, 엔비디아가 "fiscal 2026"이라 부르는 연간(2026-01-25 마감)이 DB에는 `2025FY`로 들어간다. YoY·최신 판정은 전부 일관되고 SEC `frame`(`CY2025`)과도 같지만 사람이 DB를 직접 읽으면 헷갈린다. data-model 또는 contracts에 "기간 라벨은 달력 기준"을 명시할지 결정 (2026-09-03 EDGAR 실측)
+- [ ] T071 [US5] `keyword_blacklist` 시드 적재 — `ai/filters/keyword_blacklist_seed.csv`(35행, 2026-09-01 실데이터 51군집·대표 키워드 408개에서 추출)를 `data` 프로파일 기동 후 DB `keyword_blacklist`에 넣는다. 분류: 언론사·통신사 12 · 기자명 2 · 날짜/금액 표현 8 · 타 언어 기능어 6 · 일반 동사 1 · GDELT 개체명 오인식 6. **의도적으로 뺀 것도 CSV에 근거와 함께 적혀 있다**(`la`=LA · `dow jones`=지수이자 통신사 등) — 블랙리스트는 넣기보다 빼기가 어려우므로 애매하면 뺐다
+- [ ] T068 [US5] ★ **노이즈 목표치 재검토 (007 오너)** — arch §8의 `노이즈 ≤30%`가 **실데이터에서 도달 불가**다. T054 스윕(518건, e5-small): `min_cluster_size` 2→38.6% · 3→51.4% · 4→61.6% · 5→66.6%. 즉 최소값에서도 38.6%다. 실뉴스는 대부분 짝이 없는 단발 기사라 파라미터로 해결되지 않는다. 선택지 — (a) 목표치를 실측 기반으로 상향(예: ≤55% @ mcs=3), (b) 노이즈 정의를 "게이트 통과분 중"으로 바꿔 분모를 정정, (c) 후병합 임계(`MERGE_SIM_THRESHOLD` 0.95) 완화로 군집을 키움. T060 2차 산출 때 3개월치로 다시 보고 판정
+- [x] T067 [US1] **LLM 공급자 GMS 전환** ✅ 2026-09-03 — 팀에 Anthropic 직접 키가 없고 SSAFY GMS 키만 있다. GMS는 크레딧 정산을 위해 Body 최상위 `model`을 요구해 **Message Batches를 프록시하지 못하고**(Batch는 `model`을 `requests[].params`에 중첩 → "Model not found", 최상위에 넣으면 Anthropic이 "Extra inputs are not permitted") **프롬프트 캐싱도 통과하지 못한다**(같은 프리픽스 연속 호출에도 `cache_read_input_tokens` 0). → 동기 호출 + 스레드 동시성(기본 6)으로 재구성, `cache_control` 제거, 예산을 달러에서 **크레딧**으로 전환(`--budget-credits` 기본 60,000), `pipeline_llm_cost_usd`→`pipeline_llm_credits`, `pipeline_llm_cache_read_tokens` 삭제, `ANTHROPIC_API_KEY`→`GMS_KEY`. SDK를 안 쓰게 되어(표준 라이브러리 POST) 헌법 IV의 "패키지 부재" 장치가 사라진 자리는 `tests/test_llm_isolation.py`가 메운다. 실 GDELT 6건 군집으로 관통 검증 — 근거 ID 부분집합 통과
+- [ ] T055 [P] LLM 티어 A/B (3주차) — 주 20건 검수 절차 재사용, 제목 적절성 대조 → `arch/ai-pipeline.md §5-3`·§11 갱신 (R5). **예비 A/B는 2026-09-03에 끝났다**(실 GDELT 군집 4종 × 후보 7종): `gemini-2.5-flash-lite` 채택 — 토픽당 1 크레딧, haiku(16.8)의 1/17, 품질 차이 없음. 3개월 백필이 2,700 크레딧이라 **예산이 더는 티어를 강제하지 않는다.** 남은 일은 **실토픽 20건 사람 검수** — 특히 예비 A/B에서 드러난 사각지대(근거 ID 부분집합 검증이 "입력에 있으나 무관한 기사"는 못 거른다. `gpt-4.1-nano`가 감미료 기사로 반도체 시황을 지어내고도 검증을 통과했다)를 사람이 잡는지 확인한다. 검수 시트(층화 추출 SQL·판정 항목 ①②·기록 양식)는 `review-guide.md §8`에 있고, T066과 같은 표본 20건으로 한 번에 돌린다
 - [x] T056 [P] arch 문서 정정 — `arch/ai-pipeline.md §5-4` custom_id를 cluster_id 기준으로(R6 발견), 완료된 §11 항목 체크 (`doc_put`)
-- [ ] T057 성능 실측 — 일일 배치 총 소요(1시간 게이트)·임베딩 처리량·실제 토큰 수 측정 → `arch/ai-pipeline.md §6`·§7 갱신(§11 잔여 항목) (FR-026, SC-001)
-- [ ] T058 quickstart 전체 재실행 + SC-001~012 대조표를 MR 본문에 첨부
+- [ ] T057 성능 실측 — 일일 배치 총 소요(1시간 게이트)·임베딩 처리량·실제 토큰 수 측정 → `arch/ai-pipeline.md §6`·§7 갱신(§11 잔여 항목) (FR-026, SC-001). **측정 절차 초안은 [quickstart.md](quickstart.md) "성능 실측 절차 (T057 초안)" 절**(2026-09-04) — 스케줄러 로그 마지막 줄·Pushgateway `pipeline_daily_duration_seconds`에서 읽고, 임베딩 처리량은 T054 실측(e5-small 15.4건/초)을 인용한다. 남은 것은 `data` 프로파일에서 체인 1회 완주
+- [x] T075 [US1] **`report.run`이 없는 파티션에 예외를 던진다** ✅ 2026-09-07 — 뉴스 없는 날(공휴일)이면 `topics` 파티션이 없고, `read_topics_parquet`이 `FileNotFoundError`로 죽어 새벽 체인 ⑤단계가 끊긴다. `batch.run`은 같은 상황을 "입력 없음"으로 넘어간다. **`batch/persist.py`의 두 읽기 함수에 `_SUCCESS` 가드**를 넣어(`batch/run.py::_read_raw_news`와 같은 규약) 없는 파티션은 빈 결과를 주고, `report.run`은 국가 루프 앞에서 `is_complete`로 걸러 **PG도 LLM도 건드리지 않는다**. 호출자가 셋(`report.run`·`quality.measure`·테스트)이라 호출부가 아니라 읽기 함수를 고쳤다. 008 발견(2026-09-07 HANDOFF §8)
+- [x] T076 [US1] **GMS 레이트리밋에서 제목 생성이 새어 나간다** ✅ 2026-09-07 — 3일치 백필 재실행에서 제목이 붙은 토픽이 72~96%로 흔들렸다. 원인은 재시도 정책이다: 백오프가 선형(2·4초)이고 **지터가 없어** `LLM_CONCURRENCY`개 스레드가 같은 429를 같은 시각에 받고 같은 시각에 재시도한다. 지수 백오프 + 지터로 흩고, 서버가 `Retry-After`를 주면 그 값을 따르며, 재시도 횟수를 3→5로 올렸다(`LLM_RETRY_COUNT`·`LLM_RETRY_MAX_SECONDS` 환경 변수). 동시성 자체를 낮추는 손잡이는 `LLM_CONCURRENCY`로 이미 있다 — 90일 백필에서 실패율이 남으면 그때 쓴다. 008 발견(2026-09-07 HANDOFF §8)
+- [ ] T077 [US1] ETL 거래일 귀속 UDF 반환 타입 회귀 테스트 — `jobs/etl_news.py`의 UDF가 `date`를 문자열로 넘기지 않아 `raw/news`를 한 줄도 못 쓴 결함(2026-09-06 수정)이 단위 테스트로 잡히지 않았다. CI `scripts/ci/run-ai-tests.sh`가 `jobs/`를 collect하므로 `ai/tests`에 반환 타입 회귀를 넣으면 CI가 지킨다. 수정 MR의 리뷰 포인트에서 "별도"로 남긴 항목
+- [ ] T078 [US2] `collector-price` KIS `EGW00201`(초당 거래건수 한도) 백오프 — 발행은 되고 있으나 한도에 부딪힌다. 폴링 주기·종목 수 조정은 007 판단, 값이 `docker-compose.yml` 환경 변수면 008과 함께 (2026-09-07 HANDOFF §8)
+- [ ] T058 quickstart 전체 재실행 + SC-001~012 대조표를 MR 본문에 첨부. **대조표 초안은 [quickstart.md](quickstart.md) "SC 대조표 (T058 초안)" 절**(2026-09-04) — T048·T054·T072·T064·T065 실측값을 채웠고, 미측정 7건은 "백필 후"로 두고 무엇이 있어야 측정되는지 적었다. 실데이터 백필(T060) 뒤 값을 갱신해 MR 본문에 옮긴다
 
 ---
 

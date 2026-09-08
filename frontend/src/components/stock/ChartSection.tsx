@@ -1,15 +1,23 @@
 "use client";
 
+import type { components } from "@/api/schema";
 import type { ChartRange } from "@/api/stocks";
-import { useCompanyChart, useCompanyTopics } from "@/lib/stocks";
-import { AreaState } from "./AreaState";
+import { useCompanyChart, useCompanyDetail, useCompanyTopics } from "@/lib/stocks";
+import { Surface } from "@/components/ui/Surface";
+import { AreaState } from "@/components/shell/AreaState";
+import { ChartAxisRow, DateAxis, ValueAxis } from "./ChartAxis";
 import { ChartGridOnly, PRICE_GRID_LINES, VOLUME_GRID_LINES } from "./ChartGrid";
-import { PRICE_H, PRICE_PAD, VOLUME_H } from "./chartScale";
+import { PRICE_H, PRICE_PAD, VOLUME_H, axisTicks, priceExtent, volumeMax } from "./chartScale";
+import { formatCompactCount, formatLocalPrice } from "@/lib/format";
 import { PriceChart } from "./PriceChart";
 import { RangeTabs } from "./RangeTabs";
-import { Skeleton } from "./Skeleton";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { TermTooltip } from "./TermTooltip";
 import { groupTopicsByBar, TopicPinLane } from "./TopicPin";
 import { VolumeChart } from "./VolumeChart";
+
+type Bar = components["schemas"]["Bar"];
+type Currency = components["schemas"]["Currency"];
 
 /**
  * 차트 영역 — 기간 탭 + 가격(+토픽 핀) + 거래량 (T027·T037 · 002 FR-009·FR-014·FR-028).
@@ -42,6 +50,16 @@ export function ChartSection({
   const { data: topics } = useCompanyTopics(companyId, range);
 
   /*
+   * **통화는 `/chart`가 주지 않는다.** 봉의 `close`는 종목 통화의 값인데(백엔드 `getCloseLocal`)
+   * 어느 통화인지는 `/companies/{id}`에만 있다. 그래서 헤더가 이미 쓰고 있는 훅을 여기서도 쓴다 —
+   * **같은 쿼리 키라 요청은 한 번만 나간다**(핀과 관련 뉴스가 `/topics`를 나눠 쓰는 것과 같다).
+   *
+   * 실패하거나 아직 안 왔으면 `undefined`다. 그때 눈금은 **기호를 추측하지 않고** 숫자만 쓴다
+   * (`lib/format.formatLocalPrice`) — `$`를 붙였다가 `₩`로 바꾸는 것이 조용한 거짓말이다.
+   */
+  const currency = useCompanyDetail(companyId).data?.company.currency;
+
+  /*
    * 봉이 0개인 응답 — 거래 정지·신규 상장이면 계약상 가능하다(`bars: []`).
    * 두 차트가 각자 `null`을 돌려주므로 **`거래량` 라벨만 남아 아무것도 없는 제목이 된다.**
    *
@@ -54,8 +72,13 @@ export function ChartSection({
   const hasBars = bars.length > 0;
   const pinGroups = groupTopicsByBar(topics?.items ?? [], bars);
 
+  /*
+   * 위쪽 여백을 갖지 않는다 — 이 섹션은 **본문 열의 첫 요소**이고, 그 위 간격은
+   * `StockDetailShell`의 2열 행이 `mt-6`으로 만든다. 여기에 `mt-6`을 다시 두면
+   * 차트 상단만 24px 내려가 **우측 주문 패널의 상단과 어긋난다**(2026-09-04).
+   */
   return (
-    <section aria-label="차트" className="glass mt-6 rounded-3xl p-6">
+    <Surface as="section" aria-label="차트" radius="lg" pad="lg">
       <div className="flex items-center justify-end">
         <RangeTabs value={range} onChange={onRangeChange} />
       </div>
@@ -72,39 +95,75 @@ export function ChartSection({
             <>
               {hasBars ? (
                 /*
-                 * 핀 레인이 가격 차트 위에 겹친다 — 그래서 `relative`가 필요하다.
+                 * 축 눈금 칸 + 플롯. **핀 레인은 플롯 열 안에** 있다(`ChartAxisRow`가 그 열을
+                 * `relative`로 준다) — 눈금 칸까지 덮으면 핀의 `left: %`가 봉보다 왼쪽으로 밀린다.
                  * 레인 자체는 `pointer-events-none`이고 핀만 클릭을 받는다(AGENTS.md §7).
                  */
-                <div className="relative">
-                  <PriceChart bars={bars} />
+                <ChartAxisRow axis={<PriceAxis bars={bars} currency={currency} />}>
+                  <PriceChart bars={bars} currency={currency} />
                   <TopicPinLane groups={pinGroups} />
-                </div>
+                </ChartAxisRow>
               ) : (
-                <ChartGridOnly
-                  lines={PRICE_GRID_LINES}
-                  height={PRICE_H}
-                  pad={PRICE_PAD}
-                  className="h-64 w-full"
-                />
+                <ChartAxisRow>
+                  <ChartGridOnly
+                    lines={PRICE_GRID_LINES}
+                    height={PRICE_H}
+                    pad={PRICE_PAD}
+                    className="h-64 w-full"
+                  />
+                </ChartAxisRow>
               )}
 
-              {/* 거래량 제목 — 무엇을 보는 막대인지 말해 준다(`screens.md S5`) */}
-              {hasBars && <p className="mt-4 text-xs text-ink-faint">거래량</p>}
+              {/*
+                거래량 제목 — 무엇을 보는 막대인지 말해 준다(`screens.md S5`).
+                ⓘ를 붙인 이유는 거래량을 크게 다룬 근거와 짝이다: *"설명 없이 이해할 수 있는
+                유일한 보조 지표"*라도 **무엇을 세는 숫자인지**와 **방향을 말하지 않는다는 것**은
+                따로 말해 줘야 한다.
+              */}
+              {hasBars && (
+                /*
+                 * ⚠️ `<p>`가 아니라 `<div>`다. `ui/Tooltip`이 트리거를 `<div>`로 감싸는데
+                 * `<p>` 안에 `<div>`가 오면 **HTML 파서가 `<p>`를 먼저 닫아 버려** 서버 렌더와
+                 * 클라이언트 렌더의 트리가 갈린다(하이드레이션 불일치).
+                 */
+                <div className="mt-4 flex h-4 items-center gap-1 text-xs text-ink-faint">
+                  거래량
+                  <TermTooltip term="volume" />
+                </div>
+              )}
 
-              {hasBars ? (
-                <VolumeChart bars={bars} />
-              ) : (
-                <ChartGridOnly
-                  lines={VOLUME_GRID_LINES}
-                  height={VOLUME_H}
-                  className="mt-4 h-24 w-full"
-                />
+              <div className={hasBars ? "" : "mt-4"}>
+                {hasBars ? (
+                  <ChartAxisRow axis={<VolumeAxis bars={bars} />}>
+                    <VolumeChart bars={bars} />
+                  </ChartAxisRow>
+                ) : (
+                  <ChartAxisRow>
+                    <ChartGridOnly
+                      lines={VOLUME_GRID_LINES}
+                      height={VOLUME_H}
+                      className="h-24 w-full"
+                    />
+                  </ChartAxisRow>
+                )}
+              </div>
+
+              {/*
+                가로축은 **맨 아래 하나**다. 두 차트가 같은 봉을 같은 순서로 그리므로 x축도 하나면
+                된다 — 위아래로 두 벌을 두면 같은 날짜가 두 번 적히고 세로 공간만 먹는다.
+              */}
+              {hasBars && (
+                <div className="mt-1">
+                  <ChartAxisRow>
+                    <DateAxis dates={bars.map((b) => b.date)} />
+                  </ChartAxisRow>
+                </div>
               )}
             </>
           )}
         </AreaState>
       </div>
-    </section>
+    </Surface>
   );
 }
 
@@ -127,19 +186,74 @@ function ChartSkeleton() {
   return (
     <div>
       <span className="sr-only">불러오는 중</span>
-      <ChartGridOnly
-        lines={PRICE_GRID_LINES}
-        height={PRICE_H}
-        pad={PRICE_PAD}
-        className="h-64 w-full"
-      />
+      {/*
+        눈금 칸은 **비워 둔다.** 도착 전에 그럴듯한 숫자를 그리지 않는다(`AGENTS.md §3`) —
+        진짜 값으로 소리 없이 갈아끼워지는 것이 그 규칙이 막으려는 일이다. 칸의 폭은
+        `ChartAxisRow`가 잡으므로 값이 도착해도 플롯의 왼쪽 끝이 움직이지 않는다.
+      */}
+      <ChartAxisRow>
+        <ChartGridOnly
+          lines={PRICE_GRID_LINES}
+          height={PRICE_H}
+          pad={PRICE_PAD}
+          className="h-64 w-full"
+        />
+      </ChartAxisRow>
       {/* 가격 범례 자리 — MA20이 있는 흔한 경우에 맞춘다 */}
       <Skeleton className="mt-2 h-4 w-24" />
       {/* 거래량 라벨 자리 */}
       <Skeleton className="mt-4 h-4 w-12" />
-      <ChartGridOnly lines={VOLUME_GRID_LINES} height={VOLUME_H} className="h-24 w-full" />
+      <ChartAxisRow>
+        <ChartGridOnly lines={VOLUME_GRID_LINES} height={VOLUME_H} className="h-24 w-full" />
+      </ChartAxisRow>
       {/* 거래량 범례 자리 */}
       <Skeleton className="mt-2 h-4 w-40" />
+      {/* 가로축(날짜) 자리 — 없으면 도착할 때 겹침 캡션과 아래 행이 20px 밀린다 */}
+      <Skeleton className="mt-1 h-4 w-full" />
     </div>
+  );
+}
+
+/**
+ * 가격 세로축 — 격자 5줄에 값 다섯.
+ *
+ * 범위는 `priceExtent`, 줄 자리는 `gridY`다. **`PriceChart`와 같은 함수를 지난다** —
+ * 각자 계산하면 눈금이 가리키는 값과 선의 높이가 조용히 어긋난다.
+ */
+function PriceAxis({ bars, currency }: { bars: readonly Bar[]; currency?: Currency }) {
+  const bounds = priceExtent(bars);
+  return (
+    <ValueAxis
+      className="h-64"
+      lines={PRICE_GRID_LINES}
+      height={PRICE_H}
+      pad={PRICE_PAD}
+      values={
+        bounds
+          ? axisTicks(bounds.min, bounds.max, PRICE_GRID_LINES).map((v) =>
+              formatLocalPrice(v, currency),
+            )
+          : []
+      }
+    />
+  );
+}
+
+/**
+ * 거래량 세로축 — 격자 3줄에 `최대 / 절반 / 0`.
+ *
+ * **축약해서 쓴다**(`formatCompactCount`) — `42,812,000`은 56px 칸에 들어가지 않고 세 줄이
+ * 붙어 읽히지 않는다. 정확한 값은 커서 읽음창이 준다.
+ */
+function VolumeAxis({ bars }: { bars: readonly Bar[] }) {
+  const max = volumeMax(bars);
+  return (
+    <ValueAxis
+      className="h-24"
+      lines={VOLUME_GRID_LINES}
+      height={VOLUME_H}
+      /* 아래 끝은 언제나 0이다 — 막대 길이의 비율이 거짓이 되지 않게(`VolumeChart` 참고). */
+      values={max === null ? [] : axisTicks(0, max, VOLUME_GRID_LINES).map(formatCompactCount)}
+    />
   );
 }

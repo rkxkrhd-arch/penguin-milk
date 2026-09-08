@@ -1,23 +1,10 @@
 import type { TopicReport } from "@/api/news";
+import { countryFlag, countryLabel } from "@/lib/country";
+import { roundedPct } from "@/lib/format";
+import { signTone } from "@/lib/tone";
 import { NewsArticleCard } from "./NewsArticleCard";
 
 type Group = TopicReport["articleGroups"][number];
-
-const COUNTRY_NAME: Record<string, string> = {
-  kr: "대한민국",
-  us: "미국",
-  cn: "중국",
-  jp: "일본",
-  de: "독일",
-};
-
-const FLAG: Record<string, string> = {
-  kr: "🇰🇷",
-  us: "🇺🇸",
-  cn: "🇨🇳",
-  jp: "🇯🇵",
-  de: "🇩🇪",
-};
 
 /**
  * 발행국별 기사 묶음 + 톤 평균 (T056 · FR-014).
@@ -36,10 +23,10 @@ export function ArticleGroup({ group }: { group: Group }) {
   return (
     <section className="flex flex-col gap-2">
       <header className="flex items-center gap-2">
-        <span aria-hidden>{known ? (FLAG[code] ?? "🏳") : "🏳"}</span>
+        <span aria-hidden>{known ? countryFlag(code) : "🏳"}</span>
         <h3 className="text-sm font-bold text-ink">
           {/* 모르는 것은 모른다고 쓴다. `기타`로 뭉개면 어느 나라 매체인지 아는 것처럼 읽힌다. */}
-          {known ? (COUNTRY_NAME[code] ?? code) : "발행국 미상"}
+          {known ? countryLabel(code) : "발행국 미상"}
         </h3>
         <span className="num text-xs text-ink-faint">{group.articles.length}건</span>
         {/*
@@ -48,10 +35,12 @@ export function ArticleGroup({ group }: { group: Group }) {
         */}
         {group.toneAvg !== null && group.toneAvg !== undefined && (
           <span
-            className={
-              "num ml-auto text-xs " +
-              (group.toneAvg < 0 ? "text-neon-pink" : "text-neon-emerald")
-            }
+            /*
+              톤 평균은 퍼센트가 아니라 -1~1 점수라 `formatSignedPct`를 쓰지 않는다.
+              색만 규칙을 따른다 — **보이는 자릿수로 반올림한 뒤** 판정해야
+              `-0.004`가 `-0.00`으로 쓰인 채 분홍이 되는 일이 없다(`lib/tone`).
+            */
+            className={`num ml-auto text-xs ${signTone(roundedPct(group.toneAvg, 2))}`}
           >
             톤 평균 {group.toneAvg >= 0 ? "+" : ""}
             {group.toneAvg.toFixed(2)}

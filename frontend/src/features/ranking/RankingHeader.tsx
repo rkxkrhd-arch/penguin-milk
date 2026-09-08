@@ -1,6 +1,8 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { FxRateLabel } from "@/components/shell/FxRateLabel";
+import { Chip } from "@/components/ui/Chip";
 import { formatHhmm } from "@/lib/format";
 import type { RankingTab } from "@/api/ranking";
 
@@ -14,12 +16,17 @@ import type { RankingTab } from "@/api/ranking";
  *
  * <p><b>갱신 시각은 서버가 준 값을 그대로 쓴다.</b> 지금 시각을 쓰면 스트림이 멈춰도 방금
  * 갱신된 것처럼 보인다 — spec Edge Cases는 "마지막 갱신 시각이 그대로 드러난다"를 요구한다.
+ *
+ * <p><b>탭은 알약 하나에 담겨 있다.</b> 둘은 <b>같은 축의 두 값</b>(무엇으로 겨루는가)이라 한 덩어리로
+ * 보여야 한다 — 따로 떠 있으면 각자 켜고 끄는 토글 두 개로 읽힌다. 그 덩어리와 검색바가 한 줄
+ * 양 끝에 앉는다: 왼쪽은 <b>목록을 좁히는 것</b>, 오른쪽은 <b>사람을 찾는 것</b>이다.
  */
 export function RankingHeader({
   tab,
   onTabChange,
   updatedAt,
   rivalCount,
+  searchSlot,
 }: {
   tab: RankingTab;
   onTabChange: (tab: RankingTab) => void;
@@ -27,6 +34,12 @@ export function RankingHeader({
   updatedAt: string | null;
   /** 라이벌 탭에만 보여 준다 — `라이벌 3명` */
   rivalCount: number;
+  /**
+   * 탭 박스 맞은편에 놓을 것 — 지금은 유저 검색바다(`UserSearchBox`).
+   * 헤더가 검색을 <b>직접</b> 그리지 않는 이유: 검색어 상태의 주인은 화면(page)이고,
+   * 헤더까지 그 상태를 알면 탭·검색이 한 컴포넌트에 얽혀 따로 시험할 수 없다.
+   */
+  searchSlot?: ReactNode;
 }) {
   return (
     <header className="flex flex-col gap-3">
@@ -40,44 +53,45 @@ export function RankingHeader({
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
-        {/* `spec/screens.md S8` — rounded-full px-5 py-2. 활성 탭은 흰 글자다(neon-blue 위 검정은 2.33:1) */}
-        <div role="tablist" aria-label="랭킹 범위" className="flex items-center gap-1">
-          <TabButton current={tab} value="all" label="전체" onSelect={onTabChange} />
-          <TabButton current={tab} value="rivals" label="라이벌" onSelect={onTabChange} />
+      {/*
+        `items-start`다. 검색바가 제안 목록을 열면 그 아래로 자라는데, 가운데 정렬이면 왼쪽 탭
+        박스가 목록이 열릴 때마다 아래로 내려앉는다.
+      */}
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {/*
+            `spec/screens.md S8` — 알약은 rounded-full px-5 py-2(`Chip size="lg"`). 활성 탭은 흰 글자다.
+            바깥 `glass p-1`이 둘을 한 박스로 묶는다 — 검색바와 같은 표면·같은 높이(4+8+16+8+4 = 40px)라
+            한 줄에서 나란히 앉는다.
+          */}
+          <div
+            role="tablist"
+            aria-label="랭킹 범위"
+            className="glass flex items-center gap-1 rounded-full p-1"
+          >
+            <Chip role="tab" size="lg" active={tab === "all"} onClick={() => onTabChange("all")}>
+              전체
+            </Chip>
+            <Chip
+              role="tab"
+              size="lg"
+              active={tab === "rivals"}
+              onClick={() => onTabChange("rivals")}
+            >
+              라이벌
+            </Chip>
+          </div>
+          {tab === "rivals" && (
+            <span className="num text-xs text-ink-dim">라이벌 {rivalCount}명</span>
+          )}
         </div>
-        {tab === "rivals" && (
-          <span className="num text-xs text-ink-dim">라이벌 {rivalCount}명</span>
-        )}
+
+        {/*
+          좁은 화면에서는 줄이 바뀌며 검색바가 폭을 다 쓴다 — 탭 박스 옆에 끼워 넣으면
+          입력칸이 닉네임 두 글자도 못 보여 주는 너비가 된다.
+        */}
+        {searchSlot && <div className="w-full sm:w-64">{searchSlot}</div>}
       </div>
     </header>
-  );
-}
-
-function TabButton({
-  current,
-  value,
-  label,
-  onSelect,
-}: {
-  current: RankingTab;
-  value: RankingTab;
-  label: string;
-  onSelect: (tab: RankingTab) => void;
-}) {
-  const active = current === value;
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={() => onSelect(value)}
-      className={
-        "rounded-full px-5 py-2 text-xs transition-colors " +
-        (active ? "bg-neon-blue text-white" : "text-ink-dim hover:text-ink")
-      }
-    >
-      {label}
-    </button>
   );
 }

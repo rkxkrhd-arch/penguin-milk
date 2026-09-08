@@ -1,20 +1,27 @@
-# 007 파이프라인 공용 이미지 — ai-batch · collector-stream · collector-batch · quality
+# 007 파이프라인 공용 이미지 — ai-batch · 상시 수집기 4종 · collector-batch · quality
+# (상시 수집기 = collector-news-gdelt · collector-news-rss · collector-price · collector-fx.
+#  舊 collector-stream 한 서비스를 2026-09-04에 데몬별로 갈랐다 — 008 T054)
 #
-# report-generate는 이 이미지를 쓰지 않는다. `anthropic` SDK가 그 컨테이너에만 있어야
-# 하기 때문이다(헌법 IV) — ai/report/Dockerfile이 따로 있고, 여기에는 SDK가 없어서
-# 실수로 임포트하는 코드를 써도 빌드가 아니라 실행에서 즉시 터진다.
+# report-generate는 이 이미지를 쓰지 않는다 — LLM을 부르는 컨테이너를 하나로 묶어
+# 두는 것이 헌법 IV의 격리다(ai/report/Dockerfile 참고).
+#
+# 2026-09-03까지는 `anthropic` SDK가 그 이미지에만 설치되는 것이 격리 장치였다. GMS
+# 전환(T067)으로 SDK가 필요 없어져(표준 라이브러리 POST 한 번) 그 근거는 사라졌고,
+# 지금은 `GMS_KEY`를 받는 컨테이너를 분리하는 것과 `ai/tests/test_llm_isolation.py`가
+# 그 자리를 대신한다.
 FROM python:3.12-slim
 
 WORKDIR /app
 
-# 빌드 도구는 휠이 없는 패키지(kiwipiepy 등)를 위한 것 — 설치 후 지워 이미지를 줄인다
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential \
-    && rm -rf /var/lib/apt/lists/*
+# 빌드 도구(build-essential) 없음 — requirements 12개 전부 cp312 휠이 있어 컴파일이
+# 필요 없다(kiwipiepy 0.23.2는 cp39-abi3 휠, 2026-09-03 인프라 점검 확인).
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
-    && apt-get purge -y --auto-remove build-essential
+# torch는 CPU 전용 인덱스에서 먼저 받는다 — PyPI 기본 휠은 NVIDIA CUDA 런타임 수 GB를
+# 동반하는데 pm에 GPU가 없어 전부 사장 용량이다(이미지 10.6GB의 원인, S15P21E103-133).
+# 버전은 requirements.txt의 핀과 같아야 한다.
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.14.0 \
+    && pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 

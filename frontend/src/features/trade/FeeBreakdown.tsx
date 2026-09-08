@@ -1,4 +1,5 @@
 import type { components } from "@/api/schema";
+import { AmountRow } from "@/components/ui/Stat";
 import { won } from "./format";
 
 type Costs = components["schemas"]["Costs"];
@@ -25,32 +26,16 @@ export function FeeBreakdown({
   const sell = side === "sell";
   return (
     <dl className="flex flex-col gap-1.5 text-sm">
-      <Row label="주문금액" value={won(costs.amountKrw)} />
-      <Row label="위탁수수료" value={won(costs.feeKrw)} />
+      <AmountRow label="주문금액" value={won(costs.amountKrw)} />
+      <AmountRow label="위탁수수료" value={won(costs.feeKrw)} />
       {sell && (
-        <Row label={currency === "USD" ? "SEC 수수료" : "증권거래세"} value={won(costs.taxKrw)} />
+        <AmountRow
+          label={currency === "USD" ? "SEC 수수료" : "증권거래세"}
+          value={won(costs.taxKrw)}
+        />
       )}
-      <Row
-        label={sell ? "총 입금액" : "총 출금액"}
-        value={won(costs.settleKrw)}
-        emphasis
-      />
-      <Row label="주문 후 현금" value={won(costs.cashAfterKrw)} />
+      <AmountRow label={sell ? "총 입금액" : "총 출금액"} value={won(costs.settleKrw)} emphasis />
+      <AmountRow label="주문 후 현금" value={won(costs.cashAfterKrw)} />
     </dl>
-  );
-}
-
-function Row({ label, value, emphasis }: { label: string; value: string; emphasis?: boolean }) {
-  return (
-    <div
-      className={
-        emphasis
-          ? "flex items-baseline justify-between border-t border-glass-border pt-1.5 font-semibold text-ink"
-          : "flex items-baseline justify-between text-ink-dim"
-      }
-    >
-      <dt>{label}</dt>
-      <dd className="font-mono tabular-nums">{value}</dd>
-    </div>
   );
 }

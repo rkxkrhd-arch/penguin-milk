@@ -29,6 +29,21 @@ export const VOLUME_GRID_LINES = 3;
 /** §2-1 — `line-faint`는 비텍스트 전용이고, 격자는 그중 가장 뒤에 깔린다. */
 const GRID_OPACITY = 0.3;
 
+/**
+ * `i`번째 격자 줄의 y — **논리 단위**다.
+ *
+ * <p>격자와 <b>축 눈금 라벨이 같은 자리를 봐야 한다</b>({@link ../ChartAxis.ValueAxis}).
+ * 눈금은 SVG 밖 HTML이라 이 값을 백분율로 바꿔 쓰는데, 계산식을 두 벌로 두면 <b>줄과 숫자가
+ * 몇 px씩 어긋난 채로 오래 간다</b> — 그런 어긋남은 스크린샷으로만 보이고 테스트로는 안 잡힌다.
+ * 격자 자체가 한 곳으로 모인 것과 같은 이유다.
+ *
+ * <p>`lines - 1`로 나눈다 — `lines`로 나누면 마지막 줄이 상자 밖에 앉는다.
+ */
+export function gridY(index: number, lines: number, height: number, pad = 0): number {
+  if (lines <= 1) return pad;
+  return pad + ((height - pad * 2) / (lines - 1)) * index;
+}
+
 export function ChartGrid({
   lines,
   height,
@@ -40,13 +55,10 @@ export function ChartGrid({
   /** 위아래 여백. 가격 영역만 쓴다(`PRICE_PAD`). */
   pad?: number;
 }) {
-  const usable = height - pad * 2;
-
   return (
     <>
       {Array.from({ length: lines }, (_, i) => {
-        // `lines - 1`로 나눈다 — `lines`로 나누면 마지막 줄이 상자 밖에 앉는다.
-        const y = pad + (usable / (lines - 1)) * i;
+        const y = gridY(i, lines, height, pad);
         return (
           <line
             key={i}

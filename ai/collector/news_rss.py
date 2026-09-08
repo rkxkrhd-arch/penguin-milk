@@ -8,14 +8,16 @@ RSS는 제목·요약·시각·기자명만 준다. **기자명은 파싱만 하
 """
 
 import argparse
+import calendar
 import csv
 import json
 import time
 import urllib.request
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 
-from batch.relevance import REJECT, relevance
+from batch.relevance import classify
 from common import metrics
 from common.dictionaries import load_dictionaries
 from common.kafka import INGEST_NEWS, make_producer, produce_json
@@ -45,18 +47,31 @@ def _save_cache(state_dir: Path, feed_name: str, cache: dict) -> None:
 
 
 def parse_entry(entry: dict, source: str) -> dict | None:
-    """feedparser 엔트리 → raw/news 레코드. url·title 없으면 버린다."""
+    """feedparser 엔트리 → raw/news 레코드. url·title·게시시각 없으면 버린다.
+
+    `published_at`은 GDELT와 같은 ISO 8601 UTC 문자열로 낸다. feedparser의
+    `published`(RFC 2822 원문, 예: "Fri, 04 Sep 2026 02:45:00 +0900")을 그대로
+    실으면 jobs/etl_news.py가 ISO 형식만 파싱하는 지점에서 죽는다 — 두 수집기가
+    같은 컬럼에 다른 포맷을 실으면 하류가 결국 하나는 못 읽는다. `published_parsed`는
+    feedparser가 이미 UTC로 정규화해 둔 struct_time이라 이걸 쓴다(`time.mktime`은
+    로컬 시간대로 잘못 해석한다 — UTC 그대로 해석하는 `calendar.timegm`이 맞다).
+    """
     url = entry.get("link")
     title = entry.get("title")
-    if not url or not title:
+    published_parsed = entry.get("published_parsed")
+    if not url or not title or not published_parsed:
         return None
+    published_at = datetime.fromtimestamp(
+        calendar.timegm(published_parsed), tz=UTC
+    ).isoformat()
     return {
         "url": url,
         "title": title,
         "summary": entry.get("summary", ""),
         "source": source,
         "source_country": "kr",  # 확정 6피드가 전부 국내 매체다(filters/rss_feeds.csv)
-        "published_at": entry.get("published", ""),
+        "region": None,          # RSS는 위치 태그를 주지 않는다 — 국가 판정 2순위 없음
+        "published_at": published_at,
         "lang": "ko",
         "tone": None,  # GDELT 톤과 섞지 않는다(FR-001)
         "entities": [],  # 우리 분석기가 낸다(ai-batch 단계, DP-04)
@@ -104,11 +119,12 @@ def poll_feed(
         if record is None:
             continue
         if dicts is not None:
-            reason = relevance(record, dicts)
+            verdict = classify(record, dicts)
             if reasons is not None:
-                reasons[reason] += 1
-            if reason == REJECT:
+                reasons[verdict.reason] += 1
+            if not verdict.accepted:
                 continue
+            record["country"] = verdict.country  # 파티션 키 (T064)
         payloads.append(json.dumps(record, ensure_ascii=False).encode("utf-8"))
     if payloads and producer is not None:
         produce_json(producer, INGEST_NEWS, payloads)
@@ -147,13 +163,25 @@ def poll_once(
 
 
 def _demo() -> None:
-    """자체 점검 — 파서가 title·url 없는 엔트리를 버리고 필요한 필드만 남기는지."""
-    ok = parse_entry({"link": "https://a.example/1", "title": "제목", "author": "기자A"}, "mt")
+    """자체 점검 — 파서가 title·url·게시시각 없는 엔트리를 버리고 필요한 필드만 남기는지."""
+    published_parsed = (2026, 9, 4, 2, 45, 0, 0, 0, 0)  # feedparser struct_time (UTC)
+    ok = parse_entry(
+        {
+            "link": "https://a.example/1", "title": "제목", "author": "기자A",
+            "published_parsed": published_parsed,
+        },
+        "mt",
+    )
     assert ok is not None and ok["title"] == "제목" and ok["tone"] is None
     assert ok["lang"] and ok["source_country"]  # ETL이 lang으로 거른다 — NULL 금지
+    assert ok["published_at"] == "2026-09-04T02:45:00+00:00"  # GDELT와 같은 ISO 포맷
     assert "author" not in ok and "기자명" not in json.dumps(ok, ensure_ascii=False)
-    assert parse_entry({"title": "제목만"}, "mt") is None  # url 없음 — 버린다
-    assert parse_entry({"link": "https://a.example/2"}, "mt") is None  # title 없음 — 버린다
+    assert parse_entry({"title": "제목만", "published_parsed": published_parsed}, "mt") is None
+    assert parse_entry(
+        {"link": "https://a.example/2", "published_parsed": published_parsed}, "mt"
+    ) is None  # title 없음 — 버린다
+    assert parse_entry({"link": "https://a.example/3", "title": "제목"}, "mt") is None
+    # published_parsed 없음(RFC 2822 파싱 실패 등) — 거래일 귀속이 불가능해 버린다
 
 
 def main() -> int:

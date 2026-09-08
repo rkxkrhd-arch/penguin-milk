@@ -2,32 +2,18 @@ import { TriangleAlert } from "lucide-react";
 
 /**
  * FR-019 — 환율이 마지막 성공값으로 버티는 중. 매매를 막지는 않는다(막는 것은 FX_UNAVAILABLE).
- * 헤더 자산 옆과 FxRateLabel 옆, 두 곳에서 같은 것을 쓴다 (T055).
+ *
+ * <p><b>환산된 숫자 옆에만 붙인다.</b> 지갑 카드·{@link FxRateLabel}·거래 확인·거래 결과가
+ * 그 자리다. 좌측 레일에도 아이콘만 줄인 `compact` 변형이 서 있었는데, 거기서는 어느 숫자에
+ * 붙는 경고인지 알 수 없는 채 전 화면에 상시로 남았다. 2026-09-04 오너 결정으로 레일에서
+ * 내렸고, 유일한 소비자가 사라지면서 `compact`도 함께 없앴다 — 폭이 좁은 자리에 다시 넣을
+ * 일이 생기면 그때 되살리는 편이 낫다.
  */
-export function StaleFxBadge({ compact = false }: { compact?: boolean }) {
-  const label = "환율 정보가 지연되고 있습니다";
-  if (compact) {
-    // 헤더는 폭이 없다. 모바일은 아이콘만, 데스크톱은 짧은 글자까지 —
-    // 아이콘 하나만 두면 마우스가 없는 사용자에게는 아무 의미도 전달되지 않는다.
-    return (
-      <span
-        className="inline-flex items-center gap-1 text-neon-pink"
-        title={label}
-        role="img"
-        aria-label={`경고: ${label}`}
-      >
-        <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
-        <span aria-hidden className="hidden text-[11px] leading-none sm:inline">
-          환율 지연
-        </span>
-      </span>
-    );
-  }
-
+export function StaleFxBadge() {
   return (
     <span className="inline-flex items-center gap-1 text-xs text-neon-pink">
       <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
-      {label}
+      환율 정보가 지연되고 있습니다
     </span>
   );
 }

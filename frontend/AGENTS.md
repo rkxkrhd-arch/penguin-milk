@@ -1,11 +1,103 @@
 # 펭귄밀크 프론트엔드 규칙
 
-**스펙은 여기 없다.** 화면 설계·토큰 값·상태 문구의 진실은 Cushion `penguin-milk/spec/screens.md`이고,
-원칙은 `constitution.md`다. 이 문서는 **그 스펙을 코드로 옮길 때 반복해서 틀렸던 것**만 모은 것이다.
-값이 궁금하면 스펙을, 짜는 방법이 궁금하면 여기를 본다.
+**스펙은 여기 없다.** 화면 설계·토큰 값·상태 문구의 진실은 Cushion `penguin-milk/spec/screens.md`,
+원칙은 `constitution.md`다. 이 문서는 **그것을 코드로 옮기는 방법**만 담는다.
 
-규칙마다 **어겼을 때 무슨 일이 나는지** 적어 두었다. 이유가 낡았다고 판단되면 고치는 게 맞다 —
-다만 고치기 전에 알린다.
+규칙이 낡았다고 판단되면 고치는 게 맞다 — 다만 고치기 전에 알린다.
+
+---
+
+## 만들기 전에 — **있는 것부터 찾는다** ★
+
+1. **아래 표에서 찾는다.** 버튼·칩·배지·카드·빈 상태·스켈레톤·목록 행은 이미 있다.
+2. 비슷한 게 있으면 **variant를 늘린다.** 새 파일을 만들지 않는다(§10).
+3. 없으면 만든다. 어디에 둘지는 §10이 정한다.
+
+> **어기면**: 같은 것이 화면마다 갈린다. 실제로 나왔던 것 — 활성 칩 배경 3종, 다이얼로그
+> 취소 버튼 테두리 2종, 국가 배지 tint `/10`과 `/15`, 스켈레톤 농도 `/30`과 `/20`.
+> 하나를 고쳐도 나머지가 낡고, 어느 쪽이 정본인지 코드만 봐서는 알 수 없다.
+
+### `components/ui/` — 모양만 아는 것
+
+| 만들려는 것 | 쓸 것 | variant |
+| --- | --- | --- |
+| 버튼 | **`Button`** | `variant` primary·danger·outline / `size` xs·sm·md·lg / `shape` rounded·pill / `fullWidth` |
+| 버튼처럼 보이는 `<a>`·`<Link>` | **`buttonClass()`** | 같음. `<button>`으로 감싸지 않는다 — 새 탭·주소 복사가 사라진다 |
+| 고르는 칩·탭 | **`Chip`** | `size` xs·sm·compact·md·lg / `idle` plain·outline·filled / `active` / `role="tab"` |
+| 목적지가 있는 칩 | **`ChipLink`** | 같음. 선택 상태가 없다 |
+| 못 누르는 표시 | **`Badge`** | `tone` neutral·outline·soft·nested·up·down·mixed / `size` sm·md / `shape` pill·rounded |
+| 목적지가 있는 배지 | **`BadgeLink`** | 같음. 선택 상태가 없다 — 토글이 아니라 이동이다. 업종 뱃지가 S6으로 간다 |
+| 국가 배지 | **`CountryBadge`** | tint는 **10%** 고정(`screens.md §2-8`) |
+| 카드·패널 껍데기 | **`Surface`** | `radius` sm·md·lg / `pad` none·sm·md·lg·xl / `as` |
+| 제목이 붙은 섹션 카드 | **`SectionCard`** | `title` + 위 두 가지 |
+| 로딩 자리 | **`Skeleton`** | `radius` md·lg·full. 색은 `line-faint/30` 하나 |
+| "없음" 안내 | **`EmptyState`** | `align` center·start / `message` `hint` `actions`. 문구는 `screens.md §7`에서 가져온다 |
+| 라벨-값 한 쌍 | **`Stat`** | `layout` stack·inline. `<dl>` 안에 둔다 |
+| 왼쪽 라벨 · 오른쪽 금액 | **`AmountRow`** | `emphasis`(합계 줄) |
+| 비율 막대 | **`Meter`** / 지갑은 **`AssetRatio`** | `size` sm·md |
+| 구분선 있는 목록 행 | **`DataRow`** | `divider` bottom·top |
+| 카드 안 링크 행 | **`LinkRow`** | `align` center·baseline |
+| 확인 항목 4개 | **`SawChecklist`** | — |
+| 호버·포커스에 뜨는 말 | **`Tooltip`** | `placement` top·right / `variant` line·block / `open`(위가 열림을 가질 때) |
+| 커서를 따라다니는 말 | **`CursorTooltip`** | `variant`. 붙을 **요소**가 없을 때만 — 지금은 지구본 국가 툴팁 하나 |
+
+### `components/stock/` — S5 안에서만 쓰는 것 (다른 화면이 쓰게 되면 위로 올린다)
+
+| 만들려는 것 | 쓸 것 |
+| --- | --- |
+| ⓘ + `이게 뭔가 / 뭘 보면 되나 / 다만` 3줄 | **`HelpTooltip`** — 열림은 부르는 쪽이 갖는다 |
+| ↳ 참고 지표용(스트립이 하나만 연다) | **`MetricTooltip`** |
+| ↳ 차트·헤더 용어용(스스로 열고 바깥 클릭으로 닫는다) | **`TermTooltip`** — 문구는 `lib/stockTerms` |
+| 차트 축 눈금 · 눈금 칸 + 플롯 한 줄 | **`ValueAxis`** · **`DateAxis`** · **`ChartAxisRow`** (`ChartAxis.tsx`) |
+| 차트 위 값 읽기(호버·탭·키보드) | **`ChartCursor`** + **`ChartReadout`** |
+
+**툴팁은 직접 조립하지 않는다 — `overflow`에 잘린다.** `Tooltip`은 `#tooltip-root`(z-40, §7)로
+포털하고 뷰포트를 보고 자리를 정한다. 트리거 옆에 `absolute`로 붙이면 조상 중 하나만
+`overflow-*`여도 잘리고, **`position: fixed`로도 못 빠져나온다** — `backdrop-filter`를 쓰는
+조상(`glass`)이 fixed 자손의 컨테이닝 블록을 만든다(`screens.md §3` ⚠️).
+
+**보조 기술 배선은 `children`의 모양이 정한다.** 이미 트리거의 이름인 말을 눈에 보이게만
+할 때는 노드를 넘긴다(패널이 `aria-hidden`이 된다 — 이으면 "랭킹 랭킹"으로 두 번 읽힌다).
+이름에 **없는 정보**를 줄 때는 함수 `(id) => 노드`를 넘겨 받은 id를 트리거의
+`aria-describedby`에 건다. 플래그를 따로 두지 않은 것은 *"함수를 쓰면서 플래그를 안 켠"*
+조합에서 `aria-describedby`가 조용히 빠지는 것을 막기 위해서다.
+
+**툴팁 표면은 서비스에 하나다.** 둘은 붙는 방식만 다르고 `glass rounded-xl`·포털·z·포인터
+규칙은 같은 것을 쓴다(§2-6). **`rounded-full` 알약 툴팁을 다시 만들지 않는다** — 2026-09-04까지
+지구본 국가 툴팁만 알약이었고, 같은 서비스에서 툴팁 모양이 둘이었다.
+
+### `components/shell/` — 문구·훅을 아는 것
+
+| 상황 | 쓸 것 |
+| --- | --- |
+| 조회 중 / 실패 / 빈 상태 | **`AreaState`** — 실패해도 그 영역만 죽는다(FR-029) |
+| 조회 실패 카드 | **`RetryCard`** — 문구는 `RETRY_MESSAGE` 고정 |
+| 다이얼로그 | **`DialogShell`** — `#dialog-root`(z-40) 포털 · 모바일 풀 바텀시트 |
+| 원화·달러 병기 | **`DualCurrency`** — `variant` detail·card·stack·inline |
+| 환율 없음 / 지연 / 기준환율 줄 | **`FxUnavailable`** · **`StaleFxBadge`** · **`FxRateLabel`** |
+| 시세 지연 배지 | **`DelayedBadge`** — `delayedMinutes > 0`일 때만 |
+| 로그인 전용 화면 가드 | **`RequireAuth`** |
+| 로그인 진입(아이콘) | **`LoginIconLink`** |
+| 랭킹 면책 문구 | **`RankingDisclaimer`** — 문구 고정 |
+
+### `lib/` — 말·숫자·색·목적지
+
+**화면에서 직접 타이핑하지 않는다.** 두 벌이 되면 한쪽만 고쳐진다.
+
+| 필요한 것 | 쓸 것 |
+| --- | --- |
+| 금액·환율·퍼센트·배수·주식 수·시각 표기 | `lib/format` (§5) |
+| 손익·등락의 **색** | `lib/tone` — `signTone` · `pctTone` |
+| 링크 목적지 | `lib/routes` — `topicHref` · `companyHref` · `screenerHref` · `portfolioHref` · `searchByKeyword` · `industryNewsHref` |
+| 업종 · 국가(이름·국기) · 방향/영향 라벨 | `lib/industry` · `lib/country` · `lib/topicMeta` |
+| **`?industry=` 진입값 검사** | `lib/industry` — `industryOrNull`. 정렬은 `stock/ScreenerFilters`의 `sortOrNull` (§8) |
+| 확인 항목 4개 | `lib/saw` |
+| **주식 용어 3줄 설명**(MA20·거래량 급증·등락률 등) | `lib/stockTerms` — `STOCK_TERMS`. 참고 지표 7개는 서버(`Metric.help`)가 준다 |
+| 코드 → 라벨·클래스 조회 | `lib/lookup` — **`??`를 쓰지 않는다**(아래 §1) |
+| 로그인 주소 | `lib/loginHref` |
+| 서버 호출 | `lib/session` · `fx` · `stocks` · `news` · `ranking` · `trade` · `search` (§4) |
+
+> 표에 없는 것을 새로 만들었으면 **여기 한 줄을 더한다.** 화면별 대응은 `screens.md §6`.
 
 ---
 
@@ -13,7 +105,7 @@
 
 | | 쓴다 | 쓰지 않는다 |
 | --- | --- | --- |
-| 서버 상태 | **TanStack Query** | SWR(2026-09-01 이관), 직접 `useEffect` + `useState` |
+| 서버 상태 | **TanStack Query** | SWR, 직접 `useEffect` + `useState` |
 | 클라이언트 전역 상태 | **Zustand** — UI 상태만 (§4) | 서버 데이터를 스토어에 복사하는 것 |
 | 스타일 | **Tailwind 4** (`@theme` 토큰) | CSS-in-JS, 인라인 `style` |
 | 아이콘 | **lucide-react** | 이모지로 아이콘 대체 (`🐧` 브랜드 마크만 예외) |
@@ -22,63 +114,68 @@
 
 `schema.d.ts`는 `pnpm gen:api`가 계약(`openapi.yaml`)에서 만든다. **직접 고치지 않는다.**
 
-> **이 표의 일부는 lint가 강제한다** — `swr`·`axios` import, 컴포넌트에서의 `fetch` 직접 호출은
-> `pnpm lint`가 에러로 잡고 위반 메시지에 이 문서의 절 번호를 찍는다(`eslint.config.mjs`).
-> **문서에만 있는 규칙은 반년이면 아무도 안 지킨다.** 기계로 잡을 수 있는 규칙이 새로 생기면 거기로 옮긴다.
+**인라인 `style`의 예외는 하나 — 데이터가 정하는 기하다.** `width: ${pct}%` · `left: ${pct}%`처럼
+값이 런타임에 정해지는 것은 Tailwind 임의값(`left-[${pct}%]`)으로 쓸 수 없다(JIT가 빌드 때
+문자열을 못 본다). 색·간격 같은 **고정 스타일**은 여전히 클래스다.
+
+> `swr`·`axios` import와 컴포넌트의 `fetch` 직접 호출은 `pnpm lint`가 에러로 잡고 위반
+> 메시지에 절 번호를 찍는다(`eslint.config.mjs`). 기계로 잡을 수 있는 규칙이 생기면 거기로 옮긴다.
 
 ---
 
 ## 1. 색 — 토큰 밖으로 나가지 않는다
 
 `globals.css`의 `@theme` 밖에서 색을 만들지 않는다. Tailwind 기본 팔레트(`gray-*`, `red-*`,
-`slate-*`)와 인라인 hex(`bg-[#eee]`)를 컴포넌트에 쓰지 않는다.
-
-> **어기면**: 화면마다 회색이 미묘하게 어긋나고, 라이트 테마 대비 검증(§2-9)이 무의미해진다.
-> 필요한 색이 토큰에 없으면 **그 색이 정말 필요한지부터 의심한다.**
+`slate-*`)와 인라인 hex(`bg-[#eee]`)를 쓰지 않는다.
 
 ### 무채색 사다리
 
-| 토큰 | 유틸 | 쓰임 |
-| --- | --- | --- |
-| `--color-void` | `bg-void` | 페이지 바닥 |
-| `--color-void-2` | `bg-void-2` | 콘텐츠 안 fill — 칩·hover·코드 |
-| `--color-glass` + `@utility glass` | `glass` | 떠 있는 표면(헤더 알약·카드·다이얼로그) |
-| `--color-glass-border` | `border-glass-border` | 표면 경계 |
-| `--color-line-faint` | `bg-line-faint` | 구분선·스켈레톤 |
+| 유틸 | 쓰임 |
+| --- | --- |
+| `bg-void` | 페이지 바닥 |
+| `bg-void-2` | 콘텐츠 안 fill — 칩·hover |
+| `glass` | 떠 있는 표면(카드·패널·다이얼로그) |
+| `border-glass-border` | 표면 경계 · 버튼 테두리 |
+| `bg-line-faint` | **비텍스트 전용** — 구분선·스켈레톤·차트 보조선 |
 
-**`glass`는 4단 그림자 램프를 이미 품고 있다.** 그 위에 `shadow-*`를 더 얹지 않는다 —
-라이트 테마에서 깊이는 한 번만 만든다.
+**`glass` 위에 `shadow-*`를 더 얹지 않는다** — 4단 그림자 램프를 이미 품고 있다.
 
 ### 텍스트 3단 (그 밖의 회색 금지)
 
-| 토큰 | 유틸 | 쓰임 |
-| --- | --- | --- |
-| `--color-ink` | `text-ink` | 1급 — 본문·숫자 |
-| `--color-ink-dim` | `text-ink-dim` | 2급 — 보조·비활성 탭 |
-| `--color-ink-faint` | `text-ink-faint` | 3급 — 캡션·면책·참고 지표 (흰 배경 4.93:1) |
+| 유틸 | 쓰임 |
+| --- | --- |
+| `text-ink` | 1급 — 본문·숫자 |
+| `text-ink-dim` | 2급 — 보조·비활성 |
+| `text-ink-faint` | 3급 — 캡션·면책·참고 지표 (흰 배경 4.93:1) |
 
 ### 유채색은 신호다 — 장식으로 쓰지 않는다
 
-무채색 위에서 색이 보이면 사용자는 **의미를 찾는다.** 허용되는 자리는 둘뿐이다.
+허용되는 자리는 둘뿐이고, **둘은 다른 축이라 섞지 않는다.**
 
 1. **의미색** — `neon-emerald`(호재·이익) · `neon-pink`(악재·손실) · `neon-blue`(활성·강조)
-2. **국가 식별색** — `country-kr/us/cn/jp/de`. **의미색과 다른 축이다. 섞지 않는다.**
+2. **국가 식별색** — `country-kr/us/cn/jp/de`
 
-> **어기면**: "예뻐서" 칠한 초록을 사용자가 이익으로 읽는다. 돈을 다루는 화면에서 이건 거짓말이다.
+> **어기면**: "예뻐서" 칠한 초록을 사용자가 이익으로 읽는다. 돈을 다루는 화면에서 거짓말이다.
 
-**모르는 값에 의미색을 칠하지 않는다.** 조회 전·실패는 `text-ink-dim`이다.
-(`shell/Header.tsx`의 `assetTone()` 참고 — 실제로 지갑 실패가 초록으로 보였다.)
+**모르는 값·0에 의미색을 칠하지 않는다.** 조회 전·실패·본전은 `text-ink-dim`이고, 판정은
+`lib/tone`의 `signTone`·`pctTone`을 지난다. 퍼센트는 **보이는 값으로** 판정한다 —
+원본으로 정하면 `-0.004`가 `-0.00%`로 쓰인 채 분홍이 된다.
 
-**대비 4.5:1은 헌법 II의 요구다.** 색 조합을 새로 만들면 반드시 확인한다.
-`neon-blue`(#1462cf) 위 검정은 2.33:1로 미달이고 흰색이 9.03:1이다.
+**대비 4.5:1은 헌법 II의 요구다.** `neon-blue`(#1462cf) 위 검정은 2.33:1로 미달, 흰색이 9.03:1.
+
+**`MAP[key] ?? fallback`을 쓰지 않는다.** 객체 리터럴은 `Object.prototype`을 상속해
+`MAP["constructor"]`가 **함수**를 돌려주고, 함수는 nullish가 아니라 `??`가 발동하지 않는다.
+라벨이면 빈 칩이 되고 클래스면 색이 통째로 안 붙는다. `lib/lookup`의 `lookup()`을 쓴다.
+
+**클래스를 문자열로 조립하지 않는다** — `` `bg-country-${code}` ``는 Tailwind가 빌드 때 못 본다.
 
 ---
 
 ## 2. 타이포 · 간격
 
-**폰트는 Pretendard 한 벌이다** (2026-09-01 전면 교체). 자체 호스팅 + dynamic subset이라
-`layout.tsx`가 npm 패키지에서 import한다. **구글 폰트 `@import`를 되살리지 않는다** —
-렌더를 막는 외부 요청이라 SC-009(헤더 p95 1초) 예산을 폰트 왕복이 먼저 먹는다.
+**폰트는 Pretendard 한 벌이다.** 자체 호스팅 + dynamic subset이라 `layout.tsx`가 npm 패키지에서
+import한다. **구글 폰트 `@import`를 되살리지 않는다** — 렌더를 막는 외부 요청이라 SC-009
+(헤더 p95 1초) 예산을 폰트 왕복이 먼저 먹는다.
 
 | 단계 | 유틸 | 쓰임 |
 | --- | --- | --- |
@@ -87,91 +184,87 @@
 | 캡션 | `text-xs` | 면책·메타·배지 |
 | **숫자** | **`num`** | **금액·수량·환율·비율** |
 
-**숫자는 `num` 유틸을 쓴다.** 폰트가 한 벌이 되면서 `font-mono`는 아무 일도 하지 않으므로,
-등폭은 이제 `font-variant-numeric: tabular-nums`가 혼자 만든다.
-`num`은 그 둘을 묶어 둔 것이다(`globals.css`).
+**숫자는 `num`을 쓴다.** `font-mono`는 이제 등폭이 아니라 아무 일도 하지 않는다 — `num`이
+`tabular-nums`까지 묶어 둔 것이다. 빼면 랭킹표에서 금액 자릿수가 세로로 어긋난다.
 
-> **어기면**: 랭킹표·포트폴리오에서 `₩10,240,000`과 `₩9,180,000`의 자릿수가 세로로 어긋난다.
-> 예전엔 `font-mono`가 JetBrains Mono라 저절로 맞았지만 지금은 아니다.
-> **위계를 폰트로 만들지 않는다** — 크기·굵기·색으로 만든다.
-
-- `text-[13px]` 같은 **임의 px 금지.** 스케일을 우회하면 화면마다 크기가 어긋난다.
-- 간격은 Tailwind 기본 스케일(`gap-2`, `px-4`, `py-6`)만. 임의 값 금지.
+- **임의 px 금지**(`text-[13px]`). **최소 크기는 `text-xs`(12px)** — 그 아래는 못 읽는다.
+- 간격은 Tailwind 기본 스케일(`gap-2`, `px-4`, `py-6`)만.
+- 위계를 폰트로 만들지 않는다 — 크기·굵기·색으로 만든다.
 
 ---
 
-## 3. 상태 처리 — **toast를 쓰지 않는다**
+## 3. 상태 처리
 
-`screens.md §7`이 상태별 처리를 이미 정해 두었다. 그중 코드로 자주 틀리는 것:
+`screens.md §7`이 상태별 처리를 정해 두었다. 코드로 자주 틀리는 것:
 
 | 상황 | 이렇게 | 이렇게 하지 않는다 |
 | --- | --- | --- |
-| 로딩 | 스켈레톤(`animate-pulse` + `bg-line-faint/30`) | 가짜 값·빈 화면 |
-| **조회 실패** | **`shell/RetryCard.tsx`를 그 카드 자리에만** | **toast·alert·전체 화면 에러** |
-| 값 없음 | `공시 자료 없음` 등 §7의 문구 | `0`이나 `-` |
+| 로딩 | `Skeleton` (`line-faint/30`) | 가짜 값·빈 화면 |
+| **조회 실패** | **`AreaState` → `RetryCard`를 그 자리에만** | **화면 전체를 에러로 덮는 것** |
+| 값 없음 | `공시 자료 없음` 등 §7의 문구. **좁은 열은 `—`**(아래) | `0` |
 | 환율 지연 | `StaleFxBadge` + **매매는 계속 가능** | 화면 차단 |
 
-> **toast/alert가 금지인 이유**: FR-029는 "**해당 카드만** 실패하고 화면 나머지는 산다"를 요구한다.
-> toast는 전역 오버레이라 **어느 카드가 죽었는지가 사라진다.** 성공 피드백도 마찬가지다 —
-> 체결 결과는 `TradeResultDialog`가 맡는다. toast를 넣고 싶어지면 그건 대개 실패 지점을
-> 화면에 표시할 자리를 못 찾은 것이다.
+> **어기면**: FR-029는 "**해당 카드만** 실패하고 화면 나머지는 산다"를 요구한다. 실패를
+> 화면 밖(전역 오버레이)에서 알리면 **어느 카드가 죽었는지가 사라진다.**
 
-**사용자에게 보이는 문구는 상수다.** `RETRY_MESSAGE`·`DISCLAIMER`·`RANKING_DISCLAIMER`를
-import해서 쓰고, 화면에서 다시 타이핑하지 않는다.
+**값이 없을 때 문구를 쓸 자리가 없으면 `—`다.** 랭킹 수익률·포트폴리오 확인율·국가 뉴스
+건수·주문 패널 가용현금·참고 지표 스트립이 이 글자를 쓴다. 표 한 칸이나 3열 스트립처럼
+좁은 자리에서는 `공시 자료 없음` 같은 문구가 두 줄로 접혀 옆 칸과 기준선이 어긋난다.
+**`0`은 여전히 금지다** — `—`는 "값이 없다"고 말하지만 `0`은 "값이 0이다"라고 거짓말한다.
 
-**로딩을 대체 텍스트로 숨기지 않는다.** 도착 전에 그럴듯한 값을 보여주면 진짜 데이터가
-소리 없이 갈아끼워진다. 그리고 **비어 보이는 상태를 먼저 그리지 않는다** —
-헤더가 인증 확인 중에 `로그인`을 그리면 로그인 사용자에게 깜빡임이 보인다.
+> `—`(em dash)는 `−`(U+2212, 음수 부호)와 다른 글자다. 둘이 같은 열에 설 수 있으면
+> (참고 지표의 `현금흐름 −`) 길이가 확연히 다른 쪽을 골라야 헷갈리지 않는다.
+
+**사용자에게 보이는 문구는 상수다.** `RETRY_MESSAGE` · `RANKING_DISCLAIMER` ·
+`FX_UNAVAILABLE_MESSAGE` · `NO_RELATED_NEWS`를 import해서 쓰고 다시 타이핑하지 않는다.
+
+**도착 전에 그럴듯한 값을 그리지 않는다.** 진짜 데이터로 소리 없이 갈아끼워진다.
+**비어 보이는 상태도 먼저 그리지 않는다** — 인증 확인 중에 `로그인`을 그리면 로그인
+사용자에게 깜빡임이 보인다.
 
 ---
 
 ## 4. 데이터 — 화면은 `fetch`하지 않는다
 
-서버 호출은 전부 `src/lib/`의 훅을 지난다. 화면 컴포넌트에서 `api.get`을 직접 부르지 않는다.
+서버 호출은 전부 `src/lib/`의 훅을 지난다. 화면에서 `api.get`을 직접 부르지 않는다.
 
 | 훅 | 준다 |
 | --- | --- |
 | `useAuth()` | `authenticated` · `nicknameConfirmed` · `user` |
-| `useWallet(enabled)` | 지갑. **`enabled`는 필수 인자다** (아래) |
+| `useWallet(enabled)` | 지갑. **`enabled`는 필수 인자다** |
 | `useFx()` | `{ fx, stale, unavailable }` — **헌법 III의 프론트 단일 통과 지점** |
 
-> **환율을 화면이 따로 계산하지 않는다.** 원화 환산이 필요하면 `useFx()`다.
-> 두 갈래가 생기면 지갑과 랭킹의 같은 사용자 금액이 원 단위로 어긋난다(NF-01 위반).
+**환율을 화면이 따로 계산하지 않는다.** 두 갈래가 생기면 지갑과 랭킹의 같은 금액이 원 단위로
+어긋난다(NF-01).
 
-### 쿼리 키는 `lib/queryKeys.ts`의 `qk`에서만 가져온다
+### 쿼리 키는 `lib/queryKeys.ts`의 `qk`에서만
 
-**키를 URL로 짜지 않는다. 무효화 단위로 짠다.**
+**URL이 아니라 무효화 단위로 짠다.**
 
 ```ts
 qk.company(42)                 // 부모
 qk.companyQuote(42)            // ['company', 42, 'quote'] — 시세도 종목 아래다
 ```
 
-`/api/quotes/{id}`는 URL상 별개 경로지만 키는 종목 아래 둔다. 매매 후
-`qk.company(42)` 하나를 무효화하면 시세·주문패널·지표가 **따라오게** 하기 위해서다.
+`/api/quotes/{id}`는 URL상 별개지만 키는 종목 아래 둔다. 매매 후 `qk.company(42)` 하나를
+무효화하면 시세·주문패널·지표가 따라오게 하기 위해서다. 인라인 배열 키
+(`queryKey: ["wallet"]`)는 오타가 조용히 별개 캐시를 만든다.
 
-> **어기면**: 계층이 사라져 무효화를 다시 손으로 나열하게 된다. 인라인 배열 키
-> (`useQuery({ queryKey: ["wallet"] })`)를 쓰면 오타가 조용히 별개 캐시를 만든다.
-
-### 체결 후 무효화는 `invalidateAfterTrade()`를 부른다
+### 체결 후 무효화는 `invalidateAfterTrade()`
 
 ```ts
-const qc = useQueryClient();
 await mutateAsync(order);
 invalidateAfterTrade(qc, companyId, userId);   // 키를 손으로 나열하지 않는다
 ```
 
-> **어기면**: 한 줄 빼먹으면 헤더에 옛날 잔고가 남는다. "화면이 좀 늦게 갱신됨"이 아니라
-> **"내 돈이 틀리게 보임"**이고, 빠진 줄은 diff에 안 보여서 리뷰로도 안 잡힌다.
-> 체결에 영향받는 값을 새로 읽기 시작하면 그 키를 **그 함수 안에** 추가한다.
+> **어기면**: 한 줄 빠지면 옛날 잔고가 남는다. "갱신이 늦음"이 아니라 **"내 돈이 틀리게 보임"**
+> 이고, 빠진 줄은 diff에 안 보여 리뷰로도 안 잡힌다. 체결에 영향받는 값을 새로 읽기 시작하면
+> 그 키를 **그 함수 안에** 추가한다.
 
 ### 쓰기는 `useMutation`
 
-`isPending`을 버튼의 로딩 상태로 그대로 쓴다(§3). `useState`로 직접 만들지 않는다 —
-에러 시 되돌리는 걸 꼭 한 곳에서 빼먹는다.
-
-`retry`는 기본이 서버의 `Error.retryable`을 따른다(`lib/queryClient.ts`).
-훅에서 임의로 켜지 않는다 — 401·404를 세 번 더 두드려도 같은 답이다.
+`isPending`을 버튼의 로딩 상태로 그대로 쓴다. `useState`로 만들면 에러 시 되돌리는 걸 빠뜨린다.
+`retry`는 서버의 `Error.retryable`을 따른다(`lib/queryClient.ts`) — 훅에서 임의로 켜지 않는다.
 
 ### 보호 API는 로그인 확인 후에만 부른다
 
@@ -180,38 +273,29 @@ const { authenticated } = useAuth();
 const { wallet } = useWallet(authenticated);   // ← 조건 없이 부르지 않는다
 ```
 
-> **어기면**: 비로그인 401 → `client.ts`가 `auth:required` 이벤트를 쏨 → **아무것도 누르지 않은
-> 사용자에게 로그인 다이얼로그가 뜬다.** FR-007은 "필요할 때" 띄우라고 한다.
-> `Header.test.tsx`가 이 가드를 지키고 있다.
-
-새 보호 엔드포인트도 같다. `useQuery({ enabled })`를 쓴다.
+> **어기면**: 401 → `client.ts`가 `auth:required`를 쏨 → **아무것도 누르지 않은 사용자에게
+> 로그인 다이얼로그가 뜬다.** FR-007은 "필요할 때" 띄우라고 한다.
+> 지갑은 `authenticated`가 아니라 **`nicknameConfirmed`**로 건다 — 닉네임 미확정 사용자에게는
+> 지갑이 아직 없어서 403이 나고 닉네임 화면으로 되돌려진다.
 
 ### Zustand — 소유자는 하나다
 
-다이얼로그·모달의 **열림 상태와 그 다이얼로그가 들고 갈 데이터**를 Zustand로 관리한다.
-**서버에서 온 값을 스토어에 둬도 된다**(2026-09-01 오너 결정) — 다만 규칙이 하나 있다.
-
-> **한 데이터의 소유자는 하나여야 한다.** 같은 값을 쿼리 캐시와 스토어 양쪽에 두지 않는다.
-> 두 벌이 되면 갱신 시점이 갈려 **헤더와 지갑 화면의 총자산이 다른 순간**이 생긴다 —
-> NF-01("같은 사용자 값이 원 단위까지 같다")이 깨진다. SWR과 TanStack을 함께 쓰지 않기로 한 것과
-> 같은 이유다.
-
-**소유자를 고르는 기준:**
+다이얼로그의 **열림 상태와 들고 갈 식별자**를 Zustand로 관리한다. 서버 값을 스토어에 둬도
+되지만(2026-09-01 오너 결정) **한 데이터의 소유자는 하나여야 한다.**
 
 | 데이터 | 소유자 |
 | --- | --- |
 | 요청 → 응답으로 오는 것 (대부분) | **쿼리 캐시** |
-| 푸시로 오는 것 (WebSocket 시세 등) — 요청이 없어 `useQuery`가 잡을 게 없다 | **Zustand** |
-| 여러 화면이 공유하는 순수 UI 상태 (다이얼로그 열림 등) | **Zustand** |
+| 푸시로 오는 것 (WebSocket 시세 등) | **Zustand** |
+| 여러 화면이 공유하는 순수 UI 상태 | **Zustand** |
 
 ```ts
 useOrderDialog.open({ companyId: 42, side: "BUY" })   // ○ 식별자만
 useOrderDialog.open({ company: {…시세·재무 전부} })    // ✗ 쿼리가 가진 것의 사본
 ```
 
-> 두 번째가 위험한 이유: 쿼리 캐시가 갱신돼도 스토어의 사본은 그대로다.
-> **매수 확인 시트가 3분 전 가격으로 체결을 보여주는 사고**가 정확히 이 형태다.
-> 다이얼로그 안에서 `useQuery`로 다시 읽으면 항상 최신이다.
+> **어기면**: 쿼리 캐시가 갱신돼도 스토어의 사본은 그대로다. **매수 확인 시트가 3분 전
+> 가격으로 체결을 보여주는 사고**가 이 형태다. 다이얼로그 안에서 `useQuery`로 다시 읽는다.
 
 스토어는 관심사별로 나누고, 상태 변경은 액션으로 캡슐화한다.
 
@@ -223,16 +307,23 @@ useOrderDialog.open({ company: {…시세·재무 전부} })    // ✗ 쿼리가
 
 | 함수 | 씀 |
 | --- | --- |
-| `formatKrw` | `₩10,240,000` — 총자산·현금 |
-| `formatSignedKrw` | `+₩120,000` — 손익 |
-| `formatRate` | `₩1,384.20` — 환율(소수 2자리 고정) |
-| `formatHhmm` | `14:30` — 고시 시각(**Asia/Seoul 고정**) |
+| `formatKrw` · `formatSignedKrw` | `₩10,240,000` · `+₩120,000` |
+| `formatSignedPct` · `formatPct` · `roundedPct` | `+2.40%` · `66.67%`(방향 없는 값) |
+| `formatRate` · `formatUsd` | `₩1,384.20` · `$412.30` |
+| `formatMultiple` · `formatMetricValue` | `3.2×`(**버림**) · `17.4` |
+| `formatCount` · `formatCompactCount` | `42,812,000`(주식 수) · `4,281만`·`1.2억`(**축 눈금 전용**) |
+| `formatLocalPrice` | `$412.30` · `₩71,200` — **종목 통화 그대로**. 차트 축·읽음창이 쓴다 |
+| `formatHhmm` · `formatMonthDay` · `formatYmd` | `14:30`(**Asia/Seoul 고정**) · `8/31` · `2026.08.31` |
 
-> **어기면**: 화면마다 `toLocaleString` 옵션이 달라 같은 금액이 다르게 보인다.
-> `Intl.NumberFormat`을 렌더 안에서 `new` 하지 않는다 — 만드는 비용이 수 ms다.
+`Intl.NumberFormat`을 렌더 안에서 `new` 하지 않는다 — 만드는 비용이 수 ms다.
 
 **기준 통화는 KRW 하나다.** 헤더·랭킹에 달러를 병기하지 않는다(FR-011).
-달러 병기가 필요한 자리는 003이 만들 `DualCurrency`가 맡는다.
+병기가 필요한 자리는 `shell/DualCurrency`가 맡는다.
+
+**차트만 예외다 — 축과 읽음창은 종목 통화로 쓴다**(`formatLocalPrice`). `Bar.close`는 **그날의**
+종목 통화 종가인데 우리가 가진 환율은 **오늘 것 하나**뿐이라, 그걸로 1년치를 곱하면 환율이
+움직인 만큼을 주가가 움직인 것처럼 그리게 된다. 헌법 III이 환율 통과 지점을 하나로 묶은 취지와
+같다. `screens.md §2-5`에 이 예외를 적어 달라고 요청해 두었다(`contracts/README.md` 요청 ㉕).
 
 ---
 
@@ -245,49 +336,73 @@ useOrderDialog.open({ company: {…시세·재무 전부} })    // ✗ 쿼리가
 <span aria-label="랭킹">🏆</span>                   // ✗
 ```
 
-> **어기면**: 컬러 이모지는 색 폰트라 **`currentColor`를 무시한다.** 실제로 `⚠`(U+26A0)에
-> `text-neon-pink`를 걸었는데 플랫폼에 따라 안 물들었다. 광학 크기·굵기도 OS마다 다르다.
+> **어기면**: 컬러 이모지는 색 폰트라 **`currentColor`를 무시한다.** `⚠`에 건 `text-neon-pink`가
+> 플랫폼에 따라 안 물들었다. 광학 크기도 OS마다 다르다.
 >
-> **예외는 `🐧` 하나** — 아이콘이 아니라 브랜드 마크이고 lucide에 대체물이 없다.
+> **예외는 `🐧`(브랜드 마크)와 국기다.** 국기는 `screens.md §2-3`이 국가색의 AA 경계를 보완하려
+> 병기를 요구한 것이라 `lib/country`의 `countryFlag()`를 쓰고 **국가명을 함께** 적는다.
 
-- 아이콘 크기는 `size-*` 유틸로. 색은 부모의 `text-*`를 상속시킨다.
+- 아이콘 크기는 `size-*`, 색은 부모의 `text-*`를 상속시킨다.
 - 아이콘만 있는 버튼·링크는 **`aria-label` 필수**, 아이콘 자체는 `aria-hidden`.
-- **`aria-label`로 보이는 값을 덮지 않는다.** 링크·버튼의 접근 가능한 이름이 통째로 대체된다.
-  설명을 붙이려면 `<span className="sr-only">`를 값 **앞에** 두고, 장식은 `aria-hidden`.
-  > 실제로 헤더 총자산에 `aria-label`을 걸어 **스크린리더에서 금액이 사라졌다.** 1급 정보다.
+- **`aria-label`로 보이는 값을 덮지 않는다** — 접근 가능한 이름이 통째로 대체된다.
+  설명은 `<span className="sr-only">`를 값 **앞에** 둔다.
+  (헤더 총자산에 `aria-label`을 걸어 스크린리더에서 금액이 사라진 적이 있다.)
 - **색만으로 의미를 전달하지 않는다.** 손익은 색 + 부호, 지연은 색 + 아이콘 + 문구.
-- 활성 상태는 `aria-current="page"`로도 알린다. 배경색만으로는 안 된다.
+- 활성 상태는 `aria-current="page"`(내비) 또는 `aria-pressed`(토글)로도 알린다.
+- 살아 있는 영역(`role="status"`)에는 읽을 텍스트가 있어야 한다 — 자식이 전부 `aria-hidden`
+  이면 아무것도 안 읽힌다. 스켈레톤 옆에 `sr-only` 한 줄을 둔다.
+- **호버로만 되는 정보는 없는 정보다.** 차트 커서(`ChartCursor`)가 `role="slider"`인 이유가
+  이것이다 — ←→로 봉을 옮기고 `aria-valuetext`가 그 봉의 값을 읽는다. 값이 바뀌는 것을 role이
+  스스로 알리므로 live 영역이 따로 필요 없다.
+- **`ui/Tooltip`은 트리거를 `<div>`로 감싼다.** 그래서 `<p>` 안에 툴팁을 두지 않는다 — HTML
+  파서가 `<p>`를 먼저 닫아 **서버 렌더와 클라이언트 렌더의 트리가 갈린다**(§8).
 
 ---
 
 ## 7. 레이어 — z와 클릭은 다른 문제다
 
-**z-index 값은 `screens.md §3` 표에서만 가져온다.** 배경 0 · 콘텐츠 20 · 헤더/푸터 30 ·
-다이얼로그 40 · 컷인 45 · 전체화면 50. 임의 `z-50` 하나가 컷인을 다이얼로그 밑으로 보낸다.
+**z-index 값은 `screens.md §3` 표에서만.** 배경 0 · 콘텐츠 20 · 헤더/푸터 30 · 다이얼로그 40 ·
+컷인 45 · 전체화면 50. 임의 `z-50` 하나가 컷인을 다이얼로그 밑으로 보낸다.
 
 **높은 z가 클릭까지 가져가면 안 된다.** 화면을 덮는 상자는 `pointer-events-none`,
 실제로 보이는 부분만 `pointer-events-auto`.
 
 ```tsx
-<header className="pointer-events-none sticky top-4 z-30">
+<div className="pointer-events-none …">
   <nav className="glass pointer-events-auto …">   {/* 이 알약만 클릭된다 */}
 ```
 
-> **어기면**: sticky 헤더의 투명한 양옆이 본문 링크·텍스트 선택을 전부 막는다.
-> 배경 지구본(`#globe-backdrop`)도 같은 이유로 `pointer-events-none`이다.
+> **어기면**: 투명한 양옆이 본문 링크·텍스트 선택을 전부 막는다. 배경 지구본
+> (`#globe-backdrop`)도 같은 이유로 `pointer-events-none`이다.
 
 ---
 
 ## 8. SSR / CSR 경계
 
-**`useSearchParams()`를 가볍게 쓰지 않는다.** Suspense 경계를 요구하고, 그 아래 트리는
+**`useSearchParams()`를 가볍게 쓰지 않는다.** Suspense 경계를 요구하고 그 아래 트리가
 클라이언트 렌더로 내려간다. 전역 셸에 쓰면 서버 렌더된 내비게이션을 통째로 잃는다.
 
 서버와 클라이언트가 다른 값을 봐야 하면 `useSyncExternalStore`를 쓴다
-(`Header.tsx`의 `returnTo` 참고). **effect 안에서 `setState`로 때우지 않는다** —
-렌더가 한 번 더 돌고, lint가 잡는다.
+(`lib/loginHref.ts`의 `useLoginHref` 참고). **effect 안에서 `setState`로 때우지 않는다** —
+렌더가 한 번 더 돌고 lint가 잡는다.
 
 `window`·`document`는 `"use client"` 안에서만. 모듈 최상단에서 만지지 않는다.
+
+**클라이언트 경계는 조회하는 영역까지만 내린다.** 배치만 하는 껍데기는 서버 컴포넌트로 남긴다.
+
+### 화면의 조건이 주소에 있으면 소유자는 URL 하나다
+
+S6 스크리너의 업종·정렬이 그렇다(`app/stocks/page.tsx`). **`useState`로 한 벌 더 들지 않는다** —
+뒤로 가기가 주소만 되돌리고 화면은 그대로인 어긋남이 생긴다(§4 — 한 데이터의 소유자는 하나다).
+
+- 진입값이 계약 enum에 없으면 **그 축만 기본값으로** 떨어뜨린다. 그대로 서버에 넘기면 400이라
+  낡은 링크 하나가 목록을 통째로 죽인다. `MAP[key] !== undefined`로 거르지 않는다(§1).
+- 쓸 때는 **바꾸지 않은 축도 함께 적는다.** 생략한 축은 나중에 기본값이 바뀌면 다른 화면을 연다.
+- 주소는 `lib/routes`의 함수가 만든다. 화면에서 문자열을 잇지 않는다.
+- 목록을 좁히는 컨트롤은 `replace`다 — `push`면 칩을 누른 횟수만큼 뒤로 가기가 쌓인다.
+
+**진입값만 받고 그 뒤로는 안 따라가는 화면도 있다.** S4 검색이 그쪽이고(`app/search/page.tsx`),
+`key`로 다시 마운트해 진입값을 초기값으로 되쓴다. 갈림길은 **주소를 공유할 수 있어야 하는가**다.
 
 ---
 
@@ -300,13 +415,15 @@ expect(routes.called).not.toContain("/api/wallet");   // ○ 가드를 지우면
 expect(screen.queryByTestId("header-asset")).toBeNull(); // × 가드가 없어도 통과한다
 ```
 
-> 첫 버전이 아래쪽이었다. **가드를 지워도 초록불이었다** — 회귀를 못 잡는 테스트는
-> 없는 것보다 나쁘다. 거짓말을 하기 때문이다.
-
 - 새 규칙을 코드로 넣었으면 **일부러 부숴 보고** 그 테스트만 빨개지는지 확인한다.
-- SWR 캐시는 모듈 전역이다. `<SWRConfig value={{ provider: () => new Map() }}>`로 감싸지 않으면
-  앞 테스트의 응답이 다음으로 샌다.
+- 쿼리 캐시는 테스트마다 새로 만든다 — `QueryClient`를 공유하면 앞 테스트의 응답이 샌다.
 - 접근성 쿼리(`getByRole`, `getByLabelText`)를 우선한다. `data-testid`는 다른 방법이 없을 때만.
+- **`waitFor`에 `timeout`을 개별로 붙이지 않는다.** 기다리는 한도는 `vitest.setup.ts`가 한 곳에서
+  정하고(`asyncUtilTimeout`), `testTimeout`은 그보다 넉넉해야 한다. 테스트마다 붙이기 시작하면
+  새로 쓰는 테스트가 다시 기본값을 물려받아 같은 문제가 돌아온다.
+- **간헐적으로 실패하는 테스트를 재시도(`retry`)로 덮지 않는다.** 붉은색은 사라지지만 원인이 남고
+  진짜로 불안정한 코드까지 가려진다. 흔들리는 스위트는 아무도 믿지 않게 되고, 그러면 진짜 실패도
+  함께 무시된다.
 
 ---
 
@@ -314,50 +431,65 @@ expect(screen.queryByTestId("header-asset")).toBeNull(); // × 가드가 없어�
 
 ```
 src/
-  api/      client.ts(HTTP 래퍼) · schema.d.ts(생성물, 수정 금지)
-  lib/      훅과 순수 함수 — session · fx · format · perf
-  components/shell/   모든 화면이 공유하는 것
-  app/      라우트. 화면 조립만 한다
+  api/                client.ts(HTTP 래퍼) · schema.d.ts(생성물, 수정 금지)
+  lib/                훅과 순수 함수 — session · fx · format · tone · routes · perf
+  components/ui/      표현 프리미티브 — 모양만 안다
+  components/shell/   전역 공유물 — 문구·훅·계약 타입을 안다
+  app/                라우트. 화면 조립만 한다
 ```
 
-**만들기 전에 `components/shell/`을 먼저 본다.** 비슷한 걸 새로 만들지 않는다 —
-`RetryCard` 대신 각자 에러 카드를 만드는 순간 FR-029가 깨진다.
-어디에 무엇이 있는지는 `screens.md §6-1` 표에 있다.
+**만들기 전에 맨 앞 절의 표를 본다.** 화면별 대응은 `screens.md §6`.
 
-`components/shell/`은 **전역 공유물 전용**이다. 한 화면에서만 쓰는 것은 그 화면 옆에 둔다.
+### 어느 층에 두나 — 기준은 **문구나 데이터를 아는가**
 
-**조립이 호출부마다 달라지는 것만 컴파운드 패턴으로 만든다.**
+| | `components/ui/` | `components/shell/` |
+| --- | --- | --- |
+| 아는 것 | 토큰과 모양뿐 | 스펙 문구 · 훅 · 계약 타입 |
+| props | variant · size · shape | 대개 없거나 계약 타입 하나 |
+
+**둘 다 전역 공유물 전용이다.** 한 화면에서만 쓰는 것은 그 화면 옆에 둔다 —
+**두 번째 소비처가 생기는 순간이 올릴 때다.**
+
+### variant를 만들 때
+
+- **지금 화면에 있는 값에만 이름을 붙인다.** 쓰이지 않는 단계를 미리 만들지 않는다.
+- **색·문구를 여는 variant는 만들지 않는다.** `EmptyState`가 `message`를 받는 것은 상황마다
+  `screens.md §7`이 다른 문구를 정했기 때문이고, `RetryCard`가 props 없이 문구를 들고 있는
+  것은 그 문구가 하나로 고정이기 때문이다.
+- **완성된 클래스를 표에 적는다** — 문자열 조립은 Tailwind가 못 본다(§1).
+
+### 컴파운드는 조립이 호출부마다 달라지는 것만
 
 ```tsx
 <Dialog><Dialog.Header/><Dialog.Body/><Dialog.Footer/></Dialog>   // ○ 화면마다 내용이 다르다
 <RetryCard onRetry={…} />                                          // ○ 문구가 스펙에 고정이다
 ```
 
-> **어기면**: 문구가 고정된 컴포넌트에 컴파운드를 씌우면
-> `<RetryCard.Message>불러오기 실패 😢</RetryCard.Message>`가 가능해진다.
-> FR-029("문구 고정")를 우회하는 구멍이고, `RETRY_MESSAGE` 상수를 둔 의미가 사라진다.
+> **어기면**: `<RetryCard.Message>불러오기 실패 😢</RetryCard.Message>`가 가능해진다.
+> FR-029("문구 고정")를 우회하는 구멍이다.
 >
-> 판단 기준: **스펙이 내용을 고정했나?** 고정했으면 props 없는 단일 컴포넌트,
-> 화면마다 달라지면 컴파운드.
+> 판단 기준: **스펙이 내용을 고정했나?** 고정했으면 props 없는 단일 컴포넌트, 아니면 컴파운드.
 
-다이얼로그 내부 폼은 페이지 컴포넌트에 인라인으로 쓰지 않고 별도 파일로 뺀다.
+다이얼로그 내부 폼은 페이지에 인라인으로 쓰지 않고 별도 파일로 뺀다.
 
 ---
 
 ## 11. 다크 모드
 
-**코드는 라이트 전용이다.** `dark:` prefix를 쓰지 않는다.
-Figma 변수에는 Light/Dark 2모드가 있지만 1차에서 다크를 내보내지 않기로 했다.
-다크가 필요해지면 토큰 재정의부터 시작한다 — 컴포넌트에 `dark:`를 뿌리는 방식이 아니다.
+**코드는 라이트 전용이다.** `dark:` prefix를 쓰지 않는다. 다크가 필요해지면 토큰 재정의부터
+시작한다 — 컴포넌트에 `dark:`를 뿌리는 방식이 아니다.
 
 ---
 
 ## AI 에게
 
+- **컴포넌트를 만들기 전에 맨 앞 절의 표를 확인한다.** 비슷한 게 있으면 파일을 늘리지 말고
+  variant를 늘린다. 없어서 새로 만들었으면 그 사실을 보고한다 — 표에 한 줄이 빠졌다는 뜻이다.
+- **색·문구·목적지를 화면에 직접 쓰지 않는다.** `lib/tone`·`format`·`routes`·`industry`·
+  `country`·`topicMeta`를 지난다.
 - 이 규칙과 어긋나는 코드를 발견하면 **고치기 전에 알린다.** 규칙이 낡았을 수 있다.
 - 스펙(`screens.md`·`constitution.md`)과 이 문서가 충돌하면 **스펙이 이긴다**(헌법 I).
   그리고 그 충돌을 보고한다 — 둘 중 하나는 틀린 것이다.
-- 스펙을 어겨야 할 근거가 있으면(대비 미달 등) **코드에 주석으로 이유를 남기고 스펙 정정을 제안한다.**
+- 스펙을 어겨야 할 근거가 있으면 **코드에 주석으로 이유를 남기고 스펙 정정을 제안한다.**
   조용히 다르게 짜지 않는다.
-- 기존 파일의 패턴을 먼저 찾는다. 비슷한 것을 새로 만들지 않는다.
 - 커밋·푸시·MR 생성은 **사람의 승인을 받고** 한다.

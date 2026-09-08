@@ -1,13 +1,18 @@
 "use client";
 
 import { DelayedBadge } from "@/components/shell/DelayedBadge";
+import { DualCurrency } from "@/components/shell/DualCurrency";
+import { BadgeLink } from "@/components/ui/Badge";
 import { FxRateLabel } from "@/components/shell/FxRateLabel";
 import { useCompanyDetail } from "@/lib/stocks";
-import { formatSignedPct, roundedPct } from "@/lib/format";
+import { formatSignedPct } from "@/lib/format";
 import { industryLabel } from "@/lib/industry";
-import { AreaState } from "./AreaState";
-import { DualCurrency } from "./DualCurrency";
-import { Skeleton } from "./Skeleton";
+import { screenerHref } from "@/lib/routes";
+import { pctTone } from "@/lib/tone";
+import { AreaState } from "@/components/shell/AreaState";
+import { TermTooltip } from "./TermTooltip";
+
+import { Skeleton } from "@/components/ui/Skeleton";
 
 /**
  * S5 헤더 — **1급 정보** (T023 · 002 FR-008·FR-012·FR-013 · `spec/screens.md S5`).
@@ -64,27 +69,47 @@ function HeaderBody({ detail }: { detail: NonNullable<ReturnType<typeof useCompa
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        {/* 업종 칩 — 국가 배지와 같은 형태(`screens.md S2`). 업종은 의미색도 국가색도 아니다 */}
-        <span className="rounded-lg border border-glass-border bg-void-2 px-3 py-1 text-xs text-ink-dim">
+        {/*
+          업종 칩 — 국가 배지와 같은 형태(`screens.md S2`). 업종은 의미색도 국가색도 아니다.
+
+          **누르면 그 업종의 스크리너로 돌아간다**(2026-09-08). 이 줄 위에 이미 `목록으로`가
+          있지만 그것은 **떠나온 목록**이 아니라 기본 업종으로 연 `/stocks`다 —
+          `/stocks/{id}`로 바로 들어온 사용자(공유 링크·검색)에게는 옆 종목을 볼 길이 없었다.
+        */}
+        <BadgeLink
+          href={screenerHref(company.industry)}
+          tone="soft"
+          size="md"
+          shape="rounded"
+        >
           {industryLabel(company.industry)}
-        </span>
+        </BadgeLink>
         <span className="num text-lg font-bold text-ink">{company.code}</span>
         <span className="text-lg text-ink-dim">{company.name}</span>
       </div>
 
       <div className="mt-3 flex flex-wrap items-end gap-x-4 gap-y-1">
-        <DualCurrency priceKrw={priceKrw} price={quote.price} currency={company.currency} />
+        <DualCurrency krw={priceKrw} usd={company.currency === "USD" ? quote.price : null} />
         <ChangePct changePct={quote.changePct} />
       </div>
 
       {/*
        * FR-012 — 52주 최고 대비. 신규 상장이면 계약이 `week52: null`을 준다.
        * 그때는 `0%`나 `-`를 그리지 않고 줄째 없앤다(FR-023 · §7).
+       *
+       * ⓘ가 붙은 이유: **`-8.2%`가 무엇에 대한 -8.2%인지**를 글자만으로는 알기 어렵다.
+       * 등락률(전일 대비)과 같은 화면에 나란히 서 있어 특히 그렇다 — 둘 다 퍼센트이고 둘 다
+       * 음수일 수 있는데 기준 시점이 다르다.
        */}
       {week52 && (
-        <p className="num mt-1 text-xs text-ink-faint">
+        /*
+         * ⚠️ `<p>`가 아니라 `<div>`다 — `ui/Tooltip`이 트리거를 `<div>`로 감싸므로 `<p>` 안에
+         * 두면 HTML 파서가 `<p>`를 먼저 닫아 하이드레이션이 어긋난다(`ChartSection`도 같다).
+         */
+        <div className="num mt-1 flex items-center gap-1 text-xs text-ink-faint">
           52주 최고 대비 {week52.fromHighPct.toFixed(1)}%
-        </p>
+          <TermTooltip term="week52FromHigh" />
+        </div>
       )}
 
       {/*
@@ -120,10 +145,19 @@ function HeaderBody({ detail }: { detail: NonNullable<ReturnType<typeof useCompa
  * 소수 1자리)도 같은 함수를 지난다. 각자 구현하면 한쪽만 반올림 처리를 놓친다.
  */
 function ChangePct({ changePct }: { changePct: number }) {
-  const shown = roundedPct(changePct);
-  const tone = shown > 0 ? "text-neon-emerald" : shown < 0 ? "text-neon-pink" : "text-ink-dim";
-
-  return <span className={`num text-lg font-bold ${tone}`}>{formatSignedPct(changePct)}</span>;
+  return (
+    /*
+     * ⓘ는 값 **옆**에 두고 `text-ink-faint`로 남는다 — 의미색을 물려받으면 초록·분홍 ⓘ가 되어
+     * 설명 아이콘이 방향을 주장하게 된다(§2-2 — 의미색은 신호이고 장식이 아니다).
+     * `items-baseline`이라 `text-lg` 숫자와 `size-3.5` 아이콘의 아랫선이 맞는다.
+     */
+    <div className="flex items-baseline gap-1">
+      <span className={`num text-lg font-bold ${pctTone(changePct)}`}>
+        {formatSignedPct(changePct)}
+      </span>
+      <TermTooltip term="changePct" />
+    </div>
+  );
 }
 
 /** 도착 후 배치와 같은 높이·순서. 자리가 어긋나면 값이 들어올 때 화면이 튄다. */

@@ -149,9 +149,14 @@ description: "Task list for 001-foundation implementation"
 - [X] T052 [US2] `B/fx/RedisFxGate.java` — T049를 통과시키는 구현(`FxGate` 주 구현으로 교체, `DbOnlyFxGate` 삭제): `StringRedisTemplate` `fx:usdkrw`/`fx:usdkrw:last`, `FxRateRepository`, `MarketCalendarRepository`로 기대 고시 시각 계산, `Metrics.fxCacheHit(result)` (R-03·R-04)
 - [X] T053 [US2] `B/fx/FxController.java` `GET /api/fx/usdkrw` 계약 ② — `FxRate{rate, asOf, stale}`, 503 `FX_UNAVAILABLE` (FR-028 ②)
 - [X] T054 [US2] `B/wallet/AssetValuationService.java` 완성 — T051 통과: 손익 분해(`priceEffectKrw`·`fxEffectKrw`), `pnlPct`, `cashRatioPct`, `fx` 스냅샷 1회. `public` API로 노출해 004(랭킹 점수)·007(FR-023 재계산)이 **같은 함수**를 호출 (FR-026, R-05)
-- [X] T055 [P] [US2] `F/components/shell/FxRateLabel.tsx`(`오늘의 기준환율 ₩1,3xx.xx · 고시 HH:MM`) + `F/components/shell/StaleFxBadge.tsx`(`⚠ 환율 정보가 지연되고 있습니다` — `stale`이면 라벨 옆 + 헤더 자산 옆) + `F/lib/fx.ts`(`GET /api/fx/usdkrw` 1분 폴링) — 미국 종목 화면·랭킹 화면에 배치(002·004가 그 화면에 삽입) (FR-015·FR-019, US2-2·3)
+- [X] T055 [P] [US2] `F/components/shell/FxRateLabel.tsx`(`오늘의 기준환율 ₩1,3xx.xx · 고시 HH:MM`) + `F/components/shell/StaleFxBadge.tsx`(`⚠ 환율 정보가 지연되고 있습니다`. `stale`이면 라벨 옆과 환산된 금액 옆) + `F/lib/fx.ts`(`GET /api/fx/usdkrw` 1분 폴링) — 미국 종목 화면·랭킹 화면에 배치(002·004가 그 화면에 삽입) (FR-015·FR-019, US2-2·3)
   - 2026-09-01 — 파일 3개(`lib/fx.ts`·`StaleFxBadge.tsx`·`FxRateLabel.tsx`)는 US3 T059가 먼저 만들었다.
     **남은 것은 002·004 화면에 배치하는 것뿐**이다.
+  - 2026-09-04 — 좌측 레일에 있던 `compact` 배지를 내렸다(오너 결정). 지연 고지는 환산된 금액이
+    실제로 놓인 다섯 자리에서만 한다: 뉴스 지갑 요약 카드 · 지갑 화면 카드 · `FxRateLabel` ·
+    거래 확인 다이얼로그 · 거래 결과 다이얼로그. 레일에서는 어느 금액에 붙는 경고인지 알 수 없는
+    채로 모든 화면에 상시로 남아 있었다. `compact` variant는 소비자가 사라져 함께 삭제했다.
+    **FR-019의 고지 요구 자체는 그대로 유지된다.**
 - [X] T056 [P] [US2] `F/components/shell/FxUnavailable.tsx` — 503 `FX_UNAVAILABLE`이면 미국 종목 원화 금액 자리에 `환율 정보 없음`, 미국 매매 버튼 비활성 신호(`useFx().unavailable`), 국내는 영향 없음 (clarify Q4, Edge Case)
 - [X] T057 [US2] `BT/fx/FxGateCacheConsistencyIT.java` — 환율 갱신 후 1시간 안에 `/api/wallet`·`/api/fx/usdkrw`·`/api/ranking`(004 미구현이면 `AssetValuationService` 직접)이 같은 `rate`·`asOf` (FR-018, US2-5)
 
@@ -229,7 +234,16 @@ description: "Task list for 001-foundation implementation"
   커밋 전이면 실패가 롤백으로 이어져 "세션이 끊긴 멀쩡한 계정"만 남는다(다시 로그인하면 된다). `WithdrawCascadeIT`가 이 순서를 지킨다
 - [x] T072 [US5] `B/auth/AuthController.java` — `POST /api/auth/logout`(현재 세션 무효화, 204) · `B/user/UserController.java`에 `DELETE /api/users/me`(204) 추가 (FR-008·009)
 - [X] T073 [P] [US5] `F/components/shell/AccountMenu.tsx`(헤더 `⋮` — 로그아웃 · 탈퇴) + `F/components/shell/WithdrawDialog.tsx`("되돌릴 수 없습니다" 확인 단계 → `DELETE /api/users/me` → `/`로) (US5-1·3)
-- [X] T074 [US5] `F/lib/auth.ts` — 로그아웃 후 `auth/me` 재조회로 헤더가 `로그인` 버튼으로 바뀌는 흐름, 탭 간 상태 동기(`storage` 이벤트)
+- [X] T074 [US5] `F/lib/auth.ts` — 로그아웃 후 계정 자리가 `로그인`으로 바뀌는 흐름, 탭 간 상태 동기(`storage` 이벤트)
+  - 2026-09-04 — 이 줄은 원래 **"`auth/me` 재조회로 헤더가 바뀌는 흐름"**이었는데 두 군데가 사실과
+    달랐다. 첫째, 헤더는 2026-09-03 셸 개편으로 없어졌고 그 자리는 좌측 레일과 하단 탭 바다.
+    둘째, **재조회로 하지 않는다.** 재조회를 걸려면 인증 쿼리가 캐시에 있어야 하는데
+    `queryClient.clear()`가 그것까지 지워서, 화면에 붙어 있던 관찰자가 고아가 된 채 옛 데이터를
+    들고 있었다. 로그아웃해도 아바타가 사라지지 않은 원인이 이것이다(`S15P21E103-147`).
+    **서버가 로그아웃을 확인해 주었으므로 답을 이미 안다** — 다시 묻지 않고 인증 쿼리에 그 답을
+    제자리에서 넣는다. 왕복이 늘지 않고, 지갑을 다시 불러 401 → 로그인 다이얼로그가 뜨는 일도
+    없다(FR-007). **탭 간 동기는 다르다** — 그 탭은 로그아웃인지 로그인인지 모르므로 답을 넣을 수
+    없고, 세션에 딸린 것을 지운 뒤 인증만 무효화해 서버에 다시 묻는다.
 
 **Checkpoint**: quickstart US5 1~4 통과. SC-006.
 

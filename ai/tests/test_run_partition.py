@@ -54,6 +54,35 @@ def _articles(out_root: Path, country: str = "us"):
     return rows
 
 
+RAW_NEWS_COLS = ("article_key", "title", "summary", "source", "source_country",
+                 "published_at", "lang", "tone", "entities", "ingest_source")
+
+
+def write_raw_news_partitions(warehouse: Path, mock: Path, countries: list[str]) -> set[str]:
+    """Spark ETL 대역 — generate_mock JSONL을 `raw/news` 파티션(+_SUCCESS)으로. 반환: 날짜 집합."""
+    import json
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    dates = set()
+    for country in countries:
+        for jf in (mock / "news" / country).iterdir():
+            rows = [json.loads(x) for x in jf.read_text(encoding="utf-8").splitlines() if x]
+            for r in rows:
+                r["article_key"] = normalize(r["url"])
+                r["source_country"] = country
+            part = warehouse / "raw" / "news" / f"country={country}" / f"date={jf.stem}"
+            part.mkdir(parents=True, exist_ok=True)
+            pq.write_table(
+                pa.Table.from_pylist([{k: r.get(k) for k in RAW_NEWS_COLS} for r in rows]),
+                part / "part-0.parquet",
+            )
+            (part / "_SUCCESS").write_text("")
+            dates.add(jf.stem)
+    return dates
+
+
 @pytest.fixture(scope="module")
 def articles(tmp_path_factory):
     return _articles(tmp_path_factory.mktemp("run"))
@@ -117,3 +146,66 @@ def test_no_macro_move_yields_no_indirect(articles, dicts):
     )
     impacts = [lb["impact"] for t in topics for lb in t["industry_labels"]]
     assert "indirect" not in impacts
+
+
+def _syndicated(articles: list[dict]) -> list[dict]:
+    """첫 기사를 다른 매체가 재게재한 것처럼 사본 둘을 붙인다.
+
+    실제 신디케이션과 같은 모양이다 — 제목은 글자까지 같고 URL과 매체와 톤만 다르다.
+
+    사본의 키를 **원본 키에 접미를 붙여** 만든다. 사본은 published_at을 원본에서 물려받아
+    시각이 같으므로 대표가 키의 사전 순서로 갈리는데, 접미를 붙이면 원본 키가 진부분
+    문자열이 되어 항상 더 작다. 그래서 목 데이터의 호스트 이름이 무엇이든 원본이 대표가
+    된다 — 고정된 호스트 문자열을 쓰면 목 URL이 바뀔 때 결과가 조용히 뒤집힌다.
+    """
+    original = articles[0]
+    copies = [
+        {**original,
+         "article_key": original["article_key"] + f"-copy{i}",
+         "source": f"syndicator{i}.example",
+         "tone": (original.get("tone") or 0.0) + 0.2 * i}
+        for i in (1, 2)
+    ]
+    return list(articles) + copies
+
+
+def test_syndicated_copies_do_not_inflate_doc_counts(articles, dicts):
+    """S15P21E103-165 — **이 단언이 그 결함을 지킨다.**
+
+    같은 기사가 세 매체로 들어와도 키워드 일별 문서 수(FR-012)는 늘지 않아야 한다.
+    이 값이 006 검색의 추이 막대가 그리는 `keyword_daily`라, 부풀면 신디케이션이 많은 날
+    막대가 실제보다 높이 선다.
+
+    병합을 걷어내면 사본이 실린 기사의 키워드가 3배로 세어져 이 단언이 깨진다.
+    """
+    args = (_macro_rows(OCCURRED), {"rate": 0.03}, dicts, set(), OCCURRED)
+    _, plain, _ = run_partition(articles, *args, FakeEncoder())
+    _, with_copies, _ = run_partition(_syndicated(articles), *args, FakeEncoder())
+
+    assert plain, "비교가 성립하려면 원본 쪽에 키워드가 있어야 한다"
+    assert with_copies == plain
+
+
+def test_syndicated_copies_do_not_enter_topic_evidence(articles, dicts):
+    """근거 기사 목록에도 사본이 들어가지 않는다 — 화면의 `N건`이 실제 기사 수여야 한다."""
+    args = (_macro_rows(OCCURRED), {"rate": 0.03}, dicts, set(), OCCURRED)
+    topics, _, _ = run_partition(_syndicated(articles), *args, FakeEncoder())
+
+    keys = [k for t in topics for k in t["article_keys"]]
+    assert keys, "군집이 하나도 안 나왔다"
+    assert not [k for k in keys if "-copy" in k], (
+        "사본이 근거 기사로 남았다 — 대표는 원본 URL이어야 한다"
+    )
+
+
+def test_syndication_does_not_change_the_topics(articles, dicts):
+    """사본을 붙여도 산출 토픽이 같다.
+
+    병합이 사본만 걷어내는지 확인하는 단언이다. 토픽 구성이 달라지면 병합이 원본 기사까지
+    건드렸다는 뜻이다 — 제목이 우연히 겹치는 원본이 있었다는 신호이기도 하다.
+    """
+    args = (_macro_rows(OCCURRED), {"rate": 0.03}, dicts, set(), OCCURRED)
+    plain, _, _ = run_partition(articles, *args, FakeEncoder())
+    with_copies, _, _ = run_partition(_syndicated(articles), *args, FakeEncoder())
+
+    assert [t["cluster_id"] for t in with_copies] == [t["cluster_id"] for t in plain]

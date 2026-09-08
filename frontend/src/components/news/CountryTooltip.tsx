@@ -1,54 +1,51 @@
-import { ViewOnlyBadge } from "./ViewOnlyBadge";
-
-/** 국기 — 국가색만으로 구분하지 않기 위해 항상 병기한다(AGENTS.md §6). */
-const FLAG: Record<string, string> = {
-  kr: "🇰🇷",
-  us: "🇺🇸",
-  cn: "🇨🇳",
-  jp: "🇯🇵",
-  de: "🇩🇪",
-};
+import { countryFlag } from "@/lib/country";
+import { CursorTooltip } from "@/components/ui/Tooltip";
 
 /**
  * 국가 호버 툴팁 (T029 · FR-004).
  *
- * **`0`과 `null`을 다르게 그린다.**
- * - `0` → `뉴스 0건` — 오늘 그 나라 뉴스가 없다
- * - `null` → `뉴스 —` — 조회에 실패해서 **모른다**
+ * <p>뜨는 일과 생김새는 {@link CursorTooltip}이 한다 — 툴팁 표면은 서비스에 하나다
+ * (2026-09-04 통합 · `screens.md §2-6`). 예전에는 이 파일이 알약(`rounded-full px-3`)을 직접
+ * 조립하고 있어서, 같은 서비스 안에 레일·지표 툴팁(`rounded-xl`)과 모양이 다른 툴팁이 있었다.
+ * 여기 남은 것은 <b>이 툴팁만 아는 것</b>뿐이다 — 국기·이름·건수를 어떻게 읽히게 쓰는가.
  *
- * 모르는 값에 숫자를 쓰면 사용자가 "없다"로 읽는다(`screens.md §2-2`).
+ * <p><b>`0`과 `null`을 다르게 그린다.</b>
+ * <ul>
+ *   <li>`0` → `뉴스 0건` — 오늘 그 나라 뉴스가 없다</li>
+ *   <li>`null` → `뉴스 —` — 조회에 실패해서 <b>모른다</b></li>
+ * </ul>
+ *
+ * <p>모르는 값에 숫자를 쓰면 사용자가 "없다"로 읽는다(`screens.md §2-2`).
  */
 export function CountryTooltip({
   code,
   name,
-  viewOnly,
   topicCount,
-  x,
-  y,
+  clientX,
+  clientY,
 }: {
   code: string;
   name: string;
-  viewOnly: boolean;
   topicCount: number | null;
-  /** 커서 위치(CSS 픽셀, 무대 기준). */
-  x: number;
-  y: number;
+  /**
+   * 커서 위치(**뷰포트 기준**).
+   *
+   * 예전에는 620px 무대 상자 기준의 좌표를 받아 `absolute`로 붙었다. 지구본이 뷰포트를
+   * 채우게 되면서(005 FR-028) 기준 상자가 사라졌으므로 뷰포트 기준이다.
+   */
+  clientX: number;
+  clientY: number;
 }) {
   return (
-    <div
-      role="tooltip"
-      // 툴팁은 커서를 따라다니지만 **포인터를 가로채지 않는다** — 가로채면 그 아래
-      // 지구본의 호버가 끊겨 툴팁이 깜빡인다.
-      className="glass pointer-events-none absolute z-40 flex items-center gap-2 rounded-full px-3 py-1.5 text-xs whitespace-nowrap"
-      style={{ left: x + 14, top: y + 14 }}
-    >
-      <span aria-hidden>{FLAG[code] ?? "🏳"}</span>
-      <span className="font-bold text-ink">{name}</span>
-      <span className="text-ink-faint">·</span>
-      <span className="num text-ink-dim">
-        뉴스 {topicCount === null ? "—" : `${topicCount}건`}
+    <CursorTooltip clientX={clientX} clientY={clientY}>
+      <span className="flex items-center gap-2">
+        <span aria-hidden>{countryFlag(code)}</span>
+        <span className="font-bold text-ink">{name}</span>
+        <span className="text-ink-dim">·</span>
+        <span className="num text-ink-dim">
+          뉴스 {topicCount === null ? "—" : `${topicCount}건`}
+        </span>
       </span>
-      {viewOnly && <ViewOnlyBadge />}
-    </div>
+    </CursorTooltip>
   );
 }

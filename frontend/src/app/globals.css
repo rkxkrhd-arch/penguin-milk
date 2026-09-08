@@ -15,6 +15,22 @@
   --color-void: #f2f6fd;
   --color-void-2: #eef4fd;
   --color-globe: #bcd6f7;
+
+  /*
+   * §2-8 배경 다섯 층 — 2026-09-04. 지구본이 원판으로 보인다는 평가를 받아 광원을 하나 세웠다.
+   *
+   * **`void-lit`은 밝히는 방향으로만 쓴다.** 이 층은 22개 화면에서 100% 세기로 깔리므로
+   * 어둡게 하는 순간 §2-9의 여유 0.13을 먹고 3급 텍스트가 AA에 미달한다. 어둡게 하는 것은
+   * 화면마다 16%로 감쇠되는 지구본 캔버스 안에서만 한다.
+   *
+   * 알파를 토큰에 넣어 둔 이유는 `--color-glass`와 같다 — 그 값이 스펙이 정한 상한이고,
+   * 그라디언트 중간 정지점은 `palette.ts`의 `alphaScale()`이 이 상한에 비율을 곱해 만든다.
+   */
+  --color-void-lit: #ffffff;
+  --color-globe-lit: rgb(255 255 255 / 0.75);
+  --color-globe-shadow: rgb(13 43 87 / 0.3);
+  --color-globe-land: rgb(255 255 255 / 0.55);
+  --color-star: #1f4a8f;
   --color-ink: #0d2b57;
   --color-ink-dim: #3d5a86;
   --color-ink-faint: #55709c;
@@ -45,13 +61,45 @@
   --font-display: "Pretendard Variable", Pretendard, system-ui, sans-serif;
   --font-body: "Pretendard Variable", Pretendard, system-ui, sans-serif;
   --font-mono: "Pretendard Variable", Pretendard, system-ui, sans-serif;
+
+  /*
+   * 설계 프레임과 같은 폭을 한 단계로 둔다 (001 FR-034).
+   *
+   * `screens.md §8`은 1440과 390 두 뷰포트만 실측했고, 그 사이가 비어 있어서 **3열이 들어가지
+   * 않는 폭에서도 3열을 켜고 가로 스크롤을 만들고 있었다** — 1280에서 84px, 1024에서 319px이
+   * 넘쳤다. Tailwind 기본 단계는 xl이 1280, 2xl이 1536이라 1440 화면이 xl 규칙을 쓰게 되는데,
+   * 1440은 이 서비스의 데스크톱 설계 폭이므로 자기 단계를 가져야 한다.
+   *
+   * 값 순서상 xl(1280)과 2xl(1536) 사이에 들어간다. **2xl과 함께 쓰지 않는다** — 두 단계가
+   * 같은 속성을 다투면 어느 쪽이 이기는지 읽는 사람이 매번 계산해야 한다.
+   */
+  --breakpoint-wide: 1440px;
 }
 
 html,
 body {
-  background: var(--color-void);
+  background-color: var(--color-void);
   color: var(--color-ink);
   font-family: var(--font-body);
+}
+
+/*
+ * 배경의 광원 — `screens.md §2-8` 층 ①.
+ *
+ * **배경 자체에 빛의 방향이 있어야 그 위의 지구본이 구로 보인다.** 좌상단을 밝히고 우하단은
+ * `void`로 남기며, 지구본의 음영·rim도 같은 방향(좌상단)을 쓴다. 방향의 단일 출처는
+ * `lib/globe/light.ts`다.
+ *
+ * **밝히기만 한다.** 이 층은 감쇠되지 않고 22개 화면에 그대로 깔리므로 어둡게 하면
+ * 헌법 II가 무너진다(§2-9).
+ *
+ * `fixed`인 이유는 배경 지구본 슬롯이 뷰포트에 고정되어 있어서다. 스크롤에 따라 빛이 흘러가면
+ * 긴 화면에서 배경과 지구본의 광원 방향이 어긋난다. `body`에 두는 이유는 슬롯이 좌측 레일
+ * 64px을 비켜서 있어(`sm:left-16`) 슬롯에 깔면 레일 경계에 세로 이음선이 생기기 때문이다.
+ */
+body {
+  background-image: radial-gradient(130% 110% at 8% -6%, var(--color-void-lit) 0%, var(--color-void) 62%);
+  background-attachment: fixed;
 }
 
 /*
@@ -141,30 +189,60 @@ body {
   animation: slow-spin 90s linear infinite;
 }
 
+/*
+ * 체결 컷인 — §2-8이 이름과 값까지 정해 둔 공용 키프레임이다. **1.2초 1회.**
+ *
+ * 003 `CutInLayer`가 컴포넌트 안 `<style>`로 `penguin-cut-in`을, 002 `TopicPin`이 같은 방식으로
+ * `penguin-pulse-ring`을 정의하고 있었다. 접두사는 *"키프레임 이름은 전역이라 다른 스펙이 같은
+ * 이름으로 자기 것을 정의하면 나중에 로드된 쪽이 이긴다"*를 피하려던 것인데, **전역 파일에
+ * 한 번 두면 그 위험 자체가 없어진다.** 두 파일 다 "두 번째 소비처가 생기면 globals.css로
+ * 올린다"고 적어 두었고, `pulse-ring`은 그 사이 005가 이미 여기 올려 두었다.
+ *
+ * ⚠️ 값은 §2-8 표를 따랐다 — 인라인 판(`translateX(-24%)`)과 다르다. 스펙이 이긴다(헌법 I).
+ */
+@keyframes cut-in {
+  0% {
+    opacity: 0;
+    transform: translateX(-120%) scale(0.9);
+  }
+  18%,
+  82% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-120%) scale(0.9);
+  }
+}
+
+@utility animate-cut-in {
+  animation: cut-in 1.2s var(--ease-out-expo) 1 forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-slide-in,
   .animate-pulse-ring,
-  .animate-slow-spin {
+  .animate-slow-spin,
+  .animate-cut-in {
     animation: none;
   }
 }
 
 /*
- * 별 배경 (005 T025).
+ * 별 배경은 여기 없다 — `lib/globe/starfield.ts`가 그린다 (005 FR-036 · `screens.md §2-8` ②).
  *
- * ⚠️ **FR 근거가 약하다.** US1 서술("별이 흐르는 배경 위에 지구본이 있다")과
- * `screens.md §6`(*"`Starfield`는 컴포넌트로 만들지 않는다 — 배경 CSS 효과"*)에만 있고
- * FR-001은 지구본만 말한다. FR-001의 배경으로 읽어 만들었고 **docs MR에서 한 줄 확인한다**.
+ * ⚠️ **2026-09-04까지 `@utility starfield`가 그라디언트 다섯 겹으로 점을 찍고 있었다.**
+ * 두 가지가 문제였다.
  *
- * **이번엔 뉴스 페이지에만 건다.** 전 화면 적용은 배경 지구본과 함께 가는 결정이다.
- * 컴포넌트가 아니라 유틸인 이유: 그릴 것이 없다. 그라디언트 세 겹이면 끝난다.
+ * 1. 그 유틸이 뉴스 페이지의 콘텐츠 상자(z-20)에 걸려 있어서 **별이 배경 지구본(z-0) 앞을
+ *    지나갔다.** `main`이 `relative z-20`으로 쌓임 문맥을 만들기 때문에 그 안에서 음수 z를
+ *    줘도 캔버스보다 아래로 내려가지 않는다. 별을 지구본 뒤로 보내려면 콘텐츠 트리 밖으로
+ *    나가야 하고, 그 자리는 배경 슬롯이다. `screens.md §3`의 z 표는 처음부터 스타필드를
+ *    배경(0)에 두고 있었다.
+ * 2. 시차와 표류로 움직이려면 매 프레임 그려야 한다. 지구본 엔진이 이미 rAF 루프를 돌고
+ *    있으므로 같은 루프에 별 캔버스를 얹었다.
+ *
+ * **그래도 React 컴포넌트는 아니다**(`screens.md §6`). 렌더 상태를 React에 두면 60fps로
+ * 리렌더가 돈다.
  */
-@utility starfield {
-  background-image:
-    radial-gradient(1px 1px at 12% 22%, rgb(31 74 143 / 0.28) 50%, transparent 50%),
-    radial-gradient(1px 1px at 68% 14%, rgb(31 74 143 / 0.22) 50%, transparent 50%),
-    radial-gradient(1.5px 1.5px at 84% 62%, rgb(31 74 143 / 0.18) 50%, transparent 50%),
-    radial-gradient(1px 1px at 34% 78%, rgb(31 74 143 / 0.24) 50%, transparent 50%),
-    radial-gradient(1px 1px at 52% 42%, rgb(31 74 143 / 0.16) 50%, transparent 50%);
-  background-size: 320px 320px, 260px 260px, 420px 420px, 380px 380px, 300px 300px;
-}

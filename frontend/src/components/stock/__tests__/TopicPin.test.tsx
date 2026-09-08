@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/link", () => ({
   default: ({ children, href, ...rest }: { children: React.ReactNode; href: string }) => (
@@ -115,6 +116,11 @@ describe("groupTopicsByBar", () => {
   });
 });
 
+beforeEach(() => {
+  // 핀 툴팁은 `#tooltip-root`로 포털한다(layout.tsx가 실제로 그린다). 없으면 아무것도 안 뜬다.
+  document.body.innerHTML = '<div id="tooltip-root"></div>';
+});
+
 describe("TopicPinLane", () => {
   it("같은 날 여러 건이면 건수를 함께 보여준다", () => {
     const groups = groupTopicsByBar(
@@ -156,7 +162,28 @@ describe("TopicPinLane", () => {
 
     const lane = container.firstElementChild!;
     expect(lane.className).toContain("pointer-events-none");
-    expect(screen.getByRole("link").className).toContain("pointer-events-auto");
+    // 클릭을 되살리는 것은 **자리를 잡는 상자**다. 링크는 그 안에 흐름으로 들어 있다.
+    const pin = lane.firstElementChild!;
+    expect(pin.className).toContain("pointer-events-auto");
+    expect(pin.contains(screen.getByRole("link"))).toBe(true);
+  });
+
+  /**
+   * ★ **자리를 잡는 것은 바깥 상자여야 한다.**
+   *
+   * `Tooltip`은 감싼 상자를 재서 붙을 자리를 정한다. 예전처럼 `<Link>`가 직접 `absolute`면
+   * 감싼 상자가 흐름에서 빠져 **0×0**이 되고, 핀은 제자리에 보이는데 툴팁만 레인 왼쪽 끝에
+   * 뜬다. 누군가 `absolute`를 링크로 되돌리면 여기서 깨진다.
+   */
+  it("★ 핀 위치가 바깥 상자에 있다 — 툴팁이 잴 수 있는 상자여야 한다", () => {
+    const { container } = render(
+      <TopicPinLane groups={groupTopicsByBar([topic(1, "2026-08-05", "가")], BARS)} />,
+    );
+
+    const pin = container.firstElementChild!.firstElementChild as HTMLElement;
+    expect(pin.style.left).toBe("50%");
+    expect(pin.className).toContain("absolute");
+    expect(screen.getByRole("link").className).not.toContain("absolute");
   });
 
   it("핀이 없으면 레인 자체를 그리지 않는다", () => {
@@ -205,18 +232,90 @@ describe("TopicPinLane", () => {
   });
 
   /**
-   * ★ 키프레임 `<style>`은 레인에 **한 번만** 나온다. 핀 안에 두면 토픽 30건짜리 `1Y`에서
-   * 같은 `<style>`이 30개 삽입되고 기간을 바꿀 때마다 전부 다시 파싱된다
-   * (React 19는 `precedence` 없는 `<style>`을 dedupe하지 않는다).
+   * ★ 키프레임을 **컴포넌트가 삽입하지 않는다.** `globals.css`의 `animate-pulse-ring`을 쓴다
+   * (`screens.md §2-8`이 이름까지 정한 공용 애니메이션이다).
+   *
+   * <p>예전에는 레인이 `<style>`로 직접 정의했고, 그 전에는 핀마다 갖고 있어서 토픽 30건짜리
+   * `1Y`에서 같은 `<style>`이 30개 삽입되고 기간을 바꿀 때마다 전부 다시 파싱됐다
+   * (React 19는 `precedence` 없는 `<style>`을 dedupe하지 않는다). 전역 파일에 한 번 두면
+   * 삽입 자체가 없고 키프레임 이름 충돌도 사라진다.
+   *
+   * <p>`<style>`이 0개인 것만 보면 애니메이션을 **빼 버려도** 초록불이므로, 공용 유틸을
+   * 실제로 걸었는지도 함께 단언한다(`AGENTS.md §9`).
    */
-  it("★ 키프레임 style은 핀 개수와 무관하게 하나다", () => {
+  it("★ 키프레임을 삽입하지 않고 globals.css의 공용 유틸을 쓴다", () => {
     const groups = groupTopicsByBar(
       [topic(1, "2026-08-03", "가"), topic(2, "2026-08-05", "나"), topic(3, "2026-08-07", "다")],
       BARS,
     );
     const { container } = render(<TopicPinLane groups={groups} />);
 
-    expect(container.querySelectorAll("style")).toHaveLength(1);
+    expect(container.querySelectorAll("style")).toHaveLength(0);
+    expect(container.querySelectorAll(".animate-pulse-ring")).toHaveLength(3);
     expect(container.querySelectorAll("a")).toHaveLength(3);
+  });
+});
+
+/**
+ * 핀 툴팁 (2026-09-04). 예전에는 네이티브 `title`이 하던 일이다 — 브라우저가 약 1초 뒤에야
+ * 띄우고 모양을 정할 수 없었다. `MetricTooltip`이 `title`을 거부한 것과 같은 이유다.
+ */
+describe("TopicPinLane — 핀 툴팁", () => {
+  const oneTopic = () => groupTopicsByBar([topic(1, "2026-08-05", "가")], BARS);
+  const root = () => document.getElementById("tooltip-root")!;
+
+  it("★ 네이티브 title을 쓰지 않는다", () => {
+    render(<TopicPinLane groups={oneTopic()} />);
+    expect(screen.getByRole("link")).not.toHaveAttribute("title");
+  });
+
+  it("호버하면 라벨이 뜨고 벗어나면 사라진다", async () => {
+    render(<TopicPinLane groups={oneTopic()} />);
+    const pin = screen.getByRole("link");
+
+    await userEvent.hover(pin);
+    expect(root()).toHaveTextContent("8/5 미국 · 가");
+
+    await userEvent.unhover(pin);
+    expect(root()).toBeEmptyDOMElement();
+  });
+
+  /**
+   * ★ 레인은 `overflow`가 없지만 차트 상단에 얹혀 있어 패널이 차트 위로 나가야 한다.
+   * 포털이라 레인 밖에 그려진다 — 나중에 차트를 자르는 상자에 넣어도 안전하다.
+   */
+  it("★ 패널이 레인 밖에 그려진다", async () => {
+    const { container } = render(<TopicPinLane groups={oneTopic()} />);
+
+    await userEvent.hover(screen.getByRole("link"));
+
+    const panel = root().querySelector("[role=tooltip]")!;
+    expect(container.firstElementChild!.contains(panel)).toBe(false);
+  });
+
+  /**
+   * ★ 툴팁 내용이 링크의 접근 가능한 이름과 **같은 문자열**이다. 이으면 스크린리더가
+   * 같은 문장을 두 번 읽는다 — 그래서 패널을 접근성 트리에서 뺀다.
+   */
+  it("★ 이름을 두 번 읽히게 하지 않는다", async () => {
+    render(<TopicPinLane groups={oneTopic()} />);
+
+    await userEvent.hover(screen.getByRole("link"));
+
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(root().querySelector("[role=tooltip]")).toHaveAttribute("aria-hidden", "true");
+    // 이름은 링크가 계속 갖는다.
+    expect(screen.getByRole("link", { name: "8/5 미국 · 가" })).toBeInTheDocument();
+  });
+
+  /** 긴 토픽 제목이 들어가므로 줄바꿈되는 `block`이어야 한다 — `line`은 화면 폭을 넘는다. */
+  it("★ 폭이 묶인 block 패널이다 — 제목이 길어도 화면을 넘지 않는다", async () => {
+    render(<TopicPinLane groups={oneTopic()} />);
+
+    await userEvent.hover(screen.getByRole("link"));
+
+    const panel = root().querySelector("[role=tooltip]")!;
+    expect(panel.className).toContain("max-w-[280px]");
+    expect(panel.className).not.toContain("whitespace-nowrap");
   });
 });

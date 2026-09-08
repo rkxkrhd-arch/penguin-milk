@@ -43,6 +43,16 @@ ln -sfn "$SHARED_ROOT/.env" "$RELEASE_DIR/.env"
 
 mkdir -p "$SHARED_ROOT/certbot/www"
 
+# 릴리스 사이에서 유지돼야 하는 상태(수집기 오프셋·스트림 체크포인트·ivy 캐시)는 shared에
+# 두고 릴리스 디렉터리에 심링크로 건다 — deploy-pm.sh와 같은 방식. `data/`는 .gitignore라
+# git archive에 없으므로 여기서 만든다(008 T048).
+for shared_dir in data models; do
+  mkdir -p "$SHARED_ROOT/$shared_dir"
+  if [ ! -e "$RELEASE_DIR/$shared_dir" ]; then
+    ln -s "$SHARED_ROOT/$shared_dir" "$RELEASE_DIR/$shared_dir"
+  fi
+done
+
 cd "$RELEASE_DIR"
 export COMPOSE_PROJECT_NAME="$PROJECT_NAME"
 export COMPOSE_FILE="$RELEASE_DIR/docker-compose.yml:$RELEASE_DIR/deploy/compose.pma.yml"
@@ -51,9 +61,25 @@ export COMPOSE_FILE="$RELEASE_DIR/docker-compose.yml:$RELEASE_DIR/deploy/compose
 export PM_HTTP_BASE_URL="$HTTP_BASE_URL"
 
 docker compose --profile core config --quiet
+# pma 최종 프로파일(kafka·경량 수집기·local[*] 스트림·node-exporter, 008 T048). 이
+# 커밋에 프로파일이 없으면(구 릴리스 롤백) config가 빈 목록을 내므로 아래 bring-up이
+# 조용히 건너뛴다.
+docker compose --profile pma config --quiet
+PMA_SERVICES="$(docker compose --profile pma config --services 2>/dev/null || true)"
+
+# 파이프 오른쪽의 `grep -q`는 첫 매치에서 즉시 끝나며 파이프를 닫는다. 그러면 왼쪽
+# `docker compose`가 SIGPIPE로 죽고, `set -o pipefail`이 그 실패를 파이프라인 결과로
+# 올려 조건이 조용히 거짓이 된다 — 2026-09-03 배포에서 redis-exporter가 실제로 이렇게
+# 누락됐다(같은 조건을 8회 돌려 3회 실패 재현). 목록을 먼저 변수에 담고 파이프 없이
+# heredoc으로 읽어, grep의 조기 종료가 상류에 영향을 주지 않게 한다.
+has_line() {
+  grep -Fxq -- "$1" <<EOF
+$2
+EOF
+}
 
 is_running() {
-  docker compose ps --status running --services | grep -qx "$1"
+  has_line "$1" "$(docker compose ps --status running --services)"
 }
 
 wait_http() {
@@ -73,7 +99,9 @@ wait_http() {
 bootstrapped=false
 if ! is_running nginx; then
   echo "pma core 최초 기동"
-  docker compose --profile core up -d --build nginx
+  # nginx만 올리면 그 depends_on(blue·frontend)만 따라 올라오고 backend-green이 빠진다.
+  # Blue-Green은 대기 쪽이 상시 떠 있어야 성립한다(adr/0001, 008 FR-014).
+  docker compose --profile core up -d --build
   wait_http "$HTTP_BASE_URL/health" "pma core health"
   bootstrapped=true
 fi
@@ -98,6 +126,62 @@ if [ "$bootstrapped" = false ] && [ "${PLATFORM_CHANGED:-false}" = true ]; then
   docker compose up -d --no-deps --force-recreate nginx
   wait_http "$HTTP_BASE_URL/health" "pma Nginx health"
   wait_http "$HTTP_BASE_URL/" "pma frontend route"
+fi
+
+# ── pma 최종 프로파일: Kafka + 경량 수집기 + local[*] 스트림 + node-exporter ──────
+# (008 T048, FR-024). core와 함께 상주한다. 상주 정책은 compose.pma.yml에 있고,
+# 한 번도 뜨지 않은 컨테이너는 restart 정책으로 살아나지 않으므로 배포마다 `up -d`를 한다.
+if has_line kafka "$PMA_SERVICES"; then
+  # 체크포인트·ivy 캐시는 stream-realtime 이미지의 uid 185가 쓴다. docker가 만드는
+  # root 소유 디렉터리로는 첫 마이크로배치가 쓰기 거부로 죽는다(pm은 HDFS라 무관,
+  # pma는 로컬이라 문제). 수집기 상태 디렉터리는 ai 이미지가 root라 상관없다.
+  mkdir -p data/stream-checkpoint data/spark-ivy data/collector-state
+  chmod 777 data/stream-checkpoint data/spark-ivy
+
+  docker compose --profile core --profile pma up -d --build kafka
+  if has_line kafka-init "$PMA_SERVICES"; then
+    # 채널 5개 생성은 1회용 잡. --if-not-exists라 매 배포에 다시 돌려도 안전하다(FR-006).
+    docker compose --profile core --profile pma up -d kafka-init
+  fi
+  if has_line node-exporter "$PMA_SERVICES"; then
+    docker compose --profile core --profile pma up -d node-exporter
+  fi
+
+  # 수집기·스트림은 KIS·수출입은행 실키가 있어야 뜬다(collector-price는 키 없으면 기동
+  # 거부 — base compose 주석, D0 결정 8). 키가 아직 없으면 브로커·관측만 올린 채 넘어간다 —
+  # `shared/.env`에 키를 채우고 배포를 다시 돌리면 완성된다.
+  if grep -Eq '^KIS_APP_KEY=.+' "$SHARED_ROOT/.env" && grep -Eq '^KOREAEXIM_API_KEY=.+' "$SHARED_ROOT/.env"; then
+    docker compose --profile core --profile pma up -d --build collector-price collector-fx stream-realtime
+  else
+    echo "pma shared .env에 KIS_APP_KEY/KOREAEXIM_API_KEY가 없어 수집기·스트림은 건너뛴다 — 키 추가 후 재배포"
+  fi
+fi
+
+# ── pma PostgreSQL 백업 (008 T057, FR-020) ────────────────────────────────
+# FR-020은 "pm·pma 각각"을 요구한다. pm은 scheduler 컨테이너의 crond가 부르지만 pma에는
+# scheduler가 없다(adr/0001 — 스케줄러는 pm 전용). 그래서 호스트 crontab이 부른다.
+# `infra/backup/pg_backup.sh` 자체는 서버 중립이다 — COMPOSE_PROJECT_NAME과 BACKUP_DIR만
+# pma 것으로 주면 `s15p21e103-pma-postgres-1`을 정확히 겨냥하고, 산출물을 pgdata 볼륨
+# 밖(shared)에 둔다. ubuntu는 docker 그룹이라 `docker exec pg_dump`가 그대로 된다.
+BACKUP_OUT="$SHARED_ROOT/data/backups"
+mkdir -p "$BACKUP_OUT"
+PG_DB=$(sed -n 's/^POSTGRES_DB=//p' "$SHARED_ROOT/.env"); PG_DB="${PG_DB:-penguinmilk}"
+PG_USER=$(sed -n 's/^POSTGRES_USER=//p' "$SHARED_ROOT/.env"); PG_USER="${PG_USER:-penguinmilk}"
+
+# 03:30 KST — pm 스케줄러와 같은 시각. cron은 `.env`를 읽지 않으므로 값을 박아 넣는다.
+# `current` 심링크를 거쳐 항상 최신 배포본의 스크립트를 쓴다.
+CRON_TAG="# penguinmilk-pma-pg-backup (008 T057)"
+CRON_LINE="30 3 * * * COMPOSE_PROJECT_NAME=$PROJECT_NAME BACKUP_DIR=$BACKUP_OUT POSTGRES_DB=$PG_DB POSTGRES_USER=$PG_USER flock -n /tmp/pma-pg-backup.lock sh $DEPLOY_ROOT/current/infra/backup/pg_backup.sh >> $BACKUP_OUT/cron.log 2>&1 $CRON_TAG"
+{ crontab -l 2>/dev/null | grep -vF "$CRON_TAG" || true; echo "$CRON_LINE"; } | crontab -
+echo "pma 백업 cron 등록: 03:30 KST → $BACKUP_OUT"
+
+# 첫 배포에서 한 번 돌려 검증한다 — "백업은 됐는데 복원이 안 되는" 상태를 발표 당일에
+# 발견하지 않도록(SC-006). 이후 배포는 이미 덤프가 있으면 건너뛴다.
+if ! ls "$BACKUP_OUT"/pg-*.dump >/dev/null 2>&1; then
+  echo "pma 첫 백업 1회 실행(검증)"
+  COMPOSE_PROJECT_NAME="$PROJECT_NAME" BACKUP_DIR="$BACKUP_OUT" \
+    POSTGRES_DB="$PG_DB" POSTGRES_USER="$PG_USER" \
+    sh "$RELEASE_DIR/infra/backup/pg_backup.sh" || echo "!! pma 첫 백업 실패 — $BACKUP_OUT/pg_backup.log 확인"
 fi
 
 ln -sfn "$RELEASE_DIR" "$DEPLOY_ROOT/current"

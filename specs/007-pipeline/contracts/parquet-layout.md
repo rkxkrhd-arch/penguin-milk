@@ -25,10 +25,11 @@
 
 | 데이터셋 | 컬럼 |
 | --- | --- |
-| `raw/news` | `article_key`(정규화 URL, FR-005) · `title` · `summary` · `source` · `source_country` · `published_at` · `attributed_date` · `lang` · `tone`(GDELT만, RSS NULL) · `entities`(원천 개체명 배열 — **오염 제외 전 원본**) · `ingest_source`(gdelt\|rss) |
+| `raw/news` | `article_key`(정규화 URL, FR-005) · `title` · `summary` · `source` · `country`(파티션 키와 같은 값) · `source_country` · `published_at` · `attributed_date` · `lang` · `tone`(GDELT만, RSS NULL) · `entities`(원천 개체명 배열 — **오염 제외 전 원본**) · `ingest_source`(gdelt\|rss) |
 | `emb` | `article_key` · `embedding`(float32[]) · `model_id` · `seed` |
 | `topics` | `cluster_id`(R7) · `article_keys`(배열) · `rep_keywords`(상위 8, weight 포함) · `industry_labels`(배열 — industry·direction·impact·confidence) · `noise_count` · `params_hash`(임계·시드 스냅샷) |
 
+- **`country`와 `source_country`는 다른 것이다** (T064, 2026-09-03). `country`는 이 기사가 **어느 나라 지구본에 뜨는가**이고 수집기가 정한다 — 매핑된 종목의 시장 → 기사가 다루는 지역(GKG V1Locations) → 매체 국적 순. `source_country`는 **매체가 어디 것인가**로, 판정의 마지막 후보이자 그 자체로 별개 사실이다(로이터가 쓴 삼성 기사는 `country=kr`·`source_country=us`). 국가를 못 정한 기사는 지구본에 놓을 자리가 없어 수집 단계에서 거절한다(`nocountry`).
 - 오염 제외(FR-006)는 ai-batch 입력 시점에 적용한다 — raw에는 원본 `entities`를 남겨 임계(70%/20건) 튜닝 시 재수집 없이 재실행 가능하게 한다.
 - `params_hash`가 다르면 같은 날짜라도 다른 실행 조건 — 품질 지표 비교 시 함께 기록.
 

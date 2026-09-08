@@ -38,7 +38,7 @@
 
 **Project Type**: web application — `backend/` · `frontend/`. `seed/`는 001 소유, 002는 소비만.
 
-**Performance Goals**: 조회 p95 200ms(008 FR-021) · **기간 탭·정렬·업종·시장 전환 1초 이내**(SC-006, 95p) · 차트 초기 렌더 포함
+**Performance Goals**: 조회 p95 200ms(008 FR-021) · **기간 탭·정렬·업종 전환 1초 이내**(SC-006, 95p) · 차트 초기 렌더 포함
 
 **Constraints**: 기준 통화 KRW · 원화 환산은 001 `FxGate`만 경유(헌법 III) · **새 엔티티·새 FR 금지**(헌법 I, 001 FR-027) · 3급 지표는 단일 컨테이너, 카드형 금지(헌법 II) · 스크리너 카드에 재무 지표 금지(정렬 뱃지 예외) · 확정 상수는 `spec/plan.md §14`만(업종 6·시장 2·종목 약 48) · `core` 프로파일만으로 개발
 

@@ -1,42 +1,108 @@
 import { geoPath, type GeoProjection } from "d3-geo";
 import type { GlobeGeo } from "./geo";
 import type { CountryCode } from "@/api/news";
+import { alphaScale, paletteVersion, readPalette } from "./palette";
+import {
+  HALO_ALPHA,
+  HALO_OUTER,
+  LIT_MID,
+  LIT_TOP,
+  SHADOW_BOTTOM,
+  SHADOW_MID,
+  haloGeometry,
+  litGeometry,
+  shadowGeometry,
+  type Sphere,
+} from "./light";
 
 /**
- * 지구본 렌더 (T028 · FR-001·003·004 · screens.md §2-8).
+ * 지구본 렌더 (T028 · FR-001·003·004 · `screens.md §2-8`).
  *
- * **색은 `globals.css` 토큰에서만 읽는다.** 인라인 hex를 쓰면 라이트/다크 전환과
- * §2-9 대비 검증이 무의미해진다(AGENTS.md §1). 캔버스는 CSS 변수를 직접 못 읽으므로
- * `getComputedStyle`로 한 번 뽑아 캐시한다.
+ * **색은 토큰에서만 읽는다**(AGENTS.md §1) — `palette.ts`를 지난다.
+ *
+ * <p><b>그리는 순서가 규칙이다</b>(2026-09-04 · `screens.md §2-8`).
+ *
+ * <ol>
+ *   <li>대기 후광 — 원판 밖의 고리</li>
+ *   <li>구체 솔리드</li>
+ *   <li><b>밝은 쪽</b> — 육지보다 <b>먼저</b></li>
+ *   <li>육지 177개 + 윤곽선</li>
+ *   <li>열람 5개국 식별색</li>
+ *   <li><b>어두운 쪽 종말선</b> — 육지 <b>위에</b></li>
+ * </ol>
+ *
+ * <p><b>외곽선은 없다</b>(2026-09-04). 경계는 후광과 종말선 둘이 만든다 — 아래 마지막 주석 참고.
+ *
+ * <p><b>밝히는 층과 어둡게 하는 층을 육지 앞뒤로 나눈 것이 요점이다.</b> 음영을 통째로 육지
+ * 위로 올리면 하이라이트가 육지까지 흰색으로 덮어 FR-001이 요구하는 육지와 바다의 구분이
+ * 사라진다. 반대로 통째로 육지 아래에 두면 2026-09-04 이전처럼 육지가 평평하게 얹혀 표면이
+ * 림 쪽으로 돌아가지 않는다.
  */
 
-/** 토큰을 매 프레임 읽으면 60fps × `getComputedStyle`이다 — 강제 리플로가 걸린다. */
-let palette: Record<string, string> | null = null;
-
-const TOKENS = [
-  "--color-globe",
-  "--color-ink",
-  "--color-neon-blue",
-  "--color-line-faint",
-  "--color-country-kr",
-  "--color-country-us",
-  "--color-country-cn",
-  "--color-country-jp",
-  "--color-country-de",
-] as const;
-
-function readPalette(): Record<string, string> {
-  if (palette) return palette;
-  const style = getComputedStyle(document.documentElement);
-  const read: Record<string, string> = {};
-  for (const token of TOKENS) read[token] = style.getPropertyValue(token).trim();
-  palette = read;
-  return read;
+/**
+ * 그라디언트는 `(cx, cy, r)`이 바뀔 때만 만든다.
+ *
+ * 이 셋은 크기가 변할 때와 패널 애니메이션 0.6초 동안에만 바뀌므로 평소에는 한 번 만든 것을
+ * 계속 쓴다. `readPalette()`가 토큰을 캐시하는 것과 같은 이유다. 팔레트 판 번호를 키에 넣어
+ * 테마가 바뀌면 함께 버려진다 — 구운 그라디언트는 토큰이 바뀐 것을 모른다.
+ */
+interface Baked {
+  key: string;
+  halo: CanvasGradient;
+  lit: CanvasGradient;
+  shadow: CanvasGradient;
 }
 
-/** 테마가 바뀌면 다시 읽게 한다. */
-export function invalidatePalette(): void {
-  palette = null;
+let baked: Baked | null = null;
+
+function gradients(
+  ctx: CanvasRenderingContext2D,
+  sphere: Sphere,
+  colors: Record<string, string>,
+): Baked {
+  const key = `${paletteVersion()}|${Math.round(sphere.cx)}|${Math.round(sphere.cy)}|${Math.round(sphere.r)}`;
+  if (baked && baked.key === key) return baked;
+
+  const globe = colors["--color-globe"];
+  const litColor = colors["--color-globe-lit"];
+  const shadowColor = colors["--color-globe-shadow"];
+
+  const halo = haloGeometry(sphere);
+  const haloGradient = ctx.createRadialGradient(halo.x0, halo.y0, halo.r0, halo.x1, halo.y1, halo.r1);
+  haloGradient.addColorStop(0, alphaScale(globe, HALO_ALPHA));
+  haloGradient.addColorStop(1, alphaScale(globe, 0));
+
+  const lit = litGeometry(sphere);
+  const litGradient = ctx.createRadialGradient(lit.x, lit.y, lit.r0, lit.x, lit.y, lit.r1);
+  litGradient.addColorStop(0, alphaScale(litColor, LIT_TOP));
+  litGradient.addColorStop(0.55, alphaScale(litColor, LIT_MID));
+  litGradient.addColorStop(1, alphaScale(litColor, 0));
+
+  const shadow = shadowGeometry(sphere);
+  const shadowGradient = ctx.createRadialGradient(
+    shadow.x,
+    shadow.y,
+    shadow.r0,
+    shadow.x,
+    shadow.y,
+    shadow.r1,
+  );
+  shadowGradient.addColorStop(0, alphaScale(shadowColor, 0));
+  shadowGradient.addColorStop(0.55, alphaScale(shadowColor, SHADOW_MID));
+  shadowGradient.addColorStop(1, alphaScale(shadowColor, SHADOW_BOTTOM));
+
+  baked = {
+    key,
+    halo: haloGradient,
+    lit: litGradient,
+    shadow: shadowGradient,
+  };
+  return baked;
+}
+
+/** 테스트·HMR 정리용. 팔레트를 버릴 때 함께 부른다. */
+export function invalidateGradients(): void {
+  baked = null;
 }
 
 export function renderGlobe(
@@ -64,19 +130,28 @@ export function renderGlobe(
   const path = geoPath(projection, ctx);
   const [cx, cy] = projection.translate();
   const r = projection.scale();
+  if (r <= 0) return;
 
-  // ── 구체 — `--color-globe` 솔리드 위에 구형 음영. 배경과 1.37:1이라 이 음영과 rim이
-  //    없으면 지구본이 배경에 묻힌다(screens.md §2-8).
+  const sphere: Sphere = { cx, cy, r };
+  const g = gradients(ctx, sphere, colors);
+
+  // ── ③ 대기 후광 — 원판 **밖**의 고리(§2-8 ③). 하드 엣지를 풀어 주는 층이고, 밝은 쪽이
+  //    더 넓게 번진다. 원판 안쪽으로 들어온 부분은 바로 아래에서 구체가 덮는다.
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * HALO_OUTER, 0, Math.PI * 2);
+  ctx.fillStyle = g.halo;
+  ctx.fill();
+  ctx.restore();
+
+  // ── 구체 솔리드 + **밝은 쪽**(§2-8 ④). 하이라이트를 여기서 끝내는 이유는 육지가 흰색에
+  //    묻히지 않게 하기 위해서다 — 위 파일 주석 참고.
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.fillStyle = colors["--color-globe"];
   ctx.fill();
-
-  const shade = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.1, cx, cy, r);
-  shade.addColorStop(0, "rgb(255 255 255 / 0.55)");
-  shade.addColorStop(1, "rgb(13 43 87 / 0.30)");
-  ctx.fillStyle = shade;
+  ctx.fillStyle = g.lit;
   ctx.fill();
   ctx.restore();
 
@@ -85,7 +160,7 @@ export function renderGlobe(
     ctx.save();
     ctx.beginPath();
     for (const feature of geo.land) path(feature);
-    ctx.fillStyle = "rgb(255 255 255 / 0.55)";
+    ctx.fillStyle = colors["--color-globe-land"];
     ctx.fill();
     ctx.strokeStyle = colors["--color-line-faint"];
     ctx.lineWidth = 0.5;
@@ -112,13 +187,38 @@ export function renderGlobe(
     }
   }
 
-  // ── 대기권 rim — 배경에서 떼어내는 마지막 장치. neon-blue 70%(screens.md §2-8).
+  /*
+   * ── **어두운 쪽 종말선 — 육지 위에 얹는다**(§2-8 ④).
+   *
+   * 표면이 림 쪽으로 돌아가는 느낌은 이 층이 만든다. 2026-09-04 이전에는 음영을 육지보다
+   * 먼저 그려서 육지와 국가색이 음영 위에 평평하게 얹혀 있었다.
+   *
+   * ⚠️ 진하기 상한은 `--color-globe-shadow`(`ink` 30%)이고 **올리려면 스펙을 먼저 고쳐야
+   * 한다.** 이 상한이 §2-9의 대비 값을 계산한 근거이고, `light.test.ts`가 여기서 나오는
+   * 가장 어두운 지점(`#88a3c7`)을 그대로 단언한다. 그 위에 얹히는 카드의 3급 텍스트를
+   * `ink-dim`으로 올려 둔 것도 이 상한을 지키기 위한 대가다(§2-6).
+   */
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.strokeStyle = colors["--color-neon-blue"];
-  ctx.globalAlpha = 0.7;
-  ctx.lineWidth = Math.max(1, r * 0.006);
-  ctx.stroke();
+  ctx.fillStyle = g.shadow;
+  ctx.fill();
   ctx.restore();
+
+  /*
+   * ── **외곽선을 그리지 않는다** (2026-09-04 오너 결정).
+   *
+   * ⚠️ **`screens.md §2-8`은 아직 층 ⑤로 rim을 적고 있다. 확정되면 그 절을 고쳐야 한다**
+   * (헌법 I — 조용히 다르게 짜지 않는다).
+   *
+   * 처음에는 균일하던 70% rim을 광원 축을 따라 85%에서 15%로 변하게 바꿨는데, 방향을 줘도
+   * 결국 **원의 자리를 선으로 한 번 더 말하는 층**이다. 경계는 이미 둘이 만든다 — 밝은 쪽은
+   * 후광(③)이 풀어 주고, 어두운 쪽은 종말선(④)이 톤으로 세운다. 그 위에 선을 얹으면 방향이
+   * 있어도 "테두리가 있는 원"으로 읽힌다.
+   *
+   * `--color-globe`와 배경이 1.37:1이라 rim이 필요하다던 것이 §2-1의 근거였는데, 그 계산은
+   * **구체가 솔리드 한 장이던 때의 것**이다. 지금은 가장 어두운 지점이 배경과 2.38:1이라
+   * 어두운 쪽은 선 없이도 선다. 밝은 쪽이 녹아드는 것은 없애야 할 문제가 아니라 이 설계가
+   * 노리는 것이다.
+   */
 }

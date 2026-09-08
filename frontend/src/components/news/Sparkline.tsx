@@ -1,3 +1,5 @@
+import { signTone } from "@/lib/tone";
+
 /**
  * 스파크라인 (T042 · `screens.md §6` 공통 컴포넌트).
  *
@@ -31,9 +33,8 @@ export function Sparkline({
     })
     .join(" ");
 
-  // 마지막 값의 부호가 선 색을 정한다 — 의미색 규칙(AGENTS.md §1).
-  const last = values[values.length - 1];
-  const tone = last < 0 ? "text-neon-pink" : "text-neon-emerald";
+  // 마지막 값의 부호가 선 색을 정한다 — 의미색 규칙(AGENTS.md §1 · `lib/tone`).
+  const tone = signTone(values[values.length - 1]);
 
   return (
     <svg

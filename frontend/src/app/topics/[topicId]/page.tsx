@@ -7,9 +7,9 @@ import { AffectedStockChip } from "@/components/news/AffectedStockChip";
 import { ArticleGroup } from "@/components/news/ArticleGroup";
 import { KeywordChip } from "@/components/news/KeywordChip";
 import { DirectionBadge, ImpactBadge, IndustryBadge } from "@/components/news/badges";
-import { ViewOnlyBadge } from "@/components/news/ViewOnlyBadge";
 import { RetryCard } from "@/components/shell/RetryCard";
-import { Skeleton } from "@/components/stock/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { useTopicReport } from "@/lib/news";
 
 /**
@@ -44,12 +44,15 @@ export default function TopicReportPage({
 
   if (error?.status === 404) {
     return (
-      <div className="mx-auto flex max-w-[720px] flex-col items-center gap-3 py-16 text-center">
-        <p className="text-sm text-ink-dim">이 토픽을 찾을 수 없습니다</p>
-        <Link href="/" className="text-sm text-neon-blue hover:underline">
-          뉴스로 돌아가기
-        </Link>
-      </div>
+      <EmptyState
+        message="이 토픽을 찾을 수 없습니다"
+        className="mx-auto max-w-[720px] py-16"
+        actions={
+          <Link href="/" className="text-sm text-neon-blue hover:underline">
+            뉴스로 돌아가기
+          </Link>
+        }
+      />
     );
   }
 
@@ -88,7 +91,6 @@ export default function TopicReportPage({
 
         <div className="flex items-center gap-2 text-sm text-ink-dim">
           <span>{r.country.name}</span>
-          {r.country.viewOnly && <ViewOnlyBadge />}
         </div>
       </header>
 

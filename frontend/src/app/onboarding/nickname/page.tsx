@@ -3,6 +3,8 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { ApiError } from "@/api/client";
+import { Button } from "@/components/ui/Button";
+import { Surface } from "@/components/ui/Surface";
 import {
   safeReturnTo,
   useConfirmNickname,
@@ -74,7 +76,7 @@ function NicknameForm() {
   const failed = confirm.error instanceof ApiError && !taken ? confirm.error.message : null;
 
   return (
-    <section className="glass mx-auto flex max-w-md flex-col gap-4 rounded-3xl p-6">
+    <Surface as="section" radius="lg" pad="lg" className="mx-auto flex max-w-md flex-col gap-4">
       <div>
         <h1 className="font-display text-2xl font-bold text-ink">닉네임 설정</h1>
         <p className="mt-1 text-sm text-ink-dim">
@@ -110,18 +112,13 @@ function NicknameForm() {
           {taken ? "이미 사용 중인 닉네임이에요 · 다시 골라 주세요" : MESSAGE[check.state]}
         </p>
 
-        <button
-          type="submit"
-          disabled={!canSubmit}
-          className="rounded-xl bg-neon-blue px-4 py-2.5 font-semibold text-white
-                     disabled:opacity-50"
-        >
+        <Button type="submit" disabled={!canSubmit}>
           {confirm.isPending ? "확정 중…" : "시작하기"}
-        </button>
+        </Button>
 
         {failed && <p className="text-xs text-neon-pink">{failed}</p>}
       </form>
-    </section>
+    </Surface>
   );
 }
 

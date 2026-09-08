@@ -13,6 +13,10 @@
  * 막는다 — 세로는 컨테이너 높이에 고정이라 늘어나지 않는다.
  */
 
+import type { components } from "@/api/schema";
+
+type Bar = components["schemas"]["Bar"];
+
 /** 논리 폭. 실제 폭은 CSS가 정한다(`width: 100%`). */
 export const VIEW_W = 1000;
 
@@ -116,4 +120,83 @@ export function polylineSegments(
   flush();
 
   return out;
+}
+
+/**
+ * 가격 세 계열이 **함께 쓰는** y 범위 — 종가 · MA20 · MA60.
+ *
+ * <p>축 눈금({@link ../ChartAxis.ValueAxis})과 선({@link ../PriceChart.PriceChart})이 <b>같은 범위를
+ * 봐야 한다.</b> 각자 `extent`를 부르면 한쪽이 계열 하나를 빠뜨렸을 때 <b>눈금이 가리키는 값과
+ * 선의 높이가 어긋난다</b> — 축이 있는데 틀린 축은 없느니만 못하다. 그래서 "무엇을 모아
+ * 넘기는가"까지 이 함수가 갖는다.
+ *
+ * <p>종가만으로 잡으면 이동평균이 위아래로 삐져나간다. 그래서 셋을 모은다.
+ */
+export function priceExtent(bars: readonly Bar[]): { min: number; max: number } | null {
+  return extent([
+    ...bars.map((b) => b.close),
+    ...bars.map((b) => b.ma20),
+    ...bars.map((b) => b.ma60),
+  ]);
+}
+
+/**
+ * 거래량 축의 위 끝 — 막대와 20일 평균선 중 큰 쪽.
+ *
+ * <p><b>아래 끝은 언제나 0이다</b>(`VolumeChart` 참고) — 최솟값에서 시작하면 100만 주와
+ * 110만 주가 1:10으로 보인다. 그래서 `min`을 돌려주지 않는다: 돌려주면 호출부가 그것을 쓸 수
+ * 있게 되고, 쓰는 순간 막대 길이의 비율이 거짓이 된다.
+ *
+ * <p>⚠️ <b>{@link extent}를 쓰지 않는다.</b> 그 함수는 평평한 계열(전 구간 같은 값)을 ±1로
+ * 넓혀 높이 0을 막는데, 여기서는 그 보호가 필요 없고(축이 0에서 시작하므로 `span`은 `max`다)
+ * <b>넓힌 값이 그대로 축 눈금에 적힌다</b> — 전 구간 100주인 종목의 축 맨 위가 `101`이 된다.
+ * 눈금은 실제 값이어야 한다.
+ */
+export function volumeMax(bars: readonly Bar[]): number | null {
+  let max = -Infinity;
+  for (const bar of bars) {
+    for (const v of [bar.volume, bar.volumeAvg20]) {
+      if (v === null || !Number.isFinite(v)) continue;
+      if (v > max) max = v;
+    }
+  }
+  return max === -Infinity ? null : max;
+}
+
+/**
+ * 격자 줄에 붙일 값들 — **위에서 아래로**.
+ *
+ * `lines`는 `ChartGrid`에 넘기는 것과 같은 수여야 한다. 줄은 `gridY`가, 값은 여기가 정하고
+ * 둘 다 `i`를 같은 순서로 센다 — 그래서 `values[i]`가 `gridY(i)` 줄의 값이다.
+ *
+ * 맨 위가 `max`, 맨 아래가 `min`이다(SVG y는 아래로 자란다).
+ */
+export function axisTicks(min: number, max: number, lines: number): number[] {
+  if (lines <= 1) return [max];
+  return Array.from({ length: lines }, (_, i) => max - ((max - min) / (lines - 1)) * i);
+}
+
+/** `xAt`을 **백분율**로. 커서·핀처럼 SVG 밖 HTML이 자리를 잡을 때 쓴다. */
+export function xPct(i: number, count: number): number {
+  if (count <= 1) return 50;
+  return (i / (count - 1)) * 100;
+}
+
+/** `[min, max]` 안에서 `value`의 **백분율 높이**. 0%가 위(`max`), 100%가 아래(`min`)다. */
+export function yPct(value: number, min: number, max: number, height: number, pad = 0): number {
+  const toY = makeYScale(min, max, height - pad * 2);
+  return ((toY(value) + pad) / height) * 100;
+}
+
+/**
+ * 커서가 가리키는 봉 — 플롯 폭에 대한 **가로 비율**(0~1)을 인덱스로 바꾼다.
+ *
+ * `xAt`의 역이다: 봉은 `0`과 `VIEW_W`를 양 끝으로 균등 분할돼 있으므로 반올림하면 가장 가까운
+ * 봉이 나온다. 범위 밖(플롯 밖으로 조금 나간 포인터)은 양 끝으로 붙인다 — 커서가 사라졌다
+ * 나타나는 것보다 끝 봉에 붙어 있는 편이 읽기 쉽다.
+ */
+export function nearestIndex(ratio: number, count: number): number {
+  if (count <= 1) return 0;
+  const i = Math.round(ratio * (count - 1));
+  return Math.min(Math.max(i, 0), count - 1);
 }

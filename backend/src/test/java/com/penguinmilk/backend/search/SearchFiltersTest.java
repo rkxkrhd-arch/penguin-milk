@@ -33,8 +33,14 @@ class SearchFiltersTest {
     void noParamsMeansNoFilters() {
         SearchFilters filters = SearchFilters.of(null, null, null, null, null, TODAY);
 
-        assertThat(filters).isEqualTo(SearchFilters.NONE);
         assertThat(filters.any()).isFalse();
+        assertThat(filters.country()).isNull();
+        assertThat(filters.industry()).isNull();
+        assertThat(filters.companyId()).isNull();
+        assertThat(filters.from()).isNull();
+        assertThat(filters.on()).isNull();
+        // today는 필터가 아니라 추이 창의 기준일이라 "필터 없음"에도 채워져 있다(계약 §10)
+        assertThat(filters.today()).isEqualTo(TODAY);
     }
 
     @Test

@@ -58,6 +58,8 @@ function renderSection() {
 beforeEach(() => {
   routes.map.clear();
   routes.called.length = 0;
+  // 용어 ⓘ 툴팁은 `#tooltip-root`로 포털한다(layout.tsx가 실제로 그린다).
+  document.body.innerHTML = '<div id="tooltip-root"></div>';
 });
 
 describe("ChartSection — 기간 전환", () => {
@@ -141,5 +143,130 @@ describe("ChartSection — 기간 전환", () => {
       .filter((s) => s.getAttribute("viewBox")?.startsWith("0 0 1000"))
       .flatMap((s) => [...s.querySelectorAll(":scope > line")]);
     expect(gridLines).toHaveLength(8);
+  });
+});
+
+/**
+ * ★ 여기서 지키는 것은 **축이 실제로 붙어 있다**는 것이다 (정정 요청 ㉕).
+ *
+ * 눈금 컴포넌트가 아무리 잘 동작해도 이 섹션이 붙이지 않으면 없는 기능이다. 그리고 통화는
+ * `/chart`가 아니라 `/companies/{id}`가 주므로 **두 조회가 만나는 자리가 여기뿐**이다 —
+ * `PriceChart`만 보는 테스트로는 잠글 수 없다.
+ */
+describe("ChartSection — 축 눈금", () => {
+  const CHART = { range: "3M", bars: bars(4, 100) };
+
+  /** 헤더가 이미 쓰는 조회다. 같은 쿼리 키라 요청은 한 번만 나간다. */
+  const DETAIL = {
+    company: { id: 5, market: "US", code: "NVDA", name: "엔비디아", industry: "semiconductor", currency: "USD" },
+  };
+
+  it("★ 세로축이 종목 통화로 값을 적는다 — 원화로 환산하지 않는다", async () => {
+    routes.map.set("/api/companies/5/chart?range=3M", CHART);
+    routes.map.set("/api/companies/5", DETAIL);
+
+    renderSection();
+
+    /*
+     * 전 구간 종가 100이라 `extent`가 99~101로 넓힌다(평평한 계열 보호).
+     * 맨 위 눈금이 `$101.00`이면 축이 `priceExtent`를 지난 것이다.
+     */
+    await waitFor(() => expect(screen.getByText("$101.00")).toBeInTheDocument());
+    expect(screen.getByText("$99.00")).toBeInTheDocument();
+  });
+
+  /**
+   * ★ 통화는 차트 응답에 없다. 아직 안 왔거나 실패했을 때 **기호를 추측하지 않는다** —
+   * `$`를 붙였다가 `₩`로 바꾸는 것은 조용한 거짓말이다(`AGENTS.md §3`).
+   */
+  it("★ 통화 조회가 실패해도 차트는 살고, 눈금은 기호 없이 숫자만 쓴다", async () => {
+    routes.map.set("/api/companies/5/chart?range=3M", CHART);
+    // `/api/companies/5`는 없다 → 404
+
+    const { container } = renderSection();
+
+    await waitFor(() => expect(container.querySelectorAll("g > rect:first-of-type").length).toBe(4));
+    expect(screen.getByText("101")).toBeInTheDocument();
+    expect(screen.queryByText("$101.00")).toBeNull();
+  });
+
+  it("가로축이 첫 봉과 마지막 봉의 날짜를 적는다", async () => {
+    routes.map.set("/api/companies/5/chart?range=3M", {
+      range: "3M",
+      bars: [
+        { ...bars(1, 100)[0], date: "2026-06-01" },
+        { ...bars(1, 100)[0], date: "2026-07-15" },
+        { ...bars(1, 100)[0], date: "2026-09-02" },
+      ],
+    });
+
+    renderSection();
+
+    await waitFor(() => expect(screen.getByText("2026.06.01")).toBeInTheDocument());
+    expect(screen.getByText("2026.09.02")).toBeInTheDocument();
+  });
+
+  /**
+   * ★ 눈금 칸이 플롯과 **같은 줄**에 있어야 두 차트의 x가 맞는다. 스켈레톤·봉 0개도 같은
+   * 폭의 빈 칸을 세워 두어야 도착할 때 플롯의 왼쪽 끝이 움직이지 않는다(FR-028).
+   */
+  it("★ 조회 중·봉 0개·도착 후 모두 같은 폭의 눈금 칸이 선다", async () => {
+    routes.map.set("/api/companies/5/chart?range=3M", CHART);
+    routes.map.set("/api/companies/5", DETAIL);
+
+    const { container } = renderSection();
+
+    // 조회 중 — 가격·거래량 두 줄
+    expect(container.querySelectorAll(".w-14").length).toBe(2);
+
+    // 도착 후 — 가격·거래량·날짜 세 줄
+    await waitFor(() => expect(container.querySelectorAll(".w-14").length).toBe(3));
+  });
+
+  it("거래량 축은 0에서 시작하고 축약해서 적는다", async () => {
+    routes.map.set("/api/companies/5/chart?range=3M", {
+      range: "3M",
+      bars: bars(3, 100).map((b) => ({ ...b, volume: 42_812_000 })),
+    });
+    routes.map.set("/api/companies/5", DETAIL);
+
+    renderSection();
+
+    // 4,281만 / 2,141만 / 0 — 정확한 값은 커서 읽음창이 준다.
+    await waitFor(() => expect(screen.getByText("4,281만")).toBeInTheDocument());
+    expect(screen.getByText("0")).toBeInTheDocument();
+  });
+});
+
+/**
+ * 차트 용어 ⓘ — 범례와 거래량 라벨에 실제로 붙어 있는지 (정정 요청 ㉖).
+ */
+describe("ChartSection — 용어 설명", () => {
+  it("거래량 라벨과 이동평균 범례에 ⓘ가 붙는다", async () => {
+    routes.map.set("/api/companies/5/chart?range=3M", {
+      range: "3M",
+      bars: bars(3, 100).map((b, i) => ({ ...b, ma20: 100 + i, volumeAvg20: 1_000_000 })),
+    });
+
+    renderSection();
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "거래량 설명" })).toBeInTheDocument(),
+    );
+    expect(screen.getByRole("button", { name: "MA20 설명" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "20일 평균 거래량 설명" })).toBeInTheDocument();
+  });
+
+  /** **없는 것은 설명하지 않는다** — 그리지 않은 선의 ⓘ가 남으면 찾을 수 없는 선을 찾게 된다. */
+  it("MA60을 그리지 않았으면 그 ⓘ도 없다", async () => {
+    routes.map.set("/api/companies/5/chart?range=3M", {
+      range: "3M",
+      bars: bars(3, 100).map((b, i) => ({ ...b, ma20: 100 + i })),
+    });
+
+    renderSection();
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "MA20 설명" })).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "MA60 설명" })).toBeNull();
   });
 });

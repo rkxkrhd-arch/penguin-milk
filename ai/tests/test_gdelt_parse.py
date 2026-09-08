@@ -9,11 +9,18 @@ import csv
 
 import pytest
 
-from collector.news_gdelt import ECONOMIC_THEME_TAGS, parse_gkg_row, passes_filter
+from collector.news_gdelt import (
+    ECONOMIC_THEME_TAGS,
+    parse_gkg_row,
+    parse_region,
+    parse_source_country,
+    passes_filter,
+)
 from collector.news_rss import parse_entry
 
 # ETL이 raw/news Parquet으로 내보내는 컬럼(jobs/etl_news.py의 select).
-# attributed_date는 ETL이 만들고, url은 article_key로 정규화된다.
+# attributed_date는 ETL이 만들고, url은 article_key로 정규화되며,
+# country는 게이트가 붙인다(T064 — 파서가 아니라 수집 루프의 일).
 ETL_REQUIRED = {
     "title", "summary", "source", "source_country",
     "published_at", "lang", "tone", "entities", "ingest_source",
@@ -45,7 +52,13 @@ def gkg_row(**over) -> list[str]:
 def test_gdelt_and_rss_emit_the_same_keys():
     """두 수집기의 키 집합이 어긋나면 ETL의 select가 깨지거나 컬럼이 NULL이 된다."""
     gdelt = set(parse_gkg_row(gkg_row()))
-    rss = set(parse_entry({"link": "https://a.example/1", "title": "t"}, "mt"))
+    rss = set(
+        parse_entry(
+            {"link": "https://a.example/1", "title": "t",
+             "published_parsed": (2026, 9, 4, 2, 45, 0, 0, 0, 0)},
+            "mt",
+        )
+    )
     assert ETL_REQUIRED <= gdelt, f"GDELT 누락: {sorted(ETL_REQUIRED - gdelt)}"
     assert ETL_REQUIRED <= rss, f"RSS 누락: {sorted(ETL_REQUIRED - rss)}"
 
@@ -124,6 +137,60 @@ def test_blacklisted_domain_rejected_regardless_of_themes():
 
 def test_non_economic_row_rejected():
     assert not passes_filter("SOC_POINTSOFINTEREST;LEADER", "x.com", set())
+
+
+# ── 국가 판정 입력 (T064) ────────────────────────────────
+
+
+def test_region_from_first_location():
+    """V1Locations 첫 위치의 국가 코드는 **FIPS 10-4**다 — ISO가 아니다.
+    FIPS `CH`는 중국이고 스위스가 아니며, 한국은 `KR`이 아니라 `KS`다."""
+    assert parse_region("1#South Korea#KS#KS#37#127#KS") == "kr"
+    assert parse_region("1#China#CH#CH#35#105#CH") == "cn"      # 스위스 아님
+    assert parse_region("1#Japan#JA#JA#36#138#JA") == "jp"
+    assert parse_region("1#Germany#GM#GM#51#9#GM") == "de"
+    assert parse_region("1#United States#US#US#38#-97#US") == "us"
+
+
+def test_region_uses_first_location_only():
+    """뒤쪽 위치는 배경 언급인 경우가 많다 — GDELT가 본문 등장 순으로 싣는다."""
+    assert parse_region("1#Japan#JA#JA#36#138#JA;1#United States#US#US#38#-97#US") == "jp"
+
+
+def test_region_none_for_outside_and_malformed():
+    assert parse_region("1#North Korea#KN#KN#40#127#KN") is None  # KN은 북한 — kr 아님
+    assert parse_region("1#India#IN#IN#20#77#IN") is None         # 우리 5개국 밖
+    assert parse_region("") is None
+    assert parse_region("garbage") is None
+
+
+def test_source_country_prefers_language():
+    assert parse_source_country("reuters.com", "ko") == "kr"
+    assert parse_source_country("example.com", "zh") == "cn"
+    assert parse_source_country("example.com", "ja") == "jp"
+
+
+def test_source_country_falls_back_to_tld():
+    assert parse_source_country("hani.co.kr", "en") == "kr"
+    assert parse_source_country("sina.com.cn", "en") == "cn"
+
+
+def test_source_country_english_defaults_to_us_unless_foreign_tld():
+    """`.com`은 어디서나 쓴다 — 알려진 외국 TLD가 아니면 미국으로 본다(거친 규칙)."""
+    assert parse_source_country("cnbc.com", "en") == "us"
+    assert parse_source_country("bbc.co.uk", "en") is None
+    assert parse_source_country("abc.net.au", "en") is None
+
+
+def test_source_country_none_for_unwatched_language():
+    assert parse_source_country("example.com", "es") is None
+
+
+def test_parsed_row_carries_country_inputs():
+    parsed = parse_gkg_row(gkg_row(c9="1#South Korea#KS#KS#37#127#KS"))
+    assert parsed["region"] == "kr"
+    assert parsed["source_country"] == "kr"  # srclc:kor
+    assert "country" not in parsed  # 판정은 게이트가 한다 — 파서의 일이 아니다
 
 
 # ── csv 한도 ─────────────────────────────────────────────

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -171,6 +171,45 @@ describe("검색 라우트 진입 (006 FR-014)", () => {
 
     await waitFor(() => expect(routes.called).toContain(`${RATE}&page=0`));
     expect(screen.getByLabelText("검색어")).toHaveValue("금리");
+  });
+
+  /**
+   * ★ 002 관련 뉴스 카드의 `더 보기`가 만드는 주소다(`lib/routes.ts`의 `industryNewsHref`).
+   *
+   * <p>업종 필터가 걸리지 않으면 <b>업종명과 같은 키워드</b>가 붙은 다른 업종 토픽까지 목록에
+   * 섞인다(`SearchService` — *"업종명이면서 키워드면 합집합이다"*). `더 보기`가 약속한 것과
+   * 다른 목록이 열리는 것이고, 화면은 멀쩡해 보인다.
+   */
+  it("`?industry=`로 열리면 그 업종 필터가 걸린 채 조회한다", async () => {
+    routes.map.set(`${SEMI}&industry=semiconductor&page=0`, result());
+    nav.params = new URLSearchParams("q=반도체&industry=semiconductor");
+
+    renderRoute();
+
+    await waitFor(() => expect(routes.called).toContain(`${SEMI}&industry=semiconductor&page=0`));
+    // 걸린 것이 **보여야** 해제할 수 있다 — 업종 줄의 그 칩이 눌린 상태로 열린다
+    const row = screen.getByRole("group", { name: "업종" });
+    expect(within(row).getByRole("button", { name: "반도체" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  /**
+   * 계약 enum에 없는 값은 <b>필터 없이</b> 연다 — 그대로 실어 보내면 400이라 검색 자체를 잃는다.
+   *
+   * <p>`constructor`를 쓴 이유: `INDUSTRY_LABEL[raw] !== undefined`로 검사하면
+   * `Object.prototype`의 함수가 통과해 `industry=constructor`가 그대로 쿼리에 실린다
+   * (`lib/lookup.ts`). `abc`로는 그 실수를 잡지 못한다.
+   */
+  it("계약에 없는 industry는 필터 없이 연다", async () => {
+    routes.map.set(`${SEMI}&page=0`, result());
+    nav.params = new URLSearchParams("q=반도체&industry=constructor");
+
+    renderRoute();
+
+    await waitFor(() => expect(routes.called).toContain(`${SEMI}&page=0`));
+    expect(routes.called.some((path) => path.includes("industry="))).toBe(false);
   });
 
   /** 숫자가 아닌 `companyId`는 스코프 없이 연다 — 검색 자체를 잃지 않는다. */

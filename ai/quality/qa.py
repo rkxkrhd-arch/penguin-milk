@@ -57,10 +57,13 @@ def check_partition(topics: list[dict], article_count: int) -> list[Violation]:
 
         out.extend(_check_labels(cid, topic.get("industry_labels") or []))
 
-    # 노이즈는 파티션 단위 지표라 토픽 루프 밖에서 한 번만 센다
-    if article_count > 0:
-        noise = sum(t.get("noise_count", 0) for t in topics)
-        ratio = noise / article_count
+    # 노이즈는 파티션 단위 지표라 토픽 루프 밖에서 한 번만 센다.
+    # `noise_count`는 그 **파티션 값이 모든 토픽 행에 같이 실린 것**이므로 합산하면
+    # 토픽 수만큼 곱해진다(contracts/parquet-layout.md, cluster.py). 주석은 "한 번만
+    # 센다"였는데 코드가 `sum`이었다 — 2026-09-03 관통에서 us 파티션이 `1848.6%`로
+    # 찍혀 드러났다(실제 51.3% × 36토픽). 100%를 넘을 수 없는 값이라는 게 단서였다.
+    if article_count > 0 and topics:
+        ratio = topics[0].get("noise_count", 0) / article_count
         if ratio > NOISE_TARGET:
             out.append(
                 Violation(

@@ -68,8 +68,14 @@ pipeline {
                     if (env.AI_CHANGED == 'true') {
                         sh '''
                             if docker compose --profile data config --services | grep -qx ai-batch; then
+                                # 상시 수집기 4종은 ai/ 한 이미지를 공유한다 — 첫 빌드 뒤 나머지는
+                                # 레이어 캐시로 즉시 끝난다(008 T054).
+                                # stream-realtime은 여기서 짓지 않는다: 빌드 컨텍스트가 infra/stream-realtime이고
+                                # AI_CHANGED가 아니라 DATA_CHANGED에 걸리며, deploy-pm.sh의 상주 루프가 --build로 짓는다.
                                 docker compose --profile data build \
-                                    ai-batch report-generate collector-stream collector-batch
+                                    ai-batch report-generate collector-batch \
+                                    collector-news-gdelt collector-news-rss \
+                                    collector-price collector-fx
                                 if docker compose --profile data config --services | grep -qx scheduler; then
                                     docker compose --profile data build scheduler
                                 fi
@@ -117,13 +123,47 @@ pipeline {
                     }
 
                     if (env.AI_CHANGED == 'true') {
-                        echo 'AI Python 테스트는 아직 없음 — 현재 게이트는 컨테이너 이미지 빌드 성공'
+                        // 007 파이썬 테스트 319개(NF-01 산식 대조 포함). 마운트·entrypoint·
+                        // 환경 변수 처리 이유는 스크립트 주석에 있다.
+                        //
+                        // 이 두 값을 주지 않으면 compose 프로젝트 이름이 workspace 디렉터리
+                        // 이름에서 나온다. 연속 빌드로 workspace가 갈리는 순간(2026-09-04 #95:
+                        // `penguinmilk_dev` → `penguinmilk_dev_2`) 처음 보는 프로젝트가 되어
+                        // 네트워크를 **새로 만들려 하고**, docker-compose.yml이 못박은 기본
+                        // 서브넷 172.18.0.0/16이 pm 상시 스택(`s15p21e103_default` — Jenkins는
+                        // docker.sock을 물고 같은 데몬을 쓴다)과 겹쳐
+                        // `Pool overlaps with other one on this address space`로 죽는다.
+                        // 그때까지 통과한 것은 `penguinmilk_dev_default`가 이미 있어 생성이
+                        // 아니라 재사용이었기 때문이다 — 서브넷 검사를 다시 받지 않는다.
+                        //
+                        // 그래서 프로젝트 이름을 workspace에서 떼어 고정한다. 네트워크는 한 번만
+                        // 만들어지고 그 뒤로는 workspace가 몇 번 갈리든 같은 것을 재사용한다.
+                        // `aimodels`(임베딩 모델 캐시) 볼륨이 빌드마다 살아남는 것도 같은 이유다.
+                        // 빌드마다 다른 이름을 주면 매번 새 네트워크를 만들다 언젠가 또 겹치고,
+                        // 캐시도 매번 버린다.
+                        //
+                        // 서브넷은 쓰이는 대역을 모두 피한다: 172.17(docker0) ·
+                        // 172.18(pm 상시·Spark/Hadoop) · 172.26(pm 사설망, infra/firewall) ·
+                        // 172.28(아래 verify) · 172.17.0.0/12(Docker가 자동 할당에 쓰는 풀).
+                        //
+                        // verify와 마찬가지로 stage 밖으로 새게 두면 안 된다 — `deploy pm`까지
+                        // 따라가면 pm 상시 스택을 이 이름과 서브넷으로 재구성하려 든다.
+                        // 이미지는 build stage가 workspace 이름으로 만들어 두었으므로 여기서
+                        // 한 번 더 태그된다. 레이어는 전부 캐시라 몇 초다.
+                        withEnv([
+                            'COMPOSE_PROJECT_NAME=penguinmilk-aitest',
+                            'COMPOSE_SUBNET=10.201.0.0/16'
+                        ]) {
+                            sh 'sh scripts/ci/run-ai-tests.sh'
+                        }
+                    } else {
+                        echo 'AI 변경 없음 — 파이썬 테스트 생략'
                     }
                 }
             }
             post {
                 always {
-                    junit testResults: 'backend/build/test-results/test/*.xml', allowEmptyResults: true
+                    junit testResults: 'backend/build/test-results/test/*.xml,ai-test-results.xml', allowEmptyResults: true
                 }
             }
         }
@@ -131,6 +171,10 @@ pipeline {
         stage('lint') {
             steps {
                 sh 'sh scripts/check-image-tags.sh'
+                // FR-011 · 헌법 IV — 언어 모델 키가 report-generate 밖에 있으면 실패시킨다.
+                // 007의 소스 테스트가 못 잡는 구멍이다: compose가 키를 주입하면
+                // 소스는 깨끗한데 컨테이너에는 키가 들어간다(2026-09-03 pm 실측).
+                sh 'sh scripts/check-llm-key-isolation.sh compose'
                 sh 'docker compose --profile core config --quiet'
                 sh 'docker compose --profile data config --quiet'
             }

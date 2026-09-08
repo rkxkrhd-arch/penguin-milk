@@ -1,10 +1,11 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
 import { api } from "@/api/client";
 import type { components, paths } from "@/api/schema";
 import { qk } from "./queryKeys";
+// 디바운스는 유저 검색(랭킹)과 함께 쓴다 — 지연 시간이 갈리지 않게 한 곳에 둔다.
+import { useDebounced } from "./useDebounced";
 
 type Availability =
   paths["/api/users/nickname-available"]["get"]["responses"]["200"]["content"]["application/json"];
@@ -18,26 +19,6 @@ type AuthStatus = components["schemas"]["AuthStatus"];
  * 그 왕복의 답은 이미 로컬에서 알 수 있는 것이다.
  */
 export const NICKNAME_PATTERN = /^[가-힣A-Za-z0-9]{2,12}$/;
-
-/** 검사를 시작하기 전 기다리는 시간(FR-004 "입력 중 실시간"). */
-const DEBOUNCE_MS = 300;
-
-/**
- * 입력이 멈춘 뒤의 값. 타이핑 중에는 이전 값을 유지한다.
- *
- * <p>매 글자 요청하면 12자를 넣는 동안 11번을 버리는 요청이 나간다. 300ms는 "실시간"으로
- * 느껴지는 하한이면서 한 단어를 다 치는 시간보다 짧다.
- */
-function useDebounced<T>(value: T, delayMs = DEBOUNCE_MS): T {
-  const [settled, setSettled] = useState(value);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSettled(value), delayMs);
-    return () => window.clearTimeout(timer);
-  }, [value, delayMs]);
-
-  return settled;
-}
 
 /** 화면이 보여 줄 상태 하나로 좁힌 것 — 문구와 제출 가능 여부가 이 값에서만 나온다. */
 export type NicknameCheck =

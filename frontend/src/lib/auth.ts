@@ -1,8 +1,10 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api } from "@/api/client";
+import { qk } from "./queryKeys";
+import type { AuthStatus } from "./session";
 
 /**
  * 세션이 끝났음을 다른 탭에 알리는 `storage` 키 (T074, US5-1).
@@ -22,15 +24,34 @@ function broadcastSessionChange(): void {
   }
 }
 
+/** 로그아웃·탈퇴 직후의 인증 상태. 서버에 다시 묻지 않아도 아는 답이다. */
+const SIGNED_OUT: AuthStatus = { authenticated: false, nicknameConfirmed: false, user: null };
+
 /**
- * 세션이 끝나면 캐시를 통째로 버린다.
+ * 세션에 딸린 것은 남기지 않되, **인증 쿼리는 제거하지 않는다**.
  *
- * <p><b>`qk.auth`만 무효화하면 안 된다.</b> 지갑·주문·랭킹의 `me`·포트폴리오가 그대로 남아,
- * 로그아웃했는데 헤더 아래에 내 총자산이 한 프레임 더 보이거나 다음 사람이 같은 브라우저에서
- * 남의 잔고를 본다. 세션이 바뀌면 그 세션으로 받은 것은 전부 남의 것이다.
+ * <p>⚠️ <b>`queryClient.clear()`를 쓰면 안 된다.</b> 캐시에서 쿼리 객체를 지우면 화면에 붙어
+ * 있던 관찰자가 <b>지워진 그 객체를 계속 가리킨 채 고아가 된다</b>. 마지막 데이터를 그대로
+ * 들고 있고, 캐시에 쿼리가 없으니 재조회를 걸 대상도 없다. 실제로 로그아웃한 뒤에도 레일에
+ * 닉네임 아바타가 남고 `GET /api/auth/me`가 <b>한 번도 다시 나가지 않았다</b> — 창을 벗어났다
+ * 돌아와야(`refetchOnWindowFocus`) 화면이 고쳐졌다. 제거한 뒤에 `invalidateQueries()`를
+ * 덧붙여도 소용이 없다. 무효화는 캐시에 남아 있는 쿼리만 훑는데 그 쿼리는 이미 없다.
+ *
+ * <p>그래서 인증만은 <b>제자리에서 고친다.</b> 서버가 로그아웃을 확인해 주었으므로 답을 이미
+ * 알고 있고, 살아 있는 쿼리에 값을 넣으면 관찰자가 즉시 따라온다. 왕복도 늘지 않는다.
+ *
+ * <p><b>나머지는 지운다</b> — 지갑·주문·랭킹의 `me`·포트폴리오가 남으면 다음 사람이 같은
+ * 브라우저에서 남의 잔고를 본다. 이쪽은 고아가 되어도 문제가 없다. 인증이 바뀌면 그것을 읽는
+ * 컴포넌트가 다시 렌더되고, 그때 관찰자가 새 쿼리를 만들면서 옛 데이터가 사라진다.
+ *
+ * <p>환율은 남긴다. 세션에 딸린 값이 아니라 누가 보든 같은 값이고, 지우면 레일의 관찰자만
+ * 고아로 만든다.
  */
-function clearSessionScopedCache(queryClient: ReturnType<typeof useQueryClient>): void {
-  queryClient.clear();
+function endSession(queryClient: QueryClient): void {
+  queryClient.setQueryData(qk.auth, SIGNED_OUT);
+  queryClient.removeQueries({
+    predicate: (query) => query.queryKey[0] !== qk.auth[0] && query.queryKey[0] !== qk.fx[0],
+  });
 }
 
 /**
@@ -45,7 +66,7 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => api.post<void>("/api/auth/logout"),
     onSuccess: () => {
-      clearSessionScopedCache(queryClient);
+      endSession(queryClient);
       broadcastSessionChange();
     },
   });
@@ -63,7 +84,7 @@ export function useWithdraw() {
   return useMutation({
     mutationFn: () => api.delete<void>("/api/users/me"),
     onSuccess: () => {
-      clearSessionScopedCache(queryClient);
+      endSession(queryClient);
       broadcastSessionChange();
     },
   });
@@ -84,10 +105,24 @@ export function useSessionSync(): void {
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key !== SESSION_CHANGED_KEY) return;
-      // 다른 탭에서 세션이 바뀌었다. 무엇으로 바뀌었는지는 서버에 다시 묻는다 —
-      // 로그아웃인지 탈퇴인지 로그인인지 여기서 추측하지 않는다.
-      // `clear()`면 화면에 붙어 있는 쿼리들이 스스로 다시 조회한다.
-      queryClient.clear();
+
+      /*
+       * 다른 탭에서 세션이 바뀌었다. **무엇으로 바뀌었는지는 여기서 추측하지 않는다** —
+       * 로그아웃일 수도 탈퇴일 수도 로그인일 수도 있다. 그래서 `endSession()`과 달리 답을
+       * 넣지 않고 서버에 다시 묻는다.
+       *
+       * 세션에 딸린 것을 먼저 지우고, 인증만 무효화해 재조회를 건다. 순서가 중요하다 —
+       * 인증을 함께 지우면 관찰자가 고아가 되어 무효화가 닿지 않는다(`endSession()` 주석).
+       *
+       * 지갑을 여기서 다시 부르지 않는 것도 의도다. 방금 로그아웃한 세션으로 부르면 401이
+       * 나고, `api/client.ts`가 그 401에 `auth:required`를 쏘아 **아무것도 누르지 않은
+       * 사용자에게 로그인 다이얼로그가 뜬다**(FR-007은 "필요할 때"라고 한다). 인증 답이
+       * 도착하면 지갑을 읽는 컴포넌트가 다시 렌더되고, 그때 `enabled`가 스스로 정해진다.
+       */
+      queryClient.removeQueries({
+        predicate: (query) => query.queryKey[0] !== qk.auth[0] && query.queryKey[0] !== qk.fx[0],
+      });
+      queryClient.invalidateQueries({ queryKey: qk.auth });
     };
 
     window.addEventListener("storage", onStorage);

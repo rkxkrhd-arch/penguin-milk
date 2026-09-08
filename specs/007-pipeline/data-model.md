@@ -8,7 +8,7 @@
 
 | 단계 (실행 주체) | 입력 | 쓰기 | 멱등 키 (R13) |
 | --- | --- | --- | --- |
-| collector-stream | GDELT·RSS·KIS·수출입은행 | Kafka `ingest.news`·`ingest.price.us/kr`·`ingest.fx` | 오프셋 기록(FR-027), URL·시각 자연키는 하류에서 |
+| 상시 수집기 4종 — `collector-news-gdelt`·`collector-news-rss`·`collector-price`·`collector-fx` (데몬별 컨테이너, 008 T054) | GDELT·RSS·KIS·수출입은행 | Kafka `ingest.news`·`ingest.price.us/kr`·`ingest.fx` | 오프셋 기록(FR-027 — GDELT는 처리한 파일명, RSS는 피드별 ETag. 둘 다 공유 `./data/collector-state`에 남아 배포를 넘어 이어진다), URL·시각 자연키는 하류에서 |
 | collector-batch | EDGAR·DART·매크로·캘린더·일봉 | `financial_fact`(insert) · `macro_daily`·`market_calendar`·`daily_price`(upsert) | 자연키 PK |
 | 스트림 잡 stream-realtime (`jobs/`, spark-client → YARN 제출) | `ingest.price.*`·`ingest.fx` + `wallet`·`position`(읽기) | Redis `price:{mkt}:{code}`(60s) · `fx_rate`(insert, `as_of` PK) · **총 평가자산 재계산 → `ranking:live` ZSET**(산식 001 FR-026, 환율은 `fx:usdkrw:last` 읽기 전용 — 헌법 III, 008 담당 합의 2026-08-31) | `as_of`·최신값 덮어쓰기 |
 | Spark ETL (`jobs/`) | `ingest.news` 누적 + 필터 파일 | HDFS `raw/news` Parquet — 매체 필터·URL 정규화 병합(FR-003·005)·거래일 귀속(FR-004) | 파티션 overwrite + `_SUCCESS` |
@@ -28,7 +28,7 @@
 - **`topic_keyword`** — 군집당 상위 8개(FR-008), `weight` = c-TF-IDF 점수.
 - **`keyword_related`** — 배치마다 **전량 재계산 후 교체**(FR-012 — 누적 아님). `rank 1..20`, 토픽 5건 미만 키워드 제외.
 - **`keyword_daily`** — `(keyword_id, obs_date)` upsert. `doc_count` = 후보로 뽑힌 **기사 수**(clarify — 토픽 수 아님). `spike_ratio`는 006 급증 제안용.
-- **`financial_snapshot`** — 결손 지표 NULL, 0 금지(SC-010). `financial_fact`는 insert-only(이전 공시 보존, 2차 as-of).
+- **`financial_snapshot`** — 결손 지표 NULL, 0 금지(SC-010). `financial_fact`는 insert-only(이전 공시 보존, 2차 as-of). `fiscal_period` 라벨은 **달력 기준**이다 — 규약은 [contracts/dictionaries.md](contracts/dictionaries.md) "회계기간 라벨" 절(T070).
 - **`fx_rate`** — insert-only. stale 판정·캐시는 001 FxGate — 007은 행만 추가한다.
 
 ## 3. DB 밖 자산
@@ -39,7 +39,7 @@
 | 사전 6종 + 재무 태그 목록 | `ai/dictionaries/` (git) | [`contracts/dictionaries.md`](contracts/dictionaries.md) |
 | 매체 필터 (RSS 화이트리스트·GDELT 도메인 블랙리스트) | `ai/filters/` (git) | 〃 |
 | 프롬프트 (버전) | `ai/prompts/` (git) | [`contracts/llm-batch.md`](contracts/llm-batch.md) |
-| 스트림 오프셋 | Kafka 커밋 오프셋 + collector 상태 파일 | FR-027 |
+| 스트림 위치 | collector 상태 파일(마지막 GDELT 파일명·RSS 항목) + `stream_realtime` HDFS 체크포인트. 배치 ETL은 커밋 없이 보존 기간 전량 읽기 + 파티션 덮어쓰기 | FR-027 (T073) |
 | 백필 완료 표시 | Parquet `_SUCCESS` (별도 테이블 없음) | parquet-layout.md |
 
 ## 4. 품질 지표 → Prometheus 메트릭 (FR-030, 008 Grafana 소비)
@@ -59,8 +59,7 @@
 | 업종명 잔존율 | `pipeline_industry_term_retention_ratio` | 관찰 |
 | 제목-키워드 겹침률 | `pipeline_title_keyword_overlap_ratio` | 관찰 |
 | 매체별 제외 개체명 | `pipeline_media_excluded_entities`(`{source}`) | 관찰 |
-| LLM 캐시 적중 | `pipeline_llm_cache_read_tokens` | > 0 (FR-019 경고) |
-| 배치 소요·비용 | `pipeline_batch_duration_seconds` · `pipeline_llm_cost_usd` | 1h · 백필 $40 |
+| 배치 소요·비용 | `pipeline_batch_duration_seconds` · `pipeline_llm_credits` | 1h · 백필 60,000 크레딧 |
 | QA 위반(FR-029) | `pipeline_qa_violations`(`{check=schema\|null\|dup\|range}`) | 0 |
 
 오매핑 건수·주 20건 검수(SC-004)는 사람 검수 기록 — 메트릭이 아니라 검수 문서(운영 런북, tasks에서).

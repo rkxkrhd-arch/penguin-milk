@@ -2,7 +2,7 @@
 
 이 스펙의 "엔티티"는 애플리케이션 도메인 객체가 아니라 **실행 자원**이다(spec.md Key Entities). 아래는 `arch/infra.md`를 이 스펙의 FR에 맞게 정리한 참조 모델이며, 원본이 바뀌면 이 표도 따라 바뀐다.
 
-## 1. 서비스(컨테이너) — 17종, 프로파일 3종 (HDFS+YARN 4종은 네이티브, 아래 별도 절)
+## 1. 서비스(컨테이너) — 22종, 프로파일 3종 (HDFS+YARN 4종은 네이티브, 아래 별도 절)
 
 | 서비스 | 이미지 계열 | 포트(호스트) | 볼륨 | 프로파일 · 서버 |
 | --- | --- | --- | --- | --- |
@@ -17,11 +17,22 @@
 | `spark-client` | `apache/spark:3.5.7-scala2.12-java17-python3-r-ubuntu`(research.md R5) | — | `./jobs`, `pm`의 `/opt/hadoop/etc/hadoop`(RO 마운트) | data·full · pm(`--master yarn`) · pma 최종 단계(`--master local[*]`, R9) |
 | `ai-batch` | 자체 빌드(Python, `./ai` 단일 Dockerfile) | — | `./ai`, `./models`, `./data` | data·full · pm만 |
 | `report-generate` | 자체 빌드(Python, `./ai`) | — | `./ai`, `./data` | data·full · pm만 — **`ANTHROPIC_API_KEY` 유일 보유** |
-| `collector-stream` | 자체 빌드(Python, `./ai`) | — | `./ai` | data·full · pm · pma 최종 단계(경량) |
+| `collector-news-gdelt` | 자체 빌드(Python, `./ai`) | — | `./ai`, `./data/collector-state` | data·full · pm만 |
+| `collector-news-rss` | 자체 빌드(Python, `./ai`) | — | `./ai`, `./data/collector-state` | data·full · pm만 |
+| `collector-price` | 자체 빌드(Python, `./ai`) | — | `./ai` | data·full · pm · pma 최종 단계(경량) |
+| `collector-fx` | 자체 빌드(Python, `./ai`) | — | `./ai` | data·full · pm · pma 최종 단계(경량) |
+| `stream-realtime` | 자체 빌드(`infra/stream-realtime` — Spark 이미지 + psycopg·redis) | 7080·7081(드라이버·블록매니저) | `./jobs`, `./ai`, `./infra/stream-realtime`, `./data/spark-ivy`, `./data/stream-checkpoint`, Hadoop conf | data·full · pm(`--master yarn`) · pma 최종 단계(`local[*]`) |
+| ~~`collector-stream`~~ | — | — | — | **2026-09-04 폐기** — 한 컨테이너에 데몬 4개를 몰아 두고 `tail -f /dev/null`로 떠 있어 아무것도 수집하지 않았다. 위 4종으로 갈랐다(T054) |
 | `collector-batch` | 자체 빌드(Python, `./ai`) | — | `./ai`, `./data` | data·full · pm만 |
 | ~~`consumer`~~ | — | — | — | **1차 폐기**(Clarifications 2026-09-02) |
 | `scheduler` | 자체 빌드 | — | `./jobs` | data·full · pm만 — **미구현**(FR-012) |
-| `prometheus`/`grafana` | `prom/prometheus`, `grafana/grafana` | 9090, 3001 | `promdata`, `grafanadata` | full · **pm만**(pma는 원격 scrape, R10) |
+| `prometheus` | `prom/prometheus:v3.7.3` | 9090 | `promdata`, `./infra/prometheus/prometheus.yml`(RO) | full · **pm만**(pma는 원격 scrape, R10). 보존 15일 |
+| `grafana` | `grafana/grafana:12.3.1` | 3001 | `grafanadata`, `./infra/grafana/{provisioning,dashboards}`(RO) | full · pm만 — 대시보드 4장 파일 프로비저닝, UI 편집 차단 |
+| `pushgateway` | `prom/pushgateway:v1.11.1` | 9091 | — | full · pm만 — 단명 배치·수집 잡이 `PUSHGATEWAY_URL`로 push |
+| `node-exporter` | `prom/node-exporter:v1.9.1` | 9100 | `/:/host`(RO) | full · pm만 — 호스트 CPU·메모리·디스크. `pid`·`network_mode: host` |
+| `postgres-exporter` | `prometheuscommunity/postgres-exporter:v0.18.1` | 9187 | — | full · pm만 — 커넥션·슬로우 쿼리 |
+| `redis-exporter` | `oliver006/redis_exporter:v1.80.0` | 9121 | — | full · pm만 — 메모리·히트율 + `--check-keys`로 TTL 없는 3키 크기 |
+| `kafka-exporter` | `danielqsj/kafka-exporter:v1.9.0` | 9308 | — | full · pm만 — 컨슈머 랙(007 스트림 실행 후 값 생김) |
 
 **프로파일 관계**: `core` ⊂ `data` ⊂ `full`. `core` 밖 서비스에 대한 기동 의존은 금지(FR-002) — Jenkins `verify` 스테이지가 이를 검사한다.
 
@@ -91,7 +102,7 @@ DB·Redis·Kafka 접속 정보, Spark on YARN(`HADOOP_CONF_HOST_DIR`), 구글 OA
 | | `pm` 172.26.6.120 · j15e103.p.ssafy.io | `pma` 172.26.7.47 · j15e103a.p.ssafy.io |
 | --- | --- | --- |
 | 브랜치 · 배포 | `dev` → Jenkins `deploy pm`(자동, 로컬 소켓) | `main` → Jenkins `deploy`(승인, `git archive \| ssh`) |
-| 컨테이너 | `full` = core + kafka·spark-client·ai-batch·report-generate·collector-*·scheduler + prometheus·grafana | 1단계 `core`. 최종 + kafka · collector-stream 경량 · spark-client(`local[*]` stream-realtime) |
+| 컨테이너 | `full` = core + kafka·spark-client·`stream-realtime`·ai-batch·report-generate·collector-*(상시 4종 + 배치 1종)·scheduler + prometheus·grafana | 1단계 `core`. 최종 + kafka · 상시 수집기 경량(`collector-price`·`collector-fx`) · `stream-realtime`(`local[*]`) |
 | 네이티브 | Jenkins(컨테이너) · NameNode·ResourceManager·DataNode1·NodeManager1 | DataNode2·NodeManager2(2048MB/1vcore 캡) |
 | 데이터 | PostgreSQL A · Redis A · Kafka A · HDFS | PostgreSQL B · Redis B (독립). pm에서 발표 전 수동 1회 파이프라인 테이블 스냅샷(FR-020) |
 | 릴리스 | `/home/ubuntu/penguinmilk-deploy/{releases/<sha>,current,shared/.env}` · 프로젝트 `s15p21e103` | 같은 구조 · 프로젝트 `s15p21e103-pma` |

@@ -9,14 +9,13 @@ topic.id는 upsert 키(cluster_id, industry)로 재실행에도 불변이라 안
 """
 
 import json
-from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 from common import pg
 from common.jamo import decompose
-from common.partition_io import ensure_partition, partition_path
+from common.partition_io import ensure_partition, is_complete, partition_path, resolve_fs
 
 # --- Parquet: topics (contracts/parquet-layout.md) ---
 
@@ -43,8 +42,14 @@ def write_topics_parquet(root: str, country: str, date: str, topics: list[dict])
 
 
 def read_topics_parquet(root: str, country: str, date: str) -> list[dict]:
-    path = Path(partition_path(root.replace("\\", "/"), "topics", country, date))
-    table = pq.read_table(path)
+    """완료된 파티션이 없으면 빈 목록. 뉴스가 없는 날(공휴일)은 정상 상태다 — 예외를
+    올리면 새벽 cron이 거기서 끊긴다(2026-09-06 백필에서 `report.run`이 실제로 죽었다).
+    `_SUCCESS` 없는 미완료 파티션도 없는 것으로 본다(FR-027)."""
+    if not is_complete(root, "topics", country, date):
+        return []
+    filesystem, base = resolve_fs(root)
+    path = partition_path(base, "topics", country, date)
+    table = pq.read_table(path, filesystem=filesystem)
     rows = table.to_pylist()
     for row in rows:
         row["rep_keywords"] = json.loads(row["rep_keywords"])
@@ -53,9 +58,14 @@ def read_topics_parquet(root: str, country: str, date: str) -> list[dict]:
 
 
 def read_raw_news_parquet(root: str, country: str, date: str) -> dict[str, dict]:
-    """`article_key → {title, summary, source, source_country, published_at, tone}`."""
-    path = Path(partition_path(root.replace("\\", "/"), "raw/news", country, date))
-    table = pq.read_table(path)
+    """`article_key → {title, summary, source, source_country, published_at, tone}`.
+
+    없는 파티션은 빈 사전 — `read_topics_parquet`과 같은 이유다."""
+    if not is_complete(root, "raw/news", country, date):
+        return {}
+    filesystem, base = resolve_fs(root)
+    path = partition_path(base, "raw/news", country, date)
+    table = pq.read_table(path, filesystem=filesystem)
     return {row["article_key"]: row for row in table.to_pylist()}
 
 

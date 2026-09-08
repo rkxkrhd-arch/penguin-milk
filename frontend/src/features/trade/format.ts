@@ -5,7 +5,7 @@
  * 다이얼로그에서는 다른 모양으로 보이면 사용자는 다른 값으로 읽는다. 여기 남은 것은
  * 거래 화면에만 필요한 표기(달러 병기·퍼센트)뿐이다.
  */
-import { formatHhmm, formatKrw, formatRate, formatSignedPct } from "@/lib/format";
+import { formatHhmm, formatKrw, formatRate, formatSignedPct, formatUsd } from "@/lib/format";
 
 /** 원화 — 항상 정수(서버가 원 단위로 반올림해 준다). */
 export const won = formatKrw;
@@ -19,10 +19,17 @@ export const rate = formatRate;
  */
 export const hhmmKst = formatHhmm;
 
-/** 달러 — 미국 종목 병기용. 소수 2자리. */
-export function usd(amount: number): string {
-  return `$${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
+/**
+ * 달러 — 미국 종목 병기용. 소수 2자리. 001 셸의 것을 그대로 쓴다.
+ *
+ * <p>자체 구현이었을 때는 `toLocaleString`을 **호출마다** 돌렸다. `Intl.NumberFormat`은 만드는
+ * 비용이 수 ms라 `lib/format`이 모듈 레벨에 한 번만 만들어 두었는데, 이쪽은 그 이유를 모른 채
+ * 매번 새로 만들고 있었다 — 주문 확인 다이얼로그는 비용 줄이 최대 9줄이다.
+ *
+ * <p>`lib/format.formatUsd`가 이미 *"003이 같은 일을 하는 `usd()`를 갖고 있다 … 한쪽만 고치면
+ * 확인 다이얼로그와 종목 헤더의 달러가 어긋난다"*고 적어 두었다. 그 갈림을 여기서 닫는다.
+ */
+export const usd = formatUsd;
 
 /** 종목 통화에 맞춘 가격 표기. */
 export function price(amount: number, currency: string): string {

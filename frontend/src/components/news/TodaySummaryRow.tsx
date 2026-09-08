@@ -1,8 +1,7 @@
 import type { NewsGlobe } from "@/api/news";
-import { SearchEntryIcon } from "./SearchEntryIcon";
 
 /**
- * 지구본 위 요약 한 줄 (T072 · FR-022 · FR-019).
+ * 지구본 위 요약 한 줄 (T072 · 005 FR-022).
  *
  * `오늘 토픽 24건 · 5개국 · 6업종` + 갱신 시각.
  *
@@ -10,7 +9,10 @@ import { SearchEntryIcon } from "./SearchEntryIcon";
  * (`screens.md §5 S1` — S1 개편 때 히어로를 걷어내고 지표로 대체한 결정).
  *
  * **숫자만 `num`이다.** 나머지는 `ink-dim` 보조 텍스트라 숫자가 먼저 읽힌다.
- * T063의 검색 아이콘을 여기로 흡수했다(FR-019 정정) — 임시 위치였던 페이지 우측 상단에서 옮겼다.
+ *
+ * ⚠️ **검색 아이콘은 여기 없다**(005 FR-019). 005 FR-019가 이 줄의 우측에 두라고 했지만,
+ * 코드는 전역 헤더에도 같은 아이콘을 두어 목적지가 같은 진입점이 둘이 되어 있었다.
+ * 009가 전역 내비 한곳으로 모았다 — 006 FR-001의 "조작 2회"는 내비만으로 충족된다.
  */
 export function TodaySummaryRow({ globe }: { globe: NewsGlobe }) {
   const countries = globe.countries.filter((c) => (c.topicCount ?? 0) > 0);
@@ -21,10 +23,7 @@ export function TodaySummaryRow({ globe }: { globe: NewsGlobe }) {
   // (FR-026) — `오늘 토픽 0건 · 0개국 · 0업종`은 고장처럼 보인다.
   if (total === 0) {
     return (
-      <p className="flex items-center gap-3 text-sm text-ink-dim">
-        국가를 선택해 그곳의 업종 뉴스를 확인하세요
-        <SearchEntryIcon className="-my-2" />
-      </p>
+      <p className="text-sm text-ink-dim">국가를 선택해 그곳의 업종 뉴스를 확인하세요</p>
     );
   }
 
@@ -35,8 +34,7 @@ export function TodaySummaryRow({ globe }: { globe: NewsGlobe }) {
         <span className="num text-ink">{countries.length}</span>개국 ·{" "}
         <span className="num text-ink">{industries.length}</span>업종
       </p>
-      <span className="num text-xs text-ink-faint">{globe.date}</span>
-      <SearchEntryIcon className="-my-2" />
+      <span className="num text-xs text-ink-dim">{globe.date}</span>
     </div>
   );
 }

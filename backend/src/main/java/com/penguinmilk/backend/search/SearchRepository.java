@@ -129,6 +129,17 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
         Integer getDocFreq();
 
         Double getSimilarity();
+
+        /**
+         * 이 키워드를 잡은 <b>입력 단어들</b>을 공백으로 이은 것.
+         *
+         * <p>정렬의 "매칭된 검색 단어 수"(§6)가 이 대응을 쓴다. 이것이 없으면 그 수를 입력
+         * 문자열로 다시 세게 되고, 그러면 <b>오타나 별칭으로 들어온 단어는 어느 토픽에서도
+         * 세어지지 않는다</b> — {@code 반도채}는 {@code keyword.term ILIKE '%반도채%'}에 걸리지
+         * 않는다. 1단계가 이미 그 단어를 {@code 반도체}로 해소해 두었는데 2단계가 그 사실을
+         * 모르는 것이 문제였다({@code S15P21E103-128} ②).
+         */
+        String getWords();
     }
 
     /**
@@ -153,6 +164,15 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
      * <p>최종 정렬과 10개 상한은 {@link KeywordMatcher#rankAndCap}이 맡는다. SQL이 이미 같은 순서로
      * 주지만 계약의 주인은 그 순수 함수이고, 그래야 규칙을 DB 없이 검증할 수 있다(R-09).
      *
+     * <h4>단어 대응을 함께 돌려준다</h4>
+     * {@link MatchedKeyword#getWords()}가 "이 키워드를 잡은 입력 단어들"이다. 2단계 정렬이 그것을
+     * 쓴다(§6).
+     *
+     * <p><b>{@code group by}를 풀지 않고 집계로 뽑는다.</b> 단어별 행을 그대로 내보내는 방법도
+     * 있지만, 그러면 매칭 키워드 집계(§5)를 자바에서 다시 해야 하고 응답의 다른 세 필드
+     * ({@code matchedKeywords}·{@code daily}·{@code relatedKeywords})가 모두 그 집합을 입력으로
+     * 쓰므로 파급이 크다(R-04). {@code string_agg}면 집계를 그대로 두고도 대응이 남는다.
+     *
      * @param words 정규화된 단어들을 {@link #WORD_DELIMITER}로 이은 것
      * @param keys 같은 순서의 유사 매칭 키(한글이면 자모, 아니면 원문)
      * @param candidateCap 후보 상한 — 최종 10개보다 넉넉해야 한다
@@ -175,7 +195,9 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
                              else greatest(
                                  similarity(coalesce(k.term_jamo, ''), w.key),
                                  similarity(k.term, w.key))
-                           end) as similarity
+                           end) as similarity,
+                       -- 어느 단어가 이 키워드를 잡았는지 남긴다(§6 · MatchedKeyword.getWords)
+                       string_agg(distinct w.text, ' ') as words
                 from keyword k
                 join w on k.term ilike '%' || w.text || '%'
                        or (k.term_jamo % w.key and similarity(k.term_jamo, w.key) >= :threshold)
@@ -184,13 +206,15 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
             ),
             viaAlias as (
                 -- 별칭은 완전 일치로만 잡히므로 등급 0이다
-                select k.id, k.term, k.doc_freq, 0 as tier, cast(1.0 as real) as similarity
+                select k.id, k.term, k.doc_freq, 0 as tier, cast(1.0 as real) as similarity,
+                       w.text as words
                 from keyword_alias a
                 join w on a.alias = w.text
                 join keyword k on k.id = a.keyword_id
                 where a.keyword_id is not null
             )
-            select id as id, term as term, doc_freq as docFreq, max(similarity) as similarity
+            select id as id, term as term, doc_freq as docFreq, max(similarity) as similarity,
+                   string_agg(words, ' ') as words
             from (select * from direct union all select * from viaAlias) m
             group by id, term, doc_freq
             order by min(tier) asc, max(similarity) desc, doc_freq desc, term
@@ -257,12 +281,19 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
      * 그 안에서 매칭 단어 수 → 최신순 → id 순이다. {@code id}는 같은 날짜의 순서를 결정적으로
      * 만드는 마지막 열쇠다 — 없으면 페이지 사이에서 행이 새거나 겹친다.
      *
-     * <p>단어 수 계산은 <b>근사</b>다: 해소된 키워드 id가 아니라 단어 문자열로 다시 본다. 정렬에만
-     * 쓰이고, 오타·별칭으로 들어온 단어는 어차피 모든 토픽에서 0이라 순서가 날짜순으로 자연스럽게
-     * 무너진다. 정확히 하려면 단어→키워드 매핑을 1단계에서 들고 나와야 하는데 그 값을 쓰는 곳이
-     * 여기뿐이라 값이 맞지 않는다.
+     * <p>단어 수는 <b>1단계가 해소한 대응</b>으로 센다({@code wordKeywords}). 단어 문자열을
+     * {@code keyword.term}과 다시 대조하면 오타나 별칭으로 들어온 단어가 어느 토픽에서도 세어지지
+     * 않는다 — {@code 반도채 수출}에서 {@code 반도채}가 0이 되어, 두 단어를 다 가진 토픽과 한
+     * 단어만 가진 토픽이 같은 점수를 받고 날짜순으로 섞였다({@code S15P21E103-128} ②).
+     *
+     * <p>제목 매칭은 그대로 문자열로 본다. 제목은 사전과 무관하므로 해소할 대응이 없다. 제목의
+     * 자모 유사 매칭은 아직 없고 그것은 별개 항목이다({@code S15P21E103-128} ①).
      *
      * @param keywordIds 1단계 매칭 키워드 id를 쉼표로 이은 것. 없으면 빈 문자열
+     * @param wordKeywords 같은 id를 <b>단어별로 나눠</b> 담은 것. 단어 사이는 {@code |},
+     *     한 단어의 id 사이는 {@code ;}이고 <b>순서가 {@code words}와 같다</b>. 어떤 단어가
+     *     아무것도 잡지 못했으면 그 자리는 빈 문자열이다. 합집합은 {@code keywordIds}와 같다 —
+     *     같은 1단계 결과에서 만들기 때문이다({@code SearchService.wordKeywords})
      * @param industries 업종 코드를 쉼표로 이은 것(FR-002 ③ — 검색어가 업종명일 때 <b>넓힌다</b>).
      *     없으면 빈 문자열. 사용자가 고른 업종 <b>필터</b>는 {@code industryFilter}다
      * @param aliasCompanyId 검색어가 종목 별칭일 때 그 종목(FR-016 — <b>넓힌다</b>). 아니면 null
@@ -284,16 +315,22 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
             order by
                 case when """ + PRIMARY_MATCH + """
                      then 0 else 1 end asc,
-                (select count(*) from unnest(string_to_array(:words, ' ')) as w(text)
+                (select count(*)
+                 from unnest(string_to_array(:words, ' ')) with ordinality as w(text, pos)
+                 join unnest(string_to_array(:wordKeywords, '|')) with ordinality as wk(ids, pos)
+                   on wk.pos = w.pos
                  where t.title ilike '%' || w.text || '%'
                     or exists (select 1 from topic_keyword tk
-                               join keyword k on k.id = tk.keyword_id
-                               where tk.topic_id = t.id and k.term ilike '%' || w.text || '%')) desc,
+                               where tk.topic_id = t.id
+                                 and tk.keyword_id = any (
+                                     case when wk.ids = '' then '{}'::bigint[]
+                                          else string_to_array(wk.ids, ';')::bigint[] end))) desc,
                 t.occurred_on desc,
                 t.id desc
             limit :limit offset :offset
             """, nativeQuery = true)
     List<TopicHit> findTopics(@Param("words") String words,
+                              @Param("wordKeywords") String wordKeywords,
                               @Param("keywordIds") String keywordIds,
                               @Param("industries") String industries,
                               @Param("aliasCompanyId") Long aliasCompanyId,
@@ -324,6 +361,53 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
                      @Param("fromDate") LocalDate fromDate,
                      @Param("onDate") LocalDate onDate,
                      @Param("scopeCompanyId") Long scopeCompanyId);
+
+    /** 추이 그래프의 한 점 — 그날 매칭 키워드 전부의 문서 수 합. */
+    interface DailyCount {
+
+        LocalDate getObsDate();
+
+        Long getDocCount();
+    }
+
+    /**
+     * 매칭 키워드들의 일별 문서 수를 <b>날짜별로 합산</b>해 최근 90일(FR-007, 계약 §10).
+     *
+     * <p><b>키워드마다 따로 부르지 않는다.</b> 매칭 키워드는 최대 10개이고 각 90행이니 900행을
+     * 자바로 끌어와 합치면 R-05의 쿼리 예산은 지켜도 메모리와 왕복이 낭비다. {@code group by}로
+     * DB가 접어서 90행만 보낸다.
+     *
+     * <p><b>없는 날짜를 만들지 않는다.</b> 사전에 그날 행이 없으면 결과에도 없다 — 0으로 채워
+     * 보내면 화면이 "그날 뉴스가 0건"이라고 그리는데, 실제로는 <b>집계가 아직 안 된 날</b>일 수도
+     * 있다. 둘은 다르다. 007이 채우기 전 구간을 0으로 그리면 없는 사실을 보여 주는 것이 된다.
+     * (급증 판정의 <b>분모</b>는 그와 별개로 창 전체다 — {@code SearchService.toDaily} 참고.)
+     *
+     * <p><b>미래 날짜를 자른다.</b> 스키마에 {@code obs_date}의 상한이 없어서 007의 타임존 사고나
+     * 백필 실수로 내일 날짜가 들어올 수 있다. 그러면 그래프의 마지막 막대가 미래가 되고 평균도
+     * 흔들린다 — 위쪽을 막지 않으면 "최근 90일"이라는 말이 성립하지 않는다.
+     *
+     * <p>{@code idx_keyword_daily_date}를 탄다 — 90일 창이 먼저 좁혀지고 그 안에서 키워드를 고른다.
+     *
+     * @param keywordIds 1단계 매칭 키워드 id를 쉼표로 이은 것. <b>빈 문자열이면 부르지 않는다</b>
+     *     (서비스가 막는다 — 빈 배열을 얻으려고 쿼리를 날릴 이유가 없다)
+     * @param days 창 길이. 계약 §10의 90
+     * @param today 기준일. <b>{@code current_date}를 쓰지 않는다</b> — 그 값은 DB 세션 존을 따르고
+     *     배포 컨테이너가 UTC면 KST 00~09시에 하루가 밀린다. 그러면 <b>같은 응답 안에서</b>
+     *     결과 목록(컨트롤러가 KST로 고정)과 그래프의 기준일이 갈려 그래프만 어제까지 보인다.
+     *     존을 고정하는 곳은 컨트롤러 하나이고 이 값은 거기서 온다({@link SearchFilters#today()})
+     */
+    @Query(value = """
+            select d.obs_date as obsDate, sum(d.doc_count) as docCount
+            from keyword_daily d
+            where d.obs_date > cast(:today as date) - cast(:days as integer)
+              and d.obs_date <= cast(:today as date)
+              and d.keyword_id = any (string_to_array(:keywordIds, ',')::bigint[])
+            group by d.obs_date
+            order by d.obs_date
+            """, nativeQuery = true)
+    List<DailyCount> findDailyCounts(@Param("keywordIds") String keywordIds,
+                                     @Param("days") int days,
+                                     @Param("today") LocalDate today);
 
     /** 공출현 칩 하나. 여러 매칭 키워드에서 나오면 가장 좋은 순위로 접는다 — 아래 주석 참고. */
     interface RelatedKeyword {
@@ -359,4 +443,55 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
             """, nativeQuery = true)
     List<RelatedKeyword> findRelatedKeywords(@Param("keywordIds") String keywordIds,
                                              @Param("cap") int cap);
+
+    /**
+     * 요즘 부쩍 늘어난 키워드 상위 N — 0건 화면의 제안(FR-009).
+     *
+     * <p><b>비율로 고른다</b>: {@code 최근 7일 합 ÷ 90일 일평균}(계약 §8). 절대 건수로 고르면
+     * 늘 많이 나오는 말(`금리`·`실적`)만 영원히 제안된다 — "요즘"이라는 말이 무의미해진다.
+     * 비율이면 조용하다가 튄 키워드가 올라온다.
+     *
+     * <p><b>0으로 나눌 일은 없다.</b> {@code having} 절이 최근 합이 0보다 큰 키워드만 남기고,
+     * 최근 7일은 90일 창 <b>안에</b> 있으므로 최근 합 > 0이면 90일 합도 > 0이다. 최근에 한 건도
+     * 없는 키워드가 "요즘 많이 언급된"에 오르는 것도 애초에 말이 안 된다.
+     *
+     * <p><b>검색어와 무관하다</b> — 사전에 없는 말을 친 사용자에게 "이 서비스에 무엇이 있는지"를
+     * 알려 주는 유일한 창구다. 그래서 철자가 비슷한 키워드를 제안하지 않는다(FR-009): 사전에
+     * 없는 검색어에 문자열 유사 제안은 엉뚱한 철자만 낸다.
+     *
+     * <p>동점 정렬에 {@code doc_freq}·{@code id}를 붙인다 — 없으면 순서가 실행마다 흔들려
+     * 테스트가 재현되지 않는다.
+     *
+     * @param today 기준일. {@code current_date}를 쓰지 않는 이유는 {@link #findDailyCounts} 참고
+     * @param windowDays 평균을 재는 창. 계약 §8의 90
+     * @param recentDays 급증을 보는 창. 계약 §8의 7
+     * @param cap 상위 몇 개. 계약 §8의 3
+     */
+    @Query(value = """
+            select k.id as id, k.term as term
+            from keyword_daily d
+            join keyword k on k.id = d.keyword_id
+            where d.obs_date > cast(:today as date) - cast(:windowDays as integer)
+              and d.obs_date <= cast(:today as date)
+            group by k.id, k.term, k.doc_freq
+            having sum(case when d.obs_date > cast(:today as date) - cast(:recentDays as integer)
+                            then d.doc_count else 0 end) > 0
+            order by sum(case when d.obs_date > cast(:today as date) - cast(:recentDays as integer)
+                              then d.doc_count else 0 end)::numeric
+                     / (sum(d.doc_count)::numeric / cast(:windowDays as integer)) desc,
+                     k.doc_freq desc, k.id
+            limit :cap
+            """, nativeQuery = true)
+    List<KeywordRef> findSpikingKeywords(@Param("today") LocalDate today,
+                                         @Param("windowDays") int windowDays,
+                                         @Param("recentDays") int recentDays,
+                                         @Param("cap") int cap);
+
+    /** 제안 칩 하나 — 001 계약 {@code KeywordChip}. */
+    interface KeywordRef {
+
+        Long getId();
+
+        String getTerm();
+    }
 }

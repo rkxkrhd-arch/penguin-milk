@@ -1,15 +1,8 @@
 "use client";
 
 import type { CountryCode } from "@/api/news";
-import { ViewOnlyBadge } from "./ViewOnlyBadge";
-
-const FLAG: Record<string, string> = {
-  kr: "🇰🇷",
-  us: "🇺🇸",
-  cn: "🇨🇳",
-  jp: "🇯🇵",
-  de: "🇩🇪",
-};
+import { Chip } from "@/components/ui/Chip";
+import { countryFlag } from "@/lib/country";
 
 /**
  * 지구본 아래 국가 목록 (T031 · FR-007 · research.md R-10).
@@ -25,7 +18,7 @@ export function CountryFallbackList({
   selected,
   onSelect,
 }: {
-  countries: { code: CountryCode; name: string; viewOnly: boolean; topicCount: number | null }[];
+  countries: { code: CountryCode; name: string; topicCount: number | null }[];
   selected: CountryCode | null;
   onSelect: (code: CountryCode) => void;
 }) {
@@ -35,26 +28,21 @@ export function CountryFallbackList({
         const active = selected === country.code;
         return (
           <li key={country.code}>
-            <button
-              type="button"
+            {/* 선택 상태를 색이 아니라 의미로도 알린다 — `Chip`이 `aria-pressed`를 건다. */}
+            <Chip
+              active={active}
               onClick={() => onSelect(country.code)}
-              // 선택 상태를 색이 아니라 의미로도 알린다 — 배경색만으로는 읽어 주지 못한다.
-              aria-pressed={active}
-              className={
-                "flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition-colors " +
-                (active
-                  ? "border-neon-blue bg-neon-blue text-white"
-                  : "border-glass-border text-ink-dim hover:bg-void-2 hover:text-ink")
-              }
+              size="md"
+              idle="outline"
+              className="gap-2"
             >
-              {/* 국기 + 국가명을 항상 병기한다 — 색만으로 구분하지 않는다(AGENTS.md §6). */}
-              <span aria-hidden>{FLAG[country.code] ?? "🏳"}</span>
+              {/* 국기 + 국가명을 항상 병기한다 — 색만으로 구분하지 않는다(screens.md §2-3). */}
+              <span aria-hidden>{countryFlag(country.code)}</span>
               <span>{country.name}</span>
-              <span className={"num " + (active ? "text-white/80" : "text-ink-faint")}>
+              <span className={"num " + (active ? "text-white/80" : "text-ink-dim")}>
                 {country.topicCount === null ? "—" : country.topicCount}
               </span>
-              {country.viewOnly && !active && <ViewOnlyBadge />}
-            </button>
+            </Chip>
           </li>
         );
       })}

@@ -28,7 +28,7 @@
 
 **Constraints**: 기준 통화 KRW · 환율 환산은 `getUsdKrwRate()` 단일 게이트만 통과(헌법 III) · LLM은 `report-generate`에만, 서빙 경로 호출 금지(헌법 IV) · Elasticsearch·MSA 금지(헌법 V) · `core` 프로파일만으로 프론트/백엔드 기동·개발, core 밖 서비스 기동 의존 금지 · 이미지 패치 버전 고정, `latest` 금지(FR-003) · CI/CD 도구 = Jenkins(Clarifications 2026-08-28)
 
-**Scale/Scope**: 유저 수백 명 · 종목 48개 · 토픽 일 30건 + 백필 2,700건 · 시세 약 2만 행 · 서비스(컨테이너) 17종(`consumer` 폐기, `nginx-config-init`·`kafka-init` 포함. Spark는 `spark-client` 단일 컨테이너로 YARN 제출, research.md R7) + 네이티브 HDFS+YARN 2노드(`pm`+`pma`) + 프로파일 3종 · Kafka 채널 5개 · Redis 키 10종 · PostgreSQL 핵심 인덱스 12개
+**Scale/Scope**: 유저 수백 명 · 종목 48개 · 토픽 일 30건 + 백필 2,700건 · 시세 약 2만 행 · 서비스(컨테이너) 26종(`core` 7 + `data` 12 + `full` 관측 7. `consumer`·`collector-stream` 폐기 후 상시 수집기 4종·`stream-realtime` 신설로 22종 → 26종, 2026-09-04 T054. `nginx-config-init`·`kafka-init` 포함. Spark는 `spark-client` 단일 컨테이너로 YARN 제출, research.md R7) + pma 최종 프로파일 `"pma"`(core + kafka + `collector-price`·`collector-fx` + `stream-realtime` `local[*]` + `node-exporter`, T048) + 네이티브 HDFS+YARN 2노드(`pm`+`pma`) + 프로파일 4종(core·data·full·pma) · Kafka 채널 5개 · Redis 키 10종 · PostgreSQL 핵심 인덱스 12개
 
 ## Constitution Check
 
@@ -81,8 +81,11 @@ frontend/                 # Next.js 15 + React 19 + Tailwind CSS 4 (standalone, 
 └── Dockerfile
 
 infra/
-└── jenkins/              # pm의 Jenkins 컨트롤러 — compose.yml · Dockerfile(docker CLI·Node·pnpm 고정) · plugins.txt · init.groovy.d(1 executor)
-                          # prometheus/ · grafana/ · backup/ · nf-tests/ 는 T033~T040에서 추가. HDFS+YARN은 여기 없음 — pm·pma 네이티브(2026-08-31)
+├── jenkins/              # pm의 Jenkins 컨트롤러 — compose.yml · Dockerfile(docker CLI·Node·pnpm 고정) · plugins.txt · init.groovy.d(1 executor)
+├── prometheus/           # prometheus.yml — scrape 8종(pm backend blue/green · pma backend · pushgateway · postgres · redis · kafka · node · self)
+├── scheduler/            # 새벽 배치 스케줄러 — Dockerfile(docker CLI + crond) · crontab(05:30 KST) · pipeline-daily.sh(체인 5단계)
+└── grafana/              # provisioning/{datasources,dashboards} + dashboards/*.json 4장
+                          # backup/ · nf-tests/ 는 T035·T037~T040에서 추가. HDFS+YARN은 여기 없음 — pm·pma 네이티브(2026-08-31)
 ai/                       # ai-batch·report-generate·collector-* Python 소스 — 단일 Dockerfile(007이 구현)
 jobs/                     # spark-client가 제출하는 Spark 잡(etl_news · financial_normalize · stream_realtime — 007)
 deploy/

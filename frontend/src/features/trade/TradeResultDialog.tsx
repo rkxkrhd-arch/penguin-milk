@@ -4,18 +4,12 @@ import type { components } from "@/api/schema";
 import { StaleFxBadge } from "@/components/shell/StaleFxBadge";
 import { CutInLayer } from "./CutInLayer";
 import { DialogShell } from "@/components/shell/DialogShell";
+import { Button } from "@/components/ui/Button";
+import { SawChecklist } from "@/components/ui/SawChecklist";
 import { FeeBreakdown } from "./FeeBreakdown";
 import { price, rate } from "./format";
 
 type OrderResult = components["schemas"]["OrderResult"];
-type Saw = components["schemas"]["Saw"];
-
-const SAW_LABELS: ReadonlyArray<[keyof Saw, string]> = [
-  ["news", "뉴스"],
-  ["chart", "차트"],
-  ["volume", "거래량"],
-  ["fin", "재무"],
-];
 
 /**
  * 체결 결과 다이얼로그(T035·T044, FR-009·011).
@@ -40,13 +34,9 @@ export function TradeResultDialog({
       <DialogShell
         title={sell ? "매도 체결" : "매수 체결"}
         footer={
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 rounded-xl bg-neon-blue px-4 py-2.5 font-semibold text-white"
-          >
+          <Button onClick={onClose} className="flex-1">
             확인
-          </button>
+          </Button>
         }
       >
         <p className="text-sm text-ink-dim">
@@ -65,20 +55,14 @@ export function TradeResultDialog({
 
         <div className="flex items-baseline justify-between text-sm">
           <span className="text-ink-dim">보유수량</span>
-          <span className="font-mono tabular-nums text-ink">
+          <span className="num text-ink">
             {result.qtyBefore} → <b>{result.qtyAfter}</b>
           </span>
         </div>
 
         <section className="rounded-xl bg-void-2 p-3">
           <p className="text-xs text-ink-faint">확인한 정보</p>
-          <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            {SAW_LABELS.map(([key, label]) => (
-              <li key={key} className={result.saw[key] ? "text-ink" : "text-ink-faint"}>
-                {result.saw[key] ? "✓" : "✗"} {label}
-              </li>
-            ))}
-          </ul>
+          <SawChecklist saw={result.saw} className="mt-1.5" />
         </section>
       </DialogShell>
 

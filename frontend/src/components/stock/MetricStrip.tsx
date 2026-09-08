@@ -4,9 +4,9 @@ import { useCallback, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { components } from "@/api/schema";
 import { useCompanyMetrics } from "@/lib/stocks";
-import { AreaState } from "./AreaState";
-import { MetricTooltip, useEscapeToClose, type TooltipAlign } from "./MetricTooltip";
-import { Skeleton } from "./Skeleton";
+import { AreaState } from "@/components/shell/AreaState";
+import { MetricTooltip, useEscapeToClose } from "./MetricTooltip";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { formatMetricValue } from "@/lib/format";
 
 type Metric = components["schemas"]["Metric"];
@@ -30,14 +30,29 @@ type Metric = components["schemas"]["Metric"];
  * **컨테이너는 하나다.** 지표 사이에 테두리·개별 배경을 두지 않는다 — 그러면 7개가 각자
  * 카드가 되어 1급 정보와 같은 무게로 읽힌다. 배경은 `void-2` 솔리드 하나(§2-6).
  *
- * ### 업종 평균 없는 지표는 표시하지 않는다 (FR-023a)
+ * ### 일곱 자리는 언제나 남는다 — 없는 값은 `—`다 (FR-023·023a)
  *
- * `industryAvg === null`이면 **값이 있어도 렌더하지 않는다.** 헌법 II가 *"3급 숫자는 업종
- * 평균 없이 표시하지 않는다"*를 요구한다 — 비교 기준 없는 `PER 18.4`는 사용자가 판단할 수
- * 없는 숫자다.
+ * ⚠️ **2026-09-07 전에는 `industryAvg === null`인 지표를 아예 렌더하지 않았다.** 그래서
+ * 재무 수집 전 업종에서는 일곱 개가 전부 사라져 **제목만 남은 빈 상자**가 됐다. 지표가
+ * 무엇인지도, ⓘ 툴팁의 설명도 볼 방법이 없었다 — 헌법 II가 지키려던 것은 *"기준 없는 숫자를
+ * 보여주지 마라"*이지 *"지표의 존재를 감춰라"*가 아니다.
  *
- * FR-023의 `공시 자료 없음`과 **다른 경우다**: 그건 *"그 종목의 값만 없고 업종 평균은 있는"*
- * 경우다. 둘을 혼동하면 화면이 반대로 동작한다.
+ * 이제 **일곱 개를 항상 그린다.** 값 자리는 두 경우에 `—`가 된다.
+ *
+ * | 경우 | 값 자리 | 아래 줄 | 왜 |
+ * | --- | --- | --- | --- |
+ * | `value === null` | `—` | `업종 22.1` | 그 종목의 공시 자료가 없다 |
+ * | `industryAvg === null` | `—` | `업종 비교 불가` | **값이 있어도 숨긴다** — 헌법 II *"3급 숫자는 업종 평균 없이 표시하지 않는다"* |
+ *
+ * 둘째 줄이 핵심이다. 자리와 라벨과 ⓘ는 남기되 **숫자만** 내리므로 헌법 II를 지키면서 설명은
+ * 읽을 수 있다. `—`는 숫자가 아니라 *"여기 값이 없다"*는 표시라 그 금지에 걸리지 않는다.
+ *
+ * 두 경우의 `—`는 같아 보이지만 **아래 줄이 다르다** — 공시가 없는 것과 비교할 상대가 없는
+ * 것은 사용자에게 다른 말이고, `screens.md §7`이 후자의 문구를 `업종 비교 불가`로 정해 뒀다.
+ *
+ * `—`(em dash)는 이 서비스가 이미 쓰는 없음 표시다 — 랭킹 수익률·포트폴리오 확인율·국가
+ * 뉴스 건수·주문 패널 가용현금이 전부 이 글자다. 스트립만 `공시 자료 없음` 일곱 글자를
+ * 쓰고 있었고, 3열 × 380px에서 그 문구는 두 줄로 접혀 옆 칸과 어긋났다.
  *
  * ### 값 크기 — 실측 현재가의 **1/2.6**이다
  *
@@ -85,7 +100,11 @@ export function MetricStrip({ companyId }: { companyId: number }) {
   const unpin = useCallback(() => setPinned(null), []);
   useEscapeToClose(pinned !== null, unpin);
 
-  const visible = (data?.items ?? []).filter(shouldRender);
+  /*
+   * 필터가 없다 — 일곱 개를 그대로 그린다. 예전에는 `industryAvg === null`을 걸러 냈고,
+   * 그것이 "빈 상자" 문제의 원인이었다(위 docblock).
+   */
+  const items = data?.items ?? [];
 
   return (
     <section
@@ -117,24 +136,18 @@ export function MetricStrip({ companyId }: { companyId: number }) {
           onRetry={() => refetch()}
           skeleton={<StripSkeleton />}
           /*
-           * ⚠️ `empty`를 주지 않는다. 일곱 개가 전부 업종 평균이 없어 하나도 못 그리는 경우
-           * (재무 수집 전 업종)에 `screens.md §7`이 정한 문구가 없어 **빈 컨테이너로 둔다**.
-           *
-           * 처음엔 `empty={{ when: …, message: "" }}`를 넘겼는데 그러면 `AreaState`가
-           * `py-6` 패딩이 붙은 **빈 `<p>`**를 그린다 — 3rem 죽은 공간이 생겨 옆 뉴스 행과
-           * 어긋난다. 그 API는 *"조건만 주고 문구를 빼먹어 빈 `<p>`가 그려지는 것"*을 막으려고
-           * 문구와 조건을 한 덩어리로 받는데, 빈 문자열로 그 취지를 우회한 셈이었다
-           * (코드리뷰 2026-09-02). 자식이 없는 `<dl>`은 아무것도 그리지 않으므로 그냥 두면 된다.
+           * ⚠️ `empty`를 주지 않는다. 계약이 **항상 일곱 개**를 약속하므로(`MetricService` —
+           * *"값이 없어도, 업종 평균이 없어도 항목은 온다"*) 도착한 뒤 빈 목록이 되는 경우가
+           * 없다. 예전에는 화면이 걸러 내서 빈 목록이 생겼고 그때도 `screens.md §7`에 문구가
+           * 없어 빈 컨테이너로 뒀는데, 이제 걸러 내지 않으므로 그 상태 자체가 사라졌다.
            */
         >
           {/* FR-018 — 7개를 줄바꿈으로 **3열**. 데스크톱 380px·모바일 326px 모두 3열 */}
           <dl className="mt-3 grid grid-cols-3 gap-x-3 gap-y-3">
-            {visible.map((metric, index) => (
+            {items.map((metric) => (
               <MetricCell
                 key={metric.metric}
                 metric={metric}
-                /* 3열 그리드에서 몇 번째 칸인가 — 툴팁이 컨테이너를 넘지 않게 */
-                align={ALIGNS[index % 3]}
                 open={pinned === metric.metric || hovered === metric.metric}
                 onHoverChange={(on) => setHovered(on ? metric.metric : null)}
                 onToggle={() => setPinned((cur) => (cur === metric.metric ? null : metric.metric))}
@@ -147,18 +160,16 @@ export function MetricStrip({ companyId }: { companyId: number }) {
   );
 }
 
-/** 3열 그리드의 칸 위치 → 툴팁 정렬. */
-const ALIGNS: readonly TooltipAlign[] = ["start", "center", "end"];
-
 /**
- * FR-023a — **업종 평균이 없으면 렌더하지 않는다.**
+ * 값이 없는 자리에 쓰는 글자 — **숫자가 아니다.**
  *
- * `industryCount === 0`이면 `industryAvg`도 `null`이다(계약). 둘 중 하나만 봐도 되지만
- * 계약이 둘을 함께 약속했으므로 평균으로 판단한다 — 화면이 쓰는 것이 평균이다.
+ * `−`(U+2212, `ocf_sign`의 음수 부호)와 다른 글자다. 좁은 열에서 둘이 나란히 서면 헷갈리므로
+ * 길이가 확연히 다른 em dash를 쓴다. 서비스의 다른 없음 표시와도 같은 글자다.
  */
-function shouldRender(metric: Metric): boolean {
-  return metric.industryAvg !== null;
-}
+const NO_VALUE = "—";
+
+/** 업종에 비교할 상대가 없을 때 값 아래에 쓰는 말 — `screens.md §7`이 정한 문구다. */
+const NO_INDUSTRY = "업종 비교 불가";
 
 /** 지표 라벨 — `screens.md S5`의 좁은 열에 맞춘 약어다(`영익` · `영익률` · `현금흐름`). */
 const LABEL: Record<string, string> = {
@@ -179,13 +190,11 @@ const LABEL: Record<string, string> = {
  */
 function MetricCell({
   metric,
-  align,
   open,
   onHoverChange,
   onToggle,
 }: {
   metric: Metric;
-  align: TooltipAlign;
   open: boolean;
   onHoverChange: (hovered: boolean) => void;
   onToggle: () => void;
@@ -201,13 +210,22 @@ function MetricCell({
         <MetricTooltip
           label={label}
           help={metric.help}
-          align={align}
           open={open}
           onHoverChange={onHoverChange}
           onToggle={onToggle}
         />
       </dt>
-      <dd className={`num text-sm ${toneOf(metric.verdict, value, industry)}`}>{value}</dd>
+      <dd className={`num text-sm ${toneOf(metric.verdict, value, industry)}`}>
+        {value === NO_VALUE ? (
+          <>
+            {/* 스크린리더가 "대시"를 읽으면 값이 없다는 뜻이 전달되지 않는다(AGENTS.md §6) */}
+            <span aria-hidden>{NO_VALUE}</span>
+            <span className="sr-only">자료 없음</span>
+          </>
+        ) : (
+          value
+        )}
+      </dd>
       <dd className="num text-xs text-ink-faint">{industry}</dd>
     </div>
   );
@@ -220,6 +238,10 @@ function MetricCell({
  * 사용자가 이익으로 읽는다.
  */
 function toneOf(verdict: Metric["verdict"], value: string, industry: string): string {
+  // `—`에는 판정이 없다. 서버가 `na`를 주지만 그 값에 기대지 않는다 — 화면이 숫자를 감춘
+  // 경우(업종 평균 없음)에는 서버가 `good`을 줄 수도 있고, 그러면 `—`가 초록이 된다.
+  if (value === NO_VALUE) return "text-ink-dim";
+
   /*
    * ★ **화면에 같은 숫자로 보이면 색으로 차이를 주장하지 않는다.**
    *
@@ -247,11 +269,17 @@ function toneOf(verdict: Metric["verdict"], value: string, industry: string): st
  * | revenue_yoy · op_yoy · op_margin · debt_ratio | `+22%` · `41%` — 비율 |
  * | ocf_sign | `+` / `−` — **부호만** |
  *
- * `value === null`이면 **`공시 자료 없음`**이다(FR-023) — `0`이나 `-`로 표시하지 않는다.
+ * 두 경우에 `—`다(FR-023·023a, 위 docblock의 표).
+ *
+ * ★ **업종 평균이 없으면 값이 있어도 `—`다.** 순서가 중요하다 — `value` 검사보다 먼저 본다.
+ * 뒤에 두면 `value`가 있는 지표가 아래 분기로 내려가 숫자가 그대로 그려지고, 그것이 헌법 II가
+ * 금지한 *"업종 평균 없는 3급 숫자"*다. 이 한 줄이 그 금지를 지키는 자리다.
+ *
  * PER 음수는 **`적자`**다(§2-6 — 화면이 그렇게 다룬다).
  */
 function formatValue(metric: Metric): string {
-  if (metric.value === null) return "공시 자료 없음";
+  if (metric.industryAvg === null) return NO_VALUE;
+  if (metric.value === null) return NO_VALUE;
   if (metric.metric === "per" && metric.value < 0) return "적자";
   if (metric.metric === "ocf_sign") return metric.value > 0 ? "+" : "−";
   if (RATIO_METRICS.has(metric.metric)) return formatRatio(metric.metric, metric.value);
@@ -266,7 +294,14 @@ function formatValue(metric: Metric): string {
  * 분모가 자료 있는 종목 수라 **몇 개 중 몇 개인지가 정보**이기 때문이다.
  */
 function formatIndustry(metric: Metric): string {
-  if (metric.industryAvg === null) return "";
+  /*
+   * ★ 값 자리의 `—`만으로는 **왜** 없는지 알 수 없다. 그 종목의 공시가 없는 것과 업종에
+   * 비교할 상대가 없는 것은 사용자에게 다른 말이다. `screens.md §7`이 이 경우의 문구를
+   * `업종 비교 불가`로 이미 정해 두었으므로 그것을 쓴다 — 새 문구를 만들지 않는다.
+   *
+   * 이 줄이 항상 채워지므로 3열 그리드의 기준선도 저절로 맞는다.
+   */
+  if (metric.industryAvg === null) return NO_INDUSTRY;
   if (metric.metric === "ocf_sign") {
     const positive = Math.round(metric.industryAvg * metric.industryCount);
     return `업종 ${positive}/${metric.industryCount} +`;

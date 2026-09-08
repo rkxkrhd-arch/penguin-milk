@@ -62,6 +62,17 @@ while IFS= read -r path; do
     infra/scheduler/*)
       ai=true
       ;;
+    # 상시 스트림 드라이버의 이미지·제출 스크립트(008 T054). jobs/와 같은 편에 둔다 —
+    # 이 디렉터리만 바뀐 커밋에서 아무 플래그도 켜지지 않으면 배포 스테이지가 돌지 않아
+    # 새 이미지가 서버에 영영 가지 않는다.
+    infra/stream-realtime/*)
+      data=true
+      ;;
+    # spark-client 자체 빌드(008 T050 — psycopg 추가). 위 stream-realtime과 같은 이유로
+    # data에 건다 — 이 디렉터리만 바뀐 커밋도 배포가 --build로 새 이미지를 만들어야 한다.
+    infra/spark-client/*)
+      data=true
+      ;;
     docker-compose.yml|nginx/*|deploy/*)
       platform=true
       ;;

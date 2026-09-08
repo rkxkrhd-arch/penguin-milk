@@ -2,7 +2,7 @@
 pytest==9.1.1
 ruff==0.16.5
 # 관통 테스트(test_run_partition·test_backfill)가 실제 파이프라인을 돈다 —
-# 런타임 의존성 중 아래 셋이 개발 환경에도 필요하다.
+# 런타임 의존성 중 아래 몇 개가 개발 환경에도 필요하다.
 # 임베딩 모델(sentence-transformers·torch, 약 2GB)은 **필요 없다** —
 # 가짜 인코더를 주입해 검증하고, 실모델 관통은 data 프로파일 숙제다.
 numpy==2.3.4
@@ -10,3 +10,14 @@ scikit-learn==1.9.0
 kiwipiepy==0.23.2
 pyarrow==25.0.1
 prometheus-client==0.26.0
+# `common/pg.py`가 모듈 수준에서 psycopg를 import하고, 그 모듈을 아홉 개 테스트 파일이
+# **수집 단계에** 끌어온다(`test_evidence`·`test_backfill`·`test_kis_quote` 등). 없으면
+# `pytest`가 테스트 하나도 실행하지 못하고 수집 오류로 멈춘다 — 실행 실패가 아니라
+# 수집 실패라 원인이 개별 테스트처럼 보이지 않는다(2026-09-07 dev-6에서 확인).
+# **DB에 붙지는 않는다** — 목을 주입하므로 로컬에 PostgreSQL이 없어도 된다.
+psycopg[binary]==3.3.4
+# **Windows 전용 몫이다.** `zoneinfo`는 시스템 tz DB를 읽는데 Windows에는 그것이 없어
+# `ZoneInfoNotFoundError: No time zone found with key Asia/Seoul`로 죽는다(네 파일이 수집
+# 단계에서 함께 죽는다). 컨테이너(`python:3.12-slim`)에는 `/usr/share/zoneinfo`가 있어
+# 런타임 requirements에는 이 줄이 없어도 되고, 그래서 여기에만 둔다.
+tzdata==2026.3

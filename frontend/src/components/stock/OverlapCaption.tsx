@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { Star } from "lucide-react";
 import type { components } from "@/api/schema";
-import { formatMonthDay, formatSignedPct } from "@/lib/format";
-import { Skeleton } from "./Skeleton";
-import { topicHref } from "./topicLink";
+import { formatMonthDay, formatMultiple, formatSignedPct } from "@/lib/format";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { topicHref } from "@/lib/routes";
 
 type Caption = components["schemas"]["Caption"];
 
@@ -79,7 +79,7 @@ export function OverlapCaption({
        * 배수는 소수 1자리 — `screens.md S5`가 `거래량 3.2×`로 못박았다.
        * 서버는 `4.527836885637298`처럼 내려주므로 자르는 것은 화면의 일이다.
        */}
-      <span className="num shrink-0">거래량 {caption.volumeRatio.toFixed(1)}×</span>
+      <span className="num shrink-0">거래량 {formatMultiple(caption.volumeRatio)}</span>
 
       {/*
        * 주가는 부호를 붙인다. 여기서 **의미색을 따로 칠하지 않는다** — 줄 전체가 이미 accent

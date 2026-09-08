@@ -1,3 +1,8 @@
+import { Badge, BadgeLink } from "@/components/ui/Badge";
+import { industryLabel } from "@/lib/industry";
+import { screenerHref } from "@/lib/routes";
+import { directionLabel, directionTone, impactLabel } from "@/lib/topicMeta";
+
 /**
  * 토픽 배지 3종 (T044 · FR-009 · SC-003).
  *
@@ -7,46 +12,32 @@
  *
  * 업종·영향 배지는 **무채색**이다 — 분류일 뿐 좋고 나쁨이 아니다. 색을 주면 사용자가
  * 의미를 찾는다.
+ *
+ * <p><b>모양은 `ui/Badge`가, 말과 색은 `lib/industry`·`lib/topicMeta`가 소유한다.</b>
+ * 이 파일이 라벨 맵을 들고 있던 동안 업종은 `lib/industry.ts`와, 방향·영향은 002 `TopicRow`·
+ * 006 `SearchResults`와 각각 두 벌이었다.
  */
 
-const INDUSTRY_LABEL: Record<string, string> = {
-  semiconductor: "반도체",
-  auto: "자동차",
-  oil: "석유",
-  finance: "금융",
-  telecom: "통신",
-  renewable: "재생에너지",
-};
-
-/** 업종 — 분류다. 무채색. */
+/**
+ * 업종 — 분류다. 무채색. **누르면 그 업종의 스크리너(S6)로 간다**(2026-09-08).
+ *
+ * <p>방향·영향과 달리 업종만 목적지를 갖는다. 셋 중 <b>업종만 다른 화면의 조건</b>으로
+ * 그대로 쓰이기 때문이다 — S6은 업종으로 종목을 좁히지만 호재·악재로 좁히는 화면은 없다.
+ * 그래서 셋을 한 줄에 두고도 하나만 링크인 것이 어긋나 보이지 않는다.
+ *
+ * <p>주소를 만드는 것은 `lib/routes`의 `screenerHref` 하나다(AGENTS.md §10 — 목적지는 한
+ * 곳에서만 만든다). S1 업종별 토픽 행이 쓰던 것과 같은 함수다.
+ */
 export function IndustryBadge({ industry }: { industry: string }) {
-  return (
-    <span className="inline-flex items-center rounded-full bg-void-2 px-2 py-0.5 text-[11px] leading-none text-ink-dim">
-      {INDUSTRY_LABEL[industry] ?? industry}
-    </span>
-  );
+  return <BadgeLink href={screenerHref(industry)}>{industryLabel(industry)}</BadgeLink>;
 }
 
 /** 방향 — **의미색**. 호재 emerald · 악재 pink · 혼조는 판단 불가라 중립. */
 export function DirectionBadge({ direction }: { direction: string }) {
-  const map: Record<string, { label: string; tone: string }> = {
-    up: { label: "호재", tone: "bg-neon-emerald/10 text-neon-emerald" },
-    down: { label: "악재", tone: "bg-neon-pink/10 text-neon-pink" },
-    mixed: { label: "혼조", tone: "bg-void-2 text-ink-dim" },
-  };
-  const hit = map[direction] ?? map.mixed;
-  return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] leading-none ${hit.tone}`}>
-      {hit.label}
-    </span>
-  );
+  return <Badge tone={directionTone(direction)}>{directionLabel(direction)}</Badge>;
 }
 
 /** 영향 — 분류다. 무채색. 직접/간접은 좋고 나쁨이 아니다. */
 export function ImpactBadge({ impact }: { impact: string }) {
-  return (
-    <span className="inline-flex items-center rounded-full border border-glass-border px-2 py-0.5 text-[11px] leading-none text-ink-faint">
-      {impact === "direct" ? "직접" : "간접"}
-    </span>
-  );
+  return <Badge tone="outline">{impactLabel(impact)}</Badge>;
 }

@@ -8,7 +8,7 @@
 
 뉴스·시세·환율·재무·매크로를 수집해 (1) 국가×날짜 파티션별 토픽 생성 — 키워드 추출 → HDBSCAN 군집 → c-TF-IDF 대표 키워드 → 규칙 기반 업종 매핑(직접·간접), LLM은 제목·요약에만(헌법 IV), (2) 현재가·환율 갱신 → 총 평가자산 재계산 → 랭킹 점수(004 소비), (3) 재무 지표 7종 정규화 + 업종 평균, (4) 3개월 미니 백필(재개 가능), (5) 배치마다 품질 지표 기록을 만든다.
 
-기술 접근: `arch/ai-pipeline.md §1`의 3잡 구조 — **Spark ETL**(필터·정규화·URL 중복 제거·재무 정규화) → Parquet → **ai-batch**(Python 단일 잡: 임베딩 `multilingual-e5-small` 기본 + sklearn HDBSCAN + 자체 c-TF-IDF + 사전·2σ 확신식 매핑, 시드 고정) → Parquet·PostgreSQL → **report-generate**(Message Batches + 구조화 출력 + 근거 ID 검증, `ANTHROPIC_API_KEY` 유일 보유). 수집은 collector-stream(15분 폴링 → Kafka `ingest.*`)·collector-batch(일별). 모든 단계는 파티션 `_SUCCESS` 마커로 멱등·재개 가능(백필과 일일 배치가 같은 코드). 실행 자원(컨테이너·Kafka·스케줄)은 008이 제공하며 이 plan은 그 이름·경계를 그대로 쓴다.
+기술 접근: `arch/ai-pipeline.md §1`의 3잡 구조 — **Spark ETL**(필터·정규화·URL 중복 제거·재무 정규화) → Parquet → **ai-batch**(Python 단일 잡: 임베딩 `multilingual-e5-small` 기본 + sklearn HDBSCAN + 자체 c-TF-IDF + 사전·2σ 확신식 매핑, 시드 고정) → Parquet·PostgreSQL → **report-generate**(GMS 경유 동기 호출 + 구조화 출력 + 근거 ID 검증, `GMS_KEY` 유일 보유 — Batch API는 GMS가 프록시하지 못한다, T067). 수집은 collector-stream(15분 폴링 → Kafka `ingest.*`)·collector-batch(일별). 모든 단계는 파티션 `_SUCCESS` 마커로 멱등·재개 가능(백필과 일일 배치가 같은 코드). 실행 자원(컨테이너·Kafka·스케줄)은 008이 제공하며 이 plan은 그 이름·경계를 그대로 쓴다.
 
 ## Technical Context
 
@@ -18,7 +18,7 @@
 
 **Storage**: HDFS — raw·중간 산출물 Parquet(`contracts/parquet-layout.md`, `_SUCCESS` 마커) · PostgreSQL 16 — 최종 산출물, **새 테이블 없음**(001 `schema.sql`이 진실, 007은 생산자) · Redis 7 — `price:{mkt}:{code}`(001 현재가 계약)·`ranking:live` ZSET(재계산 결과, 004 소비) 쓰기, `fx:*`는 **읽기만**(쓰기·stale 판정은 FxGate 소관, 헌법 III)
 
-**Messaging**: Kafka 3.9.2 KRaft — `ingest.news`·`ingest.price.us`·`ingest.price.kr`·`ingest.fx`(008 FR-006 채널 정의 그대로). 컨슈머는 처리 완료 후 수동 오프셋 커밋(FR-027)
+**Messaging**: Kafka 3.9.2 KRaft — `ingest.news`·`ingest.price.us`·`ingest.price.kr`·`ingest.fx`(008 FR-006 채널 정의 그대로). 소비는 Spark만 한다 — 배치 ETL은 커밋 없이 보존 기간 안 전량을 읽고 파티션 덮어쓰기로 멱등, 상시 스트림은 체크포인트(FR-027, T073)
 
 **Testing**: `pytest` — 사전·매핑·확신식·URL 정규화·cluster_id·자모 분해(001 계약 벡터)는 **순수 함수 단위 테스트**, 군집·키워드는 목 기사 90일치 픽스처로 파티션 단위 검증, 멱등·재개는 quickstart 시나리오. **돈 경로 — 총 평가자산 재계산이 007 스트림 잡(stream-realtime)에 있으므로**(008 담당 합의 2026-08-31) 산식 테스트(001 FR-026 대조·NF-01 동일 환율)는 007이 선행 작성(T061), 해당 MR은 리뷰어 2명(헌법 IX·워크플로)
 
@@ -41,7 +41,7 @@
 | **I 스펙이 진실** | **예** | FR-001~031만 구현, 새 FR 없음. plan 전에 clarify 결정을 `arch/ai-pipeline.md`에 동기화(sha 15600ae)해 스펙↔arch 불일치 해소. R6이 발견한 arch §5-4 custom_id 어긋남은 후속 docs 반영 목록에 기록 |
 | II 정보 위계 | N/A | 007은 화면을 만들지 않는다. 업종 평균 뷰(FR-022)가 002의 II 준수를 데이터로 지지 |
 | **III 환율 단일 통과** | **예** | 수집기·ai-batch·report-generate 어디에도 USD→KRW 환산 코드 없음 — 007은 환율을 수집·적재만(`fx_rate` insert), 캐시·stale 판정은 001 FxGate. **총 평가자산 재계산은 007 스트림 잡(stream-realtime)이 수행**(008 FR-008, 008 담당 합의 2026-08-31): 환산에 쓰는 rate는 자체 조회·계산·캐시 없이 FxGate가 유지하는 `fx:usdkrw:last`(TTL 없음)를 **읽기만** 한다 — rate의 단일 원천 유지, NF-01(랭킹 = 지갑 동일 환율)이 증명(T061). ※ "게이트의 캐시 값을 읽는 것은 별도 조회가 아니다"라는 해석은 MR 리뷰에서 재확인 대상 |
-| **IV LLM 격리** | **예** | 키워드·군집·매핑 전부 Python 규칙(R1~R4, R11). LLM은 report-generate의 Batches 호출 하나(FR-015), `ANTHROPIC_API_KEY`는 그 컨테이너에만(008 FR-011이 기동검사). 서빙 경로 호출 0(SC-009). 키워드 한국어화도 정규화 사전으로(FR-011 — LLM 번역 기각) |
+| **IV LLM 격리** | **예** | 키워드·군집·매핑 전부 Python 규칙(R1~R4, R11). LLM은 report-generate의 GMS 호출 하나(FR-015), `GMS_KEY`는 그 컨테이너에만(008 FR-011이 기동검사 — 변수명 갱신 필요). SDK가 없어진 자리는 `tests/test_llm_isolation.py`가 강제. 서빙 경로 호출 0(SC-009). 키워드 한국어화도 정규화 사전으로(FR-011 — LLM 번역 기각) |
 | **V 단순성** | **예** | 새 테이블·새 Kafka 채널·새 인프라 0 — 001 스키마·008 채널 5개 그대로. ES 없음(검색은 006/PG). 3순위 폴백 미채택 유지(§4-6). BERTopic 등 대형 프레임워크 기각(R11), sklearn 내장으로 의존성 -1(R2) |
 | **VI 2차 확장 대비** | **예** | 백필 재개 패턴을 1차부터(FR-025·031, R12) · `financial_fact`에 회계기간·공시일 보존(2차 as-of) · 2σ 확신식이 롤링 as-of(R4) · 산출물 Parquet 보존·재계산 없음 |
 | VII 인증·개인정보 | **예** | 수집 데이터에 개인 식별 정보 없음. RSS 기자명은 파싱만 하고 저장하지 않는다(`topic_article`에 컬럼 없음 — 001 스키마가 강제) |
@@ -78,7 +78,7 @@ specs/007-pipeline/
 
 ```text
 ai/                              # Python 컨테이너 소스 (008 구조 그대로 — 골격 존재)
-├── collector/                   #   collector-stream · collector-batch 진입점
+├── collector/                   #   상시 수집기 4종 · collector-batch 진입점 (008 T054)
 │   ├── news_gdelt.py            #   GDELT 15분 폴링 → ingest.news
 │   ├── news_rss.py              #   RSS 6피드 → ingest.news
 │   ├── price_kis.py             #   KIS 시세 → ingest.price.{us,kr}

@@ -113,6 +113,27 @@ def test_resolve_no_match_omits_metric():
     assert "revenue" not in resolve_facts([], TAGS, "edgar")
 
 
+def test_resolve_prefers_first_tag_with_quarterly_rows():
+    # T069 — JPM: 1순위 Revenues는 10-K(FY)에만 있고 분기는 2순위 태그에 있다.
+    # 분기 행이 있는 최상위 태그를 고르되, 태그를 섞지는 않는다(R9).
+    raw = [
+        _fact("us-gaap:Revenues", "2025FY", 1000, "2026-02-01"),
+        _fact("us-gaap:RevenueFromContractWithCustomer", "2026Q2", 260, "2026-08-01"),
+        _fact("us-gaap:RevenueFromContractWithCustomer", "2025Q2", 250, "2025-08-01"),
+    ]
+    resolved = resolve_facts(raw, TAGS, "edgar")
+    assert sorted(f["value"] for f in resolved["revenue"]) == [250, 260]
+
+
+def test_resolve_annual_only_everywhere_keeps_priority():
+    # 어느 태그에도 분기가 없으면 원래 규칙(priority 첫 매칭)으로 돌아간다.
+    raw = [
+        _fact("us-gaap:Revenues", "2025FY", 1000, "2026-02-01"),
+        _fact("us-gaap:RevenueFromContractWithCustomer", "2025FY", 999, "2026-02-01"),
+    ]
+    assert [f["value"] for f in resolve_facts(raw, TAGS, "edgar")["revenue"]] == [1000]
+
+
 # ─────────────────────────── 스냅샷 계산 (T044, SC-010) ───────────────────────────
 
 

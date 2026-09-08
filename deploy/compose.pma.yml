@@ -1,14 +1,53 @@
 # pma 서버 전용 오버레이. 기본 docker-compose.yml의 포트 정책은 유지하면서
-# TLS 인증서만 추가한다.
+# TLS 인증서와 pma 최종 프로파일의 상주 정책을 추가한다.
 #
-# pm 오버레이(compose.pm.yml)와 다른 점 두 가지:
+# pm 오버레이(compose.pm.yml)와 다른 점:
 #  1. Jenkins 프록시 네트워크(penguinmilk_jenkins)가 없다 — pma에 Jenkins를 두지 않는다.
-#  2. 1단계(D5)는 core 프로파일만 쓴다. 최종 단계(D7 전)에 kafka·collector-stream 경량·
-#     spark-client(--master local[*] stream-realtime)를 얹는다 — 008 FR-024, tasks T048.
-#     ai-batch·report-generate·collector-batch·scheduler·관측은 끝까지 pm에만 둔다(adr/0001 2026-09-02).
+#  2. 파이프라인은 pm YARN에 의존하지 않는다 — `stream-realtime`이 `--master local[*]`로
+#     이 컨테이너 안에서 돌고 체크포인트는 pma 로컬 볼륨이다(008 FR-024).
+#  3. 상주시키는 것은 kafka·kafka-init·collector-price·collector-fx·stream-realtime·
+#     node-exporter뿐이다. ai-batch·report-generate·collector-batch·collector-news-*·
+#     scheduler·prometheus·grafana·기타 exporter는 끝까지 pm 전용(adr/0001 2026-09-02).
+#     서비스 집합은 `docker-compose.yml`의 `"pma"` 프로파일이 정한다.
+#
+# 상주(`restart: unless-stopped`)를 여기 두는 이유는 compose.pm.yml과 같다 — 로컬 개발
+# 환경에는 KIS 앱키가 없어 `collector-price`가 기동을 거부하는데(D0 결정 8), 본체에 restart를
+# 달면 키 없는 `data` 프로파일이 무한 재시작 루프가 된다. 실키는 서버 `.env`에만 있다.
+#
+# pma 프로비저닝 선행 조건(저장소 밖 — deploy-pma.sh가 없으면 수집기·스트림을 건너뛴다):
+#  - `shared/.env`에 `KIS_APP_KEY`·`KIS_APP_SECRET`·`KIS_ACCOUNT_NO`·`KIS_ENV`·
+#    `KOREAEXIM_API_KEY` (pm `.env`에서 복사 — 오너 수행)
+#  - `ufw allow from 172.26.6.120 to any port 9100 proto tcp` (pm Prometheus가 node-exporter를
+#    사설망으로 scrape한다 — FR-018)
 services:
   nginx:
     volumes:
       - ${PMA_NGINX_CONF:-./nginx/pma/http.conf}:/etc/nginx/conf.d/default.conf:ro
       - ${PMA_DEPLOY_ROOT:-/home/ubuntu/penguinmilk-deploy}/shared/certbot/www:/var/www/certbot:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro
+
+  # ── pma 최종 프로파일 상주 (008 T048, FR-024) ──────────────────────────
+  kafka:
+    restart: unless-stopped
+
+  collector-price:
+    restart: unless-stopped
+
+  collector-fx:
+    restart: unless-stopped
+
+  stream-realtime:
+    restart: unless-stopped
+    environment:
+      # pm은 오버레이에서 `yarn`으로 덮지만 pma는 `local[*]` — pm YARN 클러스터에 의존하지
+      # 않는다(FR-024). base 기본값도 `local[*]`이지만 `.env`에 STREAM_MASTER가 새어
+      # 들어와도 pma가 pm YARN에 붙지 않도록 여기서 못 박는다.
+      STREAM_MASTER: "local[*]"
+      # 체크포인트는 pma 로컬 볼륨(`./data/stream-checkpoint`). 스킴 없는 절대 경로라
+      # submit.sh의 가드를 통과하고 `local[*]`에서 그대로 로컬 파일 시스템에 쓴다.
+      STREAM_CHECKPOINT: /checkpoint/stream_realtime
+      # local[*]는 드라이버 콜백이 없어 STREAM_DRIVER_HOST를 비운다(submit.sh의 NET 분기 skip).
+      STREAM_DRIVER_HOST: ""
+
+  node-exporter:
+    restart: unless-stopped

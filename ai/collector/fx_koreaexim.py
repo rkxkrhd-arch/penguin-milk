@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
@@ -26,7 +27,14 @@ log = logging.getLogger("fx_koreaexim")
 KST = ZoneInfo("Asia/Seoul")
 API_URL = "https://oapi.koreaexim.go.kr/site/program/financial/exchangeJSON"
 ANNOUNCE_HOUR = 11  # 영업일 11:00 KST 고시
-RETRY_DELAYS = [60, 300, 600, 1800, 3600]  # 실패 재시도 — 최대 5회 후 다음 영업일
+RETRY_DELAYS = [60, 300, 600, 1800, 3600]  # 고시 미게시 재시도 — 최대 5회 후 다음 영업일
+
+# 일시적 연결 오류 재시도 (위의 RETRY_DELAYS와 다른 층위 — 저건 "아직 고시가 없다",
+# 이건 "연결이 끊겼다"). 2026-09-03 소급 수집 중 WinError 10054(연결 강제 종료)를
+# 한 번 만났다. 재현은 안 됐지만 백필은 영업일마다 1콜이라 550일이면 약 390콜이고,
+# 재시도가 없으면 그중 한 번의 리셋으로 런 전체가 죽는다. gdelt_archive와 같은 패턴.
+CONNECT_RETRY_COUNT = 3
+CONNECT_RETRY_BACKOFF_SECONDS = 5.0
 
 
 def parse_usd_rate(rows: list[dict]) -> str | None:
@@ -51,13 +59,38 @@ _opener = urllib.request.build_opener(
 
 
 def fetch_rate(auth_key: str, search_date: str) -> str | None:
+    """그 날짜의 USD 매매기준율. 비영업일·고시 전이면 None.
+
+    연결 오류는 여기서 재시도한다 — 호출자가 데몬(`collect_once`)이든 소급 수집
+    (`batch_daily.fetch_fx_series`)이든 같은 보호를 받게 하려는 것이다. 4xx는
+    재시도하지 않는다: 인증키·파라미터 문제라 기다려도 낫지 않는다.
+    """
     query = urllib.parse.urlencode({"authkey": auth_key, "searchdate": search_date, "data": "AP01"})
     request = urllib.request.Request(
         f"{API_URL}?{query}", headers={"User-Agent": "penguin-milk-collector"}
     )
-    with _opener.open(request, timeout=10) as response:
-        body = response.read()
-    if not body:  # 쿠키 미인식 등으로 빈 응답 — 재시도 루프가 처리
+
+    last_err: Exception = RuntimeError("unreachable")
+    for attempt in range(1, CONNECT_RETRY_COUNT + 1):
+        try:
+            with _opener.open(request, timeout=10) as response:
+                body = response.read()
+            break
+        except urllib.error.HTTPError as e:
+            if 400 <= e.code < 500:
+                raise  # 인증·요청 오류 — 재시도해도 같다
+            last_err = e
+        except OSError as e:  # URLError·ConnectionResetError·timeout 포함
+            last_err = e
+        if attempt == CONNECT_RETRY_COUNT:
+            raise last_err
+        log.warning(
+            "수출입은행 호출 실패(%d/%d) %s — %s",
+            attempt, CONNECT_RETRY_COUNT, search_date, last_err,
+        )
+        time.sleep(CONNECT_RETRY_BACKOFF_SECONDS * attempt)
+
+    if not body:  # 쿠키 미인식 등으로 빈 응답 — 고시 재시도 루프가 처리
         return None
     return parse_usd_rate(json.loads(body))
 

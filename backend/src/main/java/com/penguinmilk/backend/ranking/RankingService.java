@@ -6,6 +6,9 @@ import com.penguinmilk.backend.fx.FxGate;
 import com.penguinmilk.backend.fx.FxQuote;
 import com.penguinmilk.backend.fx.FxUnavailableException;
 import com.penguinmilk.backend.ranking.dto.RankingResponse;
+import com.penguinmilk.backend.ranking.dto.UserSearchResponse;
+import com.penguinmilk.backend.ranking.dto.UserSuggestResponse;
+import com.penguinmilk.backend.auth.UserRef;
 import com.penguinmilk.backend.scoring.CheckRate;
 import com.penguinmilk.backend.scoring.ReturnRate;
 import com.penguinmilk.backend.user.User;
@@ -29,13 +32,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 랭킹 조회 (FR-001~005·012). {@code GET /api/ranking}.
+ * 랭킹 조회 (FR-001~005·012). {@code GET /api/ranking} · {@code /search} · {@code /suggest}.
  *
  * <p><b>점수를 계산하지 않는다.</b> {@code ranking:live}에 이미 들어 있는 값을 읽어 정렬만 한다 —
  * 그 값의 출처는 {@code AssetValuationService.valuate()} 하나다(NF-01).
  *
  * <p><b>전량을 읽는다.</b> 창 조회가 아니라 ZSET 전체다. 이유는 동점 규칙이고 자세한 것은
  * {@link RankingOrder} 주석에 있다. 사용자 수백 규모(§14)에서 Redis 한 번 + SQL 두 번이다.
+ *
+ * <p><b>닉네임 검색도 같은 목록의 필터다.</b> 표 밖(상위 10 · 내 주변 ±3 밖)에 있는 사람을
+ * 라이벌로 등록할 방법이 없어 {@link #search(long, String)}을 뒀다 — 걸러 내는 규칙은
+ * {@link RankingSearch}에 있다. 입력 중의 자동완성({@link #suggest(String)})은 <b>여기에 얹지
+ * 않는다</b>: 타이핑마다 순위표 전량을 읽을 수는 없어 닉네임 인덱스만 본다.
  *
  * <p><b>라이벌 탭은 필터다.</b> 같은 정렬 목록을 `나 + 등록한 라이벌`로 걸러 1위부터 다시 매긴다 —
  * 별도 ZSET도 별도 점수도 없다(FR-012, RK-13). 등록·해제는 {@code RivalService}(US3)가 맡고
@@ -99,6 +107,55 @@ public class RankingService {
                 toRow(slice.me(), viewerUserId, rivalIds),
                 toRows(slice.top(), viewerUserId, rivalIds),
                 toRows(slice.around(), viewerUserId, rivalIds));
+    }
+
+    /**
+     * 닉네임으로 사람 찾기 (FR-010·011). {@code GET /api/ranking/search}.
+     *
+     * <p><b>왜 필요한가.</b> 랭킹 표에는 상위 10명과 내 주변 ±3만 있다(FR-002). 그 밖에 있는
+     * 사람은 화면에 나타날 방법이 없어 <b>라이벌로 등록할 수도 없었다</b> — 1위와 내 이웃만
+     * 겨룰 상대로 삼을 수 있는 셈이었다. 이 경로는 그 구멍만 메운다.
+     *
+     * <p><b>순위표와 같은 목록을 본다.</b> {@code users}를 따로 조회하지 않고 {@link #rankedAll()}을
+     * 걸러 낸다 — 그래야 검색 결과의 순위·자산이 표에서 본 값과 같다(NF-01). 대가로 순위표에
+     * 아직 오르지 않은 사람은 검색에도 안 나오는데, 등재는 닉네임 확정 커밋 직후에 일어나므로
+     * (research R-01) 실제로 비는 구간은 평가가 실패한 잠깐뿐이고 다음 갱신이 메운다.
+     *
+     * <p><b>전량을 읽는 비용을 다시 낸다.</b> {@code board()}와 같은 Redis 1 + SQL 2다.
+     * 사용자 수백 규모(§14)에서 검색은 타이핑마다가 아니라 <b>제출할 때</b> 한 번 나가므로
+     * 순위표의 30초 폴링보다 훨씬 뜸하다. 이 전제가 깨지면(수만 명) 닉네임 인덱스 조회로
+     * 바꾸고 순위는 ZSET {@code ZREVRANK}로 한 명씩 읽어야 한다.
+     */
+    @Transactional(readOnly = true)
+    public UserSearchResponse search(long viewerUserId, @Nullable String q) {
+        String query = normalizeQuery(q);
+        RankingSearch.Result found = RankingSearch.match(rankedAll(), query);
+        Set<Long> rivalIds = rivalService.rivalIdsOf(viewerUserId);
+        return new UserSearchResponse(query, found.total(), toRows(found.items(), viewerUserId, rivalIds));
+    }
+
+    /**
+     * 닉네임 자동완성 (FR-010·011). {@code GET /api/ranking/suggest}.
+     *
+     * <p><b>{@link #search}와 일부러 다른 자원을 본다.</b> 이쪽은 사용자가 <b>타이핑하는 동안</b>
+     * 나가는 요청이라 순위표 전량 읽기(Redis 1 + SQL 2)를 붙일 수 없다 — 닉네임 인덱스 조회 하나로
+     * 끝낸다. 순위·자산이 필요한 순간은 사람을 고른 뒤이고 그때 {@code search}가 답한다.
+     *
+     * <p><b>대가를 알고 고른 것이다.</b> {@code users}를 보므로 순위표에 아직 오르지 않은 사람도
+     * 제안에 나오고, 그를 골라 검색하면 잠시 0건일 수 있다(등재 직전의 짧은 구간). 반대로 ZSET을
+     * 보게 하면 <b>방금 가입한 사람이 자동완성에서 통째로 사라진다</b> — 그쪽이 더 나쁘다.
+     *
+     * <p>viewer를 받지 않는다. 제안에는 {@code isRival}·{@code isMe} 같은 관계가 없어서다 —
+     * 내 이름이 제안에 섞여도 고른 뒤 결과 행에서 걸러진다(내 행에는 버튼이 없다).
+     */
+    @Transactional(readOnly = true)
+    public UserSuggestResponse suggest(@Nullable String q) {
+        String query = normalizeQuery(q);
+        List<UserRef> items = userRepository
+                .findTop5ByNicknameContainingIgnoreCaseOrderByNicknameAsc(query).stream()
+                .map(user -> new UserRef(user.getId(), user.getNickname()))
+                .toList();
+        return new UserSuggestResponse(query, items);
     }
 
     /**
@@ -197,6 +254,23 @@ public class RankingService {
                 .map(r -> new RankingOrder.Row(r.userId(), r.nickname(), r.totalAssetKrw(), r.checkRate()))
                 .toList();
         return RankingOrder.rank(rows);
+    }
+
+    /**
+     * 검색어를 다듬고 길이를 본다. 공백만 친 경우가 여기서 걸린다 — 다듬으면 빈 문자열이고
+     * 그대로 통과시키면 <b>전원</b>이 일치한다({@code "".contains()}는 항상 참이다).
+     *
+     * <p>{@code q} 자체가 없을 때는 여기까지 오지 않는다 — Spring이 던지는
+     * {@code MissingServletRequestParameterException}을 {@code GlobalExceptionHandler}가
+     * 같은 {@code VALIDATION}으로 바꾼다.
+     */
+    private static String normalizeQuery(@Nullable String q) {
+        String trimmed = q == null ? "" : q.trim();
+        if (trimmed.length() < RankingSearch.MIN_QUERY || trimmed.length() > RankingSearch.MAX_QUERY) {
+            throw new CustomError(ErrorCode.VALIDATION, ErrorCode.VALIDATION.defaultMessage(),
+                    Map.of("q", RankingSearch.MIN_QUERY + "~" + RankingSearch.MAX_QUERY + "자"));
+        }
+        return trimmed;
     }
 
     private String normalizeTab(@Nullable String tab) {

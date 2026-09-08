@@ -4,6 +4,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { RankingRow as Row } from "@/api/ranking";
 import { formatKrw, formatPct, formatSignedPct, roundedPct } from "@/lib/format";
+import { pctTone } from "@/lib/tone";
+import { portfolioHref } from "@/lib/routes";
 
 /** 확인율이 이 값 미만이면 흐리게 (FR-003). 정렬에는 영향이 없다 — 표시 규칙일 뿐이다. */
 const FAINT_CHECK_RATE_PCT = 30;
@@ -46,7 +48,7 @@ export function RankingRow({ row, rivalSlot }: { row: Row; rivalSlot?: ReactNode
         {row.isMe ? (
           <span className="font-semibold text-ink">{row.nickname}</span>
         ) : (
-          <Link href={`/portfolio/${row.userId}`} className="text-ink hover:text-neon-blue">
+          <Link href={portfolioHref(row.userId)} className="text-ink hover:text-neon-blue">
             {row.nickname}
           </Link>
         )}
@@ -56,7 +58,7 @@ export function RankingRow({ row, rivalSlot }: { row: Row; rivalSlot?: ReactNode
       </td>
 
       {/* ── 모바일 둘째 줄 ── */}
-      <td className={"num block px-3 pb-2 text-right sm:table-cell sm:py-2 " + pnlTone(row.returnPct)}>
+      <td className={"num block px-3 pb-2 text-right sm:table-cell sm:py-2 " + pctTone(row.returnPct)}>
         {/* 모바일에서는 머리글이 없으므로 무엇의 숫자인지 스크린리더에 알린다 */}
         <span className="sr-only sm:hidden">수익률 </span>
         {formatSignedPct(row.returnPct)}
@@ -78,14 +80,4 @@ export function RankingRow({ row, rivalSlot }: { row: Row; rivalSlot?: ReactNode
 /** 1~3위는 accent (`spec/screens.md S8`). 그 아래는 평범한 숫자다. */
 function rankTone(rank: number): string {
   return rank <= 3 ? "font-display text-xl font-bold text-neon-blue" : "text-ink-dim";
-}
-
-/**
- * 손익 색 — 이익 emerald · 손실 pink · 본전은 중립.
- * **반올림한 값으로 판정한다**: 원본으로 색을 정하면 `-0.004`가 `0.00%`라고 쓰인 채 분홍이 된다.
- */
-function pnlTone(returnPct: number): string {
-  const shown = roundedPct(returnPct);
-  if (shown === 0) return "text-ink-dim";
-  return shown < 0 ? "text-neon-pink" : "text-neon-emerald";
 }

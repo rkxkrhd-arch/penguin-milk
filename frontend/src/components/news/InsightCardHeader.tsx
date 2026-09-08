@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Surface } from "@/components/ui/Surface";
 
 /**
  * 카드 3장의 **유일한** 헤더 (T073 · `screens.md §5 S1 ③` · `§6`).
@@ -14,7 +15,14 @@ export function InsightCardHeader({ title, hint }: { title: string; hint?: React
     <header className="flex items-baseline gap-2">
       {/* text-sm이다. 카드 제목이 지구본 위 요약 줄(text-sm)보다 커지면 위계가 뒤집힌다. */}
       <h2 className="text-sm font-bold text-ink">{title}</h2>
-      {hint !== undefined && <span className="num text-xs text-ink-faint">{hint}</span>}
+      {/*
+        ⚠️ **`ink-faint`가 아니라 `ink-dim`이다**(`screens.md §2-6` ★ · 2026-09-04).
+        이 카드는 배경 지구본 위에 얹히는데, `glass` 표면이 구체의 어두운 쪽에 겹치면
+        `ink-faint`는 **4.25:1**로 AA에 미달한다(`ink-dim`은 5.93:1). 1024px 미만에서는 카드가
+        세로로 쌓여 반드시 원판 위로 올라오므로 폭으로 피할 수 있는 문제가 아니다.
+        같은 이유로 S1의 3급 텍스트 일곱 곳이 함께 올라갔다.
+      */}
+      {hint !== undefined && <span className="num text-xs text-ink-dim">{hint}</span>}
     </header>
   );
 }
@@ -24,5 +32,9 @@ export function InsightCardHeader({ title, hint }: { title: string; hint?: React
  * 카드가 목록이 아니라 카드 묶음이 되고 그림자가 겹친다.
  */
 export function InsightCard({ children }: { children: ReactNode }) {
-  return <section className="glass flex flex-col gap-3 rounded-2xl p-4">{children}</section>;
+  return (
+    <Surface as="section" className="flex flex-col gap-3">
+      {children}
+    </Surface>
+  );
 }

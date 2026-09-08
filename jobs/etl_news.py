@@ -29,20 +29,37 @@ COUNTRY_MARKET = {"kr": "KR", "us": "US", "cn": "US", "jp": "US", "de": "US"}
 
 
 def attribute_trading_day(
-    published_at: datetime, country: str, trading_days: set[date]
+    published_at: datetime,
+    country: str,
+    trading_days: set[date],
+    closes: dict[date, int] | None = None,
 ) -> date:
     """장 마감 후·주말·공휴일 발행 기사를 다음 거래일에 귀속한다(FR-004).
 
-    `trading_days`: 그 country의 market이 거래일인 날짜 집합(market_calendar에서 조회,
-    호출자가 넉넉한 범위로 미리 읽어 넘긴다 — 이 함수는 순수 함수로 유지).
-    당일이 거래일이면 그대로, 아니면 다음 거래일을 찾을 때까지 하루씩 전진한다.
+    `trading_days`·`closes`는 그 country의 market 것을 **호출자가 골라** 넘긴다
+    (`COUNTRY_MARKET`). 이 함수는 순수 함수로 남는다.
+
+    `closes`: 거래일 → 장 마감 **에폭 초**. 초로 받는 이유는 Spark JDBC가 TIMESTAMPTZ를
+    세션 타임존 기준 naive datetime으로 돌려주기 때문이다 — aware인 `published_at`과
+    비교하면 TypeError로 태스크가 죽고, 세션 타임존이 서버 설정에 따라 달라져 결과도
+    흔들린다. 에폭 초는 두 문제가 다 없다(호출자가 `unix_timestamp`로 뽑는다).
+
+    **마감 시각 자체는 다음 거래일이다**(반개구간) — 003 `MarketHours`가 주문 마감을
+    같은 규칙으로 판정하므로 여기서도 맞춘다.
+
+    `closes`가 없거나 그 날짜가 비면 날짜만 보고 판정한다 — 캘린더 결손에서 기사를
+    통째로 잃는 것보다 낫다.
     """
+    closes = closes or {}
+    published_ts = published_at.timestamp()
     d = published_at.date()
     # 최대 14일 탐색 — 연휴가 그보다 길게 이어지는 시장은 없다고 가정(휴장 이례치는
     # market_calendar 데이터 결손으로 보고 다음 배치 재처리에 맡긴다)
     for _ in range(14):
         if d in trading_days:
-            return d
+            close_ts = closes.get(d)
+            if close_ts is None or published_ts < close_ts:
+                return d
         d += timedelta(days=1)
     return d  # 캘린더 결손 — 원 귀속일 다음날 그대로 반환(다음 배치가 정정)
 
@@ -100,6 +117,22 @@ def _demo() -> None:
     saturday_night = datetime(2026, 8, 29, 23, 0, tzinfo=timezone.utc)
     assert attribute_trading_day(saturday_night, "kr", trading) == date(2026, 8, 31)  # 다음 거래일
 
+    # 장 마감 후 — FR-004의 나머지 절반. `closes` 없이 부르면 위 두 줄처럼 날짜만 본다
+    # (캘린더 결손 대비 하위 호환).
+    kr_close = {  # KR 마감 06:30 UTC = 15:30 KST
+        d: int(datetime(d.year, d.month, d.day, 6, 30, tzinfo=timezone.utc).timestamp())
+        for d in trading
+    }
+    assert attribute_trading_day(
+        datetime(2026, 8, 28, 5, 0, tzinfo=timezone.utc), "kr", trading, kr_close
+    ) == date(2026, 8, 28)  # 마감 전 → 당일
+    assert attribute_trading_day(
+        datetime(2026, 8, 28, 10, 0, tzinfo=timezone.utc), "kr", trading, kr_close
+    ) == date(2026, 8, 31)  # 마감 후 → 다음 거래일
+    assert attribute_trading_day(
+        datetime(2026, 8, 28, 6, 30, tzinfo=timezone.utc), "kr", trading, kr_close
+    ) == date(2026, 8, 31)  # 마감 정각은 다음 거래일(반개구간, 003 MarketHours와 동일)
+
     assert dedup_key("https://a.example/x?utm=1") == dedup_key("https://a.example/x?utm=2")
 
     assert parse_published_at("2026-09-04T02:45:00+00:00") == datetime(
@@ -132,12 +165,17 @@ def run(spark, date_str: str, kafka_bootstrap: str, warehouse_root: str, pg_dsn:
         .options(**jdbc, dbtable="market_calendar")
         .load()
         .filter(F.col("is_trading_day"))
-        .select("market", "cal_date")
+        # `close_at`은 에폭 초로 뽑는다 — 이유는 `attribute_trading_day` 주석에 있다
+        # (세션 타임존에 따라 naive/aware가 갈려 UDF가 죽는다).
+        .select("market", "cal_date", F.unix_timestamp("close_at").alias("close_ts"))
         .collect()
     )
     trading_by_market: dict[str, set] = {}
+    closes_by_market: dict[str, dict] = {}
     for row in calendar:
         trading_by_market.setdefault(row.market, set()).add(row.cal_date)
+        if row.close_ts is not None:
+            closes_by_market.setdefault(row.market, {})[row.cal_date] = row.close_ts
 
     normalize_udf = F.udf(dedup_key, StringType())
 
@@ -166,6 +204,7 @@ def run(spark, date_str: str, kafka_bootstrap: str, warehouse_root: str, pg_dsn:
 
     for country, market in COUNTRY_MARKET.items():
         trading_days = trading_by_market.get(market, set())
+        closes = closes_by_market.get(market, {})
         if not trading_days:
             raise ValueError(
                 f"market_calendar에 {market} 거래일이 없다 — collector-batch의 "
@@ -178,9 +217,11 @@ def run(spark, date_str: str, kafka_bootstrap: str, warehouse_root: str, pg_dsn:
         # (2026-09-06 백필 첫 실행에서 5개국·3일 전부 산출물 0으로 드러났다). 파티션 경로가
         # `date=YYYY-MM-DD`이고 하류 필터도 문자열이라 여기서 문자열로 맞춘다.
         attribute = F.udf(
-            lambda ts, _country=country, _days=trading_days: attribute_trading_day(
-                parse_published_at(ts), _country, _days
-            ).isoformat(),
+            lambda ts, _country=country, _days=trading_days, _closes=closes: (
+                attribute_trading_day(
+                    parse_published_at(ts), _country, _days, _closes
+                ).isoformat()
+            ),
             StringType(),
         )
 

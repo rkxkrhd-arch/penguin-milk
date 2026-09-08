@@ -411,25 +411,87 @@ bring-up이 한 줄도 실행되지 않았다(MR !227로 `--profile core --profi
    가능). `backend/*`만 `Nf01FxConsistencyIT`를 돌리는 것도 같은 성격의 구멍이나, 산식이
    두 곳(`jobs/`·`backend/`)에 있어 둘 다 항상 돌게 하려면 별도 판단이 필요하다.
 
-### pma `shared/.env` secret 추가 (오너)
+### pma `shared/.env` secret 추가 (오너) ✅ 2026-09-08 완료
 
 `ssh pma`로 `~/penguinmilk-deploy/shared/.env`에 pm에서 다음을 복사(값 노출 주의):
 `KIS_APP_KEY`, `KIS_APP_SECRET`, `KIS_ACCOUNT_NO`, `KOREAEXIM_API_KEY`.
 없으면 pma `collector-price`(기동 거부)·`collector-fx`·`stream-realtime`이 안 뜨고
 `deploy-pma.sh`가 "키 없어 건너뛴다"를 찍는다. 키를 넣고 배포를 다시 돌리면 완성된다.
 
-### pma 방화벽 규칙 (오너/인프라)
+### pma 방화벽 규칙 (오너/인프라) ✅ 추가 작업 없음
+
+9100 **개별** 규칙은 없지만 pma ufw에 `172.26.6.120`(pm)에서 오는 것을 **포괄 허용**하는
+규칙이 이미 있어(`ALLOW 172.26.6.120  # pm - hadoop master`) scrape가 통한다. `node{pma}`
+타깃 **UP** 실측 확인(2026-09-08). 개별 규칙으로 좁히려면 별건으로 판단한다.
+
+<details><summary>원래 지시</summary>
 
 `ssh pma 'sudo ufw allow from 172.26.6.120 to any port 9100 proto tcp'`.
 pm Prometheus가 pma node-exporter(T048)를 사설망으로 scrape하는 통로. 없으면 FR-018의
 `node{pma}` 타깃이 계속 DOWN이다.
 
-### dev→main 머지 + Jenkins main→pma 배포 승인 (오너)
+</details>
+
+### dev→main 머지 + Jenkins main→pma 배포 승인 (오너) ✅ 2026-09-08 수행
+
+2026-09-08에 !226·!228·!230·!233으로 네 번 돌았고 pma는 `a1933c8`까지 왔다. 절차는 그대로다 —
+릴리스 MR 머지 → `penguinmilk/main` 빌드 → `deploy` 스테이지의 **승인 버튼**. `deploy` 앞의
+`test`·`lint`·`verify`는 자동으로 도니 그게 초록인지 먼저 본다.
+
+**주의 둘.** ⓐ executor가 1개라(`infra/jenkins/init.groovy.d/executors.groovy`) dev 빌드가
+돌고 있으면 main 빌드는 `Waiting for next available executor`로 큐에 앉는다 — 승인 버튼이
+안 보이는 것이 정상이고 dev가 끝날 때까지 기다린다. ⓑ **릴리스 MR을 머지하기 전에 dev 빌드
+결과를 본다.** 2026-09-08에 !233을 `dev #15`가 끝나기 전에 머지했고 그 빌드가 실패로
+끝났다(아래 후속 관찰). main #8이 통과해 결과적으로 문제는 없었지만 순서가 틀렸다.
+
+<details><summary>2026-09-07 시점 지시 (MR !204 기준)</summary>
 
 **dev→main 릴리스 MR !204가 이미 생성돼 있다**(dev 165커밋). 리뷰 후 머지하면 Jenkins
 `penguinmilk/main` 빌드가 생기고, `deploy` 스테이지에서 **승인 버튼**을 누르면 pma에
 배포된다. main 3회(D1·D5·D7) 원칙의 한 번을 여기 쓴다. `deploy` 승인 전까지 `test`·
 `lint`·`verify`는 자동으로 돈다 — 그게 초록인지 먼저 본다.
+
+</details>
+
+### 후속 관찰·정리 대상 (2026-09-08 T048 종료 시점에 남긴 것)
+
+둘 다 지금 무엇이 깨지고 있는 것은 아니다. **고치지 않고 남긴 이유까지 적어 둔다.**
+
+**1. pm HDFS `/checkpoint/stream_realtime` — legacy, 정리 대상**
+
+pma 스트림이 2026-09-08에 `STREAM_CHECKPOINT` 스킴 누락으로 pm HDFS에 만든 경로다
+(경위는 §3 pma 상태). MR !232로 체크포인트가 pma 로컬로 옮겨졌으므로 **이 경로는 더는
+쓰이지 않는다** — 배포(05:50 UTC) 이후 새 쓰기가 없는 것을 확인했다(파일 40개, 최신
+mtime 05:49 고정).
+
+- **지우지 않은 이유**: pm의 상태를 삭제하는 일이고, 지금 아무것도 깨뜨리지 않는다.
+  pm 자신의 스트림은 `/checkpoints/`(**복수**)를 쓰므로 이름이 겹치지 않는다.
+- **지울 때**: `ssh pm '/opt/hadoop/bin/hdfs dfs -rm -r /checkpoint'`. 지우기 전에
+  `hdfs dfs -ls -R /checkpoint`의 최신 mtime이 여전히 옛 시각인지(= 아무도 쓰지 않는지)
+  확인하고, pma 스트림 로그에 `resolved to file:/`가 찍히는지도 함께 본다.
+- **경로 이름이 한 글자 차이**라 `/checkpoints`를 지우면 pm 스트림이 죽는다. 단수/복수를
+  두 번 확인할 것.
+
+**2. `dev #15` flaky 실패 — 반복되는지 관찰**
+
+2026-09-08 `penguinmilk/dev #15`가 `verify` 스테이지에서 실패했다.
+
+```
+05:34:38  penguinmilk-ci-15-backend-blue-1 Started
+05:35:35  Error dependency backend-blue failed to start
+          dependency failed to start: container ...backend-blue-1 is unhealthy
+```
+
+- **flaky로 본 근거**: 같은 커밋 집합으로 돈 `main #8`이 `verify`를 통과했다. 그 시각 pm은
+  pma 이미지 빌드(torch·kiwipiepy)로 부하가 높았다(load ~5.6). HANDOFF에 `#123`·`#124`가
+  flaky로 실패한 전례가 이미 있다.
+- **원인은 확정하지 않았다.** 같은 릴리스에 001의 `schema.sql`·백엔드 변경이 있었으므로
+  실제 결함일 가능성을 배제하지 못한다.
+- **관찰할 것**: `backend-blue`가 `verify`에서 또 unhealthy로 죽는지. 반복되면
+  `docker-compose.yml`의 backend healthcheck `start_period`를 본다 — 부하가 높을 때
+  기동이 57초를 넘기면 재시도가 소진된다.
+- **손대지 않은 이유**: 한 번 실패이고 재현되지 않았다. 임계값을 늘리는 것은 실제 기동
+  회귀를 가리는 거래라 근거 없이 하지 않는다.
 
 ---
 

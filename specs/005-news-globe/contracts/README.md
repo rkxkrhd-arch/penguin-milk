@@ -4,13 +4,13 @@
 
 ## 0. 005는 계약 파일을 만들지 않는다
 
-005가 쓰는 엔드포인트 3개는 **001이 이미 확정**했다 — [`../../001-foundation/contracts/openapi.yaml`](../../001-foundation/contracts/openapi.yaml)의 `news (005)` 절. 각 오퍼레이션에 `x-fr: 005 …`가 붙어 있어 어느 FR을 위한 것인지도 계약이 들고 있다. 여기에 복제하면 진실이 둘이 된다(헌법 I).
+005가 쓰는 엔드포인트는 **001이 확정한다** — [`../../001-foundation/contracts/openapi.yaml`](../../001-foundation/contracts/openapi.yaml)의 `news (005)` 절. 각 오퍼레이션에 `x-fr: 005 …`가 붙어 있어 어느 FR을 위한 것인지도 계약이 들고 있다. 여기에 복제하면 진실이 둘이 된다(헌법 I).
 
 이 문서는 **① 005가 구현할 경로**, **② 001에 요청하는 정정 1건**, **③ 드리프트가 계약에 미칠 영향**만 적는다.
 
 ---
 
-## 1. 005가 구현하는 경로 3개
+## 1. 005가 구현하는 경로 4개
 
 전부 `security: []` — 비로그인 열람(FR-018 · AU-06).
 
@@ -18,9 +18,11 @@
 | --- | --- | --- |
 | `GET /api/news/globe` | 005 FR-004, FR-005, FR-011 | ✅ **구현** — 지구본 툴팁 건수 · 열람 전용 배지 |
 | `GET /api/news/topics?country=` | 005 FR-008, FR-009, FR-010, FR-011 | ✅ 구현 — 브리핑 패널 카드 (업종당 1건, ≤6) |
+| `GET /api/news/headlines?limit=` | 005 FR-037 | ✅ 구현 — 첫 화면 헤드라인 (기사 수 상위, **국가 무관**) |
 | `GET /api/topics/{topicId}` | 005 FR-012~FR-017 | ✅ 구현 — 토픽 레포트 |
 
-005가 소유하는 스키마: `CountryCount` · `TopicCard` · `TopicReport` · `Article`. 공유 타입 `Country` · `CountryCode` · `Industry` · `Direction` · `Impact` · `KeywordChip` · `CompanyRef`는 **재사용만 하고 새로 만들지 않는다** — 새로 만들면 springdoc이 `Country_1`을 생성해 계약이 갈린다(002 `Countries` javadoc의 경고, [research.md R-09](../research.md)).
+005가 소유하는 스키마: `CountryCount` · `TopicCard` · `Headline` · `TopicReport` · `Article`.
+`Headline`은 `allOf`로 `TopicCard`를 품는다 — 브리핑 패널과 **같은 모양의 행**이라 화면이 같은 컴포넌트로 그리고, 배지·스파크라인 규칙이 두 벌이 되지 않는다(`CountryCount`가 `Country`를 품는 것과 같은 형태다). 공유 타입 `Country` · `CountryCode` · `Industry` · `Direction` · `Impact` · `KeywordChip` · `CompanyRef`는 **재사용만 하고 새로 만들지 않는다** — 새로 만들면 springdoc이 `Country_1`을 생성해 계약이 갈린다(002 `Countries` javadoc의 경고, [research.md R-09](../research.md)).
 
 ### 005가 구현하지 않는 것
 
@@ -32,7 +34,7 @@
 
 ### 검증
 
-`NewsContractTest`(`backend/src/test/.../contract/`)가 005 소유 경로 3개에 대해 springdoc `/v3/api-docs`와 `openapi.yaml`을 대조한다. 어긋나면 머지 차단. 비교 규칙은 기존 `ContractDocs`를 그대로 쓴다 — 002 `CompanyContractTest`·003 `OrderContractTest`와 같은 방식이고, 파일만 따로 둔다.
+`NewsContractTest`(`backend/src/test/.../contract/`)가 005 소유 경로에 대해 springdoc `/v3/api-docs`와 `openapi.yaml`을 대조한다. 어긋나면 머지 차단. 비교 규칙은 기존 `ContractDocs`를 그대로 쓴다 — 002 `CompanyContractTest`·003 `OrderContractTest`와 같은 방식이고, 파일만 따로 둔다.
 
 ---
 

@@ -9,6 +9,7 @@ import { markAssetReady } from "@/lib/perf";
 import { useAuth, useWallet } from "@/lib/session";
 import { HoldingsMiniCard } from "./HoldingsMiniCard";
 import { NicknamePromptCard } from "./NicknamePromptCard";
+import { RankingPreviewCard } from "./RankingPreviewCard";
 import { SignInPromptCard } from "./SignInPromptCard";
 import { WalletSummaryCard } from "./WalletSummaryCard";
 
@@ -106,6 +107,12 @@ export function PersonalColumn() {
       <WalletSummaryCard wallet={wallet} />
       {/* 보유가 없으면 카드째 숨긴다(001 FR-011) — `0종목` 카드는 고장처럼 보인다. */}
       {wallet.positions.length > 0 && <HoldingsMiniCard positions={wallet.positions} />}
+      {/*
+        순위는 자산 다음이다 — "내 돈이 얼마인가" 다음에 오는 질문이 "그래서 몇 번째인가"다.
+        `nicknameConfirmed`를 그대로 넘긴다: 이 가지에서는 이미 참이지만, 조회를 켜는 근거가
+        호출부의 위치가 아니라 **인자**여야 카드를 다른 자리로 옮겨도 가드가 따라간다.
+      */}
+      <RankingPreviewCard enabled={nicknameConfirmed} />
     </Column>
   );
 }

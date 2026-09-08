@@ -10,7 +10,25 @@ import { Surface } from "@/components/ui/Surface";
  *
  * 힌트는 한 토막이다(`오늘 24건` · `오늘` · `최근 7일`) — 그 카드가 **언제 것**인지만 말한다.
  */
-export function InsightCardHeader({ title, hint }: { title: string; hint?: ReactNode }) {
+export function InsightCardHeader({
+  title,
+  hint,
+  action,
+}: {
+  title: string;
+  hint?: ReactNode;
+  /**
+   * 헤더 <b>우측 끝</b>에 붙는 것 — 지금은 랭킹 카드의 `전체 랭킹 보기` 링크 하나다.
+   *
+   * <p><b>목적지가 하나뿐인 카드는 링크를 헤더로 올린다.</b> 목록 아래에 두면 카드 길이가
+   * 내용에 따라 달라져 링크의 y가 카드마다 다르고, 우측 열에서는 그 아래에 다른 카드가 붙어
+   * 있어 <b>다음 카드의 제목과 붙어 보인다.</b> 헤더는 항상 같은 자리다.
+   *
+   * <p>목록 아래 링크가 남아 있는 곳(`HoldingsMiniCard`의 `N종목 더 보기`)은 <b>내용에 딸린
+   * 말</b>이라 다르다 — 그 문구는 목록에 몇 개가 잘렸는지를 말하므로 목록 끝에 있어야 한다.
+   */
+  action?: ReactNode;
+}) {
   return (
     <header className="flex items-baseline gap-2">
       {/* text-sm이다. 카드 제목이 지구본 위 요약 줄(text-sm)보다 커지면 위계가 뒤집힌다. */}
@@ -23,6 +41,8 @@ export function InsightCardHeader({ title, hint }: { title: string; hint?: React
         같은 이유로 S1의 3급 텍스트 일곱 곳이 함께 올라갔다.
       */}
       {hint !== undefined && <span className="num text-xs text-ink-dim">{hint}</span>}
+      {/* `ml-auto`가 우측 끝으로 민다 — 힌트가 없어도 자리가 흔들리지 않는다. */}
+      {action !== undefined && <div className="ml-auto">{action}</div>}
     </header>
   );
 }

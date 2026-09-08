@@ -71,7 +71,22 @@ INSERT INTO topic (cluster_id, country_code, occurred_on, industry, direction, i
 ('mock-kr-ren-1',  'kr', current_date - 30, 'renewable',     'up',    'direct',   0.680, '재생에너지 입찰 확대', NULL, 'v1', now()),
 ('mock-us-tel-1',  'us', current_date - 28, 'telecom',       'down',  'indirect', 0.560, '통신 설비투자 축소', NULL, 'v1', now()),
 ('mock-jp-tel-1',  'jp', current_date - 35, 'telecom',       'up',    'indirect', 0.500, '일본 통신 요금 개편', NULL, 'v1', now()),
-('mock-de-none-2', 'de', current_date - 40, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+('mock-de-none-2', 'de', current_date - 40, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+-- ── 오늘(current_date - 2) — 여러 나라·여러 업종 ─────────────────────────────────
+-- **`NewsDateResolver`가 고르는 날짜에 토픽이 하나뿐이면 첫 화면이 텅 빈다.** 예전에는
+-- `mock-us-semi-1` 한 건만 이 날짜였고, 그 결과 지구본은 미국만 1건이고 브리핑 패널은 한 장,
+-- `/api/news/headlines`는 순위를 매길 것이 없어 <b>정렬 테스트가 통과만 하고 아무것도 지키지
+-- 못했다</b>(비교할 행이 둘 미만이라 조기 반환).
+-- 기존 행의 날짜는 건드리지 않는다 — 002 차트 핀·006 기간 필터가 그 분포에 기대고 있다.
+-- `semiconductor`가 us·cn 두 나라에 걸치는 것이 의도다: 국가를 넘나드는 목록에서 같은 업종이
+-- 두 번 나올 수 있어야 "업종당 1건은 브리핑 패널만의 규칙"이 검증된다.
+('mock-kr-auto-2', 'kr', current_date - 2,  'auto',          'up',    'direct',   0.880, '배터리 합작공장 발표', '완성차·배터리 합작 투자 발표.', 'v1', now()),
+('mock-us-oil-2',  'us', current_date - 2,  'oil',           'down',  'indirect', 0.700, '유가 하락 전환', '수요 둔화 전망에 유가 반락.', 'v1', now()),
+('mock-cn-semi-3', 'cn', current_date - 2,  'semiconductor', 'down',  'direct',   0.660, '중국 장비 수입 급감', '수출 통제 여파로 장비 반입 축소.', 'v1', now()),
+('mock-jp-fin-2',  'jp', current_date - 2,  'finance',       'up',    'indirect', 0.580, '일본 증시 최고치', '외국인 순매수에 지수 상승.', 'v1', now()),
+('mock-de-ren-2',  'de', current_date - 2,  'renewable',     'up',    'direct',   0.740, '수소 프로젝트 승인', '대형 수소 생산 설비 인허가.', 'v1', now()),
+('mock-de-auto-2', 'de', current_date - 2,  'auto',          'mixed', 'indirect', 0.620, '독일 완성차 노사 합의', '임금 협상 타결로 생산 정상화.', 'v1', now()),
+('mock-kr-fin-2',  'kr', current_date - 2,  'finance',       'mixed', 'indirect', 0.570, '은행 대손충당금 확대', '건전성 관리 강화 기조.', 'v1', now());
 
 -- ── topic_company (직접 영향 종목 — 라벨 있는 토픽에만) ──
 INSERT INTO topic_company (topic_id, company_id, occurred_on)
@@ -101,8 +116,12 @@ SELECT t.id,
        (t.occurred_on || ' 08:30')::timestamp AT TIME ZONE 'Asia/Seoul' + (n || ' hour')::interval,
        ((t.id * 7 + n * 13) % 200 - 100) / 100.0,
        'https://news.example.com/' || t.cluster_id || '/' || n
-FROM topic t, generate_series(1, 3) AS n
-WHERE t.title IS NOT NULL OR n <= 2;   -- 라벨 없는 군집도 기사 2건은 가진다
+-- **토픽마다 기사 수가 다르다** — 2~8건. `/api/news/headlines`가 기사 수로 정렬하는데
+-- 전부 같은 수면 그 정렬이 화면에서도 테스트에서도 확인되지 않는다(정렬을 뒤집어도 통과한다).
+-- `t.id`에서 뽑으므로 재실행해도 같은 값이고, 서로 소인 7로 나눠 업종·국가와 상관이 지지 않는다.
+FROM topic t, generate_series(1, 8) AS n
+WHERE (t.title IS NOT NULL AND n <= 2 + (t.id * 3) % 7)
+   OR (t.title IS NULL AND n <= 2);   -- 라벨 없는 군집도 기사 2건은 가진다
 
 -- ── topic_keyword (c-TF-IDF 상위 — 목은 3~4개만) ──
 INSERT INTO topic_keyword (topic_id, keyword_id, weight)
@@ -130,7 +149,21 @@ JOIN LATERAL (VALUES
     ('mock-jp-semi-1', '규제', 0.50),
     ('mock-jp-auto-1', '환율', 0.65),
     ('mock-de-ren-1',  '태양광', 0.55),
-    ('mock-de-fin-1',  '금리', 0.75)
+    ('mock-de-fin-1',  '금리', 0.75),
+    -- ── 오늘(current_date - 2)에 더한 토픽들 ──
+    -- ⚠️ **`mock-cn-semi-3`에 `반도체`를 반드시 준다.** 위 `mock-jp-semi-1` 주석이 근거다 —
+    -- 키워드 없는 반도체 토픽이 <b>둘</b>이 되면 `SearchMatchingIT`의 오타 검사가 깨진다.
+    -- 그 검사는 "키워드로만 잡히는 토픽" 집합을 예외 <b>한 건</b>으로 세어 두고 있다.
+    -- ⚠️ **하나씩만 준다.** 두 개를 주면 "두 단어를 다 가진 토픽" 집합이 늘어나 006 정렬
+    -- 검사가 깨진다(`SearchSortIT` — `mock-kr-semi-1`만 `반도체`+`수출`을 갖는다는 전제).
+    -- 실제로 `mock-cn-semi-3`에 `수출`을 함께 줬다가 그 검사가 빨개졌다.
+    ('mock-cn-semi-3', '반도체', 0.82),
+    ('mock-kr-auto-2', '전기차', 0.87),
+    ('mock-us-oil-2',  '유가', 0.90),
+    ('mock-jp-fin-2',  '금리', 0.61),
+    ('mock-de-ren-2',  '태양광', 0.48),
+    ('mock-de-auto-2', '전기차', 0.58),
+    ('mock-kr-fin-2',  '배당', 0.44)
 ) AS w(cluster_id, term, weight) ON w.cluster_id = t.cluster_id
 JOIN keyword k ON k.term = w.term;
 

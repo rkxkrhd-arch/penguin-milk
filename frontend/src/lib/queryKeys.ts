@@ -52,6 +52,11 @@ export const qk = {
   newsGlobe: ["news", "globe"] as const,
   /** 오늘의 겹침 (005 FR-024). `["news"]` 무효화로 지구본과 함께 갱신된다. */
   newsOverlaps: ["news", "overlaps"] as const,
+  /**
+   * 오늘의 헤드라인 (005 FR-022). **`limit`이 키에 들어간다** — 빼면 3건짜리와 10건짜리가
+   * 캐시 한 칸을 공유해서, 먼저 도착한 쪽의 길이가 그대로 남는다(`trendingKeywords`와 같은 함정).
+   */
+  newsHeadlines: (limit: number) => ["news", "headlines", limit] as const,
   /** 급증 키워드 (005 FR-025 · 006 소유 데이터). 뉴스가 아니라 키워드 아래 둔다. */
   trendingKeywords: (limit: number) => ["keywords", "trending", limit] as const,
   /**

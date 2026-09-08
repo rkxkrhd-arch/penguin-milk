@@ -26,6 +26,9 @@ export type TopicReport =
   paths["/api/topics/{topicId}"]["get"]["responses"]["200"]["content"]["application/json"];
 export type NewsOverlaps =
   paths["/api/news/overlaps"]["get"]["responses"]["200"]["content"]["application/json"];
+/** 오늘의 헤드라인 — 기사 수 상위 토픽. **국가를 넘나든다**(FR-037). */
+export type NewsHeadlines =
+  paths["/api/news/headlines"]["get"]["responses"]["200"]["content"]["application/json"];
 export type TrendingKeywords =
   paths["/api/keywords/trending"]["get"]["responses"]["200"]["content"]["application/json"];
 
@@ -51,6 +54,14 @@ export const newsApi = {
 
   /** 토픽 레포트 — 배지·요약·기사 그룹·키워드·영향 종목(FR-012~016). */
   report: (topicId: number) => api.get<TopicReport>(`/api/topics/${topicId}`),
+
+  /**
+   * 오늘의 헤드라인 — 기사가 가장 많이 붙은 토픽(FR-037).
+   *
+   * ⚠️ **`countryTopics`와 헷갈리지 않는다.** 저쪽은 한 국가의 업종당 1건이고 이쪽은
+   * 국가·업종을 좁히지 않은 그 날의 상위 N건이다. 답하는 질문이 달라 경로도 다르다.
+   */
+  headlines: (limit = 3) => api.get<NewsHeadlines>(`/api/news/headlines?limit=${limit}`),
 
   /** 오늘의 겹침 — 뉴스와 거래량이 같이 튄 종목(FR-024). 없으면 빈 배열. */
   overlaps: () => api.get<NewsOverlaps>("/api/news/overlaps"),

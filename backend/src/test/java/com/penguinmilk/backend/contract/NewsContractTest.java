@@ -43,6 +43,7 @@ class NewsContractTest extends PostgresRedisContainers {
      */
     private static final Set<String> OWNED = Set.of(
             "GET /api/news/globe",         // FR-003·004·022·023  지구본 + 업종 통계
+            "GET /api/news/headlines",     // FR-037  오늘의 헤드라인 (기사 수 상위, 국가 무관)
             "GET /api/news/topics",        // FR-008·009  국가별 오늘의 토픽
             "GET /api/topics/{topicId}",   // FR-012~016  토픽 레포트
             "GET /api/news/overlaps",      // FR-024  오늘의 겹침

@@ -154,6 +154,42 @@ describe("CompanyCard — FR-004 · SC-003", () => {
     expect(screen.queryByText(/\$/)).toBeNull();
   });
 
+  /**
+   * ★ **원화와 달러가 한 줄에 온다** (2026-09-07 오너 결정 · `DualCurrency` §카드만 한 줄인 이유).
+   *
+   * 달러를 원화 아래에 쌓으면 미국 카드만 한 줄 길어지고, 두 시장이 섞인 그리드에서 같은 행의
+   * 국내 카드 아래가 빈다. jsdom은 높이를 재지 못하므로 **높이를 만드는 구조**를 단언한다:
+   * 두 숫자가 같은 부모 안에 있고(= 한 줄), 원화가 먼저이며, 밑줄이 맞춰져 있다.
+   *
+   * `items-baseline`까지 보는 이유는 크기가 24와 14로 다르기 때문이다 — 가운데 정렬로 두면
+   * 한 줄이 되고도 작은 쪽이 떠 보여, 눕힌 것이 실수처럼 읽힌다.
+   */
+  it("★ 미국 종목의 원화·달러는 한 줄이고 원화가 먼저다", () => {
+    render(<CompanyCard card={card({ company: US, price: 205.83, priceKrw: 284_916 })} />);
+
+    const krw = screen.getByText("₩284,916");
+    const usd = screen.getByText("$205.83");
+
+    expect(krw.parentElement).toBe(usd.parentElement);
+    expect(krw.compareDocumentPosition(usd) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(krw.parentElement?.className).toContain("items-baseline");
+  });
+
+  /**
+   * ★ 그래서 **미국 카드에 국내 카드보다 많은 줄이 생기지 않는다** — 위 테스트가 지키는 구조의
+   * 목적이 이것이다. 달러가 줄을 하나 더 만들면 이 개수가 갈린다.
+   */
+  it("★ 미국 카드와 국내 카드의 줄 수가 같다", () => {
+    const us = render(
+      <CompanyCard card={card({ company: US, price: 205.83, priceKrw: 284_916 })} />,
+    );
+    const usLines = us.container.querySelectorAll("p").length;
+    us.unmount();
+
+    const kr = render(<CompanyCard card={card()} />);
+    expect(kr.container.querySelectorAll("p").length).toBe(usLines);
+  });
+
   it("카드를 누르면 그 종목 상세로 간다 (FR-007)", () => {
     render(<CompanyCard card={card()} />);
     expect(screen.getByRole("link")).toHaveAttribute("href", "/stocks/1");

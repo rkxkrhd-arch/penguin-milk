@@ -14,8 +14,8 @@ import { useScreener } from "@/lib/stocks";
  * S6 스크리너 (T046 · 002 FR-001~007 · `screens.md S6`).
  *
  * ```
- * 주식 거래소                                       정렬 [ 많이 오른 순 ▾ ]
- * 업종  [반도체] [자동차] [석유] [금융] [통신] [재생에너지]
+ * 주식 거래소
+ * 업종 [반도체] [자동차] [석유] [금융] [통신]        정렬 [ 많이 오른 순 ▾ ]
  *
  * 반도체 · 8종목 · 업종 평균 +1.8%
  *
@@ -43,6 +43,18 @@ import { useScreener } from "@/lib/stocks";
  *
  * 기본값: 업종 `반도체`(첫 탭) · 정렬 **`많이 오른 순`**(FR-003).
  *
+ * ### 컨트롤 라벨은 2급 본문이다 (2026-09-07 오너 지적)
+ *
+ * `업종`·`정렬` 두 라벨이 `text-xs text-ink-faint`였다. **표를 잘못 읽은 것이다** —
+ * AGENTS.md §2의 타이포 표는 `text-sm`을 *"본문·**라벨**·탭"*으로, `text-xs`를
+ * *"면책·메타·배지"*로 갈라 두었고, §1의 `text-ink-faint`는 *"3급 — 캡션·면책·참고 지표"*다.
+ * 컨트롤을 부르는 말은 캡션이 아니라 라벨이라 **`text-sm text-ink-dim`**(2급 보조)이 맞다.
+ *
+ * 12px·4.93:1은 그 자체로 규칙 위반은 아니지만(둘 다 하한을 넘긴다), **가장 작고 가장 흐린
+ * 조합**이라 옆에 선 14px 칩과 나란히 두면 라벨이 배경처럼 읽힌다. 실제로 오너가 못 읽었다.
+ * 두 라벨을 함께 올린 이유는 이제 **한 줄에 나란히 서기 때문**이다 — 한쪽만 올리면 같은
+ * 역할의 두 말이 다른 급으로 보인다(`SortSelect`의 라벨은 그 컴포넌트가 들고 있다).
+ *
  * ### S1에서 업종을 들고 들어온다 (미구현)
  *
  * `screens.md S6`이 *"S1의 업종별 토픽 행을 클릭하면 **그 업종이 선택된 상태로** 들어온다"*로
@@ -59,15 +71,23 @@ export default function StocksPage() {
 
   return (
     <section>
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h1 className="font-display text-2xl font-bold">주식 거래소</h1>
-        {/* 시장 탭이 있던 자리다 — 정렬이 올라왔다(오너 결정) */}
-        <SortSelect value={sort} onChange={setSort} />
-      </div>
+      <h1 className="font-display text-2xl font-bold">주식 거래소</h1>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <span className="shrink-0 text-xs text-ink-faint">업종</span>
-        <IndustryTabs value={industry} onChange={setIndustry} />
+      {/*
+        업종과 정렬이 한 줄이다 — 업종이 왼쪽, 정렬이 오른쪽 (2026-09-07 오너 결정).
+
+        정렬은 제목 줄(시장 탭이 있던 자리)에 있었다. 둘 다 **이 목록을 좁히는 컨트롤**이라
+        한 줄에 모은 것이고, 제목은 제 줄을 갖는다.
+
+        `justify-between`이라 좁아지면 정렬이 다음 줄로 내려가 왼쪽에 선다(§8 — 업종·정렬 wrap).
+        그 폭에서 오른쪽에 붙여 두면 칩 줄과 정렬 사이가 통째로 비어 두 컨트롤이 남남으로 보인다.
+      */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="shrink-0 text-sm text-ink-dim">업종</span>
+          <IndustryTabs value={industry} onChange={setIndustry} />
+        </div>
+        <SortSelect value={sort} onChange={setSort} />
       </div>
 
       <AreaState

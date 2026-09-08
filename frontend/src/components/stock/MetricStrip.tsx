@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { components } from "@/api/schema";
 import { useCompanyMetrics } from "@/lib/stocks";
+import { useSawReport } from "@/features/trade/SawScope";
 import { AreaState } from "@/components/shell/AreaState";
 import { MetricTooltip, useEscapeToClose } from "./MetricTooltip";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -101,6 +102,18 @@ export function MetricStrip({ companyId }: { companyId: number }) {
   useEscapeToClose(pinned !== null, unpin);
 
   /*
+   * **확인 4항목 중 재무는 이 컴포넌트가 알린다** (003 FR-007 · S15P21E103-177).
+   *
+   * 나머지 셋은 `data-saw` 영역을 만지는 것으로 판정되는데, 재무의 기준만
+   * *"참고 지표 툴팁 1개 이상 열람"*이다. 이 카드에 `data-saw`를 붙이면 지표 위를 지나가는
+   * 것만으로 켜져 스펙보다 느슨해진다. 열림 상태는 여기가 갖고 있으므로 여기서 알린다.
+   *
+   * 종목 상세 밖에 이 카드가 서면 `null`이 온다 — 그때는 알릴 곳이 없는 것이 맞다.
+   */
+  const report = useSawReport();
+  const sawFin = useCallback(() => report?.("fin"), [report]);
+
+  /*
    * 필터가 없다 — 일곱 개를 그대로 그린다. 예전에는 `industryAvg === null`을 걸러 냈고,
    * 그것이 "빈 상자" 문제의 원인이었다(위 docblock).
    */
@@ -149,8 +162,14 @@ export function MetricStrip({ companyId }: { companyId: number }) {
                 key={metric.metric}
                 metric={metric}
                 open={pinned === metric.metric || hovered === metric.metric}
-                onHoverChange={(on) => setHovered(on ? metric.metric : null)}
-                onToggle={() => setPinned((cur) => (cur === metric.metric ? null : metric.metric))}
+                onHoverChange={(on) => {
+                  if (on) sawFin();
+                  setHovered(on ? metric.metric : null);
+                }}
+                onToggle={() => {
+                  sawFin();
+                  setPinned((cur) => (cur === metric.metric ? null : metric.metric));
+                }}
               />
             ))}
           </dl>

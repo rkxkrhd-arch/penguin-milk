@@ -1,6 +1,7 @@
 import { BackLink } from "@/components/ui/BackLink";
 import { MobileOrderBar } from "@/features/trade/MobileOrderBar";
 import { OrderPanel } from "@/features/trade/OrderPanel";
+import { SawScope } from "@/features/trade/SawScope";
 import { PriceHeader } from "./PriceHeader";
 import { StockDetailBody } from "./StockDetailBody";
 
@@ -35,11 +36,19 @@ import { StockDetailBody } from "./StockDetailBody";
  */
 export function StockDetailShell({ companyId }: { companyId: number }) {
   return (
-    // 좁은 화면 하단은 003의 고정 CTA 바(72px) 자리다 — 패딩으로 미리 비워 둔다.
-    // 바 자체는 003이 붙인다. 여기서 빈 바를 그리면 아무 동작 없는 띠가 보인다.
-    <div className="pb-[72px] lg:pb-0">
-      {/* 나가는 길은 화면마다 같은 모양이다 — S9 포트폴리오·S10 지갑과 같은 컴포넌트다. */}
-      <BackLink href="/stocks">목록으로</BackLink>
+    /*
+      확인 4항목의 클라이언트 경계. **이 껍데기는 서버 컴포넌트로 남긴다**(`AGENTS.md §8`) —
+      배치만 하는 자리를 클라이언트로 내리면 그 아래 트리가 통째로 따라 내려간다. 그래서 값을
+      여기서 만들지 않고 `SawScope`가 만들어 컨텍스트로 내려보낸다.
+    */
+    <SawScope companyId={companyId}>
+      {/*
+        좁은 화면 하단은 003의 고정 CTA 바(72px) 자리다 — 패딩으로 미리 비워 둔다.
+        바 자체는 003이 붙인다. 여기서 빈 바를 그리면 아무 동작 없는 띠가 보인다.
+      */}
+      <div className="pb-[72px] lg:pb-0">
+        {/* 나가는 길은 화면마다 같은 모양이다 — S9 포트폴리오·S10 지갑과 같은 컴포넌트다. */}
+        <BackLink href="/stocks">목록으로</BackLink>
 
       {/*
        * 현재가 헤더 — **2열 행 밖, 전체 폭**이다(2026-09-04).
@@ -109,7 +118,8 @@ export function StockDetailShell({ companyId }: { companyId: number }) {
       </div>
 
       {/* 모바일 주문 진입(T081) — 위 `pb-[72px]`이 비워 둔 자리에 앉는다. `lg:` 이상은 스스로 숨는다. */}
-      <MobileOrderBar companyId={companyId} />
-    </div>
+          <MobileOrderBar companyId={companyId} />
+      </div>
+    </SawScope>
   );
 }

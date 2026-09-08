@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/Button";
 import { OrderPanel } from "./OrderPanel";
 
 type Side = components["schemas"]["Side"];
-type Saw = components["schemas"]["Saw"];
 
 /**
  * 모바일 주문 진입점(T081, `screens.md S5`·§8 S5b) — 하단 고정 CTA 바 72px → 바텀시트.
@@ -25,7 +24,7 @@ type Saw = components["schemas"]["Saw"];
  *
  * <p>`lg:` 이상에서는 렌더하지 않는다. 그 폭에서는 `StockDetailShell`의 우측 열이 패널을 직접 세운다.
  */
-export function MobileOrderBar({ companyId, saw }: { companyId: number; saw?: Saw }) {
+export function MobileOrderBar({ companyId }: { companyId: number }) {
   const [side, setSide] = useState<Side | null>(null);
   const { data: panel } = useOrderPanel(companyId);
 
@@ -68,7 +67,7 @@ export function MobileOrderBar({ companyId, saw }: { companyId: number; saw?: Sa
        */}
       {side && (
         <DialogShell title={side === "sell" ? "매도" : "매수"} onDismiss={() => setSide(null)}>
-          <OrderPanel companyId={companyId} saw={saw} initialSide={side} />
+          <OrderPanel companyId={companyId} initialSide={side} />
         </DialogShell>
       )}
     </>

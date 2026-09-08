@@ -16,11 +16,12 @@ import { TradeConfirmDialog } from "./TradeConfirmDialog";
 import { TradeResultDialog } from "./TradeResultDialog";
 import { useOrderFlow } from "./useOrderFlow";
 import { hhmmKst, price, won } from "./format";
+import { useSawValue } from "./SawScope";
 
 type Side = components["schemas"]["Side"];
 type Saw = components["schemas"]["Saw"];
 
-const NOTHING_SEEN: Saw = { news: false, chart: false, volume: false, fin: false };
+// 확인 4항목의 기본값은 `SawScope`가 컨텍스트로 준다 — 종목 상세 밖에서는 전부 꺼진 값이 온다.
 
 /**
  * 종목 상세의 주문 패널(T033·T048, FR-001·003·004, screens.md S5).
@@ -32,18 +33,24 @@ const NOTHING_SEEN: Saw = { news: false, chart: false, volume: false, fin: false
  *   <li>비로그인(`cashKrw === null`)이면 확인 다이얼로그를 <b>열지 않고</b> 로그인 유도 이벤트만 쏜다(FR-020, C2)</li>
  * </ul>
  *
- * @param saw 이번 방문에서 사용자가 실제로 본 정보 4항목(FR-007). 002가 상세 화면의 상호작용
- *            신호를 넘겨줄 때까지는 전부 {@code false}로 둔다(research.md R-12).
+ * @param saw 이번 방문에서 사용자가 실제로 본 정보 4항목(FR-007). 넘기지 않으면
+ *            {@code SawScope}가 컨텍스트로 준 값을 쓴다 — 판정은 {@code useSawWatch}가 한다
+ *            (research.md R-12).
  */
 export function OrderPanel({
   companyId,
-  saw = NOTHING_SEEN,
+  saw: sawProp,
   initialSide = "buy",
 }: {
   companyId: number;
+  /** 넘기지 않으면 `SawScope`가 컨텍스트로 준 값을 쓴다. */
   saw?: Saw;
   initialSide?: Side;
 }) {
+  // 훅은 조건 없이 부른다 — `sawProp ?? useSawValue()`로 쓰면 prop이 있을 때 훅이 건너뛰어
+  // 렌더마다 훅 순서가 달라진다.
+  const watched = useSawValue();
+  const saw = sawProp ?? watched;
   const [side, setSide] = useState<Side>(initialSide);
   const [qty, setQty] = useState(1);
   const queryClient = useQueryClient();

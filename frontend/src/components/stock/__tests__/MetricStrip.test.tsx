@@ -8,6 +8,15 @@ const routes = vi.hoisted(() => ({
   called: [] as string[],
   fail: false,
 }));
+
+/**
+ * 확인 4항목 통로를 가로챈다 (003 FR-007). 실제 판정은 `lib/__tests__/useSawWatch.test.tsx`와
+ * `features/trade/__tests__/SawScope.test.tsx`가 검사하고, 여기서는 <b>이 컴포넌트가 알리는지</b>만 본다.
+ */
+const saw = vi.hoisted(() => ({ calls: [] as string[] }));
+vi.mock("@/features/trade/SawScope", () => ({
+  useSawReport: () => (item: string) => saw.calls.push(item),
+}));
 vi.mock("@/api/client", () => {
   class ApiError extends Error {
     retryable: boolean;
@@ -465,5 +474,39 @@ describe("MetricStrip — 실패와 빈 상태 (FR-028)", () => {
 
     await waitFor(() => expect(screen.getByText("PER")).toBeInTheDocument());
     expect(routes.called.filter((p) => p === "/api/companies/1/metrics")).toHaveLength(1);
+  });
+});
+
+/**
+ * 확인 4항목 중 재무는 <b>이 컴포넌트가 직접 알린다</b> (003 FR-007 · S15P21E103-177).
+ *
+ * <p>나머지 셋은 `data-saw` 영역을 만지는 것으로 판정되는데, 재무의 기준만
+ * `참고 지표 툴팁 1개 이상 열람`이다. 이 카드에 `data-saw`를 붙이면 지표 위를 지나가는
+ * 것만으로 켜져 스펙보다 느슨해진다 — 그래서 열림 상태를 가진 이곳이 알린다.
+ *
+ * <p><b>사슬이 끊어져도 화면은 멀쩡해 보인다.</b> 툴팁은 그대로 열리고 확인율만 조용히
+ * 재무를 빼먹는다. 그 침묵을 막는 단언이다.
+ */
+describe("MetricStrip — 확인 판정(재무) 알림", () => {
+  beforeEach(() => {
+    saw.calls.length = 0;
+  });
+
+  it("툴팁을 눌러 열면 재무를 확인했다고 알린다", async () => {
+    renderStrip();
+    await userEvent.click(await screen.findByRole("button", { name: "PER 설명" }));
+    expect(saw.calls).toContain("fin");
+  });
+
+  it("툴팁에 마우스를 올려 열어도 알린다 — 눌러 고정하는 것만이 열람은 아니다", async () => {
+    renderStrip();
+    await userEvent.hover(await screen.findByRole("button", { name: "PER 설명" }));
+    expect(saw.calls).toContain("fin");
+  });
+
+  it("아무것도 열지 않으면 알리지 않는다", async () => {
+    renderStrip();
+    await waitFor(() => expect(screen.getByText("PER")).toBeInTheDocument());
+    expect(saw.calls).toHaveLength(0);
   });
 });

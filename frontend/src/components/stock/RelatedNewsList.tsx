@@ -57,7 +57,12 @@ export function RelatedNewsList({
       empty={{ when: (data?.items.length ?? 0) === 0, message: NO_RELATED_NEWS }}
       skeleton={<NewsSkeleton />}
     >
-      <ul className="mt-3 space-y-1">
+      {/*
+        확인 4항목 중 뉴스의 판정 대상 (003 FR-007 · `lib/useSawWatch.ts`). 스펙이 세는 것은
+        **관련 뉴스 항목**이므로 표시를 목록에 둔다 — 카드 전체에 두면 제목 줄이나 `더 보기`를
+        스친 것도 확인이 된다.
+      */}
+      <ul data-saw="news" className="mt-3 space-y-1">
         {data?.items.slice(0, RELATED_NEWS_SHOWN).map((topic) => (
           <TopicRow key={topic.id} topic={topic} />
         ))}

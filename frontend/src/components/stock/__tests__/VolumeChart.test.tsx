@@ -148,3 +148,18 @@ describe("VolumeChart — 급증은 서버의 spike만 본다", () => {
     expect(Math.min(...heights) / Math.max(...heights)).toBeGreaterThan(0.5);
   });
 });
+
+/**
+ * 확인 4항목의 거래량 표시 (003 FR-007 · S15P21E103-177).
+ *
+ * <p>이 표시는 <b>차트 섹션 안에</b> 놓인다. 판정이 `closest`로 가장 가까운 표시를 집으므로
+ * 거래량을 만져도 바깥의 차트는 켜지지 않는다 — 그 규칙은 `lib/__tests__/useSawWatch.test.tsx`가
+ * 검사하고, 여기서는 표시가 실제로 있는지만 본다. 없으면 확인율이 조용히 0%로 돌아간다.
+ */
+describe("VolumeChart — 확인 판정 표시", () => {
+  it("거래량 확인 표시를 갖는다", () => {
+    // `BARS`는 위 describe 안에 있다 — 여기서는 한 봉만 있으면 된다.
+    const { container } = render(<VolumeChart bars={[bar({ date: "2026-08-03", volume: 100 })]} />);
+    expect(container.querySelector('[data-saw="volume"]')).not.toBeNull();
+  });
+});

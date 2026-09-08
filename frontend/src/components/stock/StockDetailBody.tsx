@@ -89,6 +89,11 @@ export function StockDetailBody({ companyId }: { companyId: number }) {
        * 줄여 버린다(358 → 내용 폭). 열 방향에서는 `stretch`가 맞다.
        */}
       <div className="mt-6 flex flex-col gap-4 xl:flex-row xl:items-start">
+        {/*
+          확인 표시(`data-saw="news"`)는 이 카드가 아니라 **목록 자체**가 갖는다
+          (`RelatedNewsList`). 스펙의 기준이 "관련 뉴스 항목"이므로 제목 줄과 `더 보기`까지
+          포함하는 카드에 붙이면 목록을 보지 않고 헤더만 스친 것도 확인으로 센다.
+        */}
         <Surface as="section" aria-label="이 종목 관련 뉴스" pad="md" className="min-w-0 grow">
           {/*
             제목과 `더 보기`가 한 줄이다 — 목록은 앞 다섯 건만 그리므로(`RELATED_NEWS_SHOWN`)

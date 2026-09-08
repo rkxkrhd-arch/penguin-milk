@@ -12,24 +12,45 @@ import type { ReactNode } from "react";
  *
  * <p>구분선에 `line-faint`를 쓰는 것은 §2-1이 그 토큰을 <b>"비텍스트 전용 — 차트 보조선·
  * 구분선"</b>으로 정의했기 때문이다.
+ *
+ * <h2>`href`를 주면 줄 전체가 링크가 된다</h2>
+ * <b>줄 안에 링크를 따로 두지 않는다.</b> 이름만 링크로 만들면 업종 배지·비중·평가액은 눌러도
+ * 아무 일이 없는데, 사용자는 그 차이를 눈으로 구분할 수 없다 — 보유 종목 줄에서 업종 배지를
+ * 눌렀을 때 아무 일도 일어나지 않는다는 신고가 이 prop의 출처다. 줄이 통째로 하나의 링크면
+ * 어디를 눌러도 같은 곳으로 가고, 접근 가능한 이름도 그 줄이 말하는 것 전부가 된다.
+ *
+ * <p>안쪽 링크를 중첩하지 않는 것은 규칙이다 — `<a>` 안의 `<a>`는 HTML 파서가 갈라 놓아
+ * 서버 렌더와 클라이언트 렌더의 트리가 어긋난다(`AGENTS.md §8`).
  */
 export function DataRow({
   divider = "bottom",
+  href,
   className = "",
   children,
 }: {
   /** `top`은 합계·현금처럼 목록 <b>뒤에</b> 붙는 줄이다. */
   divider?: "bottom" | "top";
+  /** 있으면 줄 전체가 이 곳으로 가는 링크가 된다. 없으면 그냥 줄이다. */
+  href?: string;
   className?: string;
   children: ReactNode;
 }) {
   const line =
     divider === "top" ? "border-t border-line-faint/30" : "border-b border-line-faint/30 last:border-0";
-  return (
-    <li className={`flex flex-wrap items-baseline gap-x-3 gap-y-1 py-3 ${line} ${className}`}>
-      {children}
-    </li>
-  );
+  const row = "flex flex-wrap items-baseline gap-x-3 gap-y-1";
+
+  if (href !== undefined) {
+    return (
+      <li className={`${line} ${className}`}>
+        {/* 세로 여백은 링크가 갖는다 — `<li>`에 두면 줄의 위아래가 눌리지 않는 띠로 남는다. */}
+        <Link href={href} className={`${row} w-full rounded-lg py-3 transition-colors hover:bg-void-2`}>
+          {children}
+        </Link>
+      </li>
+    );
+  }
+
+  return <li className={`${row} py-3 ${line} ${className}`}>{children}</li>;
 }
 
 const ALIGN = {

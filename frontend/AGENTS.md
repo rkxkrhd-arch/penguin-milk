@@ -34,11 +34,13 @@
 | "없음" 안내 | **`EmptyState`** | `align` center·start / `message` `hint` `actions`. 문구는 `screens.md §7`에서 가져온다 |
 | 라벨-값 한 쌍 | **`Stat`** | `layout` stack·inline. `<dl>` 안에 둔다 |
 | 왼쪽 라벨 · 오른쪽 금액 | **`AmountRow`** | `emphasis`(합계 줄) |
-| 비율 막대 | **`Meter`** / 지갑은 **`AssetRatio`** | `size` sm·md |
-| 구분선 있는 목록 행 | **`DataRow`** | `divider` bottom·top |
+| 비율 막대 | **`Meter`** | `size` sm·md |
+| 현금 + 업종 자산 구성 | **`AssetMix`** | variant 없음 — 누적 막대 한 줄 + 색 점 범례. 조각을 짚으면(호버·포커스) 비중과 금액을 읽어 준다. **지갑(S10)·포트폴리오(S9)·뉴스 화면 지갑 카드(S1) 셋이 같은 것을 쓴다.** 보유 없는 업종은 조각도 범례도 없다 |
+| 구분선 있는 목록 행 | **`DataRow`** | `divider` bottom·top / `href` — 주면 **줄 전체**가 링크가 된다(안에 링크를 또 두지 않는다) |
 | 카드 안 링크 행 | **`LinkRow`** | `align` center·baseline |
+| 화면 첫 줄의 나가는 길 | **`BackLink`** | `href` + 문구 / `history` — 온 길로 되돌아간다. **`href`는 그래도 필수다**: 주소로 직접 열었거나 새 탭이면 돌아갈 자리가 없어 눌러도 아무 일이 없는 버튼이 된다 |
 | 확인 항목 4개 | **`SawChecklist`** | — |
-| 호버·포커스에 뜨는 말 | **`Tooltip`** | `placement` top·right / `variant` line·block / `open`(위가 열림을 가질 때) |
+| 호버·포커스에 뜨는 말 | **`Tooltip`** | `placement` top·right / `variant` line·block / `open`(위가 열림을 가질 때) / `anchorStyle`(감싸는 상자가 폭을 가져야 할 때 — 자산 구성 막대의 조각) |
 | 커서를 따라다니는 말 | **`CursorTooltip`** | `variant`. 붙을 **요소**가 없을 때만 — 지금은 지구본 국가 툴팁 하나 |
 
 ### `components/stock/` — S5 안에서만 쓰는 것 (다른 화면이 쓰게 되면 위로 올린다)
@@ -71,6 +73,7 @@
 | 상황 | 쓸 것 |
 | --- | --- |
 | 조회 중 / 실패 / 빈 상태 | **`AreaState`** — 실패해도 그 영역만 죽는다(FR-029) |
+| 보유 종목 목록 | **`HoldingsSection`** — S9·S10이 **같은 것**을 쓴다. 수량·달러 현재가는 지갑만 채운다(FR-015) |
 | 조회 실패 카드 | **`RetryCard`** — 문구는 `RETRY_MESSAGE` 고정 |
 | 다이얼로그 | **`DialogShell`** — `#dialog-root`(z-40) 포털 · 모바일 풀 바텀시트 |
 | 원화·달러 병기 | **`DualCurrency`** — `variant` detail·card·stack·inline |
@@ -91,6 +94,7 @@
 | 링크 목적지 | `lib/routes` — `topicHref` · `companyHref` · `screenerHref` · `portfolioHref` · `searchByKeyword` · `industryNewsHref` |
 | 업종 · 국가(이름·국기) · 방향/영향 라벨 | `lib/industry` · `lib/country` · `lib/topicMeta` |
 | **`?industry=` 진입값 검사** | `lib/industry` — `industryOrNull`. 정렬은 `stock/ScreenerFilters`의 `sortOrNull` (§8) |
+| 자산 구성 조각의 **색 클래스** | `lib/assetColor` — 세 번째 색 축(위 §1 ⚠️) |
 | 확인 항목 4개 | `lib/saw` |
 | **주식 용어 3줄 설명**(MA20·거래량 급증·등락률 등) | `lib/stockTerms` — `STOCK_TERMS`. 참고 지표 7개는 서버(`Metric.help`)가 준다 |
 | 코드 → 라벨·클래스 조회 | `lib/lookup` — **`??`를 쓰지 않는다**(아래 §1) |
@@ -150,10 +154,16 @@
 
 ### 유채색은 신호다 — 장식으로 쓰지 않는다
 
-허용되는 자리는 둘뿐이고, **둘은 다른 축이라 섞지 않는다.**
+허용되는 자리는 셋뿐이고, **셋은 다른 축이라 섞지 않는다.**
 
 1. **의미색** — `neon-emerald`(호재·이익) · `neon-pink`(악재·손실) · `neon-blue`(활성·강조)
 2. **국가 식별색** — `country-kr/us/cn/jp/de`
+3. **자산 구성색** — `asset-*`(업종 6 + 현금). **자산 비율 누적 막대 한 곳에서만 쓴다**
+
+> ⚠️ **③은 2026-09-08에 늘어난 축이고 `screens.md §2-2`는 아직 둘만 안다.** 자산 비율을 한 줄
+> 막대로 합치면서 조각을 가를 수단이 색밖에 없어 생겼다(사용자 결정). **스펙 정정이 필요하다.**
+> 값과 고른 기준은 `globals.css`의 `@theme`과 `lib/assetColor.ts`에 있다 — 진홍을 넣지 않은 것이
+> 그 표의 규칙이다. 손익 막대가 아닌데 붉은 조각이 크면 "손실이 크다"로 읽힌다.
 
 > **어기면**: "예뻐서" 칠한 초록을 사용자가 이익으로 읽는다. 돈을 다루는 화면에서 거짓말이다.
 

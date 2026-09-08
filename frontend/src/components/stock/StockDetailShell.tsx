@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { BackLink } from "@/components/ui/BackLink";
 import { MobileOrderBar } from "@/features/trade/MobileOrderBar";
 import { OrderPanel } from "@/features/trade/OrderPanel";
 import { PriceHeader } from "./PriceHeader";
@@ -39,13 +38,8 @@ export function StockDetailShell({ companyId }: { companyId: number }) {
     // 좁은 화면 하단은 003의 고정 CTA 바(72px) 자리다 — 패딩으로 미리 비워 둔다.
     // 바 자체는 003이 붙인다. 여기서 빈 바를 그리면 아무 동작 없는 띠가 보인다.
     <div className="pb-[72px] lg:pb-0">
-      <Link
-        href="/stocks"
-        className="inline-flex items-center gap-1.5 text-sm text-ink-dim transition-colors hover:text-ink"
-      >
-        <ArrowLeft aria-hidden className="size-4" />
-        목록으로
-      </Link>
+      {/* 나가는 길은 화면마다 같은 모양이다 — S9 포트폴리오·S10 지갑과 같은 컴포넌트다. */}
+      <BackLink href="/stocks">목록으로</BackLink>
 
       {/*
        * 현재가 헤더 — **2열 행 밖, 전체 폭**이다(2026-09-04).

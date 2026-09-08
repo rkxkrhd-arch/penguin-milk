@@ -1,16 +1,17 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ApiError } from "@/api/client";
 import { AreaState } from "@/components/shell/AreaState";
+import { HoldingsSection } from "@/components/shell/HoldingsSection";
+import { BackLink } from "@/components/ui/BackLink";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { AssetMix } from "@/components/ui/Meter";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Stat } from "@/components/ui/Stat";
 import { Surface } from "@/components/ui/Surface";
 import { RankingDisclaimer } from "@/components/shell/RankingDisclaimer";
 import { RequireAuth } from "@/components/shell/RequireAuth";
-import { HoldingsList } from "@/features/ranking/HoldingsList";
 import { MyOrdersList } from "@/features/ranking/MyOrdersList";
 import { RivalButton } from "@/features/ranking/RivalButton";
 import { Scorecard } from "@/features/ranking/Scorecard";
@@ -24,7 +25,9 @@ import { useAuth } from "@/lib/session";
  * S9 포트폴리오 (FR-014~016).
  *
  * <p><b>랭킹에서 닉네임을 눌러 오는 화면이다.</b> 그래서 첫 줄이 `← 랭킹으로`다 — 브라우저
- * 뒤로가기에 맡기면 URL로 직접 들어온 사람에게는 나갈 길이 없다.
+ * 뒤로가기에 맡기면 URL로 직접 들어온 사람에게는 나갈 길이 없다. 그 판단은 이제
+ * {@link BackLink}가 들고 있고 S10 지갑도 같은 것을 쓴다 — 나가는 길의 모양이 화면마다
+ * 갈리지 않게.
  *
  * <p>`userId`는 숫자이거나 `me`다. 별칭은 서버가 풀고(계약 `UserIdOrMe`) 훅이 캐시 키만
  * 내 id로 통일한다 — 같은 사람을 두 키로 캐시하면 한쪽이 낡는다.
@@ -57,9 +60,7 @@ function Portfolio() {
   if (notFound(error)) {
     return (
       <section className="mx-auto flex max-w-2xl flex-col gap-4">
-        <Link href="/ranking" className="text-sm text-ink-dim hover:text-neon-blue">
-          ← 랭킹으로
-        </Link>
+        <BackLink href="/ranking">랭킹으로</BackLink>
         <Surface radius="lg" pad="xl">
           <EmptyState message="찾을 수 없는 사용자입니다" />
         </Surface>
@@ -69,9 +70,7 @@ function Portfolio() {
 
   return (
     <section className="mx-auto flex max-w-2xl flex-col gap-5">
-      <Link href="/ranking" className="text-sm text-ink-dim hover:text-neon-blue">
-        ← 랭킹으로
-      </Link>
+      <BackLink href="/ranking">랭킹으로</BackLink>
 
       <AreaState
         isPending={authLoading || isPending}
@@ -82,7 +81,19 @@ function Portfolio() {
       >
         {data && (
           <>
-            <Surface as="header" radius="lg" pad="md" className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
+            {/*
+              **카드 한 장이다** — 사용자 정보 · 자산 구성 · 보유 종목이 한 표면에 있다
+              (2026-09-08 사용자 결정). 셋은 "이 사람은 지금 어떤 상태인가"라는 한 질문의
+              세 단계라 표면을 나눌 이유가 없었고, 카드 경계가 셋이면 그 사이 여백이 화면
+              높이를 먹는다. 구획은 표면이 아니라 **구분선**이 나눈다(005 FR-027 — 카드 안에
+              카드를 두지 않는다). S10 지갑과 같은 구성이다.
+
+              본인 열람에서만 붙는 성적표·내 주문은 아래 별개 카드로 남는다 — 누적 기록이라
+              "지금 상태"와 다른 질문이고, 주문 목록은 `더 보기`로 자라기까지 한다.
+
+              `as="section"`이다: 목록까지 품었으므로 더는 머리말이 아니다.
+            */}
+            <Surface as="section" radius="lg" pad="md" className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
               <h1 className="text-lg font-semibold text-ink">{data.nickname}</h1>
               {/* 순위 0은 "아직 순위표에 없다"는 뜻이다 — 1위로 착각시키지 않는다 */}
               <span className="num text-sm text-ink-dim">
@@ -110,9 +121,34 @@ function Portfolio() {
                   </span>
                 </Stat>
               </dl>
-            </Surface>
 
-            <HoldingsList holdings={data.holdings} cashRatioPct={data.cashRatioPct} />
+              {/*
+                자산 구성 — S10 지갑과 **같은 컴포넌트·같은 자리**다. 금액 줄은 여기 없다:
+                계약이 남의 현금 **금액**을 주지 않고(FR-015) 비율만 준다.
+              */}
+              <div className="mt-3 w-full">
+                <AssetMix cashRatioPct={data.cashRatioPct} holdings={data.holdings} />
+              </div>
+
+              {/* 요약과 목록 사이의 경계 — 선 하나다. 표면을 하나 더 얹지 않는다. */}
+              <div className="mt-4 w-full border-t border-line-faint/30 pt-4">
+                {/*
+                  **수량과 현재가를 넘기지 않는다** — 남의 포트폴리오에서 수량과 평가액이 함께
+                  보이면 평단이 역산된다(헌법 VII · FR-015). 서버가 애초에 안 보내므로 계약
+                  타입에 필드가 없고, 그래서 실수로 넘길 수도 없다.
+                */}
+                <HoldingsSection
+                  rows={data.holdings.map((holding) => ({
+                    companyId: holding.company.id,
+                    name: holding.company.name,
+                    industry: holding.company.industry,
+                    weightPct: holding.weightPct,
+                    valueKrw: holding.valueKrw,
+                    returnPct: holding.returnPct,
+                  }))}
+                />
+              </div>
+            </Surface>
 
             {data.scorecard && <Scorecard scorecard={data.scorecard} />}
 
@@ -143,10 +179,9 @@ function notFound(error: unknown): boolean {
 /** 화면 모양을 닮은 스켈레톤 — 그럴듯한 값을 먼저 그리지 않는다(AGENTS.md §3). */
 function PageSkeleton() {
   return (
-    <div aria-busy="true" className="flex flex-col gap-4">
+    <div aria-busy="true" className="flex flex-col gap-5">
       <span className="sr-only">포트폴리오를 불러오는 중</span>
-      <Skeleton className="h-28 w-full rounded-3xl" />
-      <Skeleton className="h-56 w-full rounded-3xl" />
+      <Skeleton className="h-96 w-full rounded-3xl" />
     </div>
   );
 }

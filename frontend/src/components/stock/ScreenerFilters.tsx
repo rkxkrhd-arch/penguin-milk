@@ -14,9 +14,13 @@ export type { Sort };
  * 구 `ScreenerTabs`.
  *
  * ```
- * 주식 거래소                                        정렬 [ 많이 오른 순 ▾ ]
- * 업종  [반도체] [자동차] [석유] [금융] [통신] [재생에너지]
+ * 주식 거래소
+ * 업종 [반도체] [자동차] [석유] [금융] [통신]        정렬 [ 많이 오른 순 ▾ ]
  * ```
+ *
+ * 정렬은 제목 줄에 있었고 2026-09-07에 업종 칩과 **같은 줄 오른쪽**으로 내려왔다(오너 결정) —
+ * 배치와 라벨 급의 근거는 `app/stocks/page.tsx`가 갖는다. 아래 §모양이 *"바로 옆 업종 칩과
+ * 같은 줄에 선다"*고 적어 둔 것이 그제서야 사실이 됐다.
  *
  * ### 시장 탭이 없다 (2026-09-07 오너 결정 — FR-002와 어긋난다)
  *
@@ -150,7 +154,8 @@ export function SortSelect({
 }) {
   return (
     <div className="flex items-center gap-2">
-      <label htmlFor={SORT_SELECT_ID} className="shrink-0 text-xs text-ink-faint">
+      {/* 라벨은 2급 본문이다 — 캡션 급(`text-xs`·`ink-faint`)이 아니다(`page.tsx` §컨트롤 라벨) */}
+      <label htmlFor={SORT_SELECT_ID} className="shrink-0 text-sm text-ink-dim">
         정렬
       </label>
       <div className="relative">

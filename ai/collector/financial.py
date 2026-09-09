@@ -9,17 +9,33 @@
   as-of 필터는 공시일, 기간의 최신·전년 동기 비교는 회계기간 기준 (007 엣지).
 - `jobs/financial_normalize.py`는 이 모듈 순수 함수의 얇은 래퍼다(Spark 세션 불필요).
 
-DART 파트는 OpenDART 문서 기준 **미검증 초안** — 실제 키 확보 후 검증한다(MR 명시).
+사용: python -m collector.financial [--source edgar|dart|both] [--dry-run]
+       python -m collector.financial --source edgar --codes NVDA,AMD --dry-run   # 실호출 점검
+
+수집을 부르는 주체는 이 모듈의 `main()`이다. 진입점이 없던 동안(T079 전) `collect_edgar`·
+`collect_dart`는 옳게 동작하는데도 아무도 부르지 않아 `financial_fact`에 목 데이터만
+남았고 `financial_snapshot` 48행이 전부 NULL이었다 — 정규화 잡은 매일 빈 값을 갱신했다.
+
+EDGAR·DART 양쪽 다 실호출 검증을 마쳤다(2026-09-03 EDGAR · 2026-09-03·09-09 DART).
 """
 
+import argparse
 import csv
+import io
 import json
+import logging
+import os
 import time
 import urllib.request
+import zipfile
 from datetime import date, timedelta
 from pathlib import Path
+from xml.etree import ElementTree
 
+from common import config, pg
 from common.dictionaries import DictionaryError
+
+log = logging.getLogger("financial")
 
 # 지표 7종의 원천 팩트 (contracts/dictionaries.md "metric ∈ 지표 7종 원천 팩트")
 FACT_METRICS = {
@@ -340,7 +356,7 @@ def collect_edgar(
     return n
 
 
-# ─────────────────────────── DART 수집 (T043, 미검증 초안) ───────────────────────────
+# ─────────────────────────── DART 수집 (T043) ───────────────────────────
 
 DART_FNLTT_URL = (
     "https://opendart.fss.or.kr/api/fnlttSinglAcntAll.json"
@@ -368,11 +384,16 @@ def _rcept_date(rcept_no: str) -> date | None:
 def extract_dart_facts(
     payload: dict, candidate_names: set[str], year: int, reprt_code: str
 ) -> list[dict]:
-    """OpenDART fnlttSinglAcntAll 응답 → 팩트 rows. **미검증 초안** (실키 확보 후 검증).
+    """OpenDART fnlttSinglAcntAll 응답 → 팩트 rows.
 
-    주의(검증 항목): 반기·3분기 보고서의 손익 thstrm_amount는 누적치 — 분기 단독치는
-    thstrm_add_amount 대조 필요. 같은 계정과목명이 여러 재무제표(sj_div)에 나오면
-    첫 행을 쓴다(값 동일 가정).
+    사업보고서(11011) 경로는 실호출 검증을 마쳤다 — 삼성전자 2025FY에서 매출액 333.6조 ·
+    영업이익 43.6조 · 당기순이익 45.2조 · 부채총계 130.6조 · 자본총계 436.3조(합 = 자산총계
+    566.9조)를 뽑았다(2026-09-03, 2026-09-09 재확인).
+
+    남은 검증 항목: 반기·3분기 보고서의 손익 thstrm_amount는 **누적치** — 분기 단독치는
+    thstrm_add_amount 대조가 필요하다. 그래서 진입점 기본값은 연간이다
+    (`default_dart_period`). 같은 계정과목명이 여러 재무제표(sj_div)에 나오면 첫 행을
+    쓴다(값 동일 가정).
     """
     if payload.get("status") != "000":
         return []
@@ -400,9 +421,10 @@ def collect_dart(
     reprt_code: str,
     sleep_s: float = 0.15,
 ) -> int:
-    """국내 종목 수집: companies = [(company_id, corp_code)]. **미검증 초안**.
+    """국내 종목 수집: companies = [(company_id, corp_code)].
 
-    corp_code(8자리) 해석은 호출자 몫(corpCode.xml — collector-batch 진입점에서).
+    corp_code(8자리) 해석은 호출자 몫이다 — 이 모듈의 `dart_corp_code_map`·`dart_companies`가
+    `company.code`(6자리 종목코드)를 corpCode.xml로 옮기고 `main()`이 그 결과를 넘긴다.
     주식수는 stockTotqySttus의 istc_totqy(유통주식총수)를 태그 'istc_totqy'로 적재.
     """
     candidate_names = {t for (_, s), lst in tags.items() if s == "dart" for t in lst}
@@ -463,3 +485,162 @@ def insert_facts(cur, company_id: int, rows: list[dict]) -> int:
 
 def upsert_snapshot(cur, company_id: int, snap: dict) -> None:
     cur.execute(UPSERT_SNAPSHOT, {"company_id": company_id, **snap})
+
+
+# ─────────────────────────── 진입점 (T079·T080) ───────────────────────────
+
+DART_CORPCODE_URL = "https://opendart.fss.or.kr/api/corpCode.xml?crtfc_key={key}"
+
+
+def parse_corp_code_zip(blob: bytes) -> dict[str, str]:
+    """corpCode.xml zip → {종목코드 6자리: DART 고유번호 8자리}.
+
+    우리 `company.code`는 6자리 종목코드인데 OpenDART 재무 API는 8자리 고유번호를 받는다
+    (`collect_dart` docstring이 이 변환을 호출자 몫으로 지정해 둔 그 자리다).
+
+    - 비상장 법인도 같은 파일로 내려오고 그쪽은 `stock_code`가 공백이라 키가 될 수 없어 버린다.
+    - 같은 종목코드가 둘 이상이면(상장폐지 후 코드 재사용) `modify_date`가 늦은 쪽이 남는다.
+    """
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        xml = z.read(z.namelist()[0])
+    rows = []
+    for node in ElementTree.fromstring(xml).iter("list"):
+        stock = (node.findtext("stock_code") or "").strip()
+        corp = (node.findtext("corp_code") or "").strip()
+        if stock and corp:
+            rows.append(((node.findtext("modify_date") or "").strip(), stock, corp))
+    return {stock: corp for _, stock, corp in sorted(rows)}  # 변경일 오름차순 — 늦은 쪽이 이긴다
+
+
+def dart_corp_code_map(api_key: str) -> dict[str, str]:
+    """OpenDART corpCode.xml(zip) 1회 다운로드 → 종목코드 사전. 약 90,000행 · 수 MB."""
+    req = urllib.request.Request(
+        DART_CORPCODE_URL.format(key=api_key), headers={"User-Agent": "penguin-milk-collector"}
+    )
+    with urllib.request.urlopen(req, timeout=60) as r:  # noqa: S310 — https 고정 URL
+        blob = r.read()
+    if not blob.startswith(b"PK"):
+        # 인증키 오류·한도 초과면 zip이 아니라 XML 에러 본문이 온다 — BadZipFile보다 읽을 만한
+        # 메시지를 준다. 본문에 키는 들어 있지 않다(요청 URL만 갖고 있다).
+        raise RuntimeError(f"corpCode.xml이 zip이 아니다 — {blob[:200]!r}")
+    return parse_corp_code_zip(blob)
+
+
+def dart_companies(
+    companies: list[tuple[int, str]], corp_codes: dict[str, str]
+) -> list[tuple[int, str]]:
+    """[(company_id, 종목코드)] → [(company_id, 고유번호)]. 사전에 없는 종목은 뺀다.
+
+    6자리를 8자리 자리에 그대로 넣으면 DART는 오류가 아니라 **빈 목록**을 준다 —
+    조용히 0행이 적재되는 대신 여기서 경고를 남기고 건너뛴다.
+    """
+    out = []
+    for company_id, code in companies:
+        corp_code = corp_codes.get(code)
+        if corp_code is None:
+            log.warning("DART 고유번호 없음 %s — 건너뛴다(비상장·상장폐지 확인)", code)
+            continue
+        out.append((company_id, corp_code))
+    return out
+
+
+def default_dart_period(today: date) -> tuple[int, str]:
+    """DART 기본 조회 기간 = 마지막으로 확정된 사업보고서(연간).
+
+    분기·반기를 기본으로 두지 않는 이유: 그쪽 `thstrm_amount`는 **누적치**라 분기 단독치
+    대조(`thstrm_add_amount`)가 아직 검증 항목으로 남아 있다(tasks T043). `financial_fact`는
+    insert-only여서 잘못 들어간 값을 지우려면 사람의 확인이 필요한 DELETE가 된다 —
+    기본값은 실검증을 마친 연간에 둔다. 분기가 필요하면 `--year`·`--reprt-code`로 명시한다.
+
+    연도: 사업보고서 제출기한은 결산 후 90일(12월 결산 = 3/31)이다. 3/31까지는 직전 연도분이
+    아직 다 들어오지 않았다고 보고 그 전 해를 쓴다.
+    """
+    year = today.year - 1 if (today.month, today.day) > (3, 31) else today.year - 2
+    return year, "11011"
+
+
+class _DryRunCursor:
+    """`--dry-run`용 커서 — insert만 먹는다.
+
+    `collect_*`를 분기시키지 않는 이유: 수집 경로가 실행과 달라지면 드라이런이 검증이 아니게
+    된다. HTTP 호출·태그 해석·행 생성은 그대로 돌고 SQL만 버려진다.
+    """
+
+    def execute(self, *args, **kwargs) -> None:
+        pass
+
+
+def load_companies(codes: str | None) -> list[tuple[int, str, str]]:
+    """[(company_id, market, code)]. `--codes` 우선(company_id=0), 없으면 PG `company` 테이블.
+
+    컬럼은 `code`다 — `ticker`가 아니다(001 schema.sql `company`: id·market·code·name·…).
+    """
+    if codes:
+        return [(0, "KR" if c.isdigit() else "US", c) for c in codes.split(",") if c]
+    if not config.PG_DSN:
+        raise SystemExit("--codes 또는 PG_DSN 필요")
+    with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
+        cur.execute("SELECT id, market, code FROM company ORDER BY market, code")
+        return cur.fetchall()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="EDGAR·OpenDART 재무 공시 → financial_fact")
+    ap.add_argument("--source", choices=("edgar", "dart", "both"), default="both")
+    ap.add_argument("--dictionaries", default="dictionaries", help="financial_tags.csv가 있는 곳")
+    ap.add_argument("--codes", default=None, help="쉼표 구분 (기본: company 테이블 전체)")
+    ap.add_argument("--dry-run", action="store_true", help="수집만 하고 insert하지 않는다")
+    ap.add_argument("--year", type=int, default=None, help="DART 사업연도 (기본: 아래 참조)")
+    ap.add_argument(
+        "--reprt-code",
+        default=None,
+        choices=tuple(DART_REPRT_PERIOD),
+        help="DART 보고서 코드 11013=1Q·11012=반기·11014=3Q·11011=사업보고서",
+    )
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.INFO)
+
+    if args.codes and not args.dry_run:
+        raise SystemExit(
+            "--codes는 company_id를 모른다(0) — insert는 FK로 죽는다. --dry-run과만 쓴다"
+        )
+
+    want_edgar, want_dart = args.source in ("edgar", "both"), args.source in ("dart", "both")
+    ua, api_key = os.environ.get("EDGAR_USER_AGENT", ""), os.environ.get("DART_API_KEY", "")
+    # 키 확인을 수집 앞에 모아 둔다 — 새벽 배치가 반쪽만 적재하고 죽는 것을 막는다.
+    if want_edgar and not ua.strip():
+        raise SystemExit("EDGAR_USER_AGENT 없음 — SEC는 UA 없는 요청을 403으로 막는다")
+    if want_dart and not api_key.strip():
+        raise SystemExit("DART_API_KEY 없음 — .env에 채우고 다시 실행한다")
+
+    tags = load_financial_tags(Path(args.dictionaries) / "financial_tags.csv")
+    companies = load_companies(args.codes)
+    us = [(cid, code) for cid, market, code in companies if market == "US"]
+    kr = [(cid, code) for cid, market, code in companies if market == "KR"]
+    year, reprt_code = default_dart_period(date.today())
+    year, reprt_code = args.year or year, args.reprt_code or reprt_code
+
+    def run(cur) -> int:
+        n = 0
+        if want_edgar and us:
+            n += collect_edgar(cur, us, tags, ua)
+        if want_dart and kr:
+            log.info("DART %s년 %s — 종목 %d", year, reprt_code, len(kr))
+            n += collect_dart(
+                cur, dart_companies(kr, dart_corp_code_map(api_key)), tags, api_key,
+                year, reprt_code,
+            )
+        return n
+
+    if args.dry_run:
+        log.info("dry-run: 팩트 %d행 — insert하지 않았다", run(_DryRunCursor()))
+        return 0
+    with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
+        n = run(cur)
+        conn.commit()
+    log.info("financial: 팩트 %d행 insert 시도 (중복은 DO NOTHING)", n)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

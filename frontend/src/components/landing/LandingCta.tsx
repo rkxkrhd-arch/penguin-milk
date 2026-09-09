@@ -39,9 +39,26 @@ import { HERO } from "./copy";
  * 순서를 따른다). 덧붙인 쪽이 조용히 무시되므로 <b>지워도 화면이 그대로다</b> — 실제 CSS를
  * 확인하고 되돌린 자리다. 필요해지면 `Button`에 색을 정하는 인자를 두어야 한다.
  */
-export function LandingCta({ className = "" }: { className?: string }) {
+export function LandingCta({
+  className = "",
+  tone = "day",
+}: {
+  className?: string;
+  /**
+   * 어떤 표면 위에 앉는가 (2026-09-09 오너 요청).
+   *
+   * **첫 칸은 밤이고 마지막 칸은 `void`다.** 두 칸이 이 컴포넌트를 함께 쓰므로 색을 여기서
+   * 한쪽으로 고정할 수 없다. **부르는 쪽이 자기 표면을 안다** — 화면이 자기가 무엇 위에
+   * 있는지 아는 것이 이 서비스의 방식이다(`ShellFrame`이 내비를 끄는 판단과 같다).
+   */
+  tone?: "day" | "night";
+}) {
   return (
     <div className={`flex flex-wrap items-center gap-3 ${className}`}>
+      {/*
+        1차는 채움이라 두 표면에서 그대로다 — `neon-blue` 위 흰 글자가 5.71:1이고, 밤 위에서도
+        버튼의 면 자체가 3.48:1이라 경계가 보인다(WCAG 1.4.11의 3:1).
+      */}
       <Link
         href="/news"
         className={buttonClass({ size: "xl", shape: "pill" })}
@@ -51,7 +68,11 @@ export function LandingCta({ className = "" }: { className?: string }) {
       </Link>
       <a
         href={loginHref("/news", "")}
-        className={buttonClass({ variant: "outline", size: "xl", shape: "pill" })}
+        className={buttonClass({
+          variant: tone === "night" ? "outline-night" : "outline",
+          size: "xl",
+          shape: "pill",
+        })}
       >
         {HERO.secondaryCta}
       </a>

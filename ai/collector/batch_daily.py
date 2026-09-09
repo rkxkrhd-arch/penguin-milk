@@ -68,6 +68,15 @@ MIN_TRADING_DAYS_FOR_1Y = 310
 # 덮이지 않는다. 차트에 있지도 않은 거래일이 점으로 찍힌다.
 DELETE_DAILY_WINDOW = "DELETE FROM daily_price WHERE company_id = %s AND trade_date >= %s"
 
+# 지우기 전에 **지금 있는 것보다 많이 받아 왔는지** 확인한다.
+#
+# KIS 페이징은 빈 응답에서 멈춘다. 중간에 한 페이지가 비어 오면 짧지만 성공한 응답이 되고,
+# 그대로 지우면 550일을 100일로 줄여 버린다 — 1Y 차트 범위가 조용히 사라진다. 매일 새벽
+# 도는 경로라 한 번의 딸꾹질이 그대로 굳는다.
+COUNT_DAILY_WINDOW = (
+    "SELECT count(*) FROM daily_price WHERE company_id = %s AND trade_date >= %s"
+)
+
 # ECOS 통계코드·주기·항목코드 — 2026-09-03 실호출로 확정 (키 발급 후, S15P21E103-129).
 #
 # ⚠️ **유가·금값에는 일별 계열이 없다.** ECOS 통계표 839개 중 주기 D는 7개뿐이고
@@ -386,6 +395,37 @@ def real_macro_rows(end: date, days: int) -> list[dict]:
     return with_change_pct(series)
 
 
+def plan_window_replacement(
+    rows: list[dict], succeeded: list[int], existing: dict[int, int]
+) -> tuple[list[int], list[tuple[int, int, int]]]:
+    """구간을 통째로 갈아도 되는 종목과, 줄어들어서 건너뛸 종목을 가른다.
+
+    <p><b>줄어드는 교체를 막는 것이 이 함수의 전부다.</b> `DELETE` 후 `INSERT`인데 KIS
+    페이징이 중간의 빈 응답에서 멈추면 짧지만 성공한 결과가 나온다. 그대로 지우면 550일이
+    100일이 되고 1Y 차트 범위가 조용히 사라진다. 새벽마다 도는 경로라 한 번의 딸꾹질이
+    그대로 굳는다.
+
+    <p>받은 행이 더 적으면 지우지 않는다 — 받은 날짜는 upsert로 갱신되고 나머지 과거는
+    남는다. 목 데이터의 공휴일 행이 살아남을 수는 있지만 1년치를 잃는 것보다 낫다.
+
+    @param existing 종목별 현재 구간 행 수 (DB 조회 결과)
+    @return (지워도 되는 company_id, 건너뛴 것 [(company_id, 받은 수, 기존 수)])
+    """
+    fetched: dict[int, int] = {}
+    for row in rows:
+        fetched[row["company_id"]] = fetched.get(row["company_id"], 0) + 1
+
+    replaceable: list[int] = []
+    skipped: list[tuple[int, int, int]] = []
+    for company_id in succeeded:
+        got, have = fetched.get(company_id, 0), existing.get(company_id, 0)
+        if got >= have:
+            replaceable.append(company_id)
+        else:
+            skipped.append((company_id, got, have))
+    return replaceable, skipped
+
+
 def _warn_short_history(rows: list[dict], succeeded: list[int]) -> None:
     """1Y 탭을 그리기에 거래일이 모자란 종목을 알린다.
 
@@ -455,9 +495,26 @@ def main() -> None:
                 )
                 # 받아 온 종목만 구간을 비우고 다시 넣는다. 실패한 종목의 기존 행은 건드리지
                 # 않는다 — 지우면 그 종목 차트가 통째로 사라진다.
+                #
+                # **줄어드는 교체는 하지 않는다**(COUNT_DAILY_WINDOW 주석). 받은 행이 지금
+                # 있는 것보다 적으면 지우지 않고 덮어쓰기만 한다 — 받은 날짜는 갱신되고
+                # 나머지 과거는 남는다. 목 데이터의 공휴일 행이 살아남을 수는 있지만,
+                # 1년치 차트를 잃는 것보다 낫다.
                 window_start = today - timedelta(days=args.days)
+                existing: dict[int, int] = {}
                 for company_id in succeeded:
+                    cur.execute(COUNT_DAILY_WINDOW, (company_id, window_start))
+                    existing[company_id] = cur.fetchone()[0]
+
+                replaceable, skipped = plan_window_replacement(rows, succeeded, existing)
+                for company_id in replaceable:
                     cur.execute(DELETE_DAILY_WINDOW, (company_id, window_start))
+                for company_id, got, have in skipped:
+                    log.warning(
+                        "company_id=%s 받은 행(%d)이 기존(%d)보다 적다 - 구간을 지우지 않고 "
+                        "덮어쓰기만 한다. KIS 응답이 잘렸을 수 있으니 확인하라",
+                        company_id, got, have,
+                    )
                 cur.executemany(UPSERT_DAILY_PRICE, rows)
                 log.info(
                     "daily_price 실데이터 %d행 · 성공 %d종목 · 실패 %d종목",

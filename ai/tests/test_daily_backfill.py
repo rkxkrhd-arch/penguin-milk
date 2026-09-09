@@ -12,6 +12,7 @@ import pytest
 from collector import batch_daily
 
 D = date
+plan = batch_daily.plan_window_replacement
 
 
 @pytest.fixture(autouse=True)
@@ -129,6 +130,49 @@ def test_requested_window_covers_the_one_year_tab(monkeypatch):
     span = (seen["end"] - seen["start"]).days
     # 주말·공휴일을 빼고도 310거래일이 남아야 한다 — 달력일의 약 5/7이 거래일이다
     assert span * 5 / 7 > batch_daily.MIN_TRADING_DAYS_FOR_1Y
+
+
+def _row(company_id: int, day: int) -> dict:
+    return {"company_id": company_id, "trade_date": D(2026, 9, day), "close_local": 1, "volume": 1}
+
+
+def test_window_is_replaced_when_fetch_is_not_smaller():
+    """받은 것이 기존 이상이면 구간을 갈아도 안전하다 — 목 공휴일 행을 걷어내는 목적."""
+    rows = [_row(1, d) for d in range(1, 6)]          # 5행
+    replaceable, skipped = plan(rows, [1], {1: 5})
+
+    assert replaceable == [1] and skipped == []
+
+
+def test_shrinking_replacement_is_refused():
+    """★ 받은 것이 기존보다 적으면 지우지 않는다.
+
+    KIS 페이징은 중간의 빈 응답에서 멈춘다. 짧지만 성공한 결과를 그대로 반영하면
+    `DELETE`가 550일을 100일로 줄여 **1Y 차트 범위가 조용히 사라진다.** 매일 새벽 도는
+    경로라 한 번의 딸꾹질이 그대로 굳는다. 지우지 않고 덮어쓰기만 하면 받은 날짜는
+    갱신되고 나머지 과거는 남는다.
+    """
+    rows = [_row(1, d) for d in range(1, 4)]          # 3행만 받았는데
+    replaceable, skipped = plan(rows, [1], {1: 370})  # DB에는 370행
+
+    assert replaceable == []
+    assert skipped == [(1, 3, 370)]
+
+
+def test_first_backfill_into_empty_table_replaces():
+    """처음 넣을 때는 기존이 0이라 항상 교체된다 — 가드가 초기 백필을 막지 않는다."""
+    replaceable, skipped = plan([_row(1, 1)], [1], {1: 0})
+
+    assert replaceable == [1] and skipped == []
+
+
+def test_each_company_is_judged_on_its_own():
+    """한 종목이 잘렸다고 나머지까지 덮어쓰기로 떨어뜨리지 않는다."""
+    rows = [_row(1, d) for d in range(1, 6)] + [_row(2, 1)]
+    replaceable, skipped = plan(rows, [1, 2], {1: 5, 2: 300})
+
+    assert replaceable == [1]
+    assert skipped == [(2, 1, 300)]
 
 
 def test_short_history_is_reported(monkeypatch, caplog):

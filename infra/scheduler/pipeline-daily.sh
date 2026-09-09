@@ -23,14 +23,14 @@ LOG_DIR="${PIPELINE_LOG_DIR:-/data/pipeline-logs}"
 # (2026-09-07 첫 관통에서 확인). Phase 0 수동 실행이 `--country us`(소문자)라 안 걸렸다.
 COUNTRIES="${PIPELINE_COUNTRIES:-kr us cn jp de}"
 
-# 일봉은 이제 KIS 실데이터로 받는다(`collector.batch_daily`, KIS_APP_KEY/SECRET 필요).
-# 매크로는 여전히 ECOS·수출입은행 키를 요구하고, 없으면 `--mock` 없는 실행이 종료코드 1로
-# 죽는다 — 그것 때문에 체인이 첫 단계에서 매번 끝났다(2026-09-03 확인).
+# **이 값은 이제 매크로에만 걸린다.** 일봉은 ①-b에서 항상 KIS 실데이터로 받는다.
 #
-# ⚠️ **`1`로 두면 매일 밤 목 일봉이 `daily_price`를 덮어쓴다.** 실데이터를 백필해 둔 DB라면
-# 다음 날 아침 차트가 다시 목으로 돌아간다. 실데이터를 쓰기로 했으면 `.env`에서 이 값을
-# 0으로 바꾸고 **ECOS_API_KEY·KOREAEXIM_API_KEY를 함께 채워야 한다** — 매크로가 같은
-# 실행에 묶여 있어 키가 없으면 일봉까지 못 돌린다.
+# 매크로 실모드는 ECOS·KIS·수출입은행 셋을 부르고, 하나라도 그날 0건이면 예외로 죽는다
+# (`fetch_ecos_series`가 일부러 세운다 — 조용히 빈 채로 넘어가면 간접 매핑이 영영 안 걸리는
+# 이유를 아무도 못 찾는다). `set -eu` 아래라 그 실패는 체인 전체를 멈춘다.
+#
+# 그래서 기본은 목이다. 0으로 바꾸려면 ECOS_API_KEY·KOREAEXIM_API_KEY가 채워져 있고,
+# 하루쯤 뉴스가 안 만들어져도 되는 상태여야 한다.
 COLLECTOR_MOCK="${PIPELINE_COLLECTOR_MOCK:-1}"
 
 # 컨테이너 안 드라이버를 YARN이 되찾아올 수 있게 하는 conf. 주소가 주어지지 않으면
@@ -80,6 +80,11 @@ LOG="$LOG_DIR/daily-$DATE.log"
 STEP="시작 전"
 STARTED=$(date +%s)
 
+# ①-b 일봉 갱신 결과. 그 단계는 실패해도 체인을 세우지 않으므로(뉴스가 더 무겁다)
+# 체인 결과(`pipeline_daily_result`)만 보면 **매일 조용히 실패해도 정상으로 보인다.**
+# 차트가 어제 값에 멈춘 채 아무도 모르는 상태가 바로 그것이다 — 별도 지표로 낸다.
+DAILY_PRICE_RESULT=0
+
 # 지표를 Pushgateway로 보낸다. 배치는 짧게 살고 죽으므로 Prometheus가 긁어갈 수 없다.
 # 이 이미지에는 curl이 없다 — docker CLI 이미지의 wget을 쓴다.
 push_metrics() {
@@ -96,6 +101,9 @@ pipeline_daily_duration_seconds ${elapsed}
 # HELP pipeline_daily_last_run_timestamp 체인이 끝난 시각(유닉스 초)
 # TYPE pipeline_daily_last_run_timestamp gauge
 pipeline_daily_last_run_timestamp $(date +%s)
+# HELP pipeline_daily_price_result 일봉 갱신 결과. 0=성공, 1=실패. 체인은 이 실패로 멈추지 않는다
+# TYPE pipeline_daily_price_result gauge
+pipeline_daily_price_result ${DAILY_PRICE_RESULT}
 "
     if ! wget -q -O /dev/null --post-data="$body" \
          "${PUSHGATEWAY_URL%/}/metrics/job/pipeline_daily/partition/${DATE}" 2>/dev/null
@@ -144,12 +152,36 @@ run() {
     docker exec "$container" "$@"
 }
 
-# ① 캘린더·일봉·매크로(국고채·유가·금·환율) 갱신 — 007 FR-002
+# ① 캘린더·매크로(국고채·유가·금·환율) 갱신 — 007 FR-002
+#
+# 일봉은 여기서 뺐다(①-b). 매크로 실모드는 ECOS·KIS·수출입은행 셋에 걸려 있고 하나라도
+# 그날 0건이면 `fetch_ecos_series`가 예외로 세운다 — `set -eu` 아래라 체인이 여기서 끝나고
+# 뉴스가 통째로 안 만들어진다. 일봉은 KIS 하나만 보므로 그 위험과 묶어 둘 이유가 없다.
 if [ "$COLLECTOR_MOCK" = "1" ]; then
-    echo "    (원천 미계약 — 목 데이터로 돈다. PIPELINE_COLLECTOR_MOCK=0으로 끈다)"
-    run collector-batch python -m collector.batch_daily --mock
+    echo "    (매크로는 목 데이터로 돈다. PIPELINE_COLLECTOR_MOCK=0으로 끄면 ECOS·수출입은행 실키가 필요하다)"
+    run collector-batch python -m collector.batch_daily --only calendar,macro --mock
 else
-    run collector-batch python -m collector.batch_daily
+    run collector-batch python -m collector.batch_daily --only calendar,macro
+fi
+
+# ①-b 일봉 — **항상 KIS 실데이터**. 007 FR-002, S15P21E103-15
+#
+# 목으로 돌리지 않는다. 목 생성기는 국내 전 종목을 7만 원, 미국 전 종목을 130달러에서
+# 출발시키는 랜덤워크라 차트가 현재가와 다른 세계를 그린다(52주 최고 대비가 168.8%로 나왔다).
+#
+# **실패해도 체인을 멈추지 않는다.** `if !`로 감싸면 `set -e`가 유예된다. 일봉이 하루 비어도
+# 어제 값이 그대로 남아 차트는 그려지지만, 여기서 멈추면 그날 뉴스가 통째로 사라진다.
+# 무게가 다르다.
+#
+# **상한 15분.** 백필 클라이언트는 장중 지연을 견디려고 30초 타임아웃에 5회 재시도다
+# (`price_kis.make_client`). KIS가 죽어 있으면 종목당 최대 157초 × 48종목 = 2시간이 되어
+# 09:00 화면 반영(007 FR-026)을 놓친다. 정상 실행은 3~5분이다.
+if ! run collector-batch timeout 900 python -m collector.batch_daily --only daily_price; then
+    DAILY_PRICE_RESULT=1
+    echo "!!! 일봉 갱신 실패 — 어제 값을 유지하고 다음 단계로 간다."
+    echo "    차트가 어제에 멈춘다. 지표 pipeline_daily_price_result=1로도 나간다."
+    echo "    수동 재실행: docker exec ${PROJECT}-collector-batch-1 \\"
+    echo "                 python -m collector.batch_daily --only daily_price"
 fi
 
 # `common`을 담은 zip을 만든다. 실패하면 그 자리에서 체인이 멈춘다 — 조용히 넘어가면

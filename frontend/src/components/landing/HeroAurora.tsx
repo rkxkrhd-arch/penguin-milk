@@ -64,8 +64,8 @@ import { prefersReducedMotion } from "./motion";
  * 세기를 한 번 잘못 내렸다. 별은 배경 위에 찍힌 점이지 글자가 앉는 배경이 아니다.
  *
  * <h2>도는 동안 지불하는 것</h2>
- * <p><b>첫 칸을 벗어나면 멈춘다.</b> 랜딩은 열 칸이고 지구본 엔진이 이미 rAF 루프를 돌린다 —
- * 나머지 아홉 칸을 지나는 동안 보이지도 않는 WebGL 루프가 함께 도는 것은 그냥 낭비다.
+ * <p><b>첫 칸을 벗어나면 멈춘다.</b> 랜딩은 여섯 칸이고 지구본 엔진이 이미 rAF 루프를 돌린다 —
+ * 나머지 다섯 칸을 지나는 동안 보이지도 않는 WebGL 루프가 함께 도는 것은 그냥 낭비다.
  * 탭이 뒤로 가도 마찬가지다.
  *
  * <p><b>`ogl`은 이 컴포넌트가 화면에 붙은 뒤에 받아 온다.</b> 정적 `import`로 두면 랜딩의 첫
@@ -390,7 +390,7 @@ function start(host: HTMLDivElement, { Renderer, Program, Mesh, Triangle }: Ogl)
     };
   }
 
-  /** 첫 칸에 있는가. 나머지 아홉 칸을 지나는 동안 보이지 않는 루프를 돌리지 않는다. */
+  /** 첫 칸에 있는가. 나머지 다섯 칸을 지나는 동안 보이지 않는 루프를 돌리지 않는다. */
   let onScreen = true;
   const watcher = new IntersectionObserver(
     (entries) => {

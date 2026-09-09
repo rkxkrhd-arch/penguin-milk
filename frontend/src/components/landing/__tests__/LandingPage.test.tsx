@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -52,7 +52,9 @@ vi.mock("@/lib/globe/geo", () => ({
 }));
 
 import LandingPage from "@/app/page";
+import { COUNTRY_ORDER } from "@/api/news";
 import { buttonClass } from "@/components/ui/Button";
+import { countryLabel } from "@/lib/country";
 import { useGlobeStore } from "@/lib/globe/store";
 import { COUNTRY_SECTION, DEMO_BADGE, ENTRY_SECTION, HERO, RANKING_SECTION } from "../copy";
 import { LANDING_FRAME } from "../frame";
@@ -541,33 +543,137 @@ describe("랜딩 — 한 칸씩 넘어간다 (010 FR-017)", () => {
   });
 });
 
-describe("랜딩 — 나라 칸의 왼쪽 문구 (010 FR-002c)", () => {
-  it("★ 문구가 하나다 — 칸마다 사본을 두면 칸이 넘어갈 때 함께 움직인다", async () => {
-    renderPage();
-
-    await screen.findByText(COUNTRY_SECTION.lead);
-    // 2026-09-08까지 다섯 번 그려지고 있었다. 사본이 늘면 이 단언이 먼저 걸린다.
-    expect(screen.getAllByText(COUNTRY_SECTION.title)).toHaveLength(1);
-    expect(screen.getAllByLabelText(COUNTRY_SECTION.progressLabel)).toHaveLength(1);
-  });
-
-  it("★ 붙는 범위가 나라 다섯 칸이다 — 여섯째 칸이 끝나면 저절로 떠난다", async () => {
+describe("랜딩 — 나라를 고르는 칸 (010 FR-002c·004)", () => {
+  it("★ 나라 칸이 하나다 — 다섯이면 인디케이터의 점 절반이 같은 종류가 된다", async () => {
     const { container } = renderPage();
 
-    const head = (await screen.findByText(COUNTRY_SECTION.lead)).parentElement;
-    expect(head?.className).toContain("lg:sticky");
+    await screen.findByText(COUNTRY_SECTION.lead);
 
     /*
-     * `sticky`가 붙어 있는 범위는 컨테이닝 블록이 정한다. 그 상자가 나라 다섯 칸을 **전부**
-     * 품고 흐름 칸은 품지 않아야, 6번에서 7번으로 넘어갈 때 문구가 저절로 떠난다.
-     * 사라지는 시점을 자바스크립트로 계산하지 않는 근거가 이 구조다.
+     * 2026-09-09까지 나라가 다섯 칸을 차지했다(`landing-country-kr` … `-de`). 되돌리면
+     * **하늘의 곡선도 함께 어긋나므로**(`globals.css` — 백분율이 칸 수 기준이다) 여기서 잡는다.
      */
-    const scope = head?.parentElement;
-    expect(scope?.querySelector("#landing-country-kr")).not.toBeNull();
-    expect(scope?.querySelector("#landing-country-de")).not.toBeNull();
-    expect(scope?.querySelector("#landing-flow")).toBeNull();
-    // 흐름 칸은 문서에 있다 — 범위 밖에 있다는 것이 요점이다.
-    expect(container.querySelector("#landing-flow")).not.toBeNull();
+    expect(LANDING_PAGES.filter((page) => page.id.startsWith("landing-country"))).toHaveLength(1);
+    expect(container.querySelectorAll("section[id^='landing-country']")).toHaveLength(1);
+
+    // 문구는 그 한 칸에 한 벌이다.
+    expect(screen.getAllByText(COUNTRY_SECTION.title)).toHaveLength(1);
+    expect(screen.getAllByLabelText(COUNTRY_SECTION.pickerLabel)).toHaveLength(1);
+  });
+
+  it("★ 나라를 고르는 것이 진짜 버튼 다섯이다 — `div`면 Tab으로 닿지 않는다", async () => {
+    renderPage();
+
+    const list = await screen.findByLabelText(COUNTRY_SECTION.pickerLabel);
+    const buttons = within(list).getAllByRole("button");
+    expect(buttons).toHaveLength(COUNTRY_ORDER.length);
+
+    // 이름은 국가명이다 — 국기는 `aria-hidden`이라 이름을 만들지 않는다.
+    for (const code of COUNTRY_ORDER) {
+      expect(within(list).getByRole("button", { name: countryLabel(code) })).toBeInTheDocument();
+    }
+  });
+
+  it("★ 고른 나라를 `aria-pressed`로도 알린다 — 강조가 색과 굵기에만 실리면 안 된다", async () => {
+    renderPage();
+
+    const list = await screen.findByLabelText(COUNTRY_SECTION.pickerLabel);
+    const pressed = within(list)
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("aria-pressed") === "true");
+
+    // 처음에는 첫 나라다 — 아무것도 고르지 않은 상태를 두면 오른쪽 박스가 빈다.
+    expect(pressed).toHaveLength(1);
+    expect(pressed[0]).toHaveAccessibleName(countryLabel(COUNTRY_ORDER[0]));
+  });
+
+  it("★ 나라를 누르면 지구본이 그 나라로 돌고 오른쪽 박스가 바뀐다", async () => {
+    const { container } = renderPage();
+
+    // 처음 상태를 확인한 뒤에 누른다 — 누르지 않아도 통과하는 단언이 되지 않게.
+    await waitFor(() => expect(useGlobeStore.getState().spotlightCountry).toBe("kr"));
+    expect(container.querySelector("#landing-country-title")?.textContent).toContain("대한민국");
+
+    const list = screen.getByLabelText(COUNTRY_SECTION.pickerLabel);
+    fireEvent.click(within(list).getByRole("button", { name: "미국" }));
+
+    // 회전은 `focusLonLat`이 바뀌는 것으로 걸린다(`lib/globe/engine.ts`의 구독).
+    await waitFor(() => expect(useGlobeStore.getState().spotlightCountry).toBe("us"));
+    expect(useGlobeStore.getState().focusLonLat).toEqual([-98, 39]);
+
+    // 오른쪽 박스의 제목이 곧 이 칸의 접근 가능한 이름이다(`aria-labelledby`).
+    expect(container.querySelector("#landing-country-title")?.textContent).toContain("미국");
+    expect(within(list).getByRole("button", { name: "미국" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    // 건수도 그 나라의 것으로 바뀐다 — 8건은 목 응답의 미국 값이다.
+    await waitFor(() => expect(screen.getByText("8")).toBeInTheDocument());
+  });
+
+  it("★ 비추기는 이 칸을 벗어나면 풀린다 — 남기면 다음 칸에서 지구본이 굳는다", async () => {
+    /*
+     * ⚠️ **`unmount()`로 확인할 수 없다.** 랜딩을 떠날 때는 `useGlobeStage`의 정리가
+     * `leaveStage()`를 부르고 그것이 `spotlightCountry`까지 지우므로, **이 칸의 정리를 지워도
+     * 통과한다**(2026-09-09에 일부러 부숴 보고 알았다 · `AGENTS.md §9`). 그래서 떠나는 것이
+     * 아니라 **칸을 벗어나는 것**을 재현한다 — 관찰자에게 "이제 안 보인다"를 알린다.
+     *
+     * 스텁을 이 테스트 안에서만 덮는다. `vitest.setup.ts`의 것은 언제나 "보인다"를 돌려주므로
+     * 나가는 쪽을 재현할 수 없다.
+     */
+    const watchers: { cb: IntersectionObserverCallback; targets: Element[] }[] = [];
+    const original = globalThis.IntersectionObserver;
+
+    class Recording {
+      readonly root = null;
+      readonly rootMargin = "";
+      readonly thresholds: readonly number[] = [];
+      private readonly entry: { cb: IntersectionObserverCallback; targets: Element[] };
+
+      constructor(cb: IntersectionObserverCallback) {
+        this.entry = { cb, targets: [] };
+        watchers.push(this.entry);
+      }
+
+      observe(target: Element): void {
+        this.entry.targets.push(target);
+        // 실제 관찰자도 `observe()` 직후 현재 상태로 한 번 부른다(설정 파일의 스텁과 같다).
+        this.entry.cb(
+          [{ target, isIntersecting: true, intersectionRatio: 1 } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver,
+        );
+      }
+
+      unobserve(): void {}
+      disconnect(): void {}
+      takeRecords(): IntersectionObserverEntry[] {
+        return [];
+      }
+    }
+
+    globalThis.IntersectionObserver = Recording as unknown as typeof IntersectionObserver;
+
+    try {
+      const { container } = renderPage();
+      await waitFor(() => expect(useGlobeStore.getState().spotlightCountry).toBe("kr"));
+
+      // 나라 칸만 화면에서 내보낸다 — 다른 칸의 관찰자는 그대로 둔다.
+      const section = container.querySelector("#landing-country")!;
+      act(() => {
+        for (const w of watchers) {
+          if (!w.targets.includes(section)) continue;
+          w.cb(
+            [{ target: section, isIntersecting: false, intersectionRatio: 0 } as IntersectionObserverEntry],
+            {} as IntersectionObserver,
+          );
+        }
+      });
+
+      await waitFor(() => expect(useGlobeStore.getState().spotlightCountry).toBeNull());
+    } finally {
+      globalThis.IntersectionObserver = original;
+    }
   });
 
   it("★ 이름·건수·링크가 한 박스에 세로로 묶인다 — 묶기만 하고 배경은 없다", async () => {
@@ -580,9 +686,9 @@ describe("랜딩 — 나라 칸의 왼쪽 문구 (010 FR-002c)", () => {
      * 정하는 것뿐이고 **표면은 없다**(2026-09-09 오너 결정 ②) — 카드로 되돌리면 이 단언이
      * 걸린다. 히어로에 건 단언과 같은 짝이다.
      */
-    const box = container.querySelector("#landing-country-kr-title")?.parentElement;
+    const box = container.querySelector("#landing-country-title")?.parentElement;
     expect(box?.className).not.toContain("glass");
-    expect(container.querySelectorAll("#landing-country-kr .glass")).toHaveLength(0);
+    expect(container.querySelectorAll("#landing-country .glass")).toHaveLength(0);
     expect(box?.className).toContain("flex-col");
     expect(box?.textContent).toContain(COUNTRY_SECTION.cardCountLabel);
     expect(box?.textContent).toContain(COUNTRY_SECTION.cardLink);
@@ -609,19 +715,19 @@ describe("랜딩 — 나라 칸의 왼쪽 문구 (010 FR-002c)", () => {
      */
     await screen.findByText(COUNTRY_SECTION.lead);
 
-    // 라벨과 단위는 칸마다 하나씩 다섯 벌이다 — 다섯이 같은 자리이므로 첫 칸으로 본다.
-    const label = screen.getAllByText(COUNTRY_SECTION.cardCountLabel)[0];
+    // 칸이 하나이므로 라벨과 단위도 한 벌이다(2026-09-09까지는 칸마다 하나씩 다섯 벌이었다).
+    const label = screen.getByText(COUNTRY_SECTION.cardCountLabel);
     expect(label.className).toContain("text-night-ink");
     expect(label.className).not.toContain("text-night-ink-dim");
 
-    const unit = screen.getAllByText("건")[0];
+    const unit = screen.getByText("건");
     expect(unit.className).not.toContain("text-night-ink-dim");
 
     /*
      * 링크의 색은 **변형이 고른다.** `outline` 뒤에 `text-ink`를 덧붙이는 방법은 통하지
      * 않으므로(생성된 CSS에서 `.text-ink`가 먼저 온다) 클래스 전체를 맞춰 본다.
      */
-    const link = container.querySelector("#landing-country-kr a[href='/news']");
+    const link = container.querySelector("#landing-country a[href='/news']");
     expect(link?.className).toBe(
       buttonClass({ variant: "outline-night", size: "lg", shape: "pill" }) + " self-start",
     );
@@ -632,12 +738,12 @@ describe("랜딩 — 나라 칸의 왼쪽 문구 (010 FR-002c)", () => {
 
     await screen.findByText(COUNTRY_SECTION.lead);
 
-    const grid = container.querySelector("#landing-country-kr")?.parentElement?.parentElement;
+    const grid = container.querySelector("#landing-country > div > div");
     // 상자가 뷰포트 가운데 정렬이므로 오른쪽 열의 시작이 곧 지구본의 중앙이다.
     expect(grid?.className).toContain("lg:grid-cols-2");
   });
 
-  it("★ 열 칸이 같은 상자를 쓴다 — 칸마다 폭과 중심이 갈리면 넘길 때 내용이 흔들린다", async () => {
+  it("★ 여섯 칸이 같은 상자를 쓴다 — 칸마다 폭과 중심이 갈리면 넘길 때 내용이 흔들린다", async () => {
     const { container } = renderPage();
 
     await screen.findByText(COUNTRY_SECTION.lead);
@@ -655,8 +761,7 @@ describe("랜딩 — 나라 칸의 왼쪽 문구 (010 FR-002c)", () => {
     expect(hero?.className).toBe(LANDING_FRAME);
 
     // 나라 다섯 칸은 상자 하나를 함께 쓴다 — 그 상자는 두 열 그리드의 부모다.
-    const countryFrame = container.querySelector("#landing-country-kr")?.parentElement?.parentElement
-      ?.parentElement;
+    const countryFrame = container.querySelector("#landing-country > div");
     expect(countryFrame?.className).toBe(LANDING_FRAME);
 
     for (const id of ["landing-flow", "landing-judgement", "landing-ranking"]) {
@@ -695,7 +800,7 @@ describe("랜딩 — 나라 칸의 왼쪽 문구 (010 FR-002c)", () => {
      * 있어 160px(`pr-40`)을 그대로 빼고, `StickySection`의 그리드는 그 여백 <b>안</b>에 있어
      * 이미 32px을 갖고 있으므로 128px(`pr-32`)만 뺀다. 합이 둘 다 160px이다.
      */
-    const countryColumn = container.querySelector("#landing-country-kr")?.parentElement;
+    const countryColumn = container.querySelector("#landing-country > div > div")?.lastElementChild;
     expect(countryColumn?.className).toContain("lg:pr-40");
     expect(countryColumn?.className).toContain("xl:pr-0");
 
@@ -733,14 +838,17 @@ describe("랜딩 — 나라 칸의 왼쪽 문구 (010 FR-002c)", () => {
     expect(screen.queryByText(/스크롤을 내리면/)).toBeNull();
   });
 
-  it("진행 표시는 지금 칸 하나만 `aria-current`다", async () => {
+  it("고른 나라는 언제나 하나다 — 둘이 눌린 것으로 읽히면 오른쪽 박스와 어긋난다", async () => {
     renderPage();
 
-    const list = await screen.findByLabelText(COUNTRY_SECTION.progressLabel);
-    const current = [...list.querySelectorAll("li")].filter((li) =>
-      li.hasAttribute("aria-current"),
-    );
-    expect(current).toHaveLength(1);
+    const list = await screen.findByLabelText(COUNTRY_SECTION.pickerLabel);
+    fireEvent.click(within(list).getByRole("button", { name: "독일" }));
+
+    const pressed = within(list)
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("aria-pressed") === "true");
+    expect(pressed).toHaveLength(1);
+    expect(pressed[0]).toHaveAccessibleName("독일");
   });
 });
 

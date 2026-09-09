@@ -14,9 +14,13 @@ import { useEffect, useRef, useState } from "react";
  *
  * <ul>
  *   <li>{@link useReveal} — 한 번 참이 되면 되돌리지 않는다(내용)</li>
- *   <li>{@link useOnScreen} — 들어오고 나가는 것을 그대로 따라간다(배경 진하기)</li>
- *   <li>{@link useActiveIndex} — 여러 요소 중 지금 화면에 있는 것(지구본이 비출 나라)</li>
+ *   <li>{@link useOnScreen} — 들어오고 나가는 것을 그대로 따라간다(배경 진하기 · 지구본이
+ *       비출 나라)</li>
  * </ul>
+ *
+ * <p><b>넷이 아니라 셋이다.</b> 여러 요소 중 화면에 있는 것의 인덱스를 주던 `useActiveIndex`는
+ * 2026-09-09에 걷어냈다 — 그것을 쓰던 곳은 나라 다섯 칸 하나뿐이었고, 그 다섯이 한 칸이
+ * 되면서(`CountryTour`) 관찰 대상이 하나가 되었다. 하나를 보는 일은 `useOnScreen`이 한다.
  *
  * <p><b>세 훅 모두 `IntersectionObserver`가 없는 환경을 스스로 처리하지 않는다.</b> 그 판단은
  * `RevealRoot`가 CSS 한 곳으로 옮겨 두었다 — 표시가 붙지 않으면 아무것도 숨지 않으므로,
@@ -96,59 +100,4 @@ export function useOnScreen<T extends HTMLElement = HTMLElement>(options?: {
   }, [threshold]);
 
   return { ref, onScreen };
-}
-
-/**
- * 여러 요소를 각각 관찰해 **지금 화면에 있는 것의 인덱스**를 준다 (010 FR-004).
- *
- * 국가 절이 쓴다 — 카드 다섯 장 중 어느 것이 화면에 있는지가 곧 지구본이 비출 나라다.
- *
- * 여러 카드가 동시에 걸리면 **먼저 온 것**을 고른다. 아래로 내리는 사람에게는 다음 나라가
- * 화면에 들어오자마자 지구본이 돌기 시작하는 편이 자연스럽다.
- */
-export function useActiveIndex(count: number, options?: { threshold?: number }) {
-  const refs = useRef<(HTMLElement | null)[]>([]);
-  const [active, setActive] = useState<number | null>(null);
-
-  const threshold = options?.threshold ?? 0.5;
-
-  useEffect(() => {
-    if (typeof IntersectionObserver === "undefined") return;
-
-    /*
-     * **요소가 아니라 자리로 기억한다.** 걸러 낸 배열의 위치를 인덱스로 쓰면 ref가 아직
-     * 비어 있는 카드가 하나라도 있을 때 그 뒤의 나라가 한 칸씩 밀린다 — 미국을 비춰야 할
-     * 자리에서 중국이 정면에 오는 형태의 어긋남이고, 화면은 정상으로 보인다.
-     */
-    const indexOf = new Map<Element, number>();
-    refs.current.slice(0, count).forEach((el, index) => {
-      if (el) indexOf.set(el, index);
-    });
-    if (indexOf.size === 0) return;
-
-    /** 지금 화면에 걸려 있는 인덱스들. 관찰자는 바뀐 것만 알려 주므로 우리가 들고 있어야 한다. */
-    const visible = new Set<number>();
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const index = indexOf.get(entry.target);
-          if (index === undefined) continue;
-          if (entry.isIntersecting) visible.add(index);
-          else visible.delete(index);
-        }
-        setActive(visible.size > 0 ? Math.min(...visible) : null);
-      },
-      { threshold },
-    );
-    for (const el of indexOf.keys()) observer.observe(el);
-    return () => observer.disconnect();
-  }, [count, threshold]);
-
-  /** `ref={setRef(i)}` 형태로 쓴다. 배열에 자리를 잡아 두는 것이 전부다. */
-  const setRef = (index: number) => (el: HTMLElement | null) => {
-    refs.current[index] = el;
-  };
-
-  return { setRef, active };
 }

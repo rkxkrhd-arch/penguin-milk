@@ -66,6 +66,22 @@ class _JsonFormatter(logging.Formatter):
         return json.dumps(out, ensure_ascii=False)
 
 
+def _group_key(labels: dict[str, str] | None) -> dict[str, str]:
+    """push 그룹 키 — 국가가 있으면 국가로 가른다.
+
+    pushgateway의 그룹은 (job + 그룹 키)다. 그룹 키를 안 주면 5개국이 한 그룹을 놓고
+    다투어 **마지막 국가만 남는다**. 2026-09-09 pushgateway에 `country="de"`(루프의
+    마지막)만 있었던 이유가 이것이고, 그동안 kr·us·cn·jp의 노이즈 비율과 커버리지는
+    push되자마자 다음 국가에 지워졌다(S15P21E103-210).
+
+    날짜는 그룹 키에 넣지 않는다 — 그룹은 만료되지 않아서 날짜별로 가르면 하루에
+    다섯 개씩 영원히 쌓인다. 날짜는 지표 라벨로 남으므로 그 국가의 마지막 실행이
+    언제였는지는 그대로 읽힌다.
+    """
+    country = (labels or {}).get("country")
+    return {"country": country} if country else {}
+
+
 def emit(job: str, values: dict[str, float], labels: dict[str, str] | None = None) -> str:
     """배치 종료 시 지표 방출. 반환값은 실제 경로("pushgateway" | "log") — 테스트용.
 
@@ -75,6 +91,12 @@ def emit(job: str, values: dict[str, float], labels: dict[str, str] | None = Non
     unknown = [k for k in values if k not in ALL_METRICS]
     if unknown:
         raise ValueError(f"등록되지 않은 메트릭: {unknown} — data-model.md §4에 먼저 추가")
+    # 값이 없는 방출은 **지우는 동작**이다. push_to_gateway는 그 job 그룹을 통째로
+    # 갈아치우므로, 빈 레지스트리를 밀면 이전 배치가 남긴 지표까지 사라지고
+    # push_time_seconds만 남는다. 2026-09-09 pushgateway에서 report-generate 그룹이
+    # 그 상태였다(S15P21E103-210). 라벨만 넘기는 호출은 지표가 아니라 로그다.
+    if not values:
+        raise ValueError(f"값 없는 방출: job={job} — 빈 레지스트리는 그 job의 지표를 지운다")
 
     if config.PUSHGATEWAY_URL:
         from prometheus_client import CollectorRegistry, Gauge, push_to_gateway
@@ -84,7 +106,9 @@ def emit(job: str, values: dict[str, float], labels: dict[str, str] | None = Non
         for name, value in values.items():
             g = Gauge(name, name, label_names, registry=registry)
             (g.labels(**labels) if labels else g).set(value)
-        push_to_gateway(config.PUSHGATEWAY_URL, job=job, registry=registry)
+        push_to_gateway(
+            config.PUSHGATEWAY_URL, job=job, registry=registry, grouping_key=_group_key(labels)
+        )
         return "pushgateway"
 
     logger = setup_logging(job)

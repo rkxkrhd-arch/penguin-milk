@@ -32,3 +32,25 @@ def test_emit_falls_back_to_log_without_gateway(capsys):
 def test_emit_rejects_unknown_metric():
     with pytest.raises(ValueError):
         metrics.emit("test-job", {"pipeline_made_up": 1.0})
+
+
+def test_emit_rejects_empty_values():
+    """빈 레지스트리 push는 방출이 아니라 그 job의 지표를 지우는 동작이다.
+
+    2026-09-09 pushgateway의 report-generate 그룹에 `push_time_seconds`만 남아 있었다
+    (S15P21E103-210). 값 없이 라벨만 넘기던 호출이 매 배치 그룹을 비웠다.
+    """
+    with pytest.raises(ValueError, match="값 없는 방출"):
+        metrics.emit("test-job", {}, {"requests": "12"})
+
+
+def test_group_key_splits_by_country():
+    # 그룹 키가 없으면 5개국이 한 그룹을 놓고 다투어 마지막 국가만 남는다
+    assert metrics._group_key({"country": "kr", "date": "2026-09-09"}) == {"country": "kr"}
+
+
+def test_group_key_omits_date_and_missing_country():
+    # 날짜로 가르면 만료되지 않는 그룹이 하루 다섯 개씩 쌓인다 — 라벨로만 남긴다
+    assert "date" not in metrics._group_key({"country": "kr", "date": "2026-09-09"})
+    assert metrics._group_key({"from": "2026-06-17", "to": "2026-07-03"}) == {}
+    assert metrics._group_key(None) == {}

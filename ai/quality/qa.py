@@ -16,7 +16,16 @@ from common import config
 from common.dictionaries import INDUSTRIES
 
 TITLE_MAX = 40  # 001 schema.sql: CHECK (char_length(title) <= 40)
-NOISE_TARGET = 0.30  # SC-002 노이즈 30% 이하
+# 노이즈 비율은 절대 품질 바가 아니라 **이상 감지** 지표다(T068 결정, 2026-09-09).
+# 구 목표 `≤30%`는 실데이터에서 도달 불가로 확정됐다 — 네 독립 측정이 일치한다:
+# T054 파라미터 스윕이 최소값(`min_cluster_size`=2)에서도 38.6%, 동결 구간 81 파티션이
+# 38.8~68.1%(중앙값 56.3%), 일일 배치가 44~71%. `min_cluster_size`=3이면 기사 하나가
+# 토픽이 되려면 같은 날·같은 국가에 같은 사건 기사가 두 건 더 있어야 하는데 실뉴스는
+# 대부분 단발이다. 파라미터로 내려갈 수 있는 값이 아니다.
+#
+# 70%는 관측 최대(68.1%)에 여유를 둔 값이다. **넘으면 품질 미달이 아니라 "평소와 다르다"**이고,
+# 그때 의심할 것은 임베딩 모델 교체·전처리 변경·유입량 급감이다.
+NOISE_TARGET = 0.70
 DIRECTIONS = {"up", "down", "mixed"}
 IMPACTS = {"direct", "indirect"}
 LABEL_FIELDS = ("industry", "direction", "impact", "confidence")
@@ -69,7 +78,8 @@ def check_partition(topics: list[dict], article_count: int) -> list[Violation]:
                 Violation(
                     "range",
                     "<파티션>",
-                    f"노이즈 비율 {ratio:.1%} > {NOISE_TARGET:.0%} — 임베딩·전처리 재검토(SC-002)",
+                    f"노이즈 비율 {ratio:.1%} > {NOISE_TARGET:.0%} — 평소 범위(40~68%)를 "
+                    f"벗어났다. 임베딩 모델·전처리·유입량 급감을 의심한다(T068)",
                 )
             )
     return out

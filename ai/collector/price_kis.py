@@ -3,7 +3,7 @@
 사용: python -m collector.price_kis [--interval 60] [--codes 005930,NVDA]
 
 - 토큰: 24h 유효 — 만료 전 자동 재발급 (KIS /oauth2/tokenP).
-- 초당 거래건수 한도(EGW00201) → 지수 백오프 재시도.
+- 초당 거래건수 한도(EGW00201) → 호출 간 최소 간격으로 예방, 걸리면 지터 붙은 지수 백오프.
 - 앱키(KIS_APP_KEY/KIS_APP_SECRET) 미발급이면 기동 거부 — 목 주입은
   `python -m collector.mock_price` (D0 결정 8). 현재가·일봉 실 호출은 2026-09-03 실키 검증 완료.
 - 종목 목록은 PG `company` 테이블(PG_DSN 없으면 --codes 필수).
@@ -15,6 +15,7 @@ import hashlib
 import json
 import logging
 import os
+import random
 import tempfile
 import time
 import urllib.error
@@ -32,6 +33,43 @@ BASE_URL = os.environ.get("KIS_BASE_URL", "https://openapi.koreainvestment.com:9
 US_DELAY_SECONDS = 15 * 60  # 무료 시세 15분 지연 (FR-001) — asOf에 반영
 RATE_LIMIT_CODE = "EGW00201"  # 초당 거래건수 초과
 MAX_RETRIES = 5
+
+# 초당 거래건수 한도는 **앱키 단위**이고 평균이 아니라 순간 속도로 걸린다(T078).
+#
+# 60초 주기로 48종목을 도는 루프는 평균 초당 0.8건이라 한도와 무관해 보이지만, 실제로는
+# 응답이 오는 대로 곧바로 다음 호출을 던져 몇 초 안에 다 나간다. 미국 종목의 첫 주기는
+# 거래소를 찾느라 종목당 최대 3콜이라 더 몰린다(`_US_EXCHANGE_CACHE`). pm에서 발행은
+# 되면서 EGW00201이 섞여 나오던 것이 이 모양이다.
+#
+# 그래서 고칠 자리는 폴링 주기(`--interval`)나 종목 수가 아니라 **호출 사이 간격**이다.
+# 주기를 늘리면 시세만 늦고 순간 속도는 그대로다. 0.2초 = 초당 5건이면 48종목 한 주기가
+# 약 10초라 60초 안에 넉넉히 들고, 일봉 백필(종목당 1~2콜)도 눈에 띄게 느려지지 않는다.
+MIN_CALL_INTERVAL = float(os.environ.get("KIS_MIN_CALL_INTERVAL", "0.2"))
+# 간격을 둬도 다른 프로세스와 겹치면 한도에 닿는다 — 그때의 회복값.
+RATE_LIMIT_BACKOFF = float(os.environ.get("KIS_RATE_LIMIT_BACKOFF", "0.5"))
+RATE_LIMIT_MAX_WAIT = float(os.environ.get("KIS_RATE_LIMIT_MAX_WAIT", "8"))
+
+
+def _retry_delay(attempt: int, retry_after: str | None = None) -> float:
+    """재시도까지 기다릴 초. 서버가 `Retry-After`를 주면 그대로 따르고(상한만 건다),
+    아니면 지수 백오프에 지터를 섞는다 — 지터가 재시도를 흩는 부분이다.
+
+    <p><b>지터가 필요한 이유는 한도가 앱키 단위라서다.</b> 상시 수집기(`collector-price`)와
+    일봉 백필(`batch_daily`)이 같은 키로 동시에 돌면 둘이 같은 순간에 EGW00201을 받는다.
+    고정 백오프면 둘이 같은 시각에 다시 던져 또 같이 걸리고, 그 다음 시각에도 같이 걸린다.
+
+    `report.run._retry_delay`와 같은 모양이지만(S15P21E103-157, MR !208) 그 함수를
+    가져오지 않는다 — report는 LLM 키를 가진 유일한 패키지이고, 여기서 import하면
+    헌법 IV 격리 검사(`tests/test_llm_isolation.py`)가 깨진다.
+    """
+    if retry_after:
+        try:
+            return min(float(retry_after), RATE_LIMIT_MAX_WAIT)
+        except ValueError:
+            pass  # HTTP-date 형식 — 지수 백오프로 넘어간다
+    delay = min(RATE_LIMIT_BACKOFF * 2**attempt, RATE_LIMIT_MAX_WAIT)
+    return delay * (1 + random.random())
+
 
 # 읽기 타임아웃은 **쓰는 쪽마다 다르다.**
 #
@@ -115,7 +153,21 @@ class KisClient:
         self.retry_on_timeout = retry_on_timeout
         self._token: str | None = None
         self._token_expires_at = 0.0
+        self._last_call_at = 0.0
         self._load_cached_token()
+
+    def _space_out(self) -> None:
+        """직전 호출로부터 `MIN_CALL_INTERVAL`이 지날 때까지 기다린다.
+
+        <p><b>클라이언트 안에 두는 이유</b>: 호출부가 여럿이고(상시 폴링 루프, 일봉 백필,
+        `--probe`) 종목 루프가 보지 못하는 호출도 있다 — 미국 거래소 탐색은 `fetch_quote`
+        한 번에 최대 3콜을 던진다. 종목 루프에 `sleep`을 넣으면 그 3콜은 그대로 몰린다.
+        모든 호출이 지나가는 곳은 여기 하나뿐이다.
+        """
+        wait = MIN_CALL_INTERVAL - (time.monotonic() - self._last_call_at)
+        if wait > 0:
+            time.sleep(wait)
+        self._last_call_at = time.monotonic()
 
     def _cache_id(self) -> str:
         """앱키를 식별하되 값은 남기지 않는다 — 키가 바뀌면 캐시를 버려야 한다."""
@@ -205,7 +257,7 @@ class KisClient:
         전부 그렇게 빠졌다. 다만 상시 수집기에서는 그 즉시 포기가 오히려 옳다(생성자 주석).
         """
         url = f"{BASE_URL}{path}?{urllib.parse.urlencode(params)}"
-        delay = 0.5
+        retry_after: str | None = None
         for attempt in range(MAX_RETRIES):
             headers = {
                 "authorization": f"Bearer {self.token()}",
@@ -214,12 +266,15 @@ class KisClient:
                 "tr_id": tr_id,
                 "Content-Type": "application/json",
             }
+            self._space_out()
+            retry_after = None
             try:
                 with urllib.request.urlopen(
                     urllib.request.Request(url, headers=headers), timeout=self.timeout
                 ) as response:
                     data = json.loads(response.read())
             except urllib.error.HTTPError as e:
+                retry_after = e.headers.get("Retry-After") if e.headers else None
                 if e.code == 401:
                     self._token = None  # 다음 루프에서 재발급
                     data = None
@@ -240,9 +295,9 @@ class KisClient:
                 return data
             if attempt == MAX_RETRIES - 1:
                 break
+            delay = _retry_delay(attempt, retry_after)
             log.warning("KIS 재시도 %d/%d (%.1fs 대기)", attempt + 1, MAX_RETRIES - 1, delay)
             time.sleep(delay)
-            delay *= 2  # 지수 백오프
         raise RuntimeError(f"KIS 호출 실패 ({MAX_RETRIES}회): {path}")
 
 

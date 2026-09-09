@@ -89,7 +89,24 @@ while IFS= read -r path; do
     # 켜서 core 전체 재배포와 nginx force-recreate를 부른다. 대시보드 JSON 한 줄이
     # 블루/그린 재생성까지 끌고 갈 이유가 없다. 관측 컨테이너는 deploy-pm.sh의
     # 상시 `up -d` 루프가 플래그와 무관하게 챙기므로, 배포가 돌기만 하면 된다.
-    infra/prometheus/*|infra/grafana/*)
+    #
+    # 아래 세 경로도 같은 성질이라 같은 자리에 둔다(S15P21E103-192). 릴리스
+    # 디렉터리에서 마운트되고, 그 컨테이너는 위 상주 루프가 챙긴다. 즉 필요한 것은
+    # "배포가 돌게 만드는 것" 하나뿐이다:
+    #   infra/backup/*  → scheduler가 `./infra/backup:/opt/backup:ro`로 마운트한다
+    #                     (docker-compose.yml). pma에서는 호스트 crontab이
+    #                     `$DEPLOY_ROOT/current/infra/backup/pg_backup.sh`를 부르므로
+    #                     (deploy-pma.sh) current 심링크가 옮겨져야 새 스크립트가 돈다.
+    #   infra/loki/*    → loki가 `./infra/loki/loki.yml`을 마운트한다. 보존 기간이
+    #                     이 파일에 있다.
+    #   infra/alloy/*   → alloy가 `./infra/alloy/config.alloy`를 마운트한다. pm과 pma
+    #                     양쪽에 뜬다(deploy-pma.sh도 alloy를 올린다).
+    # 마운트 원본은 릴리스마다 절대 경로가 달라지므로 `up -d`가 컨테이너를 다시 만든다.
+    #
+    # infra/backup은 관측이 아니지만 ai에 얹지 않는다. ai는 build 스테이지에서 ai/
+    # 이미지 7종을 짓고 파이썬 테스트까지 돌린다 — 2026-09-09 실측으로 이미지 빌드만
+    # 296초였다. 백업 셸 스크립트 한 줄이 그것을 끌고 갈 이유가 없다.
+    infra/prometheus/*|infra/grafana/*|infra/loki/*|infra/alloy/*|infra/backup/*)
       observability=true
       ;;
   esac

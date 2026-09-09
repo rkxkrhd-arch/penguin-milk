@@ -506,6 +506,62 @@ body {
   animation: cut-in 1.2s var(--ease-out-expo) 1 forwards;
 }
 
+/*
+ * 랜딩 가림막이 걷히는 것 — 검정이 옅어지며 히어로가 드러난다 (010 FR-020 · `LandingLoader`).
+ *
+ * **첫 칸의 하늘이 같은 검정이라(`--color-night`) 걷히는 동안 바뀌는 것은 글자뿐이다.**
+ * 숫자가 사라지고 워드마크가 나타난다 — 배경이 검정에서 흰색으로 뒤집히는 전환이 아니므로
+ * 이 시간이 짧아도 끊겨 보이지 않는다.
+ *
+ * ⚠️ **길이는 `LandingLoader`의 `LEAVE_MS`와 같아야 한다.** 여기가 더 길면 다 옅어지기 전에
+ * 요소가 사라져 검정이 툭 걷히고, 짧으면 이미 보이지 않는 상자가 그만큼 더 남아 있는다.
+ */
+@keyframes loader-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@utility animate-loader-out {
+  animation: loader-out 0.42s var(--ease-out-expo) both;
+}
+
+/*
+ * ⚠️ **가림막의 안전 밸브 — 자바스크립트가 걷어 주지 못한 경우다** (010 FR-020).
+ *
+ * 가림막은 **첫 페인트에 이미 있어야** 뜻이 있으므로 서버 렌더된 HTML에 보이는 상태로
+ * 들어간다. 그런데 그것을 걷는 것은 자바스크립트다 — **오지 않으면 랜딩이 검은 화면으로
+ * 잠긴다.** 배포 직후 청크가 404거나, 확장이 막았거나, 사용자가 스크립트를 끈 경우다.
+ * 랜딩은 이 서비스의 현관이고, 나머지 아홉 칸은 스크립트가 없어도 읽을 수 있는 화면이다.
+ *
+ * **그래서 CSS가 스스로 문을 연다.** 7초 동안 잠자코 있다가 마지막 6%에서 옅어지고
+ * `visibility`까지 내려 클릭도 통과시킨다.
+ *
+ * **정상 경로에서는 이 애니메이션이 끝까지 가지 않는다.** 자바스크립트는 늦어도
+ * `LOADER_MAX_MS`(6초)에 마감을 걸고 6.6초 안에 요소를 지운다.
+ *
+ * ⚠️ **동작 줄이기에서 끄지 않는다.** 아래 `prefers-reduced-motion` 목록에 이것을 넣으면
+ * 안전 밸브가 사라진다 — 이것은 연출이 아니고, 94%까지 불투명도가 1로 붙어 있어 눈에
+ * 보이는 움직임도 없다.
+ */
+@keyframes loader-bail {
+  0%,
+  94% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@utility animate-loader-bail {
+  animation: loader-bail 7s linear both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in,
   .animate-rise-in,
@@ -515,7 +571,8 @@ body {
   .animate-spot-out,
   .animate-pulse-ring,
   .animate-slow-spin,
-  .animate-cut-in {
+  .animate-cut-in,
+  .animate-loader-out {
     animation: none;
   }
 
@@ -524,7 +581,8 @@ body {
    * 남는다 — 물러나는 스포트라이트가 그대로 켜져 있으면 밝은 상자가 두 개가 된다.
    */
   .animate-sink-out,
-  .animate-spot-out {
+  .animate-spot-out,
+  .animate-loader-out {
     opacity: 0;
   }
 }

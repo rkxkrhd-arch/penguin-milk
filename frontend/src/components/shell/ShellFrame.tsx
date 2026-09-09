@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { LandingLoader } from "@/components/landing/LandingLoader";
 import { LandingSky } from "@/components/landing/LandingSky";
 import { MobileTabBar } from "./MobileTabBar";
 import { SideNav } from "./SideNav";
@@ -62,6 +63,23 @@ export function ShellFrame({ children }: { children: ReactNode }) {
         **랜딩 밖에서는 렌더하지 않는다.** 다른 22개 화면은 `void` 위의 밝은 화면이다.
       */}
       {bare && <LandingSky />}
+
+      {/*
+        랜딩의 가림막 — 지구본이 그려질 준비를 마칠 때까지 (010 FR-020 · `LandingLoader`).
+
+        ⚠️ **여기 있는 이유는 `LandingSky`와 정반대다.** 하늘은 지구본 **뒤로** 가야 해서
+        배경 슬롯 앞에 놓였고, 가림막은 **모든 것 위로** 가야 한다(전체화면 z-50 ·
+        `screens.md §3`). 그런데 랜딩 트리 안에 두면 `main`이 `z-20`으로 쌓임 문맥을 만들어
+        **그 안의 `z-50`이 밖으로 나오지 못한다** — 다이얼로그(40)와 툴팁(40) 아래로 들어간다.
+        층을 실제로 갖는 자리는 `main`의 형제뿐이므로 셸이 놓는다.
+
+        **그린 것은 랜딩이 갖는다.** 셸이 아는 것은 "랜딩이고, 이 층이 맨 위다"뿐이다 —
+        무엇을 기다리는지도 어떻게 걷히는지도 그 컴포넌트의 사정이다.
+
+        **랜딩 밖에서는 렌더하지 않는다.** 다른 22개 화면은 지구본이 흐린 배경이라
+        (005 FR-028) 지형이 늦게 와도 화면이 완성되지 않은 것으로 보이지 않는다.
+      */}
+      {bare && <LandingLoader />}
 
       <div
         id="globe-backdrop"

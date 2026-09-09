@@ -82,6 +82,16 @@ interface Engine {
   fill: number;
   /** 지금 아래로 가라앉은 정도 (0~1, 010 FR-003a). 같은 방식으로 다가간다. */
   sink: number;
+  /**
+   * 지형 프로미스가 **끝났는가** — 성공이든 실패든 (010 FR-020).
+   *
+   * ⚠️ **`geo !== null`로 대신할 수 없다.** 지형을 못 받으면 `geo`는 영원히 `null`이고,
+   * 그 값으로 준비 신호를 만들면 랜딩의 가림막이 **열리지 않는 문**이 된다. 기다리는 것은
+   * "지형이 왔는가"가 아니라 **"지형을 더 기다릴 필요가 없는가"**다.
+   */
+  geoSettled: boolean;
+  /** 준비를 스토어에 알렸는가. rAF 루프 안에서 한 번만 알리기 위한 표시다. */
+  readyReported: boolean;
   unsubscribe: (() => void) | null;
 }
 
@@ -235,6 +245,8 @@ export function initGlobeEngine(): void {
     panelInset: 0,
     fill: GLOBE_FILL,
     sink: 0,
+    geoSettled: false,
+    readyReported: false,
     unsubscribe: null,
   };
 
@@ -246,6 +258,11 @@ export function initGlobeEngine(): void {
     .catch(() => {
       // 지형을 못 받아도 구체는 돈다. 조회 실패 안내는 화면(AreaState)이 맡는다 —
       // 여기서 throw하면 rAF 루프가 죽어 배경이 통째로 멈춘다.
+    })
+    .finally(() => {
+      // **성공과 실패를 가르지 않는다**(위 `geoSettled` 주석). `then`이 먼저 도므로
+      // 이 시점에는 받아 온 지형이 이미 `engine.geo`에 들어 있다.
+      if (engine) engine.geoSettled = true;
     });
 
   const initial = useGlobeStore.getState();
@@ -490,6 +507,25 @@ function step(dtMs: number): void {
   resizeToHost(cssW, cssH, dpr, engine.panelInset, engine.fill, engine.sink);
   drawStarLayer(cssW, cssH, dpr);
   renderGlobe(engine.canvas, engine.projection, engine.geo, hoveredCountry, highlights);
+
+  /*
+   * **여기가 "지구본이 준비됐다"의 정의다** (010 FR-020 · `store.ts`의 `renderReady`).
+   *
+   * 랜딩은 첫 그림에 지구본이 없는 화면을 보이지 않으려고 가림막을 두는데, 그 가림막이
+   * 언제 걷힐지는 **엔진만 알 수 있다.** 화면이 대신 판단하려면 지형 프로미스와 rAF 루프를
+   * 둘 다 들여다봐야 하고, 그러면 `geo.ts`의 캐시 정책이 랜딩 컴포넌트로 새어 나간다.
+   *
+   * **`renderGlobe` 뒤에 두는 것이 요점이다.** 지형이 도착한 것만으로 알리면 가림막이
+   * 걷히는 프레임에 캔버스는 아직 구체만 그려져 있다 — 지형이 실린 그림이 **이미 한 장
+   * 나와 있어야** 검정이 걷히는 순간 대륙이 보인다.
+   *
+   * `readyReported`가 없으면 매 프레임 스토어를 건드린다. 스토어 쪽도 멱등이지만
+   * (`markRenderReady`) 초당 60번 부를 이유가 없다.
+   */
+  if (!engine.readyReported && engine.geoSettled) {
+    engine.readyReported = true;
+    useGlobeStore.getState().markRenderReady();
+  }
 }
 
 /**

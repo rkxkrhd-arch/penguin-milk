@@ -165,3 +165,48 @@ describe("globeSunken — 첫 칸에서만 잠긴다 (010 FR-003a)", () => {
     expect(s.focusLonLat).toEqual([127, 37]);
   });
 });
+
+/**
+ * 지구본이 그려질 준비가 끝났는가 (010 FR-020).
+ *
+ * ⚠️ **여기서 지키는 것은 "한 번 준비된 것은 계속 준비된 상태다"다.** 랜딩의 가림막이 이 값
+ * 하나를 기다리는데(`LandingLoader`), 화면을 옮길 때 비워지면 랜딩으로 되돌아온 방문자가
+ * **이미 그려져 있는 지구본**을 다시 기다린다. 지형은 모듈에 한 번만 받아 두고(`geo.ts`)
+ * 캔버스는 배경 슬롯을 떠나지 않으므로(005 FR-028) 다시 준비할 것이 없다.
+ */
+describe("renderReady — 준비 신호 (010 FR-020)", () => {
+  beforeEach(() => {
+    // 다른 describe와 달리 `leaveStage`가 이 값을 비우지 않으므로 직접 되돌린다.
+    useGlobeStore.setState({ renderReady: false });
+  });
+
+  it("기본값은 거짓이다 — 엔진은 Providers의 effect에서 뜨므로 첫 렌더에는 준비되지 않았다", () => {
+    expect(useGlobeStore.getState().renderReady).toBe(false);
+  });
+
+  it("★ leaveStage가 비우지 않는다 — 비우면 랜딩으로 되돌아올 때 가림막이 다시 기다린다", () => {
+    useGlobeStore.getState().markRenderReady();
+
+    useGlobeStore.getState().leaveStage();
+
+    expect(useGlobeStore.getState().renderReady).toBe(true);
+  });
+
+  it("★ 두 번째 호출은 구독자를 깨우지 않는다 — 엔진의 rAF 루프 안에서 불리는 값이다", () => {
+    useGlobeStore.getState().markRenderReady();
+
+    let woke = 0;
+    const unsubscribe = useGlobeStore.subscribe(() => {
+      woke += 1;
+    });
+    useGlobeStore.getState().markRenderReady();
+    useGlobeStore.getState().markRenderReady();
+    unsubscribe();
+
+    /*
+     * `set({ renderReady: true })`로 두면 매번 새 상태 객체가 만들어져 값이 그대로인데도
+     * 알림이 나간다. 엔진이 프레임마다 부르면 초당 60번 전부가 깨어난다.
+     */
+    expect(woke).toBe(0);
+  });
+});

@@ -85,6 +85,22 @@ interface GlobeState {
    * 지구본이 화면 아래에서 툭 튀어 오른다.
    */
   globeSunken: boolean;
+  /**
+   * 지구본이 **그려질 준비가 끝났는가** (010 FR-020).
+   *
+   * 랜딩의 가림막(`LandingLoader`)이 이 값 하나를 기다린다. 참이 되는 순간은 **지형이
+   * 도착하거나 실패한 뒤 엔진이 프레임을 한 번 그린 시점**이고, 그 판단은 엔진이 한다
+   * (`engine.ts`의 `step`) — 화면은 `geo`가 무엇인지 몰라도 된다.
+   *
+   * ⚠️ **`leaveStage`가 이 값을 비우지 않는다.** 지형은 모듈에 한 번만 받아 두고
+   * (`geo.ts`의 `pending`) 캔버스는 배경 슬롯을 떠나지 않으므로(005 FR-028), 한 번 준비된
+   * 것은 화면을 옮겨도 준비된 상태다. 비우면 랜딩으로 되돌아올 때 가림막이 **이미 그려져
+   * 있는 지구본**을 다시 기다린다.
+   *
+   * **엔진이 뜨기 전에도 거짓이다.** 엔진은 `Providers`의 effect에서 뜨므로(005 T020)
+   * 서버 렌더와 첫 프레임에서는 준비되지 않은 것이 맞다 — 그때가 가림막이 필요한 시점이다.
+   */
+  renderReady: boolean;
 
   /** 뉴스 페이지가 마운트되며 부른다. 캔버스를 옮기지는 않는다 — 진하기와 조작만 바뀐다. */
   enterStage(): void;
@@ -99,6 +115,13 @@ interface GlobeState {
   spotlight(country: CountryCode | null, lonLat?: [number, number] | null): void;
   /** 랜딩 첫 칸이 지구본을 아래로 내린다. */
   setGlobeSunken(sunken: boolean): void;
+  /**
+   * 엔진이 **한 번만** 부른다 — 지형이 실린 첫 프레임을 그린 뒤다(010 FR-020).
+   *
+   * **두 번째 호출은 아무 일도 하지 않는다.** 엔진의 rAF 루프 안에서 불리는 값이라
+   * 매 프레임 `set`이 돌면 스토어 구독자 전부가 초당 60번 깨어난다.
+   */
+  markRenderReady(): void;
 }
 
 export const useGlobeStore = create<GlobeState>((set) => ({
@@ -111,6 +134,7 @@ export const useGlobeStore = create<GlobeState>((set) => ({
   grabbing: false,
   focusLonLat: null,
   globeSunken: false,
+  renderReady: false,
 
   enterStage: () => set({ placement: "stage" }),
 
@@ -151,4 +175,11 @@ export const useGlobeStore = create<GlobeState>((set) => ({
     set({ spotlightCountry, focusLonLat: lonLat }),
 
   setGlobeSunken: (globeSunken) => set({ globeSunken }),
+
+  /**
+   * ⚠️ **같은 상태 객체를 그대로 돌려주는 것이 멱등성의 수단이다.** zustand는
+   * `Object.is(next, current)`가 참이면 병합도 알림도 하지 않는다 — `set({ renderReady: true })`로
+   * 두면 매번 새 객체가 만들어져 **값이 그대로인데도 구독자가 깨어난다.**
+   */
+  markRenderReady: () => set((s) => (s.renderReady ? s : { renderReady: true })),
 }));

@@ -85,6 +85,13 @@ describe("ShellFrame — 앱 화면", () => {
     expect(container.querySelector("[data-landing-sky]")).toBeNull();
   });
 
+  it("★ 가림막을 그리지 않는다 — 앱 화면의 지구본은 흐린 배경이라 늦게 와도 티가 없다", () => {
+    renderShell();
+
+    // 여기 그리면 22개 화면이 지형을 기다리는 검은 화면으로 시작한다(010 FR-020).
+    expect(document.querySelector("[data-landing-loader]")).toBeNull();
+  });
+
   it("배경 슬롯이 레일만큼 비켜선다 — 슬롯과 레일이 같은 상자여야 지구본 좌표가 맞는다", () => {
     renderShell();
 
@@ -144,6 +151,22 @@ describe("ShellFrame — 랜딩 (010 FR-016)", () => {
     // 지구본은 화면에 붙어 있고(`fixed`) 밤은 첫 칸의 것이다.
     expect(night.className).toContain("absolute");
     expect(night.className).not.toContain("fixed");
+  });
+
+  it("★ 가림막이 `main` 밖에 선다 — 안에 두면 z-50이 쌓임 문맥에 갇힌다 (010 FR-020)", () => {
+    const { container } = renderShell();
+
+    const loader = document.querySelector("[data-landing-loader]");
+    const main = container.querySelector("main");
+    expect(loader).not.toBeNull();
+
+    /*
+     * ⚠️ **`main`은 `relative z-20`이라 쌓임 문맥을 만든다.** 그 안의 `z-50`은 밖으로 나오지
+     * 못하고 다이얼로그·툴팁(z-40)보다 아래에 그려진다 — 가림막이 가리지 못하는 것이 생긴다.
+     * 층을 실제로 갖는 자리는 `main`의 형제뿐이므로 셸이 놓는다.
+     */
+    expect(main!.contains(loader!)).toBe(false);
+    expect(loader!.className).toContain("z-50");
   });
 
   it("콘텐츠 영역에 셸의 최대 폭과 여백을 걸지 않는다 — 랜딩이 폭을 자기가 정한다", () => {

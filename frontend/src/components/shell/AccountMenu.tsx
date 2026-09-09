@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { Compass } from "lucide-react";
 import { UserRound, Wallet } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useLogout } from "@/lib/auth";
 import { WithdrawDialog } from "./WithdrawDialog";
+import { useTourStore } from "@/lib/tutorial/store";
 
 /**
  * 내비 하단 계정 메뉴 — 지갑 · 로그아웃 · 탈퇴 (T073, 001 FR-008·009 · 001 FR-012).
@@ -34,6 +36,7 @@ import { WithdrawDialog } from "./WithdrawDialog";
  */
 export function AccountMenu({ nickname }: { nickname?: string }) {
   const router = useRouter();
+  const startTour = useTourStore((t) => t.start);
   const [open, setOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -102,6 +105,22 @@ export function AccountMenu({ nickname }: { nickname?: string }) {
             </p>
           )}
 
+          {/*
+            둘러보기는 로그인해도 남는 유일한 입구다. `SignInPromptCard`의 버튼은 비로그인
+            방문자에게만 보이므로(005 FR-026), 로그인하면 다시 열 길이 사라진다.
+          */}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              startTour();
+            }}
+            className="flex items-center gap-2 px-3 py-2 text-left text-sm text-ink-dim hover:bg-glass-border hover:text-ink"
+          >
+            <Compass aria-hidden className="size-4" />
+            둘러보기
+          </button>
           <Link
             href="/wallet"
             role="menuitem"

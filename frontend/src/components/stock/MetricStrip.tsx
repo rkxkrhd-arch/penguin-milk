@@ -121,6 +121,7 @@ export function MetricStrip({ companyId }: { companyId: number }) {
 
   return (
     <section
+      data-tour="metrics"
       aria-label="참고 지표"
       className="rounded-xl bg-void-2 px-4 py-3 xl:w-[380px] xl:shrink-0"
     >

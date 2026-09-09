@@ -114,7 +114,7 @@ export default function TopicReportPage({
       )}
 
       {r.companies.length > 0 && (
-        <section className="flex flex-col gap-2">
+        <section data-tour="affected" className="flex flex-col gap-2">
           <h2 className="text-sm font-bold text-ink-dim">영향 종목</h2>
           <div className="flex flex-wrap gap-1.5">
             {r.companies.map((c) => (

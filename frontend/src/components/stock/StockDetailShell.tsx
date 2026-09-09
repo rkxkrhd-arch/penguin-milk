@@ -110,6 +110,7 @@ export function StockDetailShell({ companyId }: { companyId: number }) {
          * 줄이는 쪽**으로 푼다 — 유리 표면 위에서 스크롤 컨테이너를 만들 수 없다.
          */}
         <aside
+          data-tour="order"
           className="hidden lg:sticky lg:top-6 lg:block lg:w-[320px] lg:shrink-0 lg:self-start"
           data-company-id={companyId}
         >

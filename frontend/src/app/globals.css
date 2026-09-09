@@ -201,6 +201,76 @@ body {
   }
 }
 
+/* 제자리에서 밝아지기 — 둘러보기 스포트라이트가 옛 자리에서 사라지고 새 자리에서 나타난다. */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* 살짝 가라앉으며 옅어지기 — 둘러보기 말풍선이 물러난다. `rise-in`의 반대. */
+@keyframes sink-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@utility animate-sink-out {
+  animation: sink-out 0.24s var(--ease-out-expo) both;
+}
+
+/*
+ * 스포트라이트 교차 — 빛이 옛 자리에서 녹고 새 자리에서 맺힌다.
+ *
+ * **둘의 길이와 곡선이 같아야 한다.** 두 겹 다 같은 짙기의 어둠이라, 한쪽이 사라지는 만큼
+ * 다른 쪽이 짙어지면 바깥의 어둠은 22%에서 거의 움직이지 않는다(합성하면 20.8~22%). 길이가
+ * 어긋나면 그 차이가 그대로 화면이 밝아지거나 어두워지는 것으로 보인다.
+ */
+@keyframes spot-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@utility animate-spot-in {
+  animation: fade-in 0.28s var(--ease-out-expo) both;
+}
+
+@utility animate-spot-out {
+  animation: spot-out 0.28s var(--ease-out-expo) both;
+}
+
+/* 살짝 떠오르며 밝아지기 — 둘러보기 말풍선이 제자리에서 앉는다. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@utility animate-rise-in {
+  animation: rise-in 0.4s var(--ease-out-expo) both;
+}
+
+@utility animate-fade-in {
+  animation: fade-in 0.2s var(--ease-out-expo) both;
+}
+
 @utility animate-slide-in {
   animation: slide-in 0.28s var(--ease-out-expo) both;
 }
@@ -245,11 +315,25 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-rise-in,
+  .animate-sink-out,
   .animate-slide-in,
+  .animate-spot-in,
+  .animate-spot-out,
   .animate-pulse-ring,
   .animate-slow-spin,
   .animate-cut-in {
     animation: none;
+  }
+
+  /*
+   * **물러나는 것은 그냥 없다.** 애니메이션만 끄면 사라져야 할 것이 끝 상태에 못 가 화면에
+   * 남는다 — 물러나는 스포트라이트가 그대로 켜져 있으면 밝은 상자가 두 개가 된다.
+   */
+  .animate-sink-out,
+  .animate-spot-out {
+    opacity: 0;
   }
 }
 

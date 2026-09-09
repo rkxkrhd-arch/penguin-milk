@@ -194,6 +194,7 @@ export default function NewsPage() {
         얹힌다. `glass`는 뒤를 흐려 주므로 지구본이 무엇이든 그 위 글자가 일정한 배경을 얻는다.
       */}
       <div
+        data-tour="countries"
         className={
           "glass pointer-events-auto mt-auto w-fit self-center rounded-full px-2 py-1.5 " +
           "sm:fixed sm:bottom-6 sm:z-30 sm:mt-0 sm:self-auto " +

@@ -5,6 +5,7 @@ import "./globals.css";
 import { LoginDialog } from "@/components/shell/LoginDialog";
 import { MobileTabBar } from "@/components/shell/MobileTabBar";
 import { SideNav } from "@/components/shell/SideNav";
+import { TutorialOverlay } from "@/components/shell/TutorialOverlay";
 import { Providers } from "./providers";
 
 export const metadata: Metadata = {
@@ -79,6 +80,20 @@ export default function RootLayout({
 
           {/* 640px 미만 하단 탭 바. 자기 높이만큼의 여백도 자기가 만든다. */}
           <MobileTabBar />
+
+          {/*
+            둘러보기 포털 — `TutorialOverlay`가 여기로 포털한다. z는 40이다(§3).
+
+            **이 층에서 가장 먼저 그린다.** 같은 층에서는 나중에 그려지는 쪽이 위이므로
+            다이얼로그와 툴팁이 둘러보기 위에 선다. **사용자가 열어서 나온 것이 안내보다 위다** —
+            4단계가 "ⓘ를 누르면 읽을 수 있어요"라고 해 놓고 그 툴팁을 자기 딤 아래에 묻으면
+            화면이 시킨 것을 화면이 가린다.
+
+            포인터는 가로채지 않는다 — 덮는 상자가 `pointer-events-none`이고 말풍선만
+            되살린다(§3 "z가 높다고 클릭까지 가져가면 안 된다").
+          */}
+          <div id="tour-root" className="pointer-events-none relative z-40" />
+          <TutorialOverlay />
 
           {/* 다이얼로그 포털 — LoginDialog·거래 다이얼로그가 여기로 포털한다. */}
           <div id="dialog-root" className="relative z-40" />

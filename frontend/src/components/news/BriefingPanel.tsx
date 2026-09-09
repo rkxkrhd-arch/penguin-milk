@@ -39,6 +39,7 @@ export function BriefingPanel({
 
   return (
     <aside
+      data-tour="briefing"
       aria-label={`${country.name} 오늘의 토픽`}
       className={
         // 모바일: 하단 시트. 데스크톱(sm:): 우측 패널.

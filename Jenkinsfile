@@ -221,7 +221,18 @@ pipeline {
                 '''
             }
             post {
-                always {
+                // `up -d`가 의존 서비스의 unhealthy로 죽으면 위 curl 루프에 닿지 못해
+                // `ps`도 로그도 남지 않는다 — 2026-09-08 실패에서 컨테이너가 이미 지워진 뒤에야
+                // 그 사실을 알았다. 느려서 죽은 것인지 정말로 죽은 것인지는 백엔드 로그로만 갈린다.
+                // 선언형 post는 always를 failure보다 먼저 돌리므로, down은 맨 마지막에 도는
+                // cleanup에 둔다. always에 두면 로그를 뜨기 전에 컨테이너가 사라진다.
+                failure {
+                    sh '''
+                        docker compose -p "$CI_COMPOSE_PROJECT" --profile core ps || true
+                        docker compose -p "$CI_COMPOSE_PROJECT" --profile core logs --no-color --tail=200 backend-blue backend-green || true
+                    '''
+                }
+                cleanup {
                     sh 'docker compose -p "$CI_COMPOSE_PROJECT" --profile core down --volumes --remove-orphans'
                 }
             }

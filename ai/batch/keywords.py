@@ -70,6 +70,23 @@ def media_excluded_entities(articles: list[dict]) -> dict[str, set[str]]:
     return excluded
 
 
+def ambient_entities(articles: list[dict]) -> set[str]:
+    """파티션 문서 빈도 ≥ AMBIENT_DF_THRESHOLD인 개체명(소문자).
+
+    `media_excluded_entities`가 **한 매체 안의** 반복을 잡는 것과 달리, 이쪽은 파티션
+    전역에 퍼진 개체명을 잡는다(S15P21E103-205). 매체가 갈려 있으면 매체별 임계에
+    걸리지 않는데, 기저율이 높으면 군집 내 언급 비율 임계가 변별력을 잃는다.
+    매체 오염과 마찬가지로 매일 재계산하며 전역 블랙리스트에 올리지 않는다.
+    """
+    total = len(articles)
+    if total < config.AMBIENT_MIN_ARTICLES:
+        return set()  # 소량 파티션 오탐 방지 — 하한 미달은 판정하지 않는다
+    df: Counter = Counter()
+    for art in articles:
+        df.update({e.lower() for e in art.get("entities") or []})
+    return {e for e, n in df.items() if n / total >= config.AMBIENT_DF_THRESHOLD}
+
+
 def passed_entities(article: dict, excluded: dict[str, set[str]]) -> list[str]:
     """오염 제외를 통과한 개체명(소문자). T027 후보·T031 직접 매핑이 공유하는 입력."""
     banned = excluded.get(article["source"], set())

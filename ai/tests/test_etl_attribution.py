@@ -10,7 +10,7 @@
 """
 
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "jobs"))
@@ -24,7 +24,7 @@ TRADING = {date(2026, 9, 4), date(2026, 9, 7), date(2026, 9, 8)}
 def _closes(hour: int, minute: int = 0) -> dict:
     """거래일 → 마감 에폭 초. KR은 06:30 UTC, US는 20:00 UTC다."""
     return {
-        d: int(datetime(d.year, d.month, d.day, hour, minute, tzinfo=timezone.utc).timestamp())
+        d: int(datetime(d.year, d.month, d.day, hour, minute, tzinfo=UTC).timestamp())
         for d in TRADING
     }
 
@@ -34,7 +34,7 @@ US = _closes(20, 0)
 
 
 def _at(y, m, d, h, mi=0):
-    return datetime(y, m, d, h, mi, tzinfo=timezone.utc)
+    return datetime(y, m, d, h, mi, tzinfo=UTC)
 
 
 # --- 장 마감 경계 ---

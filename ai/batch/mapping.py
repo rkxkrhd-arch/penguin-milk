@@ -212,6 +212,7 @@ def map_direct(
     articles: list[dict],
     dicts: Dictionaries,
     excluded: dict[str, set[str]],
+    ambient: set[str] | frozenset = frozenset(),
 ) -> tuple[dict[str, float], set[tuple[str, str]]]:
     """직접 매핑 — 군집 기사 원문 기준 언급 비율 ≥ DIRECT_MIN_RATIO인 업종만.
 
@@ -219,7 +220,12 @@ def map_direct(
 
     언급은 두 곳에서 센다:
       1) 기사 원문(제목·요약)의 별칭 등장 — FR-009 "원문에서 센다"
-      2) 원천 개체명 중 **매체 단위 오염 제외(FR-006)를 통과한 것**
+      2) 원천 개체명 중 **매체 단위 오염 제외(FR-006)와 편재 개체명 제외를 통과한 것**
+
+    `ambient`는 파티션 전역 기저율이 높은 개체명이다(S15P21E103-205). 기저율이 이미
+    임계보다 높으면 언급 비율만으로는 무작위 군집을 걸러내지 못하므로, 개체명 경로에서
+    빼고 센다. **원문 별칭 경로에는 걸지 않는다** — 군집 제목이 실제로 그 기업을 말하면
+    라벨은 붙어야 한다.
     대표 키워드 상위 8개는 판정에 쓰지 않는다(§3의 역설).
     한 기사가 같은 업종을 여러 번 언급해도 1건으로 센다(비율의 분모가 기사 수라서).
     """
@@ -233,7 +239,7 @@ def map_direct(
     hits: dict[str, int] = {}
     companies: set[tuple[str, str]] = set()
     for art in articles:
-        banned = excluded.get(art["source"], set())
+        banned = excluded.get(art["source"], set()) | ambient
         found: set[str] = set()
 
         text = f"{art.get('title', '')} {art.get('summary', '')}".lower()

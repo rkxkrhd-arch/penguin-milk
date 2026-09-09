@@ -23,7 +23,7 @@ ai-batch에서 제외되어 결국 라벨 없는 토픽이 된다 — 낭비지 
 
 from dataclasses import dataclass
 
-from batch.mapping import macro_gate_open, map_direct
+from batch.mapping import is_sports, macro_gate_open, map_direct
 from common.dictionaries import Dictionaries
 
 PASS_DIRECT = "direct"
@@ -76,6 +76,15 @@ def decide_country(record: dict, market: str | None) -> str | None:
 
 def classify(record: dict, dicts: Dictionaries) -> Verdict:
     """게이트 통과 여부와 국가를 한 번에. `record`는 수집기가 내는 `ingest.news` 레코드다."""
+    # 스포츠 기사는 **두 경로가 갈리기 전에** 돌려보낸다 (S15P21E103-182).
+    #
+    # `map_direct`가 스포츠 기사에 종목을 안 붙이는 것만으로는 부족하다. 그러면 아래
+    # `elif`가 매크로 키워드를 다시 보고, `KBO 외국인 선수, 100만 달러 계약` 같은 제목이
+    # `달러` 때문에 통과한다. 직접 경로만 막고 매크로 경로를 열어 두면 같은 기사가
+    # 다른 문으로 들어온다(코드리뷰 2026-09-09).
+    if is_sports(article_text(record)):
+        return Verdict(REJECT, None, None)
+
     # 직접 경로 판정은 ai-batch와 **같은 함수**를 쓴다. 기사 1건이므로 언급 비율은
     # 0 또는 1이고 DIRECT_MIN_RATIO(0.3)는 사실상 "하나라도 있으면"이 된다.
     labels, companies = map_direct([record], dicts, {})

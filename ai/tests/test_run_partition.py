@@ -209,3 +209,99 @@ def test_syndication_does_not_change_the_topics(articles, dicts):
     with_copies, _, _ = run_partition(_syndicated(articles), *args, FakeEncoder())
 
     assert [t["cluster_id"] for t in with_copies] == [t["cluster_id"] for t in plain]
+
+
+# ── S15P21E103-182 — 간접 경로 배선 ──────────────────────────────────────
+
+
+def _row(key: str, title: str, summary: str, hour: int) -> dict:
+    return {
+        "article_key": f"https://{key}",
+        "url": f"https://{key}",
+        "title": title,
+        "summary": summary,
+        "source": key.split("/")[0],
+        "published_at": f"{OCCURRED}T{hour:02d}:00:00+00:00",
+        "lang": "ko",
+        "tone": 0.0,
+        "entities": ["KIA"] if "kbo" in key else [],
+        "source_country": "kr",
+    }
+
+
+SPORTS_KEYS = [f"https://sports.example/kbo/{i}" for i in range(6)]
+
+
+def _sports_partition() -> list[dict]:
+    """야구 기사 6건 + 서로 무관한 채움 기사 4건.
+
+    야구 기사는 전부 `달러`를 품고 있어 걸러 내지 않으면 fx 게이트가 열리고, `KBO`는
+    strong 거부어다. 채움 기사는 **둘째 군집**이 되도록 다른 방향에 촘촘히 놓는다 —
+    sklearn HDBSCAN은 기본값(`allow_single_cluster=False`)에서 군집이 하나뿐이면 전부
+    잡음으로 돌려준다. 점이 전부 같은 자리여도 군집을 만들지 않는다.
+    """
+    sports = [
+        _row(f"sports.example/kbo/{i}",
+             f"KBO 외국인 선수 계약 {i}호, {100 + i}만 달러에 체결",
+             "구단이 새 외국인 선수와 계약했다", hour=1 + i)
+        for i in range(6)
+    ]
+    filler = [
+        _row(f"filler{i}.example/{i}", f"채움 기사 {i}", f"서로 무관한 내용 {i}", hour=12 + i)
+        for i in range(4)
+    ]
+    return sports + filler
+
+
+class _TwoClusterEncoder:
+    """야구 기사는 한 방향 근처에, 채움 기사는 반대편 한 방향 근처에 살짝 흩어 놓는다."""
+
+    def encode(self, texts, batch_size=64, normalize_embeddings=True, show_progress_bar=False):
+        import math
+
+        out = []
+        for i, text in enumerate(texts):
+            base = 0.0 if "kbo" in text.lower() else math.pi
+            angle = base + 0.02 * i
+            out.append([math.cos(angle), math.sin(angle)])
+        return out
+
+
+def _sports_topic(topics: list[dict]) -> dict:
+    """야구 6건**만으로** 이뤄진 토픽. 일부가 잡음으로 빠지거나 채움 기사가 후병합되면
+    테스트가 설명하는 상황이 아니므로 여기서 멈춘다(코드리뷰 8회차)."""
+    hits = [t for t in topics if set(t["article_keys"]) & set(SPORTS_KEYS)]
+    assert len(hits) == 1, "야구 기사가 군집 하나로 묶여야 이 테스트가 의미를 갖는다"
+    assert set(hits[0]["article_keys"]) == set(SPORTS_KEYS), hits[0]["article_keys"]
+    return hits[0]
+
+
+def test_an_all_sports_cluster_gets_no_label_end_to_end(dicts, monkeypatch):
+    """**`run.py`의 배선을 지킨다** (코드리뷰 7회차 2026-09-09).
+
+    `texts_for_indirect`를 직접 부르는 단위 테스트는 `run.py`가 그 함수를 안 써도
+    통과한다. 그래서 `run_partition`을 끝까지 돌린다 — 환율이 크게 움직인 날, 야구
+    기사만으로 이뤄진 군집에 라벨이 하나도 없어야 한다.
+
+    두 번째 단언이 이 테스트에 이가 있다는 것을 보인다: 걸러 내지 않으면 같은 입력에
+    간접 라벨이 붙는다. `run.py`가 원문을 그대로 넘기도록 되돌리면 첫 단언이 깨진다.
+    """
+    from batch import mapping
+
+    args = ([], {"fx": 3.0}, dicts, set(), OCCURRED, _TwoClusterEncoder())
+
+    topics, _, _ = run_partition(_sports_partition(), *args)
+    topic = _sports_topic(topics)
+    assert topic["industry_labels"] == [], topic["industry_labels"]
+    assert topic["companies"] == []
+
+    # 걸러 내는 것을 끄면 붙는다 — 배선이 실제로 결과를 바꾼다는 증거
+    monkeypatch.setattr(
+        mapping, "texts_for_indirect",
+        lambda arts: [f"{a.get('title', '')} {a.get('summary', '')}" for a in arts],
+    )
+    topics, _, _ = run_partition(_sports_partition(), *args)
+    topic = _sports_topic(topics)
+    assert any(label["impact"] == "indirect" for label in topic["industry_labels"]), (
+        "걸러 내지 않아도 라벨이 없다면 이 테스트는 아무것도 지키지 못한다"
+    )

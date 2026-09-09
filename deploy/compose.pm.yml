@@ -72,6 +72,15 @@ services:
       # 컨테이너 ID를 호스트명으로 알려 줘 ApplicationMaster가 되붙지 못한다.
       STREAM_DRIVER_HOST: ${SPARK_DRIVER_HOST}
 
+# ── S15P21E103-171 로그 수집 ───────────────────────────────────────────────────────
+# pm의 Alloy는 같은 compose 네트워크 안의 Loki로 바로 보낸다. 공개 포트(3100)는
+# pma의 Alloy 전용이라 pm 안에서는 쓰지 않는다.
+  alloy:
+    environment:
+      ALLOY_HOST: pm
+      ALLOY_ENVIRONMENT: dev
+      LOKI_URL: http://loki:3100/loki/api/v1/push
+
 networks:
   jenkins:
     external: true

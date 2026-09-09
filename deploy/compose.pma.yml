@@ -59,3 +59,17 @@ services:
 
   node-exporter:
     restart: unless-stopped
+
+  # ── S15P21E103-171 로그 수집 ─────────────────────────────────────────────────────
+  # pma에는 Loki를 두지 않는다. Grafana가 pm에 있으므로 로그도 pm 한 곳에 모아야
+  # 대시보드에서 두 서버를 한 화면에서 볼 수 있다(adr/0001의 "관측은 pm 전용"과 같은 결).
+  #
+  # 주소가 도메인이 아니라 pm의 사설 IP인 것은 prometheus.yml의 `backend-pma` 타깃과
+  # 같은 사정이다. 공개 nginx(443)를 거치지 않으므로 서비스 트래픽과 섞이지 않고,
+  # pm 쪽 `DOCKER-USER`가 이 한 대만 3100에 들여보낸다.
+  alloy:
+    restart: unless-stopped
+    environment:
+      ALLOY_HOST: pma
+      ALLOY_ENVIRONMENT: prod
+      LOKI_URL: http://${PM_PRIVATE_IP:-172.26.6.120}:3100/loki/api/v1/push

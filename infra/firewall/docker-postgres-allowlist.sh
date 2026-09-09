@@ -42,7 +42,12 @@ EXT_IF="${EXT_IF:-ens5}"
 # 드라이버를 더하면서 같은 구멍이 둘 더 생기므로 넷을 함께 넣는다. 출처는 아래
 # ALLOW_FROM(pma)뿐이고, pm 자신의 NodeManager는 호스트가 만든 패킷이라 FORWARD를
 # 지나지 않아 이 규칙과 무관하게 붙는다(위 "인터페이스로 좁힌다" 참고).
-PORTS="${PORTS:-5432 9094 7078 7079 7080 7081}"
+#
+# 3100 = Loki(S15P21E103-171). pma의 Alloy가 컨테이너 로그를 pm의 Loki로 밀어 넣어야 해서
+# 사설 IP에 공개한다. pm 자신의 Grafana와 Alloy는 compose 네트워크 안에서
+# `http://loki:3100`으로 붙으므로 이 공개 포트를 거치지 않는다. 다시 말해 이
+# 포트를 쓰는 것은 pma 한 대뿐이고, 아래 ALLOW_FROM이 정확히 그 한 대다.
+PORTS="${PORTS:-5432 9094 7078 7079 7080 7081 3100}"
 # 허용할 출처. 공백으로 여러 개 줄 수 있다.
 ALLOW_FROM="${ALLOW_FROM:-172.26.7.47}"
 CHAIN="DOCKER-USER"

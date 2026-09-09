@@ -138,6 +138,64 @@ curl http://localhost:18080/prometheus   # backend-blue
 `/v3/api-docs`도 같은 이유로 내부 전용입니다. 계약 문서는 레포지토리의 `openapi.yaml`을 기준으로
 삼고, 그 경로는 계약 검사 테스트가 사용합니다.
 
+## Grafana에 접속하기: Tailscale을 씁니다
+
+Grafana는 pm 서버의 `127.0.0.1:3001`에만 묶여 있어서 인터넷에서는 닿지 않습니다. 예전에는
+`ssh -L 3001:127.0.0.1:3001 pm`으로 터널을 뚫어야 했지만, 지금은 Tailscale에 참가하면
+브라우저에서 바로 열립니다.
+
+1. https://tailscale.com/download 에서 Tailscale을 설치합니다.
+2. 팀 tailnet에 초대받은 계정으로 로그인합니다. 초대는 인프라 담당자에게 요청하시면 됩니다.
+3. 브라우저에서 아래 주소를 엽니다. 즐겨찾기에 넣어 두시면 됩니다.
+
+   `https://penguinmilk-pm.tail5efabd.ts.net:8443/`
+
+4. Grafana 계정으로 로그인합니다. 익명 열람은 꺼져 있습니다.
+
+Tailscale에 연결되어 있지 않으면 이 주소는 아예 이름조차 풀리지 않습니다. Funnel은 켜지
+않았으므로 tailnet 바깥에서는 어떤 경로로도 접근할 수 없습니다.
+
+### 포트가 8443인 이유
+
+`tailscale serve`는 가상 프록시가 아니라 호스트에 실제 소켓을 엽니다. pm에서는 nginx가
+`0.0.0.0:80`과 `0.0.0.0:443`을 이미 차지하고 있어서 tailscaled가 같은 포트의 IPv4 주소를
+잡지 못하고, 그 상태로 두면 IPv6로 접속한 사람만 Grafana를 보고 IPv4로 접속한 사람은
+서비스 nginx를 보게 됩니다(2026-09-08 실측). 그래서 충돌하지 않는 포트를 따로 씁니다.
+주소에서 `:8443`을 없애려면 nginx의 공개 주소를 `0.0.0.0`에서 특정 IP로 좁혀야 하는데,
+그것은 서비스 진입점을 건드리는 일이라 하지 않았습니다.
+
+## 로그: Grafana에서 컨테이너 로그를 봅니다
+
+pm과 pma의 Docker 컨테이너 로그는 각 서버의 Alloy가 Docker API로 읽어서 pm의 Loki로 보냅니다.
+보존 기간은 14일이고, 그 뒤에는 Loki의 compactor가 실제로 지웁니다.
+
+Grafana에서 보는 방법은 두 가지입니다.
+
+- **대시보드**: 왼쪽 메뉴에서 "로그"를 엽니다. 서버와 서비스를 고르고 검색어를 넣으면 됩니다.
+- **Explore**: 데이터소스로 `Loki`를 고르고 아래 예시를 붙여 넣습니다.
+
+```logql
+{host="pma", service="stream-realtime"}
+{host="pm", service="backend-blue"}
+{host="pm", service="nginx"}
+{host="pm"} |= "ERROR"
+{host=~"pm|pma"} |~ "(?i)(error|exception)"
+sum by (service) (rate({host="pm"} |= "ERROR" [5m]))
+```
+
+라벨은 다섯 개뿐입니다.
+
+| 라벨 | 값 |
+| --- | --- |
+| `host` | `pm` 또는 `pma` |
+| `service` | compose 서비스 이름입니다. 예를 들어 `backend-blue`, `nginx`, `stream-realtime`, `collector-price`입니다 |
+| `environment` | pm은 `dev`, pma는 `prod`입니다 |
+| `compose_project` | `s15p21e103`, `s15p21e103-pma`, `jenkins` 중 하나입니다 |
+| `job` | 항상 `docker`입니다 |
+
+**로그 본문으로 라벨을 만들지 마세요.** 라벨 조합 하나가 Loki에서 스트림 하나이고, 스트림이
+늘어나면 인덱스와 메모리가 그만큼 커집니다. 본문 검색은 `|=`나 `|~` 같은 행 필터가 맡습니다.
+
 ## 배포
 
 `deploy/switch-blue-green.sh`는 nginx의 활성 backend를 blue와 green 사이에서 무중단으로 전환하는

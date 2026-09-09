@@ -1,0 +1,18 @@
+# S15P21E103-171 — Loki 데이터소스. prometheus.yml과 같은 이유로 UI에서 손으로 추가하지
+# 않는다. 컨테이너를 다시 만들면 UI에서 넣은 것은 사라진다.
+apiVersion: 1
+datasources:
+  - name: Loki
+    # 로그 대시보드(infra/grafana/dashboards/logs.json)가 이 uid로 가리킨다.
+    uid: loki
+    type: loki
+    access: proxy
+    # 같은 compose 네트워크라 서비스 이름으로 붙는다. 공개 포트(3100)를 거치지 않으므로
+    # 조회 경로는 pm 바깥으로 한 걸음도 나가지 않는다.
+    url: http://loki:3100
+    isDefault: false
+    jsonData:
+      # 한 번에 끌어오는 줄 수. 기본 1000은 배포 직후 폭주하는 로그를 볼 때 금세 잘린다.
+      maxLines: 2000
+      # Loki가 하나뿐이라 멀티테넌시를 쓰지 않는다(loki.yml의 auth_enabled: false).
+      timeout: 60

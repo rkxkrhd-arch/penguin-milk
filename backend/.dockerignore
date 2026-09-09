@@ -1,0 +1,15 @@
+# Jenkins 워크스페이스에서 이미지를 지을 때 Gradle 산출물이 빌드 컨텍스트로 전송되는
+# 것을 막는다. 2026-09-09 실측: `penguinmilk_main` 워크스페이스의 `backend/build`가
+# 97MB였고(전체 `backend/`는 100MB), 이 파일이 없어 그만큼이 매번 데몬으로 넘어갔다.
+#
+# Dockerfile은 build.gradle.kts·settings.gradle.kts·src만 COPY하므로 레이어 캐시 키에는
+# 영향이 없다. 줄어드는 것은 컨텍스트 전송량뿐이다.
+build/
+.gradle/
+bin/
+*.log
+
+# 아래는 일부러 제외하지 않는다.
+#   src/main/resources/db/migration — Flyway가 클래스패스에서 읽는다. 빠지면 기동 실패한다.
+#   gradlew · gradlew.bat · gradle/ — 지금 Dockerfile은 이미지에 설치된 gradle을 쓰므로
+#     COPY하지 않지만, 나중에 래퍼로 바꿀 때 여기 제외가 남아 있으면 조용히 깨진다.

@@ -69,6 +69,27 @@ tasks.withType<Test> {
     systemProperty("api.version", "1.44")
 }
 
+// backend/Dockerfile이 `COPY src` **앞에서** 부르는 태스크다(S15P21E103-195). 의존성만 받는
+// 레이어를 소스보다 위에 만들어, 자바 파일만 바뀐 재빌드가 의존성을 다시 받지 않게 한다.
+//
+// 왜 기존 태스크로는 안 되는가 — 2026-09-09 pm 실측(gradle:8.10.2-jdk21, 빈 캐시):
+//   `bootJar`(소스 있음)      jar 154개 · 152초 · 캐시 340MB   ← 받아야 하는 전체
+//   `dependencies`(소스 없음) jar  20개 ·  99초 · 캐시 234MB   ← 메타데이터만 해결한다
+//   `bootJar`(소스 없음)      jar 154개 · 117초 · **rc=1**     ← 다 받은 뒤 메인 클래스에서 실패
+// 즉 `dependencies`는 아티팩트를 받지 않고, `bootJar`는 소스 없이 성공할 수 없다.
+//
+// 그래서 bootJar가 실제로 쓰는 두 설정만 직접 해결한다. `resolve()`가 파일을 요구하므로
+// 메타데이터가 아니라 아티팩트 jar이 내려온다. 테스트 설정은 넣지 않는다 — 이미지는
+// `bootJar`만 돌리고 테스트는 Jenkins 워크스페이스에서 `gradlew check`가 맡는다.
+tasks.register("resolveCiDependencies") {
+    description = "bootJar에 필요한 의존성 아티팩트를 미리 내려받는다 (CI 이미지 레이어 전용)"
+    doLast {
+        listOf("compileClasspath", "runtimeClasspath").forEach { name ->
+            configurations.getByName(name).resolve()
+        }
+    }
+}
+
 // R-09(schema.sql이 물리 스키마의 진실)는 SchemaSyncIT가 지킨다.
 //
 // 종전에는 이 자리에 verifySchemaSync가 있었고 schema.sql과 V1__baseline.sql의 SHA-256

@@ -70,12 +70,61 @@ pipeline {
                     if (env.AI_CHANGED == 'true') {
                         sh '''
                             if docker compose --profile data config --services | grep -qx ai-batch; then
-                                # 상시 수집기 4종은 ai/ 한 이미지를 공유한다 — 첫 빌드 뒤 나머지는
-                                # 레이어 캐시로 즉시 끝난다(008 T054).
+                                # ai/Dockerfile 하나를 일곱 서비스가 공유한다 — ai-batch ·
+                                # collector-batch · collector-news-gdelt · collector-news-rss ·
+                                # collector-price · collector-fx 여섯이 그 Dockerfile을 쓰고,
+                                # report-generate는 report/Dockerfile을 쓰지만 빌드 컨텍스트가
+                                # 같은 `./ai`다.
+                                #
+                                # **한꺼번에 넘기면 뒤쪽 레이어의 캐시를 서로 못 본다.** compose는
+                                # 인자로 받은 것을 동시에 짓는다. 그래서 캐시에 이미 있는 앞쪽
+                                # 단계까지는 일곱이 같은 레이어로 모이지만, 캐시에 없는 첫 단계부터는
+                                # 아무도 아직 커밋하지 않았으므로 일곱이 각자 컨테이너를 띄워
+                                # 자기 레이어를 만든다.
+                                #
+                                # dev #56(ai=true) 실측. Step 1~5(FROM · WORKDIR ·
+                                # COPY requirements.txt · RUN pip install · COPY . .)는 여섯 모두
+                                # `Using cache`로 06:58:45에 같은 이미지 6868ab36873c까지 모였다.
+                                # 그 뒤가 이렇게 갈라졌다 —
+                                #   Step 6 ENV   06:59:53 `Running in` 6개 → 07:00:24 (32초)
+                                #   Step 7 CMD   07:00:25 `Running in` 7개 → 07:01:12 (47초)
+                                #   Step 8 LABEL 07:01:12          → 07:01:49 (37초)
+                                # 여섯이 서로 다른 이미지 ID로 끝났다(2d9e7c146700 · 1e2f4e7278c4 ·
+                                # 2dd67dfe557a · 1adb2fa68c26 · a98d12689d04 · 18e613773778).
+                                # 같은 Dockerfile · 같은 컨텍스트인데도 그렇다. 만드는 것이 ENV와
+                                # CMD와 LABEL뿐인데 여섯 묶음이 188초를 썼다.
+                                #
+                                # 같은 로그의 deploy 스테이지가 대조군이다. 상주 루프는 서비스마다
+                                # 따로 부르는데(S15P21E103-200), 거기서는 여섯이 전부 같은 이미지
+                                # ID bb5b34fdcfb3로 나왔다 — 앞이 만든 것을 뒤가 그대로 쓴 것이다.
+                                #
+                                # 그래서 대표 하나를 먼저 짓고 나머지를 뒤에 둔다. 2차 묶음은
+                                # 동시에 돌아도 1차가 커밋해 둔 레이어를 보므로 전부 캐시에 맞는다.
+                                # 2026-09-09 pm 재현 실측(레거시 빌더, 여섯 서비스, `ai/`에 한 줄을
+                                # 바꿔 `COPY . .` 이후를 무효화한 같은 출발점):
+                                #   한꺼번에   60.7초 · `Running in` 18개 · 이미지 ID 6개
+                                #   대표 먼저  33.3초 · `Running in`  3개 · 여섯 다 48344b1e377d
+                                #
+                                # report-generate를 2차에 함께 둔다. 이 이미지는 torch가 없는
+                                # 별개 계보라 캐시를 공유하지 않지만, 1차와 겹치지 않게 두는 것만으로
+                                # 이득이 있다 — #56에서 이것이 338초를 썼고 그 대부분이 여섯과
+                                # 겹친 구간의 ENV·CMD·LABEL이었다(07:00:24 → 07:04:19).
+                                # 헌법 IV의 키 격리는 이미지가 아니라 서비스별 `environment`가
+                                # 지키므로 순서를 바꿔도 경계는 그대로다.
+                                #
+                                # 기각한 두 방안(둘 다 pm에서 실측):
+                                #  · 여섯에 같은 `image:`를 주는 방안(spark-client 방식) — compose는
+                                #    여섯 번 그대로 짓고 태그만 덮어쓴다. 빌드 횟수가 줄지 않는다.
+                                #  · `build:`를 한 서비스에만 두는 방안 — 빌드는 1회가 되지만
+                                #    `docker compose build collector-fx`가 "No services to build"가 되고,
+                                #    이미지가 없는 상태의 `up`은 레지스트리 pull을 시도해
+                                #    `pull access denied`로 죽는다. 로컬 개발과 첫 배포가 깨진다.
+                                #
                                 # stream-realtime은 여기서 짓지 않는다: 빌드 컨텍스트가 infra/stream-realtime이고
                                 # AI_CHANGED가 아니라 DATA_CHANGED에 걸리며, deploy-pm.sh의 상주 루프가 --build로 짓는다.
+                                docker compose --profile data build ai-batch
                                 docker compose --profile data build \
-                                    ai-batch report-generate collector-batch \
+                                    report-generate collector-batch \
                                     collector-news-gdelt collector-news-rss \
                                     collector-price collector-fx
                                 if docker compose --profile data config --services | grep -qx scheduler; then

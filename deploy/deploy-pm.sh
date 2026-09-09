@@ -149,7 +149,16 @@ if [ "${AI_CHANGED:-false}" = true ]; then
     # 상시 수집기 4종과 stream-realtime은 여기가 아니라 아래 상주 루프가 맡는다 —
     # ai/가 안 바뀐 배포에서도 떠 있어야 하기 때문이다(008 T054).
     ai_services="ai-batch report-generate collector-batch"
-    docker compose --profile data build $ai_services
+    # 대표 하나를 먼저 짓는다(S15P21E103-201). ai-batch와 collector-batch는 ai/Dockerfile을,
+    # report-generate는 report/Dockerfile을 쓰지만 셋 다 빌드 컨텍스트가 `./ai`다. 한꺼번에
+    # 넘기면 compose가 동시에 지어, 캐시에 없는 첫 단계부터는 아무도 아직 커밋하지 않은 탓에
+    # 셋이 각자 컨테이너를 띄워 같은 레이어를 따로 만든다. 대표가 끝난 뒤에 부르면 나머지는
+    # 그것을 그대로 쓴다. 실측 근거는 Jenkinsfile의 같은 블록 주석에 있다.
+    #
+    # 아래 상주 루프는 처음부터 서비스마다 따로 부르므로(S15P21E103-200) 이 문제가 없었다 —
+    # dev #56 deploy 스테이지에서 수집기 여섯이 전부 같은 이미지 ID로 나온 것이 그 증거다.
+    docker compose --profile data build ai-batch
+    docker compose --profile data build report-generate collector-batch
     docker compose --profile data up -d --no-deps $ai_services
 
     if has_line scheduler "$DATA_SERVICES"; then

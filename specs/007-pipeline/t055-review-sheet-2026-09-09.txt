@@ -1,0 +1,366 @@
+ setseed 
+---------
+ 
+(1 row)
+
+SELECT 20
+Output format is unaligned.
+Field separator is "	".
+
+
+=== #1  [cn] telecom / direct (확신 1.00) · 2026-06-17 ===
+토픽 제목: 2026陆家嘴论坛：潘功胜、朱鹤新主题演讲
+매핑 종목: (없음)
+근거 기사:
+  - [stcn.com] 推动中长期资金对股市、债市的投资力度——潘功胜在2026陆家嘴论坛上的主题演讲
+  - [eastmoney.com] 国家外汇局局长朱鹤新在2026陆家嘴论坛上的主题演讲（全文） _ 东方财富网
+  - [beijingreview.com.cn] 央行行长潘功胜在2026陆家嘴论坛上的主题演讲（全文）_今日中国
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #2  [cn] renewable / direct (확신 1.00) · 2026-06-24 ===
+토픽 제목: CATL, 세계 최초 나트륨 이온 배터리 BESS 공개
+매핑 종목: (없음)
+근거 기사:
+  - [prnewswire.com] Společnost CATL představuje první sodíkově-iontový systém ke skladování energie (BESS) na světě ověřený v reálných podmínkách, čímž uvádí sodíkové úložiště do komerčního provozu
+  - [metro.cz] CATL představuje první sodíkově-iontový systém ke skladování energie (BESS) na světě ověřený v reálných podmínkách
+  - [prnewswire.com] CATL présente le premier BESS sodium-ion au monde validé sur le terrain et déploie le stockage au sodium dans la réalité commerciale
+  - [prnewswire.com] CATL predstavuje prvý sodíkovo-iónový batériový systém na svete overený v reálnej prevádzke, čím prináša skladovanie energie s pomocou sodíka do komerčnej reality
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #3  [cn] semiconductor / direct (확신 0.33) · 2026-06-25 ===
+토픽 제목: 해외 투자 1조 달러 돌파, 반도체 슈퍼사이클 기대
+매핑 종목: KR:삼성전자, US:마이크론, US:엔비디아
+근거 기사:
+  - [etoday.co.kr] 지난해 대미 투자 사상 첫 1조달러 돌파…투자 비중도 3년째 '최고'
+  - [heraldcorp.com] "서학개미 열풍에" 작년 미국 투자 금융자산 최초 1조달러 돌파
+  - [etoday.co.kr] 마이크론 '매출 네 배'가 알린 메모리 슈퍼사이클…삼성·SK, 하반기 이익 더 커진다
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #4  [cn] finance / direct (확신 0.50) · 2026-06-29 ===
+토픽 제목: 미·이란 휴전, 유가 하락 및 통화 정책 변화
+매핑 종목: (없음)
+근거 기사:
+  - [ltn.com.tw] 〈財經週報-美伊終戰〉荷姆茲重啟 油市危機未落幕
+  - [ltn.com.tw] ＜財經週報-美伊終戰＞荷姆茲海峽重啟只是「打開洩壓閥」 航運與產量正常化恐需數月
+  - [ltn.com.tw] ＜財經週報-美伊終戰＞中東降溫油價跌、兩百萬桶原油將抵台 經濟部祭「三支箭」搶救油電雙雄
+  - [ltn.com.tw] ＜財經週報-美伊終戰＞美伊停火難解通膨後座力！全球央行集體「鷹」姿再現
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #5  [de] oil / indirect (확신 0.69) · 2026-06-17 ===
+토픽 제목: BMW 악재, 시장 불안 속 Fed 결정 주목
+매핑 종목: (없음)
+근거 기사:
+  - [wallstreet-online.de] DAX-FLASH: Leichte Verluste - BMW enttäuscht, SpaceX verliert Schwung | wallstreetONLINE
+  - [wallstreet-online.de] Ölpreis fällt weiter: DAX startet schwächer, BMW bricht ein – Märkte nervös vor Fed-Entscheid | wallstreetONLINE
+  - [wallstreet-online.de] BMW bricht ein: DAX holt Verluste auf, Öl stabilisiert sich – Märkte nervös vor Fed-Entscheid | wallstreetONLINE
+  - [finanzen.net] MÄRKTE EUROPA/DAX von BMW gebremst - Börsen blicken zum Fed-Chef
+  - [wallstreet-online.de] Dow erneut auf Rekord: US-Börsen starten fester, BMW-Crash bremst DAX – Märkte nervös vor Fed-Entscheid | wallstreetONLINE
+  - [deraktionaer.de] DAX vor Fed-Entscheid nervös: BMW-Gewinnwarnung trifft den Markt
+  - [finanzen.net] MÄRKTE EUROPA/Freundlich - Autoaktien von BMW ausgebremst
+  - [aktiencheck.de] DAX vor Fed-Entscheid nervös: BMW-Gewinnwarnung trifft den Markt ()
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #6  [de] finance / direct (확신 0.50) · 2026-06-18 ===
+토픽 제목: 유럽 증시 혼조세, 미국 선물 상승, 밀라노 0.3%↑
+매핑 종목: (없음)
+근거 기사:
+  - [ilgiorno.it] Borsa: Europa a due velocità, future Usa positivi, Milano +0,3%
+  - [bresciaoggi.it] Borsa: Milano gira in negativo (-0,3%), pesano Saipem, Buzzi e Stellantis
+  - [ilrestodelcarlino.it] Borsa: Europa contrastata, future Usa positivi, Milano +0,3%
+  - [ansa.it] Borsa: Europa contrastata, future Usa positivi, Milano +0,3% - Notizie
+  - [ansa.it] Borsa: Milano tiene con l'Europa, male i titoli petroliferi e le auto - Notizie
+  - [ansa.it] Scivola il settore auto europeo in Borsa: Mercedes -5%, Stellantis -4% - Notizie
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #7  [de] renewable / direct (확신 1.00) · 2026-06-24 ===
+토픽 제목: RWE, 암프리온 지분 인수 추진
+매핑 종목: (없음)
+근거 기사:
+  - [oedigital.com] RWE to Become Majority Shareholder in Amprion After $4.1B Deal
+  - [finanzen.net] KORREKTUR/ROUNDUP 2: RWE will Mehrheit an Amprion - Milliarden-Kapitalerhöhung
+  - [finanznachrichten.de] RWE will Mehrheit an Amprion - Milliarden-Kapitalerhöhung
+  - [n-tv.de] Bis Ende September: RWE will Mehrheit am Übertragungsnetzbetreiber Amprion übernehmen
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #8  [de] telecom / direct (확신 0.93) · 2026-07-01 ===
+토픽 제목: 도이체 텔레콤, 스페이스X와의 경쟁 우려
+매핑 종목: (없음)
+근거 기사:
+  - [finanznachrichten.de] EQS-CMS: Deutsche Telekom AG: Veröffentlichung einer Kapitalmarktinformation
+  - [boerse-social.com] Wie SMA Solar, AT&S, bet-at-home.com, Wirecard, Deutsche Telekom und Nemetschek für Gesprächsstoff sorgten
+  - [boerse-express.com] Deutsche Telekom Aktie: SpaceX und Starlink belasten
+  - [finanzen.ch] EQS-CMS: Siemens Aktiengesellschaft: Veröffentlichung einer Kapitalmarktinformation
+  - [finanzen.ch] EQS-CMS: Siemens Aktiengesellschaft: Release of a capital market information
+  - [investegate.co.uk] EQS-CMS: Siemens Aktiengesellschaft: Release of a capital market information | Company Announcement
+  - [aktiencheck.de] Deutsche Telekom AG: SpaceX könnte zum Konkurrenten der Telekom werden! ()
+  - [aktiencheck.de] Deutsche Telekom Aktie: 52-Wochen-Tief bei 23,54 Euro ()
+  - [finanznachrichten.de] Deutsche Telekom-Aktie: Sind die Befürchtungen berechtigt?
+  - [aktiencheck.de] EQS-DD: Deutsche Telekom AG (deutsch) ()
+  - [finanznachrichten.de] EQS-DD: Deutsche Telekom AG: Rodrigo Francisco Diehl, Kauf
+  - [deraktionaer.de] EQS-DD: Deutsche Telekom AG (deutsch)
+  - [stock-world.de] Deutsche Telekom Aktie: Diehl kauft für 49.280 Euro
+  - [finanznachrichten.de] EQS-DD: Dr. Ing. h.c. F. Porsche AG: Dr. Wolfgang Porsche, Kauf
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #9  [jp] semiconductor / direct (확신 0.75) · 2026-06-22 ===
+토픽 제목: 인피니언, 반도체 랠리 주도
+매핑 종목: (없음)
+근거 기사:
+  - [aktiencheck.de] DAX tiefer, kein US-Handel – großer Verfall, Infineon, Siemens Energy, SAP, VW im Fokus ()
+  - [boerse-express.com] Infineon Aktie: Shooting Star stoppt Rallye am 19. Juni
+  - [finanznachrichten.de] BERNSTEIN RESEARCH stuft INFINEON TECHNOLOGIES AG auf 'Outperform'
+  - [wallstreet-online.de] DAX legt zu: Europas Börsen starten fester, Infineon führt Chip-Rallye an, Gold steigt | wallstreetONLINE
+  - [tagesschau.de] Marktbericht: Investoren hoffen auf Schub von der Wall Street
+  - [finanzen.net] ANALYSE-FLASH: Bernstein hebt Ziel für Infineon auf 102 Euro - 'Outperform'
+  - [wallstreet-online.de] Autowerte schwach: DAX dreht ins Minus, Infineon führt Chip-Rallye an, Gold steigt | wallstreetONLINE
+  - [t-online.de] Goldpreis fällt: Diese Faktoren nehmen dem Krisen-Metall den Rückenwind
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #10  [jp] telecom / direct (확신 0.50) · 2026-06-22 ===
+토픽 제목: AI, 통신 품질 자동 최적화 기술 도입
+매핑 종목: (없음)
+근거 기사:
+  - [kyodo.co.jp] 「自動運転社会は、技術だけでは来ない――利用者との接点を守る"日本型モビリティー"とは」 | キーパーソン
+  - [ascii.jp] Hondaの次世代モビリティ「UNI-ONE」実機展示　SORACOM Discovery 2026で体験可能
+  - [impress.co.jp] ドコモがAIで通信混雑をリアルタイム解消、国内初でノキア「MantaRay AutoPilot」導入
+  - [nikkan.co.jp] 国内初、AIで通信品質を自動で最適化するノキア製「MantaRay AutoPilot」を導入
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #11  [jp] oil / indirect (확신 0.80) · 2026-06-26 ===
+토픽 제목: 일본 증시 급락, 엔화 약세 지속
+매핑 종목: (없음)
+근거 기사:
+  - [tokyo-np.co.jp] ドル円39年ぶり162円台迫る　為替介入効果サッパリ　高市首相の「本気」が市場に見透かされ：東京新聞デジタル
+  - [nikkei.com] 東証寄り付き　日経平均が反落　一時2000円安　米ハイテク株安で
+  - [nikkei.com] 日経平均株価、一時2200円安　米ハイテク株安受け反落
+  - [joqr.co.jp] ホンダ・日産・三菱自の3社が次世代車部品を共通化へ 武者陵司氏「もう争っても仕方ない時代ですから」
+  - [minyu-net.com] ６５６社が株主総会 業績不振に厳しい声も:経済:福島民友新聞社
+  - [rttnews.com] Japanese Market Sharply Lower
+  - [asahi.com] ホンダ株主総会、社長らの選任案を可決　EV戦略見直しで候補を変更：朝日新聞
+  - [nikkei.com] 日産、マレリの生産設備取得で協議　運転席周辺部品
+  - [373news.com] 東証急落、終値は３００５円安　史上３番目の下げ幅
+  - [minyu-net.com] 東証急落、終値は３００５円安 史上３番目の下げ幅:主要:福島民友新聞社
+  - [shikoku-np.co.jp] 東証急落、終値は３００５円安／史上３番目の下げ幅 | 全国ニュース
+  - [hokkoku.co.jp] 東証急落、終値は３００５円安 史上３番目の下げ幅｜全国のニュース｜北國新聞
+  - [sakigake.jp] 東証急落、終値は３００５円安　史上３番目の下げ幅｜秋田魁新報電子版
+  - [nikkei.com] NY商品、原油反落　一時4カ月ぶり安値　輸送停滞の解消観測で　金続伸
+  - [nikkei.com] NY円相場、上昇　1ドル=161円70〜80銭、原油安や米長期金利低下で
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #12  [jp] finance / direct (확신 0.67) · 2026-06-26 ===
+토픽 제목: AI 랠리 후 차익 실현 매도 물량 출회
+매핑 종목: KR:삼성전자, KR:하나금융지주, US:마이크론, US:엔비디아
+근거 기사:
+  - [winnipegfreepress.com] Asian shares plunge as traders sell to lock in profits after recent rallies driven by AI – Winnipeg Free Press
+  - [durangoherald.com] Asian shares plunge as traders sell to lock in profits after recent rallies driven by AI
+  - [goskagit.com] World shares skid as traders sell to lock in profits after recent rallies driven by AI
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #13  [kr] telecom / direct (확신 1.00) · 2026-06-29 ===
+토픽 제목: 터키 지역별 화재 및 건물 붕괴 사건
+매핑 종목: KR:KT
+근거 기사:
+  - [mersinhaber.com] Karabük Merkez'de Tekstil İşletmesinde Yangın Çıktı, İtfaiye Müdahale Etti
+  - [memleket.com.tr] Afyonkarahisar'da Yıkım Faciası: Otel Çöktü, İş Hanı Hasar Gördü
+  - [evrensel.net] Ayvalık'ta otluk alanda yangın çıktı
+  - [haberler.com] Manavgat'ta depo olarak kullanılan serada yangın çıktı
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #14  [kr] auto / direct (확신 0.67) · 2026-06-29 ===
+토픽 제목: 슬로바키아, 2040년 비전과 V4 의장국 수임
+매핑 종목: KR:기아, KR:KT
+근거 기사:
+  - [bumm.sk] Šimečka: minden politikusnak bocsánatot kellene kérnie a szlovákiai nőktől
+  - [felvidek.ma] Szlovákia 2040-ig terjedő jövőképe felvázolja az ország problémáit és erősségeit
+  - [bumm.sk] Szlovákia júliusban átveszi a V4 soros elnökségét | BUMM.sk - Szlovákiai magyar hírportál
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #15  [kr] semiconductor / direct (확신 1.00) · 2026-07-01 ===
+토픽 제목: SK하이닉스, 나스닥 등록 확정 및 조건 미정
+매핑 종목: KR:삼성전자, KR:SK하이닉스
+근거 기사:
+  - [etoday.co.kr] SK하이닉스, 나스닥 등록서 수정 제출…공모조건은 여전히 미정
+  - [fnnews.com] '하닉고시' 말까지 나왔다…SK하이닉스 생산직 채용에 온라인 들썩
+  - [inews24.com] SK하이닉스, 나스닥 등록서 수정 제출⋯공모 조건은 아직 미확정
+  - [etnews.com] SK하이닉스, 美 나스닥 상장처·심볼 확정…조달자금은 EUV에 집중 투입
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #16  [kr] renewable / indirect (확신 0.56) · 2026-07-03 ===
+토픽 제목: 정부, 고환율 피해 중소기업에 14.9조 긴급 지원
+매핑 종목: (없음)
+근거 기사:
+  - [hani.co.kr] 1550원대 고환율에…정부, 중소·중견기업에 15조원 규모 정책금융 투입
+  - [ddaily.co.kr] 수출입은행, 고환율 피해 중소기업에 3000억 초저금리 대출
+  - [heraldcorp.com] 정부, 고환율 피해 중기에 14.9조 긴급자금 지원…전용 트랙 신설
+  - [newspim.com] '환율 쇼크' 중소기업에 14.9조 긴급 투입…정부, 대출·보증·보험 패키지 지원
+  - [heraldcorp.com] 고유가피해지원금 신청 오늘 마감인데…95만여명 미신청·자동 소멸 수순
+  - [etoday.co.kr] 고환율 경영애로 중소·중견기업에 14.9조 긴급경영자금 지원
+  - [fnnews.com] 고환율로 어려움 겪는 중소·중견기업에 14.9조 긴급경영자금 지원
+  - [fnnews.com] 은행 대출금리서 법적비용 빠졌지만…체감 인하 효과는 '글쎄'
+  - [newspim.com] 카드론 조이는 금융당국…카드사, 중금리·사잇돌로 대출판로 재편
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #17  [us] auto / direct (확신 0.75) · 2026-06-24 ===
+토픽 제목: 테슬라, 미국 제조 최고 모델 6년 연속 선정
+매핑 종목: US:테슬라
+근거 기사:
+  - [163.com] 特斯拉六连冠，Model 3重夺美国本土制造程度最高车型宝座
+  - [sina.com.cn] 特斯拉六连冠，Model 3 重夺美国本土制造程度最高车型宝座
+  - [itbear.com.cn] 特斯拉六连冠，Model 3重夺美国本土制造程度最高车型宝座-智能汽车-ITBear科技资讯
+  - [sina.com.cn] 特斯拉TSLA跌6% 美国国家公路交通安全管理局调查削弱相关技术支撑
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #18  [us] telecom / direct (확신 1.00) · 2026-06-29 ===
+토픽 제목: 컴캐스트, 미디어·기술 사업 분할 예정
+매핑 종목: US:버라이즌, US:컴캐스트
+근거 기사:
+  - [iheart.com] Comcast To Split Into Two Companies | KOA 850 AM & 94.1 FM
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 1450 WILM
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio 560 WHYN
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio 1360 KKTX
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 98.3 WMAN
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 96.7
+  - [iheart.com] Comcast To Split Into Two Companies | Newsradio WFLA Orlando
+  - [iheart.com] Comcast To Split Into Two Companies
+  - [iheart.com] Comcast To Split Into Two Companies | Newsradio 92.7 WBEX
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio 600 WMT
+  - [iheart.com] Comcast To Split Into Two Companies | NewsTalk 1240 WSFC
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio 1110 KFAB
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio WFLA
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 1190 KEX
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 103.1 and 810 WGY
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio WKCY
+  - [aninews.in] Comcast to split its media, tech businesses into two listed companies
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 1470
+  - [iheart.com] Comcast To Split Into Two Companies | News/Talk 1130 WISN
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio 1370 AM & 92.9 FM WSPD
+  - [iheart.com] Comcast To Split Into Two Companies | NEWSRADIO 1040 WHO
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 105.5 WERC
+  - [iheart.com] Comcast To Split Into Two Companies | Newsradio WOOD 1300 and 106.9 FM
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio 790 WAEB
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 690 KTSM
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio 910 WLTP
+  - [adgully.com] Comcast to split into two public companies
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 610
+  - [iheart.com] Comcast To Split Into Two Companies | Talk Radio 1190
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio WIOD
+  - [iheart.com] Comcast To Split Into Two Companies | Talk Radio 105.9
+  - [iheart.com] Comcast To Split Into Two Companies | KFBK News Radio
+  - [iheart.com] Comcast To Split Into Two Companies | NewsTalk 600 KCOL
+  - [iheart.com] Comcast To Split Into Two Companies | Twin Cities News Talk
+  - [iheart.com] Comcast To Split Into Two Companies | Jet Radio 1400
+  - [indiatimes.com] Comcast to split into two companies in major media shake-up
+  - [iheart.com] Comcast To Split Into Two Companies | NewsTalk WMEQ
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 570 WWNC
+  - [iheart.com] Comcast To Split Into Two Companies | Newsradio 95 WXTK
+  - [iheart.com] Comcast To Split Into Two Companies | Talk Radio 1080
+  - [iheart.com] Comcast To Split Into Two Companies | NewsTalk 1320 KWHN
+  - [iheart.com] Comcast To Split Into Two Companies | Newstalk 1400, 104.5, and 105.9 WJMX
+  - [iheart.com] Comcast To Split Into Two Companies | Talk Radio 98.3 WLAC
+  - [iheart.com] Comcast To Split Into Two Companies | PowerTalk 96.7
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 1410 WDOV
+  - [iheart.com] Comcast To Split Into Two Companies | Newsradio WTAM 1100
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 101.9 Big WAAX
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio 1170 WWVA
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio 1000 KTOK
+  - [iheart.com] Comcast To Split Into Two Companies | WJBO Newsradio 1150 AM & 98.7 FM
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 1410 AM & 100.9 FM
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio 630 WLAP
+  - [iheart.com] Comcast To Split Into Two Companies | The Patriot KEIB AM 1150
+  - [iheart.com] Comcast To Split Into Two Companies | KFYR 550 AM / 99.7 FM
+  - [iheart.com] Comcast To Split Into Two Companies | News Talk 1090 WKBZ-AM
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 920 AM & 104.7 FM
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio 1450/1370 WKIP
+  - [iheart.com] Comcast To Split Into Two Companies | PowerTalk 1460 AM & 101.1 FM
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio WHAM 1180
+  - [iheart.com] Comcast To Split Into Two Companies | News Talk 99.5 WRNO
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 540
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 94.3 WSC
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 830 KHVH
+  - [iheart.com] Comcast To Split Into Two Companies | Newsradio 600 KOGO
+  - [iheart.com] Comcast To Split Into Two Companies | News Radio 1400 WRAK
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio 800 WVHU
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio 570 WKBN
+  - [iheart.com] Comcast To Split Into Two Companies | PowerTalk 1360 KFIV
+  - [iheart.com] Comcast To Split Into Two Companies | News Talk 550 KFYI
+  - [iheart.com] Comcast To Split Into Two Companies | NewsRadio 104.9 WBUV
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #19  [us] finance / direct (확신 1.00) · 2026-07-02 ===
+토픽 제목: 칼스버그, 인도 IPO로 7억 달러 조달 추진
+매핑 종목: US:JP모건
+근거 기사:
+  - [indiatimes.com] Carlsberg said to file for India IPO to raise $700 million
+  - [moneycontrol.com] Carlsberg said to confidentially file for India IPO to raise up to Rs 6,600 crore
+  - [thehindubusinessline.com] Carlsberg reported to have filed draft papers for IPO to raise $700 million
+  - [indiatimes.com] Carlsberg Moves to Raise $700 Million with Confidential India IPO Filing, ETRetail
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:
+
+
+=== #20  [us] semiconductor / direct (확신 1.00) · 2026-07-02 ===
+토픽 제목: 팔란티어, 엔비디아와 협력으로 손실 탈출
+매핑 종목: US:엔비디아
+근거 기사:
+  - [finanzen.net] Nebius-Aktie im KI-Rausch: Stellt der heimliche Profiteur NVIDIA an der NASDAQ bald in den Schatten?
+  - [traderzeitung.de] Palantir beendet Verlustserie! Nvidia-Partnerschaft für Nemotron-Modelle straft die Software-Skeptiker Lügen!
+  - [finanzen.net] Palantir-Aktie an der NASDAQ mit Kurssprung: NVIDIA-Deal beendet Verlustserie - was Anleger jetzt wissen müssen
+  - [finanzen.ch] Palantir-Aktie dreht plötzlich auf: NVIDIA-Deal beendet bittere Verlustserie
+
+판정  업종: [ ]맞음 [ ]틀림   방향: [ ]맞음 [ ]틀림   국가: [ ]맞음 [ ]틀림   제목: [ ]맞음 [ ]틀림
+메모:

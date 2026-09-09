@@ -9,7 +9,6 @@
 006 검색은 제목을 2순위 매칭 대상으로 삼는다.
 """
 
-import calendar
 from datetime import UTC, datetime
 
 from collector.news_rss import parse_entry
@@ -64,8 +63,9 @@ def test_only_one_level_is_unwrapped():
     """**이 단언이 GDELT 방식을 복사하는 것을 막는다.**
 
     `news_gdelt.py`는 `html.unescape`를 두 번 부른다. 그쪽은 GKG의 PAGE_TITLE이 이중
-    인코딩이라 맞는 처리이고, RSS는 한 겹이다 — 관측된 값이 `&#039;`이지
-    `&amp;#039;`가 아니었다.
+    인코딩이라 맞는 처리다. 이쪽은 **`feedparser`를 통과한 결과에 한 겹이 남아 있었다** —
+    관측된 값이 `&#039;`이지 `&amp;#039;`가 아니었다. 원천 RSS가 한 겹이라는 뜻이
+    아니라 우리가 받는 자리에서 한 겹이라는 뜻이다(코드리뷰 2026-09-09).
 
     두 번 풀면 아래 입력이 `"오늘"`이 되어, **엔티티를 글자 그대로 보여주려던 원문의
     의도를 먹는다.** 원천이 감싼 횟수만큼만 푼다.
@@ -91,9 +91,43 @@ def test_entry_without_title_is_still_dropped():
 
 
 def test_published_at_is_unchanged():
-    """이 수정이 손대지 않은 필드다. 같은 함수를 고쳤으므로 함께 확인한다."""
+    """이 수정이 손대지 않은 필드다. 같은 함수를 고쳤으므로 함께 확인한다.
+
+    기대값을 구현과 같은 식(`fromtimestamp(timegm(...))`)으로 만들지 않는다. 그러면
+    변환식이 통째로 틀려도 양쪽이 같이 틀려 통과한다(코드리뷰 2026-09-09). 확정 문자열로
+    비교해야 그 식 자체를 검사한다.
+    """
     record = parse_entry(_entry("제목"), "mt")
 
     assert record is not None
-    expected = datetime.fromtimestamp(calendar.timegm(PUBLISHED), tz=UTC).isoformat()
-    assert record["published_at"] == expected
+    assert record["published_at"] == "2026-09-09T01:21:00+00:00"
+
+
+def test_summary_none_does_not_kill_the_feed():
+    """`summary` 키가 있고 값이 `None`이면 예전 코드가 `TypeError`로 죽었다.
+
+    `entry.get("summary", "")`의 기본값은 **키가 없을 때만** 적용된다. 값이 `None`이면
+    그대로 흘러와 `html.unescape(None)`이 터지고, 수집기가 그 자리에서 멈춰 그날 그 매체
+    기사가 통째로 빠진다.
+
+    `feedparser`가 실제로 이 값을 내는지는 확인하지 못했다(코드리뷰 2026-09-09). 그래도
+    막는 비용이 한 줄이라 넣었고, 이 단언이 그 방어를 지킨다.
+    """
+    entry = _entry("제목")
+    entry["summary"] = None
+
+    record = parse_entry(entry, "mt")
+
+    assert record is not None
+    assert record["summary"] == ""
+
+
+def test_missing_summary_key_is_empty():
+    """키가 아예 없는 경우. 실측으로 확인한 정상 경로다 — 요약 없는 RSS 항목이 그렇다."""
+    entry = _entry("제목")
+    del entry["summary"]
+
+    record = parse_entry(entry, "mt")
+
+    assert record is not None
+    assert record["summary"] == ""

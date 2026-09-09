@@ -47,23 +47,32 @@ def _save_cache(state_dir: Path, feed_name: str, cache: dict) -> None:
     _cache_path(state_dir, feed_name).write_text(json.dumps(cache), encoding="utf-8")
 
 
-def _unescape(text: str) -> str:
-    """HTML 엔티티를 **한 번만** 푼다 (S15P21E103-181).
+def _unescape(text: str | None) -> str:
+    """`feedparser`가 낸 문자열에 남은 HTML 엔티티를 **한 번만** 푼다 (S15P21E103-181).
 
-    RSS 원문이 제목의 따옴표를 엔티티로 실어 보내는데 여기서 풀지 않아 화면까지
-    그대로 나갔다. 2026-09-09 토픽 레포트에서 관측한 것이다:
+    제목의 따옴표가 엔티티인 채로 화면까지 나갔다. 2026-09-09 토픽 레포트에서 관측한
+    것이다:
 
         &#039;김지찬 AG 차출→대체 1순위&#039; 박승규 &quot;당연한 선발은 없다…&quot;
 
     화면만의 문제가 아니었다. 이 문자열이 키워드 후보 추출과 임베딩 입력으로 들어가고,
     006 검색은 제목을 2순위 매칭 대상으로 삼는다.
 
+    **한 겹인 근거는 관측이고 그 범위는 여기까지다** (코드리뷰 2026-09-09). 우리가 본
+    것은 "원천 RSS가 한 겹으로 보낸다"가 아니라 "`feedparser`를 통과한 결과에 한 겹이
+    남아 있었다"이다. 원문과 이 함수 사이에 그 라이브러리가 있고, CDATA나 콘텐츠 타입에
+    따라 그쪽 처리가 갈릴 수 있다. 확인한 것보다 넓게 단정하지 않는다.
+
     **`news_gdelt.py`처럼 두 번 풀면 안 된다.** 그쪽은 GKG의 PAGE_TITLE이 이중
-    인코딩이라 두 번이 맞는 것이고, RSS는 한 겹이다 — 관측된 값이 `&#039;`이지
-    `&amp;#039;`가 아니었다. 두 번 풀면 본문이 엔티티를 **글자 그대로** 보여주려고
-    `&amp;quot;`로 적어 보낸 경우에 그 의도를 먹는다. 원천이 감싼 횟수만큼만 푼다.
+    인코딩이라 두 번이 맞다. 여기서 두 번 풀면 본문이 엔티티를 **글자 그대로**
+    보여주려고 `&amp;quot;`로 적어 보낸 경우에 그 의도를 먹는다. 감싼 횟수만큼만 푼다.
+
+    `None`을 받으면 빈 문자열로 본다. `entry.get("summary", "")`의 기본값은 **키가 없을
+    때만** 적용되므로, 키가 있고 값이 `None`이면 그대로 흘러와 `TypeError`로 그 피드의
+    수집이 통째로 멈춘다. `feedparser`가 실제로 그 값을 내는 경우는 확인하지 못했지만
+    막는 비용이 한 줄이고 실패했을 때 그날 그 매체 기사가 전부 빠진다.
     """
-    return html.unescape(text)
+    return html.unescape(text or "")
 
 
 def parse_entry(entry: dict, source: str) -> dict | None:

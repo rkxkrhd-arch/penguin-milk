@@ -32,7 +32,18 @@ log = logging.getLogger("stream_realtime")
 
 # ── 상수 (001 공유 계약 · arch/infra.md §5) ─────────────────────────────
 
-PRICE_TTL_SECONDS = 60
+# 시세 키 수명. **갱신 주기보다 넉넉히 길어야 한다.**
+#
+# 예전 값 60초는 수집 주기(`PRICE_POLL_INTERVAL`, 기본 60초)와 같았다. 그런데 수집기는
+# 48종목을 순서대로 돈 **뒤에** 그 시간만큼 쉬므로(`price_kis.main`), 한 종목이 다시
+# 갱신되기까지는 `루프 한 바퀴 + 60초`가 걸린다. 즉 매 주기마다 루프 시간만큼 키가 비고,
+# 그 사이 요청은 `QuoteService`가 `QUOTE_UNAVAILABLE`로 막아 **503이 주기적으로 뜬다**
+# (2026-09-09 운영에서 `/api/orders/preview`가 간헐 503, 화면은 "현재 시세를 불러오지
+# 못했습니다"). Kafka→스트림 5초 마이크로배치가 더해져 간격은 더 벌어진다.
+#
+# TTL의 목적은 "파이프라인이 죽었을 때 낡은 값을 계속 보여주지 않는 것"이다. 300초면
+# 정상 갱신은 여유롭게 덮으면서, 진짜로 멈추면 5분 뒤 사라져 그 목적은 지켜진다.
+PRICE_TTL_SECONDS = int(os.environ.get("PRICE_TTL_SECONDS", "300"))
 RANKING_KEY = "ranking:live"
 # ZSET을 쓴 주체가 함께 SET 한다 — 004 RankingBoard도 같은 키를 쓴다(arch/infra.md §5).
 # TTL 없음: 마지막 갱신 시각은 만료되면 안 된다(사라지면 004가 스냅샷 시각으로 폴백한다).

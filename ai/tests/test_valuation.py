@@ -11,7 +11,9 @@
   조회·계산·캐시 없음.
 - FR-023 선별: 현재가 갱신 → 그 종목 보유 지갑만, 환율 갱신 → 전체.
 - NF-01: 랭킹 점수 = 지갑 총 평가자산, 같은 환율 1회 파싱 — 같은 함수가 증명.
-- FR-024 / 001 공유 계약 ③: Redis price 값 형식 "price|prevClose|asOfEpochSeconds", TTL 60s.
+- FR-024 / 001 공유 계약 ③: Redis price 값 형식 "price|prevClose|asOfEpochSeconds".
+  TTL은 갱신 주기(기본 60초)보다 넉넉히 길어야 한다
+  — 근거는 `test_price_ttl_outlives_one_poll_cycle`.
 """
 
 import sys
@@ -161,8 +163,24 @@ def test_price_redis_value_format():
 
 def test_price_key_and_ttl():
     assert sr.price_key("US", "NVDA") == "price:US:NVDA"
-    assert sr.PRICE_TTL_SECONDS == 60
     assert sr.RANKING_KEY == "ranking:live"
     # 004가 이 키 이름으로 읽는다 — 바뀌면 랭킹 헤더의 갱신 시각이 조용히 사라진다.
     assert sr.RANKING_UPDATED_AT_KEY == "ranking:updated_at"
     assert sr.FX_LAST_KEY == "fx:usdkrw:last"
+
+
+def test_price_ttl_outlives_one_poll_cycle():
+    """★ TTL은 시세가 다시 채워지는 주기보다 **넉넉히** 길어야 한다.
+
+    수집기는 48종목을 순서대로 돈 **뒤에** `PRICE_POLL_INTERVAL`(기본 60초)만큼 쉰다
+    (`price_kis.main`). 그래서 한 종목의 갱신 간격은 `루프 한 바퀴 + 60초`이고, 여기에
+    Kafka→스트림 5초 마이크로배치가 더 붙는다.
+
+    TTL이 60초였을 때 매 주기마다 루프 시간만큼 키가 비었고, 그 구간의 요청이
+    `QuoteService`의 `QUOTE_UNAVAILABLE`에 걸려 **503이 주기적으로 떴다**
+    (2026-09-09 운영: `/api/orders/preview` 간헐 503, 화면은 "현재 시세를 불러오지 못했습니다").
+
+    같게 두는 것으로는 부족하다 — 여유가 없으면 루프가 조금만 느려져도 다시 빈다.
+    """
+    poll_interval_default = 60  # docker-compose.yml `PRICE_POLL_INTERVAL:-60`
+    assert sr.PRICE_TTL_SECONDS >= poll_interval_default * 3

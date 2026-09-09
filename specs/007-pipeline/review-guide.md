@@ -118,7 +118,11 @@ total = 현금 + Σ(수량 × 현재가 × 환율)
 
 재계산 선별: 현재가 갱신 → **그 종목 보유자만**, 환율 갱신 → **전체**(`test_select_wallets_price_update_only_holders` · `test_select_wallets_fx_update_all`). NF-01(랭킹 점수 = 지갑 평가자산 동일 환율)은 `test_nf01_ranking_score_equals_wallet_valuation`이 지킨다.
 
-Redis 계약: `price:{mkt}:{code}` = `"price|prevClose|asOfEpochSeconds"`, TTL 60s (001 공유 계약 ③, `test_price_redis_value_format`·`test_price_key_and_ttl`).
+Redis 계약: `price:{mkt}:{code}` = `"price|prevClose|asOfEpochSeconds"`, TTL 300s (001 공유 계약 ③, `test_price_redis_value_format`·`test_price_key_and_ttl`·`test_price_ttl_outlives_one_poll_cycle`).
+
+> TTL은 2026-09-09에 60s → 300s로 올렸다. 수집기가 48종목을 돈 **뒤에** 60초를 쉬므로 한 종목의
+> 갱신 간격이 `루프 + 60초`가 되고, TTL이 60초면 매 주기마다 루프 시간만큼 키가 빈다. 그 구간의
+> 요청이 `QUOTE_UNAVAILABLE`로 막혀 운영에서 503이 주기적으로 떴다. **001 오너 확인 대상.**
 
 ### 주의
 

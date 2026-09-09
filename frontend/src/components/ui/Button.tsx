@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
 
 /**
- * 버튼 — 1차(`primary`) · 위험(`danger`) · 보조(`outline`) 세 가지.
+ * 버튼 — 1차(`primary`) · 위험(`danger`) · 보조(`outline`·`outlineStrong`).
+ *
+ * <p>보조가 둘인 것은 <b>글자색이 자리에 매여 있기 때문이다</b> — 표면 위에서는 2급,
+ * 표면 없이 지구본 위에 설 때는 1급이다. 근거는 `VARIANT`의 `outlineStrong`에 있다.
  *
  * <p>`ghost`는 두지 않는다. 2026-09-04 정리에서 <b>쓰는 자리가 없어</b> 뺐다 —
  * `AGENTS.md §10` ①이 "지금 화면에 있는 값에만 이름을 붙인다"고 정해 둔 그 경우다.
@@ -44,6 +47,22 @@ const VARIANT = {
   primary: "bg-neon-blue text-white",
   danger: "bg-neon-pink text-white",
   outline: "border border-glass-border text-ink-dim hover:text-ink",
+  /**
+   * 표면 없이 지구본 위에 서는 보조 버튼 (010 FR-014 · 2026-09-09).
+   *
+   * <p>`outline`과 <b>글자색 한 가지만</b> 다르다. 그 2급 글자는 표면 위에서만 4.5:1을 넘는데,
+   * 랜딩의 나라 칸이 배경을 걷으면서 버튼이 지형 위에 직접 서게 되었다 — 지구본의 음영진
+   * 자리에서 `ink-dim`은 <b>2.69:1</b>이고 `ink`는 5.39:1이다.
+   *
+   * <p>⚠️ <b>덧붙이는 방법으로는 안 되므로 변형이 하나 늘었다.</b> `text-ink`와 `text-ink-dim`은
+   * 특이도가 같고 생성된 CSS에서 `.text-ink`가 먼저 오므로(토큰 선언 순서), `outline` 뒤에
+   * `text-ink`를 붙이면 <b>조용히 무시된다</b>. 색은 고르는 것이지 덮는 것이 아니다
+   * (`LandingCta`의 주석에 그 확인 기록이 있다).
+   *
+   * <p>hover에 색을 두지 않는다 — 이미 1급이라 올릴 자리가 없고, 눌리는 느낌은 세 변형이
+   * 함께 갖는 `brightness-95`와 `active:scale`이 만든다.
+   */
+  outlineStrong: "border border-glass-border text-ink",
 } as const;
 
 const SIZE = {

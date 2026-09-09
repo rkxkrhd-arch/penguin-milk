@@ -1,8 +1,17 @@
-// 펭귄밀크 CI/CD — Jenkins Declarative Pipeline
+// 펭귄밀크 CI — Jenkins Declarative Pipeline
 // specs/008-platform/research.md R1, R2 및 contracts/ci-pipeline.md 기준.
-
+//
+// **pm(dev) 배포는 이 파일에 없다.** `Jenkinsfile.deploy`가 별도 잡으로 맡는다
+// (S15P21E103-214). 아래 `abortPrevious: true`가 배포까지 끊고 있었기 때문이다 —
+// 새 머지가 들어올 때마다 진행 중인 배포가 중간에 죽었고, `deploy-pm.sh`에는 트랩도
+// post도 없어서 blue-green 전환만 끝난 상태나 상주 서비스 일부가 뜨지 않은 상태가
+// 남았다. 검증은 최신 것만 남기면 되지만 배포는 시작한 것을 끝내야 하므로, 두 정책을
+// 한 빌드에 담을 수 없다.
+//
+// main→pma 배포는 여기 그대로 둔다. 그쪽은 수동 승인(`input`)이 앞에 있어 연속 머지에
+// 휩쓸리지 않고, 이번 변경의 대상도 아니다.
 pipeline {
-    // 검증한 checkout과 빌드 산출물을 배포까지 같은 workspace에서 사용한다.
+    // 검증한 checkout과 빌드 산출물을 같은 workspace에서 사용한다.
     // stage별 agent는 연속 빌드 경계에서 workspace가 @2로 갈라질 수 있다.
     agent { label 'built-in' }
 
@@ -17,7 +26,13 @@ pipeline {
         stage('detect changes') {
             steps {
                 deleteDir()
-                checkout scm
+                script {
+                    // 이 빌드가 검증하는 커밋이다. 성공하면 이 값을 배포 후보로 기록한다
+                    // (아래 post 블록). 배포 잡이 `origin/dev`의 HEAD를 그대로 쓰면
+                    // 아직 검증되지 않았거나 실패한 커밋이 서버로 가므로, 검증한 커밋을
+                    // 이름으로 남기는 것이 배포 잡과의 유일한 접점이다.
+                    env.CI_SHA = checkout(scm).GIT_COMMIT
+                }
                 sh 'sh scripts/ci/detect-changes.sh > .ci-changes.env'
                 script {
                     def readChangeFlag = { name ->
@@ -34,10 +49,11 @@ pipeline {
                     env.PLATFORM_CHANGED = readChangeFlag('PLATFORM_CHANGED')
                     env.OBSERVABILITY_CHANGED = readChangeFlag('OBSERVABILITY_CHANGED')
                     env.APP_CHANGED = readChangeFlag('APP_CHANGED')
+                    env.CORE_CHANGED = readChangeFlag('CORE_CHANGED')
 
                     echo "backend=${env.BACKEND_CHANGED}, frontend=${env.FRONTEND_CHANGED}, " +
                          "ai=${env.AI_CHANGED}, data=${env.DATA_CHANGED}, platform=${env.PLATFORM_CHANGED}, " +
-                         "observability=${env.OBSERVABILITY_CHANGED}"
+                         "observability=${env.OBSERVABILITY_CHANGED}, core=${env.CORE_CHANGED}"
                 }
             }
         }
@@ -45,11 +61,16 @@ pipeline {
         stage('build') {
             steps {
                 script {
+                    // 산출물을 아카이브하지 않는다(S15P21E103-194·214). 파이프라인 안에서
+                    // 이것을 받아 쓰는 곳이 없다 — 배포는 `git archive`로 릴리스를 만들고
+                    // 이미지는 Dockerfile이 컨텍스트에서 직접 짓는다. 레포 전체에
+                    // `copyArtifacts`도 `unarchive`도 없다. jar 하나가 94MB이고
+                    // `fingerprint: true`가 그 MD5까지 계산해 `jenkins_home`에 20빌드를
+                    // 남기고 있었다.
                     if (env.BACKEND_CHANGED == 'true') {
                         dir('backend') {
                             sh 'sh gradlew bootJar --no-daemon'
                         }
-                        archiveArtifacts artifacts: 'backend/build/libs/*.jar', fingerprint: true
                     } else {
                         echo 'backend 변경 없음 — build 생략'
                     }
@@ -61,8 +82,8 @@ pipeline {
                             sh 'pnpm install --frozen-lockfile'
                             sh 'pnpm build'
                         }
-                        // Next.js 산출물은 .next/ 다(Vite의 dist/가 아니다).
-                        archiveArtifacts artifacts: 'frontend/.next/**', fingerprint: true
+                        // `.next/**` 아카이브도 같은 이유로 뺐다. 여기에는 `.next/cache`가
+                        // 통째로 들어 있어 파일 수가 특히 많았다(S15P21E103-194).
                     } else {
                         echo 'frontend 변경 없음 — build 생략'
                     }
@@ -236,8 +257,21 @@ pipeline {
         }
 
         stage('verify') {
-            // FR-016: 변경 경로와 무관하게 모든 dev 머지에서 core를 기동 검사한다.
-            when { branch 'dev' }
+            // FR-016: dev 머지에서 core를 기동 검사한다. **core 런타임에 닿는 변경일
+            // 때만 돈다**(S15P21E103-214). 종전에는 `branch 'dev'` 하나만 보고 변경
+            // 내용을 보지 않아, 문서 한 줄만 고친 머지도 core 일곱 컨테이너를 짓고
+            // 띄웠다 — dev #20에서 이 스테이지가 431.9초였다.
+            //
+            // 판정은 `CORE_CHANGED`가 한다(`scripts/ci/detect-changes.sh`). 그 플래그의
+            // 근거는 "이 변경이 core 프로파일의 build·기동·health를 깨뜨릴 수 있는가"
+            // 하나이고, ai·data·관측은 `data`·`full` 프로파일에만 있어 제외된다.
+            // 기준 커밋을 못 찾으면 전체가 켜지므로 안전한 쪽으로 기운다.
+            when {
+                allOf {
+                    branch 'dev'
+                    expression { env.CORE_CHANGED == 'true' }
+                }
+            }
             environment {
                 // CI 임시 Compose에만 적용한다. pm 배포까지 누출되면 상시 네트워크와
                 // 공개 포트를 재구성하려 하므로 pipeline 전역에 두지 않는다.
@@ -287,22 +321,8 @@ pipeline {
             }
         }
 
-        stage('deploy pm') {
-            when {
-                allOf {
-                    branch 'dev'
-                    expression { env.APP_CHANGED == 'true' }
-                }
-            }
-            environment {
-                // Jenkins는 컨테이너 안에서 실행되므로 localhost는 pm 호스트가 아니다.
-                // Jenkins Compose의 host-gateway 별칭을 통해 pm 공개 Nginx를 검증한다.
-                PM_HTTP_BASE_URL = 'http://host.docker.internal'
-            }
-            steps {
-                sh 'bash deploy/deploy-pm.sh'
-            }
-        }
+        // `deploy pm` 스테이지는 여기에 있었다. `Jenkinsfile.deploy`로 옮겼다
+        // (S15P21E103-214). 이 파일 맨 위 주석에 이유를 적어 두었다.
 
         // main→pma는 specs/008-platform T029대로 수동 승인 뒤에만 실행한다.
         stage('deploy') {
@@ -347,6 +367,58 @@ pipeline {
 
                         ssh $SSH_OPTS "$TARGET" "cd '$RELEASE_DIR' && GIT_COMMIT='$GIT_COMMIT' PMA_DEPLOY_ROOT='$PMA_DEPLOY_ROOT' BACKEND_CHANGED='$BACKEND_CHANGED' FRONTEND_CHANGED='$FRONTEND_CHANGED' PLATFORM_CHANGED='$PLATFORM_CHANGED' bash deploy/deploy-pma.sh"
                     '''
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            script {
+                // dev만이다. main은 pma 배포 스테이지가 따로 있고 pm과 무관하다.
+                if (env.BRANCH_NAME == 'dev') {
+                    try {
+                        // ① 이 커밋이 배포해도 되는 커밋임을 기록한다. `post { success }`
+                        //    이므로 FAILURE·ABORTED·NOT_BUILT는 여기 닿지 못한다 —
+                        //    검증에 실패한 커밋이 배포 후보가 되는 경로가 없다.
+                        sh "sh scripts/ci/cd-state.sh record-success '${env.CI_SHA}'"
+
+                        // ② 배칭 창을 연다. 이미 열려 있으면 남은 시간만 돌려준다.
+                        //    창은 **연장되지 않는다** — 첫 요청 시점부터 5분이다.
+                        def waitSeconds = sh(
+                            script: 'sh scripts/ci/cd-state.sh open-window',
+                            returnStdout: true
+                        ).trim() as Integer
+
+                        // ③ 배포 잡을 깨워 둔다. `wait: false`라 CI는 배칭도 배포도
+                        //    기다리지 않고 여기서 끝난다.
+                        //
+                        //    `quietPeriod`에 남은 시간을 넘기는 것이 요점이다. Jenkins가
+                        //    같은 잡의 대기 항목을 만났을 때 **먼저 잡힌 실행 예정 시각을
+                        //    유지하는지 뒤엣것으로 미루는지**를 이 환경에서 실측하지
+                        //    못했는데, 어느 쪽이든 결과가 같아진다. 모든 요청이 같은
+                        //    마감 시각을 가리키도록 남은 초를 계산해 넘기기 때문이다.
+                        //    22:30에 창이 열렸으면 22:31의 요청은 240초를, 22:33의 요청은
+                        //    120초를 넘긴다. 셋 다 22:35다.
+                        build job: '/penguinmilk-deploy-dev',
+                              wait: false,
+                              quietPeriod: waitSeconds
+
+                        echo "pm 배포를 요청했다 — ${waitSeconds}초 뒤 배칭 창이 닫힌다."
+                    } catch (err) {
+                        // 배포 요청에 실패해도 CI는 SUCCESS로 남긴다. 여기서 실패시키면
+                        // `GIT_PREVIOUS_SUCCESSFUL_COMMIT`이 전진하지 못해 다음 빌드의
+                        // 변경 범위가 누적되고, 그것이 이 파이프라인을 무겁게 만드는
+                        // 바로 그 악순환이다. 검증 결과와 배포 예약은 별개다.
+                        //
+                        // ①이 이미 SHA를 남겼으므로 다음 머지의 요청이 이 커밋까지 함께
+                        // 배포한다. 즉 한 번의 요청 실패는 다음 머지에서 저절로 복구된다.
+                        currentBuild.description = 'CI 통과 · pm 배포 요청 실패 — 로그 확인'
+                        echo "pm 배포 요청에 실패했다: ${err}"
+                        echo '''배포 잡(penguinmilk-deploy-dev)이 아직 없거나 이름이 다를 수 있다.
+CI 결과는 SUCCESS로 둔다 — 코드 검증은 끝났고 배포 예약만 실패했다.
+다음 dev 머지가 이 커밋까지 함께 배포한다.'''
+                    }
                 }
             }
         }

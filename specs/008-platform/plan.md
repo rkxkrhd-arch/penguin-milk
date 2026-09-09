@@ -91,7 +91,7 @@ jobs/                     # spark-client가 제출하는 Spark 잡(etl_news · f
 deploy/
 ├── compose.pm.yml        # pm 오버레이 — TLS 볼륨 + Jenkins 네트워크
 ├── compose.pma.yml       # pma 오버레이 — TLS 볼륨 (Jenkins 없음, 1단계 core)
-├── deploy-pm.sh          # dev→pm: 릴리스 디렉터리 · 변경 서비스만 갱신 (Jenkins deploy pm)
+├── deploy-pm.sh          # dev→pm: 릴리스 디렉터리 · 변경 서비스만 갱신 (Jenkinsfile.deploy가 부른다)
 ├── deploy-pma.sh         # main→pma: Jenkins가 git archive로 넣은 릴리스를 기동 (레포 없음)
 ├── switch-blue-green.sh  # pm/pma 공용 Blue-Green 전환·롤백
 ├── enable-pm-https.sh    # 최초 TLS 발급 → https.conf 전환 (pma 지원 일반화 예정)
@@ -101,11 +101,13 @@ nginx/
 ├── pm/{http,https}.conf  # pm — ACME · /jenkins/ 프록시 · TLS
 └── pma/{http,https}.conf # pma — ACME · TLS (Jenkins 없음)
 scripts/
-├── ci/detect-changes.sh  # 변경 영역 플래그(BACKEND/FRONTEND/AI/DATA/PLATFORM/APP)
+├── ci/detect-changes.sh  # 변경 영역 플래그(BACKEND/FRONTEND/AI/DATA/PLATFORM/OBSERVABILITY/APP/CORE)
+├── ci/cd-state.sh        # pm 배포 배칭 상태 — 최신 CI 성공 SHA · 처리 SHA · 배칭 창
 └── check-image-tags.sh   # FR-003 lint
 docker-compose.yml        # core/data/full 프로파일 정의 (서버 공용 본체)
 .env.example              # 커밋되는 환경 변수 예시 (실제 값은 .env / 서버 shared/.env)
-Jenkinsfile               # detect changes · build · test · lint · verify(dev) · deploy pm(dev) · deploy(main, 승인)
+Jenkinsfile               # CI — detect changes · build · test · lint · verify(dev·core 변경 시) · deploy(main, 승인)
+Jenkinsfile.deploy        # CD — dev→pm 배포 전용 잡. 5분 고정 배칭 · 동시 1개 · 진행 중 배포를 중단하지 않는다
 ```
 
 **Structure Decision**: Web application 구조를 그대로 쓴다(`backend/` + `frontend/`). 이 스펙 고유의 실행 자원은 애플리케이션 코드 트리 밖의 `infra/`·`ai/`·`deploy/`·`nginx/`·루트 `docker-compose.yml`/`Jenkinsfile`에 둔다 — 헌법 추가 제약(`core` 밖 서비스 기동 의존 금지)을 지키려면 이 자원들이 코드가 아니라 컴포즈 프로파일·CI 스테이지로만 조건부 활성화돼야 한다.

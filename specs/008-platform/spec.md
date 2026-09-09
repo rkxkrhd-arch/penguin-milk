@@ -181,7 +181,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 - **FR-014** (NF-06): Nginx Blue-Green — 대기 쪽 배포 → `/health` 통과 → upstream 교체·reload → 이전 활성은 대기로. 전환 중 요청 실패 0.
 - **FR-015**: DB 마이그레이션은 앞뒤 호환. 컬럼 삭제는 2회 배포로 분리.
-- **FR-016** (NF-12): dev 대상 MR마다 빌드 + 테스트 자동 실행. NF-01 환율 일관성 테스트 실패는 머지 차단(헌법 IX). dev 머지마다 core 기동 검사.
+- **FR-016** (NF-12): dev 대상 MR마다 빌드 + 테스트 자동 실행. NF-01 환율 일관성 테스트 실패는 머지 차단(헌법 IX). **core 런타임에 닿는 dev 머지마다 core 기동 검사**(2026-09-10 정정, S15P21E103-214 — 종전에는 "dev 머지마다"였다). 판정은 `scripts/ci/detect-changes.sh`의 `CORE_CHANGED`가 하고, 그 기준은 "이 변경이 `core` 프로파일의 build·기동·health를 깨뜨릴 수 있는가" 하나다. `backend`(`seed/` 포함)·`frontend`·`platform`이 켜지면 검사하고, ai·data·관측만 바뀐 머지와 문서만 바뀐 머지에서는 검사하지 않는다 — 그 컨테이너들은 `data`·`full` 프로파일에만 있어 core 기동에 관여하지 않는다. 기준 커밋을 찾지 못하면 전체가 켜져 검사한다.
 - **FR-017**: `.env.example`만 저장소에. 실제 값은 `.env`(git 제외). 환경 변수 목록은 `arch/infra.md §7`. 서버에서는 `/home/ubuntu/penguinmilk-deploy/shared/.env` 한 벌을 모든 릴리스가 심링크로 공유한다.
 - **FR-024** (서버 배치, Clarifications 2026-09-02, `adr/0001`): 서버 2대는 환경 쌍이다. **`pm`** = `dev` 추적 · `full`에 준함(data + 관측) · Jenkins 컨트롤러 · Hadoop 마스터+로컬 워커. **`pma`** = `main` 추적 · **1단계 `core`만, 최종 `core` + `kafka` + 상시 수집기 경량(`collector-price`·`collector-fx`만 — `collector-news-*`는 두지 않는다, Clarifications 2026-09-04) + `stream-realtime`(`local[*]`)** · 독립 PostgreSQL/Redis · Hadoop 자원 캡 워커. `pma`에 두지 않는 것: ai-batch · report-generate · collector-batch · collector-news-* · scheduler · prometheus · grafana · Jenkins. 서버별 차이는 `deploy/compose.pm.yml`·`deploy/compose.pma.yml` 오버레이와 `nginx/pm/*`·`nginx/pma/*`로만 표현하고 `docker-compose.yml` 본체는 공용이다. **상시 수집기·`stream-realtime`의 상주 정책과 `stream-realtime`의 마스터 URL·체크포인트 경로도 이 오버레이 차이에 포함된다**(`pm` = `--master yarn`·HDFS 체크포인트, `pma` = `--master local[*]`·pma 로컬 볼륨. Clarifications 2026-09-04).
 - **FR-025** (배포 경로, Clarifications 2026-09-02): `dev` 머지마다 `pm`의 Jenkins가 `deploy/deploy-pm.sh`로 `pm` 자신에게 자동 배포한다(로컬 Docker 소켓, SSH 없음). `main` 머지는 Jenkins `input` 승인 뒤 `git archive <sha> | ssh pma`로 검증된 커밋만 전송하고 `deploy/deploy-pma.sh`를 원격 실행한다. 두 경로 모두 릴리스를 `releases/<sha>`에 풀고 `current` 심링크를 바꾸며, backend 갱신은 `deploy/switch-blue-green.sh`(FR-014) 공용이다. 첫 pma 배포도 이 경로로만 한다(수동 부트스트랩 금지).
@@ -213,7 +213,7 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 ### Measurable Outcomes
 
 - **SC-001**: 깨끗한 노트북에서 core 기동 → 헬스체크 통과 5분 이내(이미지 다운로드 제외), 메모리 3GB 이하.
-- **SC-002**: dev MR 파이프라인 10분 이내 완료. NF-01 실패 MR 머지 0건. dev 머지 후 core 기동 검사 통과율 100%.
+- **SC-002**: dev MR 파이프라인 10분 이내 완료. NF-01 실패 MR 머지 0건. **core 기동 검사가 도는 dev 머지에서** 통과율 100%(2026-09-10 정정 — 검사 자체가 `CORE_CHANGED`일 때만 돈다. FR-016 참고).
 - **SC-003**: Blue-Green 전환 중 사용자 요청 5xx 0건(요청 500회 기준).
 - **SC-004**: 언어 모델 API 키가 존재하는 컨테이너 수 = 1. `latest` 태그 이미지 0개.
 - **SC-005**: 성능 목표 7개 항목 전부 충족(FR-021).

@@ -393,6 +393,37 @@ bring-up이 한 줄도 실행되지 않았다(MR !227로 `--profile core --profi
 
 ## 5. 내가 직접 하지 않고 남긴 작업 (권한·팀 영향)
 
+### Jenkins CD 잡 `penguinmilk-deploy-dev` 생성 (T065, S15P21E103-214) — **머지 직후 필요**
+
+2026-09-10에 CI와 pm 배포를 잡 두 개로 나눴다. `Jenkinsfile`은 검증만 하고, pm 배포는
+새 `Jenkinsfile.deploy`가 맡는다. **잡 생성은 레포에서 할 수 없으므로 사람이 만들어야
+한다.** 만들기 전까지 CI는 정상 통과하지만 pm 자동 배포가 돌지 않는다(CI 로그에
+"pm 배포 요청에 실패했다"가 남고 빌드는 SUCCESS로 끝난다 — 검증 결과와 배포 예약을
+분리한 의도적 동작이다).
+
+T064 MR이 dev에 머지된 **뒤에** 만든다. 그 전에는 dev에 `Jenkinsfile.deploy`가 없어
+잡이 스크립트를 읽지 못한다.
+
+    Jenkins → New Item → 이름 `penguinmilk-deploy-dev` → Pipeline → OK
+    Pipeline → Definition: Pipeline script from SCM
+      SCM: Git
+      Repository URL: 멀티브랜치 `penguinmilk`와 같은 HTTPS 주소
+      Credentials: gitlab-api-token
+      Branches to build: */dev
+      Additional Behaviours: **Shallow clone을 쓰지 않는다**
+      Script Path: Jenkinsfile.deploy
+    Build Triggers: 아무것도 켜지 않는다 (CI가 build 스텝으로 부른다)
+    Save
+
+잡 이름을 다르게 지으려면 `Jenkinsfile`의 `build job: '/penguinmilk-deploy-dev'`도 같이
+고쳐야 한다. 잡이 멀티브랜치 폴더 안이 아니라 최상위에 있어야 그 경로가 맞다.
+
+Shallow clone을 끄는 이유는 CD가 "CI를 통과한 최신 SHA"를 체크아웃하기 때문이다. 그
+커밋이 클론에 없으면 배포를 거부한다 — 다른 것을 배포하는 것보다 거르는 편이 안전하다.
+
+만든 뒤 확인할 다섯 가지는 `tasks.md` T065에 적어 두었다.
+
+
 ### NF-01 강제 게이트 (헌법 IX · FR-016 · T031②) — **가장 큰 남은 blocker**
 
 현재 "NF-01 실패 시 dev 머지 차단"이 강제되지 않는다(§2 T031② 참조). 고치려면 아래 셋을

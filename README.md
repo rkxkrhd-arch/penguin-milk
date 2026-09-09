@@ -199,5 +199,11 @@ sum by (service) (rate({host="pm"} |= "ERROR" [5m]))
 ## 배포
 
 `deploy/switch-blue-green.sh`는 nginx의 활성 backend를 blue와 green 사이에서 무중단으로 전환하는
-스크립트입니다. 로컬에서 그대로 실행해서 리허설할 수 있습니다. 서버에 배포할 때에는
-CI(`.gitlab-ci.yml`의 `deploy:server-b`)가 SSH로 접속해서 서버에서 동일한 스크립트를 실행합니다.
+스크립트입니다. 로컬에서 그대로 실행해서 리허설할 수 있습니다.
+
+서버 배포는 Jenkins 잡 두 개가 나눠 맡습니다. `Jenkinsfile`이 검증만 하고, dev를 pm에 올리는
+일은 `Jenkinsfile.deploy`가 별도 잡으로 합니다. 배포 잡은 CI 성공이 여러 건 몰리면 5분 동안
+묶어서 가장 최신 것 하나만 올리고, 배포가 도는 중에 새 머지가 들어와도 그 배포를 중단하지
+않습니다. main을 pma에 올리는 일은 `Jenkinsfile`에 남아 있고 수동 승인을 거칩니다.
+자세한 계약은 `specs/008-platform/contracts/ci-pipeline.md`에, 왜 이렇게 나눴는지는
+`specs/008-platform/troubleshooting-ci-cd.md`에 있습니다.

@@ -130,6 +130,24 @@ if [ "$backend" = true ] || [ "$frontend" = true ] || [ "$ai" = true ] || [ "$da
   app=true
 fi
 
+# CI의 core 기동 검사(`Jenkinsfile`의 `verify`)를 돌릴지 가른다(S15P21E103-214).
+#
+# 그 스테이지가 띄우는 것은 `core` 프로파일 여섯 종이다 — postgres · redis ·
+# backend-blue · backend-green · frontend · nginx. ai와 data와 관측 컨테이너는
+# `data`·`full` 프로파일에만 있어 core를 띄우고 /health를 받는 검사에 관여하지 않는다.
+# 그래서 그 셋만 바뀐 커밋과 문서만 바뀐 커밋에서는 검사를 돌리지 않는다.
+#
+# `seed/*`가 backend에 걸려 있는 것이 여기서 중요하다. `docker-compose.yml`의 기본
+# `SPRING_PROFILES_ACTIVE`가 `core,seed`라 CI가 띄우는 백엔드는 Flyway로 `seed/R__*`를
+# 적용한다. seed가 깨지면 CI의 백엔드가 뜨지 못하므로 검사 대상이 맞다.
+#
+# platform은 위에서 backend와 frontend를 이미 켜므로 사실상 중복이지만, 그 확장 규칙이
+# 나중에 바뀌어도 compose·nginx·배포 계약 변경이 검사를 건너뛰지 않도록 함께 적어 둔다.
+core=false
+if [ "$backend" = true ] || [ "$frontend" = true ] || [ "$platform" = true ]; then
+  core=true
+fi
+
 cat <<EOF
 BACKEND_CHANGED=$backend
 FRONTEND_CHANGED=$frontend
@@ -138,4 +156,5 @@ DATA_CHANGED=$data
 PLATFORM_CHANGED=$platform
 OBSERVABILITY_CHANGED=$observability
 APP_CHANGED=$app
+CORE_CHANGED=$core
 EOF

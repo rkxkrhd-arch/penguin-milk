@@ -175,7 +175,7 @@ def run_partition(
         # 간접 경로에도 스포츠 기사를 넣지 않는다 (S15P21E103-182). 직접 경로만 막으면
         # 야구 기사의 `달러`가 fx 게이트를 열어 같은 군집에 간접 라벨이 붙는다.
         indirect = mapping.map_indirect(
-            mapping.texts_for_indirect(members),
+            mapping.texts_for_indirect(members, dicts),
             dicts.macro_keywords, dicts.sensitivity, moves, sigma,
         )
         industry_labels = [

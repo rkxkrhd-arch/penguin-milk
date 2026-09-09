@@ -54,7 +54,7 @@ vi.mock("@/lib/globe/geo", () => ({
 import LandingPage from "@/app/page";
 import { buttonClass } from "@/components/ui/Button";
 import { useGlobeStore } from "@/lib/globe/store";
-import { COUNTRY_SECTION, DEMO_BADGE, HERO } from "../copy";
+import { COUNTRY_SECTION, DEMO_BADGE, ENTRY_SECTION, HERO, RANKING_SECTION } from "../copy";
 import { LANDING_FRAME } from "../frame";
 import { LANDING_PAGES } from "../landingPages";
 
@@ -130,6 +130,44 @@ describe("랜딩 — 나가는 길 (010 FR-011)", () => {
         "/oauth2/authorization/google?returnTo=" + encodeURIComponent("/news"),
       );
     }
+  });
+});
+
+describe("랜딩 — 들어가는 길은 마지막 칸이 갖는다 (010 FR-011a)", () => {
+  it("★ 랭킹 칸에 CTA를 두지 않는다 — 표를 읽는 칸과 누르는 칸을 나눈다", async () => {
+    const { container } = renderPage();
+
+    await screen.findByText(RANKING_SECTION.lead);
+
+    const ranking = container.querySelector("#landing-ranking");
+    expect(ranking).not.toBeNull();
+    // 되돌리면(랭킹 칸에 `LandingCta`를 다시 두면) 이 단언이 걸린다.
+    expect(ranking?.querySelectorAll('a[href="/news"]')).toHaveLength(0);
+    expect(ranking?.textContent).not.toContain(HERO.primaryCta);
+  });
+
+  it("★ 마지막 칸이 권하는 문구와 버튼 둘을 갖는다", async () => {
+    const { container } = renderPage();
+
+    const entry = container.querySelector("#landing-entry");
+    expect(entry).not.toBeNull();
+    expect(entry?.textContent).toContain(ENTRY_SECTION.title);
+    expect(entry?.textContent).toContain(ENTRY_SECTION.lead);
+
+    expect(entry?.querySelectorAll('a[href="/news"]')).toHaveLength(1);
+    expect(entry?.querySelectorAll('a[href^="/oauth2/authorization/google"]')).toHaveLength(1);
+  });
+
+  it("★ 칸 목록의 마지막이 그 칸이다 — 인디케이터의 끝과 화면의 끝이 같아야 한다", () => {
+    expect(LANDING_PAGES.at(-1)?.id).toBe("landing-entry");
+  });
+
+  it("★ 덩어리를 42rem으로 다시 묶는다 — 880px을 다 쓰면 글줄이 길어진다", async () => {
+    const { container } = renderPage();
+
+    const block = container.querySelector("#landing-entry > div")?.firstElementChild;
+    expect(block?.className).toContain("max-w-[42rem]");
+    expect(block?.className).toContain("mx-auto");
   });
 });
 
@@ -431,7 +469,7 @@ describe("랜딩 — 나라 칸의 왼쪽 문구 (010 FR-002c)", () => {
     expect(grid?.className).toContain("lg:grid-cols-2");
   });
 
-  it("★ 아홉 칸이 같은 상자를 쓴다 — 칸마다 폭과 중심이 갈리면 넘길 때 내용이 흔들린다", async () => {
+  it("★ 열 칸이 같은 상자를 쓴다 — 칸마다 폭과 중심이 갈리면 넘길 때 내용이 흔들린다", async () => {
     const { container } = renderPage();
 
     await screen.findByText(COUNTRY_SECTION.lead);
@@ -451,6 +489,9 @@ describe("랜딩 — 나라 칸의 왼쪽 문구 (010 FR-002c)", () => {
     for (const id of ["landing-flow", "landing-judgement", "landing-ranking"]) {
       expect(container.querySelector(`#${id}`)?.firstElementChild?.className).toBe(LANDING_FRAME);
     }
+
+    // 마지막 칸(FR-011a)도 예외가 아니다 — 히어로처럼 상자 안에서 덩어리를 다시 묶는다.
+    expect(container.querySelector("#landing-entry > div")?.className).toBe(LANDING_FRAME);
   });
 
   it("★ 상자는 좌우가 같다 — 한쪽만 비우면 중심이 화면 중심에서 밀린다", () => {

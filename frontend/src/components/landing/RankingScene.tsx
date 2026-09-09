@@ -6,7 +6,6 @@ import { formatKrw, formatPct, formatSignedPct } from "@/lib/format";
 import { pctTone } from "@/lib/tone";
 import { DEMO_BADGE, RANKING_SECTION } from "./copy";
 import { DEMO_RANKING } from "./demoScenario";
-import { LandingCta } from "./LandingCta";
 import { SectionHead, StickySection } from "./StickySection";
 import { useReveal } from "./useReveal";
 import { useSequence } from "./useSequence";
@@ -22,8 +21,9 @@ import { useSequence } from "./useSequence";
  * <p><b>1위의 확인율이 가장 낮은 것이 이 표의 요점이다.</b> 수익률만으로 줄을 세우면 몰아넣어
  * 이긴 사람이 위에 서는데(`spec/plan.md §8-2`), 확인율을 병기하면 그 사실이 같은 줄에서 보인다.
  *
- * <p><b>마지막 절이라 여기서 나가는 길을 준다.</b> 상단 바에도 같은 목적지가 있지만, 끝까지
- * 읽은 사람이 위로 다시 올라가야 하면 그 자리에서 멈춘다.
+ * <p><b>나가는 길은 여기에 없다</b>(2026-09-09 오너 요청). 마무리 문구와 버튼 두 개가 이 칸의
+ * 왼쪽에 함께 서 있었는데, 표를 읽는 내내 버튼이 시야 안에 있으면 <b>이 칸이 읽으라는 것인지
+ * 누르라는 것인지가 흐려진다.</b> 다음 칸(`EntryScene`)이 그 몫을 통째로 가져갔다.
  */
 export function RankingScene() {
   const { ref, shown } = useReveal<HTMLDivElement>({ threshold: 0.2 });
@@ -33,15 +33,11 @@ export function RankingScene() {
     <StickySection
       id="landing-ranking"
       head={
-        <>
-          <SectionHead
-            id="landing-ranking"
-            title={RANKING_SECTION.title}
-            lead={RANKING_SECTION.lead}
-          />
-          <p className="text-base text-ink-dim">{RANKING_SECTION.closing}</p>
-          <LandingCta />
-        </>
+        <SectionHead
+          id="landing-ranking"
+          title={RANKING_SECTION.title}
+          lead={RANKING_SECTION.lead}
+        />
       }
     >
       {/* 관찰 대상은 평범한 `div`다 — `Surface`는 `ref`를 전달하는 계약을 갖고 있지 않다. */}

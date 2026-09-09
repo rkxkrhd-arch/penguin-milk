@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { CountryTour } from "@/components/landing/CountryTour";
+import { EntryScene } from "@/components/landing/EntryScene";
 import { HeroGlobeSink } from "@/components/landing/HeroGlobeSink";
 import { JudgementScene } from "@/components/landing/JudgementScene";
 import { LandingGlobeStage } from "@/components/landing/LandingGlobeStage";
@@ -18,8 +19,8 @@ export const metadata: Metadata = {
 /**
  * 랜딩 화면 (S12 · `specs/010-landing/spec.md`).
  *
- * **스크롤을 내리면 칸이 한 번에 하나씩 넘어간다**(010 FR-017). 아홉 칸이다 — 히어로, 나라
- * 다섯, 흐름, 판단, 랭킹. 조작을 요구하지 않는 것이 이 화면의 성격이다: 사용자가 무엇을 누르는
+ * **스크롤을 내리면 칸이 한 번에 하나씩 넘어간다**(010 FR-017). 열 칸이다 — 히어로, 나라
+ * 다섯, 흐름, 판단, 랭킹, 들어가는 길. 조작을 요구하지 않는 것이 이 화면의 성격이다: 사용자가 무엇을 누르는
  * 화면은 `/news`이고 여기는 그리로 가기 전에 무엇을 하는 서비스인지 보여 주는 자리다.
  * 2026-09-08까지 이 주소가 뉴스 지구본이었다.
  *
@@ -62,6 +63,7 @@ export default function LandingPage() {
       <NewsToStock />
       <JudgementScene />
       <RankingScene />
+      <EntryScene />
     </LandingRoot>
   );
 }

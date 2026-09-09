@@ -32,6 +32,7 @@ export const LANDING_PAGES: readonly LandingPage[] = [
   { id: "landing-flow", label: "뉴스와 종목" },
   { id: "landing-judgement", label: "확인 항목" },
   { id: "landing-ranking", label: "랭킹" },
+  { id: "landing-entry", label: "들어가기" },
 ] as const;
 
 /** 나라 칸의 id — 국가 절과 인디케이터가 같은 규칙을 쓴다. */

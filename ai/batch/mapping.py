@@ -7,13 +7,11 @@
 텍스트에서 방향을 읽지 않는다(§4-3). 방향은 그날 실제 매크로 변동 부호 × 민감도 부호.
 """
 
-import csv
 import re
 import statistics
 from collections.abc import Callable
 from datetime import date
 from functools import lru_cache
-from pathlib import Path
 
 from common import config
 from common.dictionaries import Dictionaries
@@ -42,58 +40,38 @@ def normalize_entity(name: str) -> str:
 # 그래서 **회사가 아니라 기사를 거른다.** 스포츠 고유 어휘가 있으면 그 기사에서는
 # 종목을 붙이지 않는다.
 #
-# 목록을 코드가 아니라 `filters/sports_veto.csv`에 두는 이유: 원천이 바뀌면 늘려야
-# 하는데 그때마다 코드를 고치게 하면 팀원이 손대지 못한다. 사전 6종과 같은 취급이다.
+# 목록은 코드가 아니라 `dictionaries/sports_veto.csv`에 있고 **사전 7종의 하나로**
+# `common.dictionaries.load_dictionaries`가 읽고 검증한다(-198). 처음에는 이 모듈이
+# `filters/`에서 직접 읽었고 파일이 없으면 조용히 빈 목록으로 돌았는데, 그 판단을 거뒀다 —
+# 이유는 `common/dictionaries.py`의 `sports_veto` 절에 있다. 원천이 바뀌면 늘려야 하는데
+# 그때마다 코드를 고치게 하면 팀원이 손대지 못하므로 목록은 여전히 CSV다.
 #
 # **`경기`·`감독`·`선수`·`시즌`·`우승`은 넣지 않는다.** 경기 침체, 감독 기관, 성수기
 # 시즌처럼 경제 기사가 그대로 쓰는 말이라 진짜 기사를 잃는다. 목록에는 그 말들과
 # 충돌하지 않는 것만 담았다.
-_VETO_PATH = Path(__file__).resolve().parents[1] / "filters" / "sports_veto.csv"
-
-
 _STRONG, _WEAK = "strong", "weak"
 # `weak` 거부어는 서로 다른 것이 이 개수 이상 있어야 거부한다. 아래 `is_sports` 참고.
 _WEAK_MIN_DISTINCT = 2
 _Matchers = tuple[Callable[[str], bool], ...]
 
 
-@lru_cache(maxsize=1)
-def _sports_matchers() -> tuple[_Matchers, _Matchers]:
-    """거부어를 한 번만 읽어 (strong 판정기들, weak 판정기들)로 만든다. 수집기는
-    폴링마다 `map_direct`를 부른다.
+@lru_cache(maxsize=8)
+def _sports_matchers(veto: tuple[tuple[str, str], ...]) -> tuple[_Matchers, _Matchers]:
+    """(거부어, 등급) 목록 → (strong 판정기들, weak 판정기들).
 
-    파일이 없으면 아무것도 거부하지 않는다. 거부는 **보수적인 실패**가 안전한 쪽이다 —
-    필터가 사라져 오매핑이 돌아오는 것은 화면에서 보이지만, 필터가 과해 진짜 기사가
-    빠지는 것은 아무 데도 안 보인다.
-
-    `strength` 칸이 비어 있거나 모르는 값이면 `weak`로 다룬다 — 새 말을 넣는 사람이
-    등급을 빠뜨렸을 때 혼자서 기사를 거부하는 쪽으로 기울지 않게 한다.
-
-    **같은 말이 두 줄 있으면 하나로 접는다.** `is_sports`가 weak를 "서로 다른 것이 둘"로
-    세므로, 중복 행을 그대로 두면 `버디` 한 줄이 실수로 두 번 들어간 것만으로 `갤럭시
-    버디2 출시`가 거부된다(코드리뷰 5회차). 등급이 서로 다르면 `weak`가 이긴다 — 위와
-    같은 이유로 거부하는 쪽으로 기울지 않는다.
+    캐시 키가 **목록 자체**다. 수집기는 폴링마다 사전을 다시 읽으므로, 파일을 고치면 다음
+    주기에 새 목록이 들어와 새 판정기가 만들어진다. 예전처럼 파일 경로를 키로 한 번만 읽고
+    붙들지 않는다(-198). 중복·빈 등급 검사는 로더가 했으므로 여기서는 접지 않는다.
     """
-    if not _VETO_PATH.exists():
-        return (), ()
-    strength_of: dict[str, str] = {}
-    with _VETO_PATH.open(encoding="utf-8") as f:
-        for row in csv.DictReader(f):
-            term = (row.get("term") or "").strip().lower()
-            if not term:
-                continue
-            strength = (row.get("strength") or "").strip().lower()
-            if strength != _STRONG:
-                strength = _WEAK
-            seen = strength_of.get(term)
-            strength_of[term] = _WEAK if _WEAK in (seen, strength) else _STRONG
-    strong = tuple(_text_matcher(t) for t, s in strength_of.items() if s == _STRONG)
-    weak = tuple(_text_matcher(t) for t, s in strength_of.items() if s == _WEAK)
+    strong = tuple(_text_matcher(t) for t, s in veto if s == _STRONG)
+    weak = tuple(_text_matcher(t) for t, s in veto if s == _WEAK)
     return strong, weak
 
 
-def is_sports(text: str) -> bool:
-    """스포츠 기사로 볼 어휘가 있는가. `text`는 이미 소문자여야 한다.
+def is_sports(text: str, dicts: Dictionaries) -> bool:
+    """스포츠 기사로 볼 어휘가 있는가. `text`는 이미 소문자여야 한다. 거부어는
+    `dicts.sports_veto`에서 온다 — 비어 있으면 아무것도 거부하지 않는다(단위 테스트가
+    빈 `Dictionaries()`를 쓴다).
 
     **판정기를 `_text_matcher`와 공유한다.** 라틴 약어에 단어 경계를 주고 한국어는
     부분 문자열로 보는 규칙이 그대로 필요하다. 처음에 전부 부분 문자열로 짰다가
@@ -154,13 +132,13 @@ def is_sports(text: str) -> bool:
     둘 다 만족할 때만 준다. 경제 용례가 하나 있다는 것만으로 내리지는 않되, 그 용례를
     CSV의 note에 적어 다음 사람이 빈도를 다시 판단할 수 있게 한다.
     """
-    strong, weak = _sports_matchers()
+    strong, weak = _sports_matchers(tuple(sorted(dicts.sports_veto.items())))
     if any(matches(text) for matches in strong):
         return True
     return sum(1 for matches in weak if matches(text)) >= _WEAK_MIN_DISTINCT
 
 
-def texts_for_indirect(articles: list[dict]) -> list[str]:
+def texts_for_indirect(articles: list[dict], dicts: Dictionaries) -> list[str]:
     """간접 매핑(`map_indirect`)에 넘길 군집 원문 — 스포츠 기사는 뺀다 (S15P21E103-182).
 
     `map_direct`가 스포츠 기사에 종목을 안 붙여도, 배치는 군집 **전체** 원문을 이어서
@@ -175,7 +153,7 @@ def texts_for_indirect(articles: list[dict]) -> list[str]:
     kept: list[str] = []
     for art in articles:
         text = f"{art.get('title', '')} {art.get('summary', '')}"
-        if not is_sports(text.lower()):
+        if not is_sports(text.lower(), dicts):
             kept.append(text)
     return kept
 
@@ -246,7 +224,7 @@ def map_direct(
         # 스포츠 기사는 종목을 붙이지 않는다 (S15P21E103-182). 판정을 텍스트를 만든
         # 직후에 두는 이유는 아래 두 경로(원문 별칭·원천 개체명)를 **함께** 막기
         # 위해서다 — 개체명 쪽만 열어 두면 GDELT가 태깅한 `KIA`가 그대로 들어온다.
-        if is_sports(text):
+        if is_sports(text, dicts):
             continue
         if text.strip():
             found.update(name for name, matches in matchers if matches(text))

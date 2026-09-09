@@ -49,8 +49,14 @@ describe("LandingIndicator", () => {
     }
   });
 
-  it("나라가 다섯 칸을 차지한다 — 한 칸에 모으면 스크롤이 지구본을 돌릴 여지가 없다", () => {
-    const countryPages = LANDING_PAGES.filter((p) => p.id.startsWith("landing-country-"));
-    expect(countryPages).toHaveLength(5);
+  it("★ 나라는 점 하나다 — 다섯이면 점 절반이 같은 종류가 된다 (2026-09-09 오너 요청)", () => {
+    /*
+     * 2026-09-09까지 나라가 다섯 칸이었다. 열 개의 점 중 다섯이 나라였으므로 **어디쯤 왔는지가
+     * 아니라 나라 목록**이 되어 있었고, 다음 이야기로 가려면 다섯 번을 내려야 했다. 나라를
+     * 바꾸는 일은 이제 그 칸 안의 목록이 받는다(`CountryTour`).
+     */
+    const countryPages = LANDING_PAGES.filter((p) => p.id.startsWith("landing-country"));
+    expect(countryPages).toHaveLength(1);
+    expect(LANDING_PAGES).toHaveLength(6);
   });
 });

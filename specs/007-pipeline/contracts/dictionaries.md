@@ -38,7 +38,7 @@
 GDELT는 같은 회사를 `nvidia`와 `nvidia corp` 두 형태로 내보내는데, `normalize_entity()`가
 법인격 접미사를 떼므로 **별칭은 접미사 없는 형태 하나만 등록하면 된다**.
 
-## 사전 6종 (`ai/dictionaries/`)
+## 사전 7종 (`ai/dictionaries/`)
 
 | 파일 | 형식(CSV, UTF-8, 헤더 필수) | 검증 규칙 |
 | --- | --- | --- |
@@ -48,6 +48,7 @@ GDELT는 같은 회사를 `nvidia`와 `nvidia corp` 두 형태로 내보내는�
 | `macro_keywords.csv` | `variable,term` — 게이트 전용 | `variable ∈ {rate,oil,fx,gold}`. **단어 수는 확신에 영향 없음(FR-010)** — 자유롭게 확장 가능 |
 | `sensitivity.csv` | `variable,industry,coef` — 6업종×4변수 ≤24행 | `coef ∈ [-1,1]`, 0 행은 두지 않는다(미기재 = 무관) |
 | `keyword_normalize.csv` | `surface,lang,canonical` — 외국어·동의어→한국어 대표 키워드 | `canonical`은 한국어. 순환·이중 매핑 거절. 미등재 = 원문 그대로(누락 허용) |
+| `sports_veto.csv` | `term,strength,category,note` — 스포츠 기사 거부어 (`-182`) | `strength ∈ {strong,weak}` 필수(빈 칸 거절). `term` 소문자 정규화 후 **중복 거절**. `category`·`note`는 비워도 된다. **파일이 없으면 다른 사전과 같이 기동이 선다**(`-198`) — 조용히 빈 목록으로 돌지 않는다 |
 
 ## 재무 태그 우선순위 (`ai/dictionaries/financial_tags.csv`, R9)
 

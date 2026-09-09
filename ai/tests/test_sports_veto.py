@@ -11,7 +11,7 @@ import pytest
 
 from batch.mapping import is_sports, map_direct, map_indirect, texts_for_indirect
 from batch.relevance import classify
-from common.dictionaries import load_dictionaries
+from common.dictionaries import DictionaryError, load_dictionaries
 
 DICT_DIR = "dictionaries"
 
@@ -115,7 +115,7 @@ def test_latin_abbreviations_respect_word_boundaries():
     경계가 무너지면 둘이 되어 거부되게 했다. 경계가 맞으면 `버디` 하나라 통과한다.
     """
     text = "AMD, FPGA 기반 갤럭시 버디 협업"
-    assert not is_sports(text.lower()), "fpga 안의 pga가 잡혔다 — 라틴 경계가 무너졌다"
+    assert not is_sports(text.lower(), _dicts()), "fpga 안의 pga가 잡혔다 — 라틴 경계가 무너짐"
 
     _labels, companies = map_direct([_article(text)], _dicts(), {})
     assert ("US", "AMD") in companies
@@ -140,7 +140,7 @@ def test_words_that_business_articles_use_are_not_vetoed():
         "기아, 수출 구원투수로 실적 개선",
         "SK하이닉스, 3분기 실적 홈런",
     ]:
-        assert not is_sports(text.lower()), f"경제 기사가 거부됐다 — {text}"
+        assert not is_sports(text.lower(), _dicts()), f"경제 기사가 거부됐다 — {text}"
 
     _labels, companies = map_direct([_article("기아, 수출 구원투수로 실적 개선")], _dicts(), {})
     assert ("KR", "000270") in companies
@@ -159,7 +159,7 @@ def test_words_hidden_inside_company_names_are_not_vetoed():
         "캐디락, 전기차 판매 확대",                 # 캐디
         "기아, 미래 모빌리티 선도타자로",           # 타자
     ]:
-        assert not is_sports(text.lower()), f"회사 이름 안의 말에 걸렸다 — {text}"
+        assert not is_sports(text.lower(), _dicts()), f"회사 이름 안의 말에 걸렸다 — {text}"
 
     _labels, companies = map_direct([_article("KT, 네오위즈와 클라우드 사업 협력")], _dicts(), {})
     assert ("KR", "030200") in companies
@@ -180,7 +180,7 @@ def test_one_weak_term_does_not_veto_but_two_do():
         "SK텔레콤, 포트폴리오의 골키퍼…통신주에서 성장주로",  # 골키퍼 — 5회차, 비유·탈레스 제품명
         "바이오리더스, 폴리감마글루탐산(PGA) 화장품 DOCTORS PGA 출시",  # pga — 6회차, 다른 뜻
     ]:
-        assert not is_sports(text.lower()), f"weak 하나로 거부됐다 — {text}"
+        assert not is_sports(text.lower(), _dicts()), f"weak 하나로 거부됐다 — {text}"
 
     _labels, companies = map_direct([_article("기아, 매수 타점 분석")], _dicts(), {})
     assert ("KR", "000270") in companies
@@ -191,7 +191,7 @@ def test_one_weak_term_does_not_veto_but_two_do():
         "타이거즈 홈에서 홀인원 이벤트, 버디 축제",  # 골프 둘 + 구단
         "PGA 투어 최종전, 버디 행진으로 역전 우승",   # pga + 버디
     ]:
-        assert is_sports(text.lower()), f"weak 둘 이상인데 통과했다 — {text}"
+        assert is_sports(text.lower(), _dicts()), f"weak 둘 이상인데 통과했다 — {text}"
 
 
 def test_a_sports_industry_article_is_lost_and_we_know_it():
@@ -203,7 +203,7 @@ def test_a_sports_industry_article_is_lost_and_we_know_it():
     선수, 100만 달러 계약`이 매크로 경로로 되살아난다. 이 단언이 깨지면 그 둘을 어떻게
     막을지 함께 답해야 한다.
     """
-    assert is_sports("적자는 계속됐지만…티빙, KBO 효과로 반등 발판 마련".lower())
+    assert is_sports("적자는 계속됐지만…티빙, KBO 효과로 반등 발판 마련".lower(), _dicts())
     assert not classify(_article("KBO 외국인 선수, 100만 달러 계약 체결"), _dicts()).accepted
 
 
@@ -215,7 +215,7 @@ def test_a_single_team_name_article_is_lost_and_we_know_it():
     걸러 주지 않는다. 누가 구단명을 `strong`으로 올려 이 단언이 깨지면, 그때는
     `베어스턴스`·`라이온즈클럽`을 어떻게 통과시킬지 함께 답해야 한다.
     """
-    assert not is_sports("라이온즈 3연패".lower())
+    assert not is_sports("라이온즈 3연패".lower(), _dicts())
 
 
 def test_a_marketing_article_naming_two_teams_is_lost_and_we_know_it():
@@ -226,52 +226,143 @@ def test_a_marketing_article_naming_two_teams_is_lost_and_we_know_it():
     리뷰가 아니라 하루치 실측으로 정한다. 이 단언이 깨지면 임계가 바뀐 것이고, 그때는
     실측 결과가 함께 있어야 한다.
     """
-    assert is_sports("삼성전자·LG전자, 라이온즈·트윈스 활용한 스마트폰 마케팅 확대".lower())
+    text = "삼성전자·LG전자, 라이온즈·트윈스 활용한 스마트폰 마케팅 확대"
+    assert is_sports(text.lower(), _dicts())
 
 
-def test_duplicate_rows_collapse_and_weak_wins(tmp_path, monkeypatch):
-    """**같은 말이 두 줄이면 하나다** (코드리뷰 5회차 2026-09-09).
+# ── 거부어는 사전 7종의 하나다 (S15P21E103-198) ───────────────────────────
 
-    weak를 "서로 다른 것이 둘"로 세므로, `버디` 한 줄이 실수로 두 번 들어간 것만으로
-    한 단어 거부가 되살아난다. 등급이 다르면 weak가 이긴다 — 거부하는 쪽으로 기울지
-    않는다.
+
+def _dict_dir_with_veto(tmp_path, veto_csv: str | None):
+    """사전 디렉터리 사본. `veto_csv`가 None이면 거부어 파일을 빼서 "없는" 경우를 만든다."""
+    import shutil
+
+    target = tmp_path / "dictionaries"
+    shutil.copytree(DICT_DIR, target, dirs_exist_ok=True)
+    veto = target / "sports_veto.csv"
+    if veto_csv is None:
+        veto.unlink()
+    else:
+        veto.write_text(veto_csv, encoding="utf-8")
+    return target
+
+
+def test_a_missing_veto_file_stops_the_load_like_any_other_dictionary(tmp_path):
+    """**이 단언이 -198의 핵심을 지킨다.** 예전에는 파일이 없으면 조용히 빈 목록으로 돌았다.
+
+    헌법의 오매핑 0을 지키는 규칙이 헤더 오타 하나로 아무 표시 없이 꺼지는 경로였다. 이제
+    사전 6종과 같이 기동이 선다 — 없는 것과 형식이 틀린 것이 같은 급의 설정 오류다.
     """
-    from batch import mapping
-
-    veto = tmp_path / "sports_veto.csv"
-    veto.write_text(
-        "term,strength,category,note\n"
-        "버디,weak,골프,\n"
-        "버디,weak,골프,중복\n"
-        "불펜,strong,야구,\n"
-        "불펜,weak,야구,등급 충돌\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(mapping, "_VETO_PATH", veto)
-    mapping._sports_matchers.cache_clear()
-    try:
-        assert not is_sports("삼성전자, 갤럭시 버디2 출시".lower()), "중복 행이 둘로 세어졌다"
-        assert not is_sports("불펜 지원군".lower()), "등급 충돌에서 strong이 이겼다"
-        assert is_sports("불펜 보강, 버디 행진".lower())
-    finally:
-        mapping._sports_matchers.cache_clear()
+    with pytest.raises(FileNotFoundError):
+        load_dictionaries(_dict_dir_with_veto(tmp_path, None))
 
 
-def test_every_veto_term_has_an_explicit_strength():
-    """등급 칸이 비면 `weak`로 다루지만, 비어 있는 것 자체는 실수다 — 여기서 잡는다."""
-    import csv
+def test_a_bad_header_is_rejected_not_ignored(tmp_path):
+    with pytest.raises(DictionaryError, match="헤더"):
+        load_dictionaries(_dict_dir_with_veto(tmp_path, "word,strength\nkbo,strong\n"))
 
-    from batch.mapping import _VETO_PATH
 
-    with _VETO_PATH.open(encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
+def test_an_empty_or_unknown_strength_is_rejected(tmp_path):
+    """등급 칸이 비면 예전에는 weak로 접어 주었다. 그러면 등급을 빠뜨린 실수가 조용히
+    지나간다 — 거절해서 넣는 사람이 정하게 한다."""
+    header = "term,strength,category,note\n"
+    with pytest.raises(DictionaryError, match="빈 칸 'strength'"):
+        load_dictionaries(_dict_dir_with_veto(tmp_path, header + "kbo,,리그,\n"))
+    with pytest.raises(DictionaryError, match="strength"):
+        load_dictionaries(_dict_dir_with_veto(tmp_path, header + "kbo,medium,리그,\n"))
 
-    assert rows
-    for row in rows:
-        assert row["strength"] in ("strong", "weak"), f"{row['term']}의 등급이 {row['strength']!r}"
 
-    terms = [row["term"].strip().lower() for row in rows]
-    assert len(terms) == len(set(terms)), "같은 말이 두 줄 있다"
+def test_a_header_only_file_is_rejected(tmp_path):
+    """**1회차 리뷰의 Hard.** 헤더만 남은 파일은 형식 검사를 전부 통과하고 거부어 0개로 돈다 —
+    이 이슈가 없애려던 "조용히 꺼지는" 경로가 그대로 남아 있었다."""
+    with pytest.raises(DictionaryError, match="한 줄도 없다"):
+        load_dictionaries(_dict_dir_with_veto(tmp_path, "term,strength,category,note\n"))
+
+
+def test_an_unquoted_comma_in_note_is_a_dictionary_error(tmp_path):
+    """`note`에 쉼표를 쓰고 인용을 빠뜨리면 열이 헤더보다 많아진다. 예전 `_rows`는 여기서
+    `AttributeError`를 냈다(1회차 리뷰, 기존 구멍) — 형식 오류는 `DictionaryError`여야 한다."""
+    header = "term,strength,category,note\n"
+    bad = header + "kbo,strong,리그,한국 프로야구, 경제 기사에 쓰이지 않는다\n"
+    with pytest.raises(DictionaryError, match="열이 헤더보다 많다"):
+        load_dictionaries(_dict_dir_with_veto(tmp_path, bad))
+
+    good = header + 'kbo,strong,리그,"한국 프로야구, 경제 기사에 쓰이지 않는다"\n'
+    assert load_dictionaries(_dict_dir_with_veto(tmp_path, good)).sports_veto == {"kbo": "strong"}
+
+
+def test_an_unclosed_quote_cannot_swallow_the_following_terms(tmp_path):
+    """**2회차 리뷰의 Hard.** 닫히지 않은 큰따옴표는 기본 CSV 모드에서 뒤의 행들을 그 칸의
+    내용으로 삼킨다. 열 수도 맞고 첫 거부어도 남아 다른 검사를 전부 통과하는데, 뒤의 거부어가
+    조용히 사라진다 — 이 이슈가 없애려던 바로 그 경로다."""
+    header = "term,strength,category,note\n"
+    bad = header + 'kbo,strong,리그,"열림\nkbl,strong,리그,\n버디,weak,골프,\n'
+    with pytest.raises(DictionaryError, match="CSV 형식 오류.*4행까지"):
+        load_dictionaries(_dict_dir_with_veto(tmp_path, bad))
+
+    # 따옴표가 뒤 행에서 우연히 닫히면 CSV 파싱은 성공한다 — 그때는 칸 안의 줄바꿈 검사가
+    # 잡아야 한다(3회차 리뷰: 이 경로는 strict만으로는 보호되지 않는다)
+    closed_later = header + 'kbo,strong,리그,"열림\nkbl,strong,리그,닫힘"\n버디,weak,골프,\n'
+    with pytest.raises(DictionaryError, match="줄바꿈"):
+        load_dictionaries(_dict_dir_with_veto(tmp_path, closed_later))
+
+    # 규칙대로 인용한 큰따옴표와 CRLF 줄 끝은 통과한다 — 공용 `_rows`라 다른 사전도 같은 길을 간다
+    fine = header.replace("\n", "\r\n") + 'kbo,strong,리그,"""KBO"" 약어"\r\n'
+    assert load_dictionaries(_dict_dir_with_veto(tmp_path, fine)).sports_veto == {"kbo": "strong"}
+
+
+def test_duplicate_terms_are_rejected(tmp_path):
+    """**같은 말이 두 줄이면 거절한다** (코드리뷰 -182 5회차, -198에서 로더로 옮김).
+
+    weak를 "서로 다른 것이 둘"로 세므로 `버디` 한 줄이 실수로 두 번 들어가면 한 단어 거부가
+    되살아난다. 예전에는 조용히 하나로 접었는데, 사전 6종은 중복을 거절하므로 같게 한다.
+    """
+    veto = "term,strength,category,note\n버디,weak,골프,\n버디,weak,골프,중복\n"
+    with pytest.raises(DictionaryError, match="중복 거부어 '버디'"):
+        load_dictionaries(_dict_dir_with_veto(tmp_path, veto))
+
+    # 대소문자만 다른 중복도 같다 — 소문자로 접어 저장하므로 (1회차 리뷰가 보탬)
+    veto = "term,strength,category,note\nkbo,strong,리그,\nKBO,strong,리그,\n"
+    with pytest.raises(DictionaryError, match="중복 거부어 'kbo'"):
+        load_dictionaries(_dict_dir_with_veto(tmp_path, veto))
+
+
+def test_an_empty_term_is_rejected(tmp_path):
+    with pytest.raises(DictionaryError, match="빈 칸 'term'"):
+        load_dictionaries(_dict_dir_with_veto(tmp_path, "term,strength,category,note\n,strong,,\n"))
+
+
+def test_category_and_note_may_be_empty(tmp_path):
+    veto = "term,strength,category,note\nkbo,strong,,\n"
+    dicts = load_dictionaries(_dict_dir_with_veto(tmp_path, veto))
+
+    assert dicts.sports_veto == {"kbo": "strong"}
+
+
+def test_a_changed_file_takes_effect_on_the_next_load(tmp_path):
+    """**캐시가 옛 목록을 붙들지 않는다** (-198). 수집기는 폴링마다 사전을 다시 읽는다 —
+    파일을 고치면 다음 주기에 새 판정기가 쓰여야 한다. 예전에는 빈 결과가 `lru_cache`에
+    남아 재시작 전까지 적용되지 않았다."""
+    header = "term,strength,category,note\n"
+    target = _dict_dir_with_veto(tmp_path, header + "kbo,strong,리그,\n")
+    before = load_dictionaries(target)
+    assert is_sports("kbo 개막", before)
+    assert not is_sports("kbl 개막", before)
+
+    # **같은 경로**의 파일을 고쳐 다시 읽는다 — 운영에서 일어나는 일 그대로 (1회차 리뷰)
+    (target / "sports_veto.csv").write_text(header + "kbl,strong,리그,\n", encoding="utf-8")
+    after = load_dictionaries(target)
+    assert is_sports("kbl 개막", after)
+    assert not is_sports("kbo 개막", after), "옛 목록이 남아 있다"
+
+
+def test_the_shipped_file_loads_and_has_both_strengths():
+    """실제 파일이 로더의 규칙을 통과하고 두 등급이 모두 있다 — 등급 하나가 통째로 빠지면
+    `is_sports`의 절반이 죽는데 아무 테스트도 눈치채지 못한다."""
+    veto = _dicts().sports_veto
+
+    assert veto
+    assert set(veto.values()) == {"strong", "weak"}
 
 
 # ── 군집 안에서의 동작 ───────────────────────────────────────────────────
@@ -325,11 +416,11 @@ def test_sports_articles_are_kept_out_of_the_indirect_texts():
     sports = _article("KBO 외국인 선수, 100만 달러 계약 체결")
     real = _article("원·달러 환율 1,400원 돌파에 수출주 강세")
 
-    texts = texts_for_indirect([sports, real])
+    texts = texts_for_indirect([sports, real], _dicts())
 
     assert len(texts) == 1
     assert "환율" in texts[0]
-    assert texts_for_indirect([sports]) == []
+    assert texts_for_indirect([sports], _dicts()) == []
 
 
 def test_an_all_sports_cluster_gets_no_indirect_label():
@@ -340,7 +431,8 @@ def test_an_all_sports_cluster_gets_no_indirect_label():
 
     cluster = [_article(DRAFT), _article("KBO 외국인 선수, 100만 달러 계약 체결")]
 
-    with_veto = map_indirect(texts_for_indirect(cluster), macro_keywords, sensitivity, moves, sigma)
+    kept = texts_for_indirect(cluster, _dicts())
+    with_veto = map_indirect(kept, macro_keywords, sensitivity, moves, sigma)
     assert with_veto == {}
 
     # 걸러 내지 않으면 붙는다 — 이 단언이 위 단언의 의미를 지킨다

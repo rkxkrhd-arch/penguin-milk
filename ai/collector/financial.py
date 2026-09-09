@@ -386,14 +386,22 @@ def extract_dart_facts(
 ) -> list[dict]:
     """OpenDART fnlttSinglAcntAll 응답 → 팩트 rows.
 
-    사업보고서(11011) 경로는 실호출 검증을 마쳤다 — 삼성전자 2025FY에서 매출액 333.6조 ·
-    영업이익 43.6조 · 당기순이익 45.2조 · 부채총계 130.6조 · 자본총계 436.3조(합 = 자산총계
-    566.9조)를 뽑았다(2026-09-03, 2026-09-09 재확인).
+    실호출 검증을 마쳤다 — 삼성전자 2025FY에서 매출액 333.6조 · 영업이익 43.6조 ·
+    당기순이익 45.2조 · 부채총계 130.6조 · 자본총계 436.3조(합 = 자산총계 566.9조),
+    2026Q1에서 매출액 133.9조 · 영업이익 57.2조(2026-09-03, 2026-09-09 재확인).
 
-    남은 검증 항목: 반기·3분기 보고서의 손익 thstrm_amount는 **누적치** — 분기 단독치는
-    thstrm_add_amount 대조가 필요하다. 그래서 진입점 기본값은 연간이다
-    (`default_dart_period`). 같은 계정과목명이 여러 재무제표(sj_div)에 나오면 첫 행을
-    쓴다(값 동일 가정).
+    **손익 `thstrm_amount`는 분기 단독치다 — 누적치가 아니다.** 반대로 적혀 있던 주의
+    문구를 2026-09-09 실측으로 바로잡았다. 삼성전자 2026 반기 보고서의 매출액
+    `thstrm_amount`는 171,499,470,000,000이고 `thstrm_add_amount`가
+    305,372,914,000,000인데, 뒤의 값이 1분기(133,873,444,000,000)와 정확히 합쳐진다.
+    2025년도 같다(79,140,503 + 74,566,317 = 153,706,820 = 반기 `thstrm_add_amount`).
+    누적치가 필요할 때 보는 칸이 `thstrm_add_amount`이고 우리는 그 칸을 쓰지 않는다.
+
+    다만 **현금흐름표는 누적으로만 나온다.** 삼성전자 2025년 영업활동현금흐름은 16.6조 →
+    33.9조 → 56.5조 → 85.3조로 단조 증가한다(단독치면 앞의 셋을 더한 107조가 연간 85조를
+    넘어 모순이다). `ocf`를 쓰는 지표는 부호뿐(`ocf_sign`)이라 누적 부호로 충분하다.
+
+    같은 계정과목명이 여러 재무제표(sj_div)에 나오면 첫 행을 쓴다(값 동일 가정).
     """
     if payload.get("status") != "000":
         return []
@@ -544,19 +552,37 @@ def dart_companies(
     return out
 
 
-def default_dart_period(today: date) -> tuple[int, str]:
-    """DART 기본 조회 기간 = 마지막으로 확정된 사업보고서(연간).
+# 정기보고서 제출기한 (자본시장법 — 분·반기 45일, 사업보고서 90일). 12월 결산 기준.
+_QUARTERLY_DEADLINES = (((5, 15), "11013"), ((8, 14), "11012"), ((11, 14), "11014"))
+_ANNUAL_DEADLINE = (3, 31)
 
-    분기·반기를 기본으로 두지 않는 이유: 그쪽 `thstrm_amount`는 **누적치**라 분기 단독치
-    대조(`thstrm_add_amount`)가 아직 검증 항목으로 남아 있다(tasks T043). `financial_fact`는
-    insert-only여서 잘못 들어간 값을 지우려면 사람의 확인이 필요한 DELETE가 된다 —
-    기본값은 실검증을 마친 연간에 둔다. 분기가 필요하면 `--year`·`--reprt-code`로 명시한다.
 
-    연도: 사업보고서 제출기한은 결산 후 90일(12월 결산 = 3/31)이다. 3/31까지는 직전 연도분이
-    아직 다 들어오지 않았다고 보고 그 전 해를 쓴다.
+def default_dart_periods(today: date) -> list[tuple[int, str]]:
+    """DART 기본 조회 기간 — **연간 2년 + 최신 분기 2년**, 오래된 것부터.
+
+    한 기간만 받으면 지표 7종 중 둘이 죽는다. `_yoy`는 최신 팩트의 `year_ago_period`를
+    찾으므로 **전년 동기가 같이 들어와야** `revenue_yoy`·`op_yoy`가 값을 갖는다. 갓 만든
+    표에 2025FY 하나만 넣으면 둘 다 None이 된다.
+
+    연간을 빼지 않는 이유: `compute_snapshot`의 PER 분모는 **`FY`로 끝나는 순이익만** 쓴다
+    (분기 순이익으로 나누면 4배 왜곡). FY 행이 없으면 PER이 영구히 None이다.
+
+    분기를 빼지 않는 이유: `resolve_facts`는 분기 행이 있는 태그를 우선한다(T069). 연간만
+    받으면 그 우선 규칙이 발동할 일이 없고 지표가 연 1회만 갱신된다.
+
+    분기·반기 `thstrm_amount`가 누적치가 아니라 **분기 단독치**임은 실측으로 확인했다
+    (`extract_dart_facts` docstring). 그래서 반기·3분기도 기본값에 넣을 수 있다 — 어느
+    보고서를 쓰든 전년 같은 `reprt_code`와 짝지어 받으므로 YoY는 언제나 같은 단위끼리다.
+
+    기한: 분·반기는 45일(1Q 5/15 · 반기 8/14 · 3Q 11/14), 사업보고서는 90일(3/31)이다.
+    기한 당일까지는 아직 다 들어오지 않았다고 보고 그 앞의 보고서를 쓴다.
     """
-    year = today.year - 1 if (today.month, today.day) > (3, 31) else today.year - 2
-    return year, "11011"
+    md = (today.month, today.day)
+    annual = today.year - 1 if md > _ANNUAL_DEADLINE else today.year - 2
+    settled = [code for deadline, code in _QUARTERLY_DEADLINES if md > deadline]
+    # 1Q 기한(5/15) 전이면 그 해 분기가 아직 없다 — 직전 해 3Q가 최신이다.
+    q_year, q_code = (today.year, settled[-1]) if settled else (today.year - 1, "11014")
+    return [(annual - 1, "11011"), (annual, "11011"), (q_year - 1, q_code), (q_year, q_code)]
 
 
 class _DryRunCursor:
@@ -590,7 +616,9 @@ def main() -> int:
     ap.add_argument("--dictionaries", default="dictionaries", help="financial_tags.csv가 있는 곳")
     ap.add_argument("--codes", default=None, help="쉼표 구분 (기본: company 테이블 전체)")
     ap.add_argument("--dry-run", action="store_true", help="수집만 하고 insert하지 않는다")
-    ap.add_argument("--year", type=int, default=None, help="DART 사업연도 (기본: 아래 참조)")
+    ap.add_argument(
+        "--year", type=int, default=None, help="DART 사업연도 (기본: default_dart_periods)"
+    )
     ap.add_argument(
         "--reprt-code",
         default=None,
@@ -617,19 +645,21 @@ def main() -> int:
     companies = load_companies(args.codes)
     us = [(cid, code) for cid, market, code in companies if market == "US"]
     kr = [(cid, code) for cid, market, code in companies if market == "KR"]
-    year, reprt_code = default_dart_period(date.today())
-    year, reprt_code = args.year or year, args.reprt_code or reprt_code
+    periods = default_dart_periods(date.today())
+    if args.year or args.reprt_code:
+        # 한쪽만 주면 나머지는 기본 집합의 가장 신선한 기간에서 채운다.
+        periods = [(args.year or periods[-1][0], args.reprt_code or periods[-1][1])]
 
     def run(cur) -> int:
         n = 0
         if want_edgar and us:
             n += collect_edgar(cur, us, tags, ua)
         if want_dart and kr:
-            log.info("DART %s년 %s — 종목 %d", year, reprt_code, len(kr))
-            n += collect_dart(
-                cur, dart_companies(kr, dart_corp_code_map(api_key)), tags, api_key,
-                year, reprt_code,
-            )
+            # corpCode.xml은 수 MB라 기간마다 다시 내려받지 않는다 — 한 번만.
+            dart_kr = dart_companies(kr, dart_corp_code_map(api_key))
+            for year, reprt_code in periods:
+                log.info("DART %s년 %s — 종목 %d", year, reprt_code, len(dart_kr))
+                n += collect_dart(cur, dart_kr, tags, api_key, year, reprt_code)
         return n
 
     if args.dry_run:

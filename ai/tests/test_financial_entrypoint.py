@@ -83,21 +83,52 @@ def test_dart_companies_skips_codes_absent_from_corp_code_map():
     assert resolved == [(1, "00126380")]
 
 
-# ─────────── DART 보고서 기본값 (T079) ───────────
+# ─────────── DART 보고서 기본 기간 집합 (T079) ───────────
 
 
 @pytest.mark.parametrize(
     ("today", "expected"),
     [
-        (date(2026, 9, 9), (2025, "11011")),   # 오늘 — 2025 사업보고서가 최신 확정본
-        (date(2026, 4, 1), (2025, "11011")),   # 사업보고서 제출기한(3/31) 다음날
-        (date(2026, 3, 31), (2024, "11011")),  # 기한 당일 — 아직 다 안 들어왔다고 본다
-        (date(2026, 1, 2), (2024, "11011")),
-        (date(2026, 12, 31), (2025, "11011")),
+        # 오늘 — 2025 사업보고서 + 2026 반기(8/14 지남), 각각 전년 짝과 함께
+        (date(2026, 9, 9), [(2024, "11011"), (2025, "11011"), (2025, "11012"), (2026, "11012")]),
+        # 1Q 기한(5/15) 다음날 — 그 해 첫 분기가 확정된다
+        (date(2026, 5, 16), [(2024, "11011"), (2025, "11011"), (2025, "11013"), (2026, "11013")]),
+        # 3Q 기한(11/14) 다음날
+        (date(2026, 11, 15), [(2024, "11011"), (2025, "11011"), (2025, "11014"), (2026, "11014")]),
+        # 1Q 기한 전 — 그 해 분기가 아직 없으니 직전 해 3Q가 최신이다
+        (date(2026, 4, 1), [(2024, "11011"), (2025, "11011"), (2024, "11014"), (2025, "11014")]),
+        # 사업보고서 기한 당일 — 아직 다 안 들어왔다고 보고 그 앞을 쓴다
+        (date(2026, 3, 31), [(2023, "11011"), (2024, "11011"), (2024, "11014"), (2025, "11014")]),
     ],
 )
-def test_default_dart_period_is_the_last_settled_annual_report(today, expected):
-    assert financial.default_dart_period(today) == expected
+def test_default_dart_periods(today, expected):
+    assert financial.default_dart_periods(today) == expected
+
+
+@pytest.mark.parametrize("today", [date(2026, m, 9) for m in range(1, 13)])
+def test_every_period_has_its_year_ago_partner(today):
+    """`_yoy`는 최신 팩트의 전년 동기를 찾는다 — 짝이 없으면 YoY 지표 둘이 None이 된다.
+
+    갓 만든 표에 한 기간만 넣으면 `revenue_yoy`·`op_yoy`가 조용히 비는데, 그 증상이
+    바로 이 MR이 고치는 "매일 빈 값을 갱신했다"와 구별되지 않는다.
+    """
+    periods = set(financial.default_dart_periods(today))
+    for year, reprt_code in periods:
+        assert (year - 1, reprt_code) in periods or (year + 1, reprt_code) in periods
+
+
+@pytest.mark.parametrize("today", [date(2026, m, 9) for m in range(1, 13)])
+def test_annual_is_always_included_because_per_needs_an_fy_row(today):
+    # compute_snapshot의 PER 분모는 fiscal_period가 'FY'로 끝나는 순이익만 쓴다 —
+    # 분기만 받으면 PER이 영구히 None이다.
+    assert "11011" in {code for _, code in financial.default_dart_periods(today)}
+
+
+@pytest.mark.parametrize("today", [date(2026, m, 9) for m in range(1, 13)])
+def test_quarterly_is_always_included_so_metrics_do_not_refresh_yearly(today):
+    # resolve_facts는 분기 행이 있는 태그를 우선한다(T069). 연간만 받으면 그 규칙이
+    # 발동할 일이 없고 국내 종목 지표가 연 1회만 갱신된다.
+    assert {code for _, code in financial.default_dart_periods(today)} - {"11011"}
 
 
 # ─────────── 진입점 디스패치 (T079) ───────────
@@ -136,7 +167,21 @@ def _run(monkeypatch, *argv: str) -> int:
 def test_market_decides_the_source(monkeypatch, spy):
     assert _run(monkeypatch, "--dry-run") == 0
     assert spy["edgar"] == [[(1, "NVDA")]]  # market='US' → EDGAR, ticker 그대로
-    assert spy["dart"] == [[(2, "00126380")]]  # market='KR' → DART, 8자리로 변환된 뒤
+    # market='KR' → DART, 8자리로 변환된 뒤. 기본 기간 집합만큼 반복된다.
+    assert spy["dart"] == [[(2, "00126380")]] * len(
+        financial.default_dart_periods(date.today())
+    )
+
+
+def test_corp_code_map_is_downloaded_once_not_per_period(monkeypatch, spy):
+    # corpCode.xml은 수 MB다 — 기간마다 다시 내려받으면 밤마다 수십 MB를 헛 쓴다.
+    calls = []
+    monkeypatch.setattr(
+        financial, "dart_corp_code_map", lambda key: calls.append(key) or {"005930": "00126380"}
+    )
+    assert _run(monkeypatch, "--source", "dart", "--dry-run") == 0
+    assert len(calls) == 1
+    assert len(spy["dart"]) > 1  # 기간은 여러 개인데 사전은 한 번
 
 
 @pytest.mark.parametrize(
@@ -194,3 +239,41 @@ def test_year_and_reprt_code_are_passed_through(monkeypatch, spy):
     assert _run(monkeypatch, "--source", "dart", "--year", "2025", "--reprt-code", "11012",
                 "--dry-run") == 0
     assert captured == {"year": 2025, "reprt_code": "11012"}
+
+
+def test_explicit_period_replaces_the_default_set(monkeypatch, spy):
+    # 명시하면 기본 집합 네 기간이 아니라 그 한 기간만 받는다.
+    assert _run(monkeypatch, "--source", "dart", "--year", "2025", "--reprt-code", "11011",
+                "--dry-run") == 0
+    assert len(spy["dart"]) == 1
+
+
+# ─────────── 분기 금액이 단독치인지 누적치인지 (T080 실측) ───────────
+
+# 삼성전자 2026 반기 보고서 실응답의 매출액 행 그대로. thstrm_amount 171.5조는 2분기
+# 단독치이고, thstrm_add_amount 305.4조가 1분기(133.9조)와 합쳐지는 누적치다.
+HALF_YEAR_REVENUE = {
+    "status": "000",
+    "list": [
+        {
+            "account_nm": "매출액",
+            "thstrm_amount": "171,499,470,000,000",
+            "thstrm_add_amount": "305,372,914,000,000",
+            "rcept_no": "20260814000001",
+        }
+    ],
+}
+
+
+def test_quarterly_amount_is_standalone_not_cumulative():
+    """`thstrm_amount`가 누적치라던 주의 문구는 반대였다 (2026-09-09 실측).
+
+    1분기 133,873,444,000,000 + 2분기 171,499,470,000,000 = 305,372,914,000,000이고
+    이 값이 반기 응답의 `thstrm_add_amount`와 정확히 같다. 누적을 집으면 YoY가 단독치
+    대비로 어긋나므로 어느 칸을 읽는지가 지표를 바꾼다.
+    """
+    (row,) = financial.extract_dart_facts(HALF_YEAR_REVENUE, {"매출액"}, 2026, "11012")
+    assert row["value"] == 171_499_470_000_000
+    assert row["value"] + 133_873_444_000_000 == 305_372_914_000_000
+    assert row["fiscal_period"] == "2026Q2"
+    assert row["disclosed_on"] == date(2026, 8, 14)  # 접수번호 앞 8자리

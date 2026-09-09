@@ -82,7 +82,7 @@ def classify(record: dict, dicts: Dictionaries) -> Verdict:
     # `elif`가 매크로 키워드를 다시 보고, `KBO 외국인 선수, 100만 달러 계약` 같은 제목이
     # `달러` 때문에 통과한다. 직접 경로만 막고 매크로 경로를 열어 두면 같은 기사가
     # 다른 문으로 들어온다(코드리뷰 2026-09-09).
-    if is_sports(article_text(record)):
+    if is_sports(article_text(record), dicts):
         return Verdict(REJECT, None, None)
 
     # 직접 경로 판정은 ai-batch와 **같은 함수**를 쓴다. 기사 1건이므로 언급 비율은

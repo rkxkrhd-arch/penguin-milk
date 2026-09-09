@@ -383,14 +383,15 @@ def _log_usage(results: dict[str, dict]) -> None:
 
 
 def _build_requests(
-    root: str, country: str, occurred_on: str, already_titled: set[str]
+    root: str, country: str, occurred_on: str, pending: set[str]
 ) -> list[dict]:
     """`topics` Parquet(라벨 있는 군집) + `raw/news`(제목·요약) → 요청 목록.
 
-    이미 title이 있는 cluster_id(FR-018)와 라벨 없는 군집(FR-015 대상 아님)은 제외.
+    라벨 없는 군집(FR-015 대상 아님)과 `pending`에 없는 군집은 제외 —
+    후자가 제목이 이미 있거나(FR-018) PG에 행이 없는 경우다.
     """
     topics = read_topics_parquet(root, country, occurred_on)
-    labeled = [t for t in topics if t["industry_labels"] and t["cluster_id"] not in already_titled]
+    labeled = [t for t in topics if t["industry_labels"] and t["cluster_id"] in pending]
     if not labeled:
         return []
     news = read_raw_news_parquet(root, country, occurred_on)
@@ -416,10 +417,17 @@ def _build_requests(
     return requests
 
 
-def _already_titled(cur, country: str, occurred_on: str) -> set[str]:
+def _pending_clusters(cur, country: str, occurred_on: str) -> set[str]:
+    """PG에 **있고** 아직 제목이 없는 cluster_id — LLM을 부를 대상의 진짜 집합.
+
+    제목이 있는 군집을 빼는 것(FR-018)과, Parquet에만 있고 PG에는 없는 군집을 빼는
+    것을 한 쿼리로 한다. 후자가 없으면 `UPDATE`가 0행을 갱신하고 호출값이 버려진다 —
+    2026-09-09에 PG 행이 지워진 파티션에 제목을 생성해 992건·약 1,000크레딧을
+    결과 없이 잃었다. 로그는 "붙음 N"으로 성공처럼 보였다.
+    """
     cur.execute(
         "SELECT DISTINCT cluster_id FROM topic "
-        "WHERE country_code = %s AND occurred_on = %s AND title IS NOT NULL",
+        "WHERE country_code = %s AND occurred_on = %s AND title IS NULL",
         (country, occurred_on),
     )
     return {row[0] for row in cur.fetchall()}
@@ -458,8 +466,21 @@ def run(occurred_on: str, mock: bool, countries: list[str] | None = None) -> Non
             logger.info("입력 없음: topics/%s/%s", country, occurred_on)
             continue
         with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
-            titled = _already_titled(cur, country, occurred_on)
-        requests = _build_requests(root, country, occurred_on, titled)
+            pending = _pending_clusters(cur, country, occurred_on)
+        if not pending:
+            # 제목이 다 붙은 정상 상태일 수도, PG 행이 없는 이상 상태일 수도 있다.
+            # 후자는 Parquet에 라벨 군집이 있는데 PG가 비어 있는 경우로 갈린다.
+            labeled_in_parquet = sum(
+                1 for t in read_topics_parquet(root, country, occurred_on) if t["industry_labels"]
+            )
+            if labeled_in_parquet:
+                logger.warning(
+                    "건너뜀 %s/%s — Parquet에 라벨 군집 %d개가 있는데 PG에 갱신할 행이 없다. "
+                    "제목이 이미 붙었거나 topic 행이 지워진 상태다. LLM을 부르지 않는다",
+                    country, occurred_on, labeled_in_parquet,
+                )
+            continue
+        requests = _build_requests(root, country, occurred_on, pending)
         if not requests:
             continue
         total_requested += len(requests)

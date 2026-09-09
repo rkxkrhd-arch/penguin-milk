@@ -144,7 +144,7 @@ describe("ShellFrame — 랜딩 (010 FR-016)", () => {
     expect(globe!.className).toContain("z-0");
   });
 
-  it("★ 밤하늘은 스크롤과 함께 올라간다 — `fixed`면 열 칸 내내 따라다닌다", () => {
+  it("★ 밤하늘은 스크롤과 함께 올라간다 — `fixed`면 여섯 칸 내내 따라다닌다", () => {
     const { container } = renderShell();
 
     const night = container.querySelector("[data-landing-sky]")!;

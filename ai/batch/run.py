@@ -167,8 +167,10 @@ def run_partition(
     for (cluster_id, member_keys), rep in zip(groups, reps, strict=True):
         members = [by_key[k] for k in member_keys]
         direct, companies = mapping.map_direct(members, dicts, excluded)
+        # 간접 경로에도 스포츠 기사를 넣지 않는다 (S15P21E103-182). 직접 경로만 막으면
+        # 야구 기사의 `달러`가 fx 게이트를 열어 같은 군집에 간접 라벨이 붙는다.
         indirect = mapping.map_indirect(
-            [embedding.article_text(m) for m in members],
+            mapping.texts_for_indirect(members),
             dicts.macro_keywords, dicts.sensitivity, moves, sigma,
         )
         industry_labels = [

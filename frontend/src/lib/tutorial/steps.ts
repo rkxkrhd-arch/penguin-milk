@@ -79,6 +79,35 @@ export interface TourStep {
    * 않다. 그 한 걸음만 투어가 놓아 준다.
    */
   readonly nextHref?: Route;
+  /**
+   * **강조한 자리가 비어 있을 때** 쓸 문구와 가리킬 곳.
+   *
+   * 대상이 <b>없는</b> 것과 <b>비어 있는</b> 것은 다르다. 없으면 `fallback`이 대신 가리키면
+   * 되지만, 브리핑 패널은 그 나라에 토픽이 0건이어도 <b>패널 자체는 그려진다</b> — 빛은 제대로
+   * 켜지는데 그 안에 누를 것이 없다. 그러면 "카드를 눌러 자세히 보세요"라고 해 놓고 카드가
+   * 없는 상태가 되고, `다음`도 갈 곳을 못 찾아 눌러도 아무 일이 없다.
+   *
+   * 그래서 **문구를 바꾸고 버튼이 하는 일을 바꾼다.** 빛은 그 자리에 그대로 둔다 — 패널 안에
+   * 이미 "오늘 확인된 뉴스가 없습니다"가 적혀 있고, 빛을 딴 데로 옮기면 그 문장을 아무도 안 읽고
+   * 단계가 뒤로 돌아간 것처럼 보인다(2026-09-09 사용자 지적).
+   *
+   * <b>버튼을 감추지 않는다.</b> 감추면 넘어갈 방법이 사라진다 — 대신 `action`으로 이름을
+   * 바꾸고, 누르면 `pickFrom` 안에서 `data-topics`가 0보다 큰 첫 항목을 눌러 준다. 그러면
+   * 카드가 생기고 이 상태가 풀려 평소의 `다음`으로 돌아온다.
+   */
+  readonly whenEmpty?: {
+    readonly title: string;
+    readonly body: string;
+    /** 이 상태에서 주 버튼에 쓸 이름. */
+    readonly action: string;
+    /**
+     * 그 버튼이 누를 것을 찾을 곳의 `data-tour` 값.
+     *
+     * 그 안에서 `data-topics`가 0보다 큰 첫 항목의 버튼을 누른다. 무엇이 쓸 만한 항목인지는
+     * **화면이 그 속성으로 알려 준다** — 오버레이는 숫자만 보고 도메인을 모른다.
+     */
+    readonly pickFrom: string;
+  };
   readonly title: string;
   readonly body: string;
 }
@@ -106,6 +135,13 @@ export const TOUR_STEPS: readonly TourStep[] = [
     area: "globe",
     target: "briefing",
     placement: "right",
+    // 그 나라에 오늘 토픽이 0건이면 카드가 하나도 없다 — 그때는 나라 목록을 가리킨다.
+    whenEmpty: {
+      title: "이 나라는 오늘 뉴스가 없어요",
+      body: "다른 나라에는 있어요. 아래 목록에서 직접 눌러도 되고, 이 버튼을 눌러도 옮겨 가요.",
+      action: "다른 나라 보기",
+      pickFrom: "countries",
+    },
     title: "오늘은 이런 이슈가 있어요",
     body: "업종과 호재·악재가 함께 붙어 있어요. 카드를 눌러 자세히 보세요.",
   },

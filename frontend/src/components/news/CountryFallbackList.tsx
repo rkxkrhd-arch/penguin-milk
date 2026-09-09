@@ -27,7 +27,13 @@ export function CountryFallbackList({
       {countries.map((country) => {
         const active = selected === country.code;
         return (
-          <li key={country.code}>
+          /*
+           * `data-topics`는 **화면 안내가 읽는다**(001 FR-042 · S15P21E103-190). 브리핑이
+           * 0건인 나라에 걸리면 안내의 `다른 나라 보기`가 이 값으로 **뉴스가 있는 나라**를
+           * 고른다 — 그 숫자를 오버레이가 다시 조회하지 않게 하려고 여기서 알려 준다
+           * (`data-tour`·`data-saw`와 같은 방식이다).
+           */
+          <li key={country.code} data-topics={country.topicCount ?? 0}>
             {/* 선택 상태를 색이 아니라 의미로도 알린다 — `Chip`이 `aria-pressed`를 건다. */}
             <Chip
               active={active}

@@ -17,6 +17,7 @@ import {
   TOUR_LABEL,
   TOUR_STEPS,
   TOUR_TOTAL,
+  type TourArea,
   type TourStep,
 } from "@/lib/tutorial/steps";
 import { useGlobeStore } from "@/lib/globe/store";
@@ -53,6 +54,20 @@ const BUBBLE_BEAT_MS = 260;
  * 앵커가 사라졌거나), 계속 찾아 봐야 배터리만 쓴다.
  */
 const SEEK_FRAMES = 120;
+
+/**
+ * 이 링크가 그 구역으로 가나.
+ *
+ * `onNext`가 누를 링크를 고르는 데 쓰고, **강조한 자리가 비었는지 판정하는 데도** 쓴다
+ * (같은 질문이므로 한 함수여야 한다 — 갈라지면 버튼은 갈 곳이 있다고 보고 문구는 없다고 본다).
+ */
+function linkGoesTo(link: HTMLAnchorElement, area: TourArea): boolean {
+  try {
+    return TOUR_AREA[area](new URL(link.href, window.location.origin).pathname);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * 대상의 위치가 몇 프레임 같아야 "자리를 잡았다"로 보나.
@@ -271,9 +286,58 @@ export function TutorialOverlay() {
     if (ahead >= 0) goTo(ahead);
   }, [open, step, index, pathname, goTo]);
 
+  const upcoming = step === undefined ? undefined : TOUR_STEPS[index + 1];
+  /** 다음 단계가 **다른 화면**에 사는가. 그때만 "갈 링크"라는 개념이 성립한다. */
+  const crosses = step !== undefined && upcoming !== undefined && upcoming.area !== step.area;
+
   // 단계가 사는 화면이 아니면 그리지 않는다. 도중에 딴 데로 가면 엉뚱한 곳을 가리키느니
   // 조용히 비켜서는 편이 낫다.
   const active = open && step !== undefined && TOUR_AREA[step.area](pathname);
+
+  /*
+   * **강조한 자리가 비어 있는가.** 대상이 <b>없는</b> 것과 <b>비어 있는</b> 것은 다르다 —
+   * 브리핑 패널은 그 나라의 토픽이 0건이어도 그려지므로 빛은 제대로 켜지는데 안에 누를 것이
+   * 없다(S15P21E103-190).
+   *
+   * 판정은 `onNext`가 쓰는 것과 **같은 질문**이다: 다음 구역으로 가는 링크가 있는가.
+   * 그래서 `linkGoesTo`를 함께 쓴다.
+   *
+   * <b>몇 번 더 본다.</b> 카드는 조회가 도착한 뒤에 붙으므로 한 번만 보면 아직 안 온 것을
+   * 비었다고 판정한다. 붙으면 그 다음 관찰에서 풀린다.
+   */
+  const [stranded, setStranded] = useState(false);
+  /*
+   * ⚠️ **effect 몸통에서 `setState`를 부르지 않는다**(`AGENTS.md §8`). 판정은 DOM을 읽어야
+   * 알 수 있으므로 렌더 뒤로 미루고, 이 파일의 측정 루프가 이미 쓰는 방식대로 프레임
+   * 콜백에서만 값을 넣는다.
+   */
+  useEffect(() => {
+    if (!active || !crosses || step === undefined || upcoming === undefined) {
+      const clear = requestAnimationFrame(() => setStranded(false));
+      return () => cancelAnimationFrame(clear);
+    }
+    const area = upcoming.area;
+    const selector = `[data-tour="${step.target}"]`;
+    const look = () => {
+      const scope = document.querySelector(selector);
+      // 대상이 아직 없으면 "비었다"가 아니다 — 그건 `fallback`과 탐색 루프가 맡는다.
+      if (scope === null) return;
+      const links = [...scope.querySelectorAll<HTMLAnchorElement>("a[href]")];
+      setStranded(!links.some((l) => linkGoesTo(l, area)));
+    };
+    const first = requestAnimationFrame(look);
+    const id = window.setInterval(look, 400);
+    return () => {
+      cancelAnimationFrame(first);
+      window.clearInterval(id);
+    };
+  }, [active, crosses, step, upcoming, pathname, run]);
+
+  /** 비었을 때 쓸 문구와 대상. 없으면 평소대로 간다. */
+  const emptyCopy = active && crosses && stranded ? step?.whenEmpty : undefined;
+
+  // 비어 있어도 **대상은 옮기지 않는다.** 빈 안내 문장이 그 안에 적혀 있고, 빛이 딴 데로
+  // 가면 단계가 뒤로 돌아간 것처럼 보인다(`steps.ts`의 `whenEmpty`).
   const target = active ? step.target : null;
   const placement = active ? (step.placement ?? "top") : "top";
   const locked = active && step.lockScroll === true;
@@ -614,7 +678,6 @@ export function TutorialOverlay() {
    */
   const dissolving = leavingStep !== undefined && leavingStep.area === step.area;
 
-  const upcoming = TOUR_STEPS[index + 1];
   const last = upcoming === undefined;
   /*
    * **"다음"은 그 단계가 요구하는 행동을 대신 해 준다.**
@@ -630,7 +693,6 @@ export function TutorialOverlay() {
    * 링크를 먼저 찾는다. 패널의 닫기(×)가 DOM에서 앞설 수 있어 `button`부터 집으면 튜토리얼이
    * 스스로 패널을 닫는다.
    */
-  const crosses = !last && upcoming.area !== step.area;
   const needsAction = (crosses && step.nextHref === undefined) || step.waitFor !== undefined;
 
   const onNext = () => {
@@ -645,6 +707,25 @@ export function TutorialOverlay() {
     if (last) {
       close();
       router.push("/news");
+      return;
+    }
+    /*
+     * **강조한 자리가 비었으면 쓸 만한 것이 있는 항목을 눌러 준다.**
+     *
+     * 그 나라에 토픽이 0건이면 이 단계는 갈 링크가 없다. 버튼을 감추면 넘어갈 방법이
+     * 사라지므로(2026-09-09 사용자 지적), 대신 `다른 나라 보기`가 되어 **뉴스가 있는 나라**를
+     * 고른다. 무엇이 쓸 만한지는 화면이 `data-topics`로 알려 주므로 오버레이는 숫자만 본다 —
+     * 조회를 다시 하지 않고, 나라라는 것도 모른다.
+     *
+     * 누른 뒤에 인덱스를 올리지 않는다. 카드가 생기면 이 상태가 저절로 풀리고, 넘어가는 것은
+     * 그 뒤 사용자의 `다음`이 한다 — 여기서 함께 올리면 두 칸이 넘어간다(FR-039).
+     */
+    if (emptyCopy !== undefined) {
+      const from = document.querySelector(`[data-tour="${emptyCopy.pickFrom}"]`);
+      const usable = [...(from?.querySelectorAll<HTMLElement>("[data-topics]") ?? [])].find(
+        (el) => Number(el.dataset.topics ?? "0") > 0,
+      );
+      usable?.querySelector<HTMLElement>("button")?.click();
       return;
     }
     // 스포트라이트 안에 갈 링크가 없는 단계는 갈 곳을 직접 적어 둔다(주문 패널 → 랭킹).
@@ -663,23 +744,48 @@ export function TutorialOverlay() {
      * 패널의 첫 링크는 토픽이 아니라 **업종 배지**이고, 그것은 스크리너로 나간다
      * (S15P21E103-166). 목적지가 다음 단계의 구역인 링크라야 한다.
      */
-    const toNextArea = (link: HTMLAnchorElement) => {
-      if (upcoming === undefined) return false;
-      try {
-        return TOUR_AREA[upcoming.area](new URL(link.href, window.location.origin).pathname);
-      } catch {
-        return false;
-      }
-    };
+    const toNextArea = (link: HTMLAnchorElement) =>
+      upcoming !== undefined && linkGoesTo(link, upcoming.area);
 
     // 실제로 누른다 — `router.push`로 흉내 내면 `next/link`의 프리페치·스크롤 복원을
     // 건너뛰어 사용자가 누른 것과 다르게 동작한다.
     const links = [...(scope?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? [])];
+
+    /*
+     * **버튼 대체는 제자리에서 눌러야 하는 단계에만 쓴다**(`waitFor`가 있는 단계).
+     *
+     * ⚠️ 위 주석이 걱정한 것이 링크가 **아예 없을 때** 실제로 일어났다(S15P21E103-190).
+     * 2단계에서 그 나라의 토픽이 0건이면 `TopicCard`가 하나도 그려지지 않아 링크가 없고,
+     * `[data-tour="briefing"]` 안에 남는 버튼은 **패널의 닫기(✕) 하나뿐이다.** 그것을 누르면
+     * 안내가 자기가 가리키던 패널을 스스로 닫고, 대상이 사라져 딤도 말풍선도 그려지지 않는다
+     * — `다음`조차 없어져 진행할 방법이 사라진다.
+     *
+     * 1단계는 대체가 필요하다: 나라 목록은 진짜 `<button>`이라 링크로는 찾을 수 없다. 그
+     * 단계에는 `waitFor`가 있고, **다른 화면으로 건너가는 단계에는 없다** — 그래서 이 값이
+     * 둘을 가른다. 건너가는 단계는 목적지로 가는 링크만 인정한다.
+     */
+    const inPlace = step.waitFor !== undefined;
     const hit: HTMLElement | undefined =
-      links.find(toNextArea) ?? scope?.querySelector<HTMLElement>("button") ?? undefined;
-    // 누를 것이 없으면(데이터가 비었을 때) 그냥 넘긴다. 갇히는 것보다 낫다.
-    if (hit) hit.click();
-    else next();
+      links.find(toNextArea) ??
+      (inPlace ? (scope?.querySelector<HTMLElement>("button") ?? undefined) : undefined);
+
+    if (hit) {
+      hit.click();
+      return;
+    }
+
+    /*
+     * **건너가는 단계에서 갈 링크가 없으면 그대로 둔다.**
+     *
+     * 여기서 `next()`를 부르면 인덱스만 올라가고, 다음 단계는 **이 화면에 살지 않으므로**
+     * 아무것도 그려지지 않는다 — 말풍선까지 사라져 안내가 조용히 없어진 것처럼 보인다.
+     * 그대로 두면 말풍선이 남아 `건너뛰기`가 살아 있고, 딤이 클릭을 가로채지 않으므로
+     * (FR-037) 사용자가 **다른 나라를 골라** 카드를 만들면 그때 `다음`이 동작한다.
+     *
+     * 같은 화면 안에서 누를 것이 없는 경우는 FR-039대로 그냥 넘긴다 — 거기서는 넘어가도
+     * 다음 단계가 이 화면에 있어 말풍선이 남는다.
+     */
+    if (!crosses) next();
   };
 
   return createPortal(
@@ -754,7 +860,7 @@ export function TutorialOverlay() {
         className={`${BUBBLE_SKIN} pointer-events-auto ${placed ? "animate-rise-in" : "invisible"}`}
         style={{ left: measured?.bubble.left ?? 0, top: measured?.bubble.top ?? 0 }}
       >
-        <TourCard step={step} index={index} onSkip={close} onNext={onNext} />
+        <TourCard step={step} index={index} onSkip={close} onNext={onNext} copy={emptyCopy} />
       </div>
 
       {leavingStep !== undefined && frame !== null ? (
@@ -884,18 +990,21 @@ function TourCard({
   index,
   onSkip,
   onNext,
+  copy,
 }: {
   readonly step: TourStep;
   readonly index: number;
   readonly onSkip?: () => void;
   readonly onNext?: () => void;
+  /** 강조한 자리가 비었을 때의 문구. 넘어오면 그것을 그리고 `다음`을 감춘다. */
+  readonly copy?: TourStep["whenEmpty"];
 }) {
   const last = index === TOUR_TOTAL - 1;
 
   return (
     <>
-      <p className="text-base font-bold text-ink">{step.title}</p>
-      <p className="mt-2 text-sm leading-relaxed text-ink-dim">{step.body}</p>
+      <p className="text-base font-bold text-ink">{copy?.title ?? step.title}</p>
+      <p className="mt-2 text-sm leading-relaxed text-ink-dim">{copy?.body ?? step.body}</p>
 
       <div className="mt-4 flex items-center justify-between gap-3">
         <span className="text-xs tabular-nums text-ink-faint">
@@ -905,8 +1014,12 @@ function TourCard({
           <Button variant="outline" size="sm" onClick={onSkip}>
             {TOUR_LABEL.skip}
           </Button>
+          {/*
+            **비었을 때도 버튼은 남는다.** 감추면 넘어갈 방법이 사라진다 — 이름만 바뀌고,
+            누르면 쓸 만한 것이 있는 자리로 데려간다(`whenEmpty.action`).
+          */}
           <Button size="sm" onClick={onNext}>
-            {last ? TOUR_LABEL.done : TOUR_LABEL.next}
+            {copy?.action ?? (last ? TOUR_LABEL.done : TOUR_LABEL.next)}
           </Button>
         </div>
       </div>

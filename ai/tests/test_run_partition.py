@@ -298,7 +298,7 @@ def test_an_all_sports_cluster_gets_no_label_end_to_end(dicts, monkeypatch):
     # 걸러 내는 것을 끄면 붙는다 — 배선이 실제로 결과를 바꾼다는 증거
     monkeypatch.setattr(
         mapping, "texts_for_indirect",
-        lambda arts: [f"{a.get('title', '')} {a.get('summary', '')}" for a in arts],
+        lambda arts, _dicts: [f"{a.get('title', '')} {a.get('summary', '')}" for a in arts],
     )
     topics, _, _ = run_partition(_sports_partition(), *args)
     topic = _sports_topic(topics)

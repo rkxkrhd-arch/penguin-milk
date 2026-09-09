@@ -56,8 +56,9 @@ def run() -> dict:
         len(topic_keywords), len(rows),
         " (0행은 하루치에서 정상 — 토픽 5건 미만 키워드는 제외된다)" if not rows else "",
     )
-    metrics.emit("batch-related", {}, {"clusters": str(len(topic_keywords)),
-                                       "rows": str(len(rows))})
+    # 지표 방출 없음 — 군집 수·관계 행수에 대응하는 메트릭이 data-model.md §4에 없다.
+    # 값 없이 라벨만 밀던 호출을 지웠다: 빈 레지스트리 push는 방출이 아니라 그 job의
+    # 지표를 지우는 동작이다(S15P21E103-210, `common/metrics.emit` 주석).
     return {"clusters": len(topic_keywords), "rows": len(rows)}
 
 

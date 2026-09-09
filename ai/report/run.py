@@ -341,7 +341,7 @@ def _call_llm(requests: list[dict]) -> dict[str, dict]:
         )
 
     out = {custom_id: result for (custom_id, _req), result in zip(prepared, results, strict=True)}
-    _emit_usage(out)
+    _log_usage(out)
     return out
 
 
@@ -365,11 +365,14 @@ def retry_for(request: dict, mock: bool) -> Callable[[], dict]:
     return (lambda: mock_generate(request)) if mock else (lambda: _single_call(request))
 
 
-def _emit_usage(results: dict[str, dict]) -> None:
+def _log_usage(results: dict[str, dict]) -> None:
     """토큰 사용량 집계 (FR-020 비용 관찰). 캐시 지표는 더 이상 내지 않는다 —
-    GMS 경유에서 캐싱이 동작하지 않아 항상 0이고, 0인 지표는 경고가 아니라 소음이다."""
-    from common.metrics import emit
+    GMS 경유에서 캐싱이 동작하지 않아 항상 0이고, 0인 지표는 경고가 아니라 소음이다.
 
+    지표 방출은 여기가 아니라 `run()`의 파티션 루프가 한다 — 이 함수는 국가·날짜를
+    모르는데 data-model.md §4의 라벨이 그 둘이다. 토큰 수에 대응하는 메트릭은 §4에
+    없어서 로그로만 남긴다(비용은 `pipeline_llm_credits`가 센다).
+    """
     total_in = sum(r.get("_usage", {}).get("input_tokens", 0) for r in results.values())
     total_out = sum(r.get("_usage", {}).get("output_tokens", 0) for r in results.values())
     failed = sum(1 for r in results.values() if "_state" in r)
@@ -377,7 +380,6 @@ def _emit_usage(results: dict[str, dict]) -> None:
         "LLM %d건 — 성공 %d · 실패 %d · 입력 %d토큰 · 출력 %d토큰",
         len(results), len(results) - failed, failed, total_in, total_out,
     )
-    emit("report-generate", {}, {"requests": str(len(results)), "failed": str(failed)})
 
 
 def _build_requests(
@@ -421,6 +423,26 @@ def _already_titled(cur, country: str, occurred_on: str) -> set[str]:
         (country, occurred_on),
     )
     return {row[0] for row in cur.fetchall()}
+
+
+def _emit_partition(
+    country: str, occurred_on: str, titled: int, transport: int, invalid: int, requested: int
+) -> None:
+    """파티션 하나의 지표 (data-model.md §4 — 라벨은 country·date).
+
+    근거 ID 통과율의 **분모는 "검증까지 간 응답 수"**다(SC-003, 2026-09-09 결정) —
+    응답이 오지 않은 전송 실패는 검증할 대상이 없으므로 빼고, 라벨 없는 군집은 애초에
+    요청에 들어가지 않는다(FR-015). 전송 실패는 이 비율이 아니라 위 로그로 본다.
+    검증까지 간 응답이 0이면(전량 전송 실패) 비율을 내지 않는다 — 0으로 밀면 모델이
+    ID를 지어낸 것처럼 읽힌다.
+    """
+    from common import metrics
+
+    values = {metrics.LLM_CREDITS: float(requested)}
+    verified = titled + invalid
+    if verified:
+        values[metrics.LLM_EVIDENCE_PASS_RATIO] = titled / verified
+    metrics.emit("report-generate", values, {"country": country, "date": occurred_on})
 
 
 def run(occurred_on: str, mock: bool, countries: list[str] | None = None) -> None:
@@ -488,6 +510,7 @@ def run(occurred_on: str, mock: bool, countries: list[str] | None = None) -> Non
             "제목 %s/%s — 붙음 %d · 전송실패 %d · 근거ID 검증실패 %d (요청 %d)",
             country, occurred_on, titled_n, transport_n, invalid_n, len(requests),
         )
+        _emit_partition(country, occurred_on, titled_n, transport_n, invalid_n, len(requests))
     logger.info("report-generate done: %d requested", total_requested)
 
 

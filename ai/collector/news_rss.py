@@ -10,6 +10,7 @@ RSS는 제목·요약·시각·기자명만 준다. **기자명은 파싱만 하
 import argparse
 import calendar
 import csv
+import html
 import json
 import time
 import urllib.request
@@ -46,6 +47,25 @@ def _save_cache(state_dir: Path, feed_name: str, cache: dict) -> None:
     _cache_path(state_dir, feed_name).write_text(json.dumps(cache), encoding="utf-8")
 
 
+def _unescape(text: str) -> str:
+    """HTML 엔티티를 **한 번만** 푼다 (S15P21E103-181).
+
+    RSS 원문이 제목의 따옴표를 엔티티로 실어 보내는데 여기서 풀지 않아 화면까지
+    그대로 나갔다. 2026-09-09 토픽 레포트에서 관측한 것이다:
+
+        &#039;김지찬 AG 차출→대체 1순위&#039; 박승규 &quot;당연한 선발은 없다…&quot;
+
+    화면만의 문제가 아니었다. 이 문자열이 키워드 후보 추출과 임베딩 입력으로 들어가고,
+    006 검색은 제목을 2순위 매칭 대상으로 삼는다.
+
+    **`news_gdelt.py`처럼 두 번 풀면 안 된다.** 그쪽은 GKG의 PAGE_TITLE이 이중
+    인코딩이라 두 번이 맞는 것이고, RSS는 한 겹이다 — 관측된 값이 `&#039;`이지
+    `&amp;#039;`가 아니었다. 두 번 풀면 본문이 엔티티를 **글자 그대로** 보여주려고
+    `&amp;quot;`로 적어 보낸 경우에 그 의도를 먹는다. 원천이 감싼 횟수만큼만 푼다.
+    """
+    return html.unescape(text)
+
+
 def parse_entry(entry: dict, source: str) -> dict | None:
     """feedparser 엔트리 → raw/news 레코드. url·title·게시시각 없으면 버린다.
 
@@ -66,8 +86,8 @@ def parse_entry(entry: dict, source: str) -> dict | None:
     ).isoformat()
     return {
         "url": url,
-        "title": title,
-        "summary": entry.get("summary", ""),
+        "title": _unescape(title),
+        "summary": _unescape(entry.get("summary", "")),
         "source": source,
         "source_country": "kr",  # 확정 6피드가 전부 국내 매체다(filters/rss_feeds.csv)
         "region": None,          # RSS는 위치 태그를 주지 않는다 — 국가 판정 2순위 없음

@@ -102,6 +102,7 @@ def params_hash() -> str:
         f"{config.DIRECT_MIN_RATIO}|{config.INDIRECT_MIN_CONF}|{config.CONF_K}|"
         f"{config.SIGMA_WINDOW}|{config.MIN_CLUSTER_SIZE}|{config.MERGE_SIM_THRESHOLD}|"
         f"{config.TOP_KEYWORDS}|{config.CONTAM_DF_THRESHOLD}|{config.CONTAM_MIN_ARTICLES}|"
+        f"{config.AMBIENT_DF_THRESHOLD}|{config.AMBIENT_MIN_ARTICLES}|"
         f"{config.RANDOM_SEED}|{config.EMBED_MODEL_ID}"
     )
     return hashlib.sha256(snapshot.encode()).hexdigest()[:16]
@@ -124,6 +125,10 @@ def run_partition(
     articles, _ = syndication.merge_syndicated(articles)
 
     excluded = kw.media_excluded_entities(articles)
+    # 파티션 전역에 퍼진 개체명 — 매체별 임계에 걸리지 않고 언급 비율 임계도 통과한다
+    # (S15P21E103-205). 병합 후의 기사 목록으로 센다: 사본이 남아 있으면 기저율이 함께
+    # 부풀어 정상 개체명까지 편재로 잡힌다.
+    ambient = kw.ambient_entities(articles)
 
     # ① 키워드 후보 — 기사별 (정규화·블랙리스트·오염 제외 통과분)
     per_article: list[set[tuple[str, str]]] = []
@@ -166,7 +171,7 @@ def run_partition(
     topics = []
     for (cluster_id, member_keys), rep in zip(groups, reps, strict=True):
         members = [by_key[k] for k in member_keys]
-        direct, companies = mapping.map_direct(members, dicts, excluded)
+        direct, companies = mapping.map_direct(members, dicts, excluded, ambient)
         # 간접 경로에도 스포츠 기사를 넣지 않는다 (S15P21E103-182). 직접 경로만 막으면
         # 야구 기사의 `달러`가 fx 게이트를 열어 같은 군집에 간접 라벨이 붙는다.
         indirect = mapping.map_indirect(

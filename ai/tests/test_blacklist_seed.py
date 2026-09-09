@@ -39,4 +39,5 @@ def test_real_seed_file_parses():
 def test_seed_file_is_where_the_loader_looks():
     """파일을 옮기면 로더가 조용히 빈 목록을 넣는다."""
     assert SEED_PATH.exists()
-    assert SEED_PATH == Path(__file__).resolve().parents[1] / "filters" / "keyword_blacklist_seed.csv"
+    expected = Path(__file__).resolve().parents[1] / "filters" / "keyword_blacklist_seed.csv"
+    assert SEED_PATH == expected

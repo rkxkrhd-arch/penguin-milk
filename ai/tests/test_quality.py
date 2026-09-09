@@ -78,9 +78,20 @@ def test_detects_title_over_40_chars():
 
 
 def test_detects_noise_ratio_over_target():
-    """SC-002 노이즈 30% 이하 — 넘으면 임베딩·전처리 재검토 신호(arch §3)."""
-    v = check_partition([_topic(noise_count=40)], article_count=100)
+    """T068 — 노이즈는 이상 감지 지표다. 70%를 넘으면 평소와 다른 것이다."""
+    v = check_partition([_topic(noise_count=75)], article_count=100)
     assert any(x.check == "range" and "노이즈" in x.detail for x in v)
+
+
+def test_typical_noise_ratio_is_not_a_violation():
+    """실측 중앙값 56%가 매 파티션 위반으로 찍히면 지표가 소음이 된다.
+
+    구 목표 30%에서는 81개 파티션 **전부**가 위반이었다(T068). 도달 불가한 값을
+    임계로 두면 진짜 이상이 묻힌다 — 이 테스트가 그 회귀를 막는다.
+    """
+    for noise in (39, 56, 68):  # 관측 최저·중앙값·최대
+        v = check_partition([_topic(noise_count=noise)], article_count=100)
+        assert not [x for x in v if "노이즈" in x.detail], f"노이즈 {noise}%가 위반으로 잡혔다"
 
 
 def test_violation_is_reportable():

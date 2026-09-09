@@ -16,7 +16,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/",
+  usePathname: () => "/news",
   useRouter: () => ({ replace: () => {}, push: () => {} }),
 }));
 
@@ -36,7 +36,7 @@ vi.mock("@/api/client", () => ({
 // 캔버스 엔진은 jsdom에서 돌 이유가 없다 — 이 테스트가 보는 것은 네트워크 호출이다.
 vi.mock("@/lib/globe/engine", () => ({ initGlobeEngine: () => {}, getEngine: () => null }));
 
-import NewsPage from "@/app/page";
+import NewsPage from "@/app/news/page";
 
 const GLOBE = {
   date: "2026-08-31",

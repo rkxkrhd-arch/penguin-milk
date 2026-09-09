@@ -21,11 +21,16 @@ import type { CountryCode } from "@/api/news";
  * 화면에 모드 토글이 없다는 결정(`screens.md §3`)을 코드 이름이 배신하면 안 된다.
  *
  * - `backdrop` — 화면 뒤에서 흐리게 자전하는 배경 (005 FR-028)
- * - `stage` — 뉴스 페이지. 드래그·클릭이 되는 유일한 상태
+ * - `stage` — 흐림을 걷고 진하기를 100%로 올린 상태
  *
- * **이제 둘의 차이는 진하기와 조작 가능성뿐이고 크기는 같다**(005 FR-028).
- * 예전에는 뉴스 페이지가 캔버스를 620px 무대로 데려갔는데, 화면을 옮길 때마다 지구본이
- * 620에서 뷰포트 크기로 튀어 보였다. 캔버스는 이제 배경 슬롯을 떠나지 않는다.
+ * **이 값이 정하는 것은 흐림과 불투명도뿐이다**(`attach()`). 조작 가능성은 여기에 없다 —
+ * 드래그와 클릭은 `components/news/GlobeStage`가 따로 얹는 투명한 판이 받는다. 그래서
+ * **무대이면서 조작을 받지 않는 화면이 있을 수 있고, 랜딩(S12)이 그 화면이다**(010 FR-003·005).
+ * 랜딩에 그 판을 얹지 않는 이유는 `touch-action: none`이 좁은 폭에서 스크롤을 막기 때문이다.
+ *
+ * **크기는 어느 쪽에서도 같다**(005 FR-028). 예전에는 뉴스 페이지가 캔버스를 620px 무대로
+ * 데려갔는데, 화면을 옮길 때마다 지구본이 620에서 뷰포트 크기로 튀어 보였다. 캔버스는 이제
+ * 배경 슬롯을 떠나지 않는다.
  */
 export type GlobePlacement = "backdrop" | "stage";
 
@@ -45,6 +50,15 @@ interface GlobeState {
   density: GlobeDensity;
   /** 클릭으로 고른 나라. 브리핑 패널(US2)이 이 값을 본다. */
   selectedCountry: CountryCode | null;
+  /**
+   * 랜딩이 스크롤에 따라 비추는 나라 (010 FR-004).
+   *
+   * **`selectedCountry`와 나눠 둔 것이 이 필드의 존재 이유다.** 그 값이 차면 엔진이 브리핑
+   * 패널 자리를 만들어 지구본을 460px 왼쪽으로 밀고 크기를 100%로 키운다(005 FR-033·035).
+   * 랜딩에는 패널이 없으므로 필요한 것은 **정면 회전과 강조뿐**이고, 자리와 크기는 그대로
+   * 있어야 한다. 하나로 합치면 랜딩에서 지구본이 이유 없이 옮겨 앉는다.
+   */
+  spotlightCountry: CountryCode | null;
   /** 커서 아래의 나라. 렌더러가 밝기를, 툴팁이 내용을 결정한다. */
   hoveredCountry: CountryCode | null;
   /**
@@ -61,6 +75,16 @@ interface GlobeState {
   grabbing: boolean;
   /** 클릭한 국가의 위경도 — 엔진이 정면 회전에 쓴다. 패널을 닫으면 null. */
   focusLonLat: [number, number] | null;
+  /**
+   * 지구본이 화면 아래로 가라앉아 있는가 (010 FR-003a).
+   *
+   * 랜딩 첫 칸에서만 참이다 — 그 칸의 주어는 소개 문구이고 지구본은 아래에서 다음 칸을
+   * 예고하는 그림이다. 나라 칸으로 넘어가면 제자리로 올라온다.
+   *
+   * **엔진이 이 값을 목표로 매 프레임 다가간다**(`step`) — 즉시 옮기면 칸이 넘어가는 순간
+   * 지구본이 화면 아래에서 툭 튀어 오른다.
+   */
+  globeSunken: boolean;
 
   /** 뉴스 페이지가 마운트되며 부른다. 캔버스를 옮기지는 않는다 — 진하기와 조작만 바뀐다. */
   enterStage(): void;
@@ -71,16 +95,22 @@ interface GlobeState {
   select(country: CountryCode | null, lonLat?: [number, number] | null): void;
   hover(country: CountryCode | null): void;
   highlight(countries: readonly CountryCode[]): void;
+  /** 랜딩이 그 나라를 정면으로 돌리고 밝힌다. `null`이면 원래 회전으로 돌아간다. */
+  spotlight(country: CountryCode | null, lonLat?: [number, number] | null): void;
+  /** 랜딩 첫 칸이 지구본을 아래로 내린다. */
+  setGlobeSunken(sunken: boolean): void;
 }
 
 export const useGlobeStore = create<GlobeState>((set) => ({
   placement: "backdrop",
   density: "normal",
   selectedCountry: null,
+  spotlightCountry: null,
   hoveredCountry: null,
   highlightedCountries: [],
   grabbing: false,
   focusLonLat: null,
+  globeSunken: false,
 
   enterStage: () => set({ placement: "stage" }),
 
@@ -91,15 +121,19 @@ export const useGlobeStore = create<GlobeState>((set) => ({
    * 무대를 떠난다. **선택·호버를 함께 비운다** — 다시 들어왔을 때 이전 나라가 골라진 채
    * 패널만 없는 상태로 남으면, 클릭해도 같은 나라라 아무 일도 안 일어난 것처럼 보인다.
    * `grabbing`도 함께 내린다 — 드래그 중에 화면을 옮기면 참으로 굳는다.
+   * `globeSunken`도 비운다 — 남기면 랜딩을 한 번 지난 뒤로 모든 화면의 지구본이 아래에
+   * 잠긴 채로 남는다.
    */
   leaveStage: () =>
     set({
       placement: "backdrop",
       selectedCountry: null,
+      spotlightCountry: null,
       hoveredCountry: null,
       highlightedCountries: [],
       grabbing: false,
       focusLonLat: null,
+      globeSunken: false,
     }),
 
   setGrabbing: (grabbing) => set({ grabbing }),
@@ -107,4 +141,14 @@ export const useGlobeStore = create<GlobeState>((set) => ({
   select: (selectedCountry, lonLat = null) => set({ selectedCountry, focusLonLat: lonLat }),
   hover: (hoveredCountry) => set({ hoveredCountry }),
   highlight: (highlightedCountries) => set({ highlightedCountries }),
+
+  /**
+   * **`selectedCountry`를 건드리지 않는다.** 그것이 `select`와 이 액션을 나눈 이유 전부다
+   * (위 `spotlightCountry` 주석). 엔진은 `focusLonLat`이 바뀌는 것만 보고 정면 회전을 걸므로
+   * (`engine.ts`의 구독), 회전 연출은 나라를 골랐을 때와 똑같은 커브로 돌아간다.
+   */
+  spotlight: (spotlightCountry, lonLat = null) =>
+    set({ spotlightCountry, focusLonLat: lonLat }),
+
+  setGlobeSunken: (globeSunken) => set({ globeSunken }),
 }));

@@ -1,0 +1,90 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
+import { MobileTabBar } from "./MobileTabBar";
+import { SideNav } from "./SideNav";
+import { hidesGlobalNav } from "./navItems";
+
+/**
+ * 셸의 골격 — 배경 슬롯 · 내비 · 콘텐츠 영역 (001 FR-030~034 · `screens.md §3`).
+ *
+ * <p><b>거의 모든 라우트에서 이 컴포넌트는 아무 판단도 하지 않는다.</b> 내비 영역과 콘텐츠
+ * 영역으로 나뉜다는 사실은 셸의 구조이고 화면이 그것을 손대지 않는다(001 FR-030).
+ *
+ * <p>⚠️ <b>예외는 랜딩(S12) 하나다</b>(010 FR-016 · 001 FR-030 정정). 랜딩은 앱 화면이 아니라
+ * <b>앱으로 들어가는 문</b>이라 전역 내비를 그리지 않는다. 근거는 둘이다.
+ *
+ * <ol>
+ *   <li>아직 아무것도 고르지 않은 사람에게 주식·랭킹·검색 항목은 갈 곳이 아니다. 랜딩은
+ *       자기 상단 바로 들어가는 길을 갖는다.</li>
+ *   <li><b>64px 레일이 지구본을 화면 중앙에서 32px 밀어낸다.</b> 배경 슬롯이 레일을 비켜서
+ *       있어야 좌표가 맞으므로(`sm:left-16`), 레일이 있는 채로는 지구본이 소개 화면의 가운데에
+ *       서지 못한다.</li>
+ * </ol>
+ *
+ * <p><b>내비를 조건부로 <i>그리지 않는다</i>. 아예 렌더하지 않는다.</b> 레일 안에서 이른
+ * 반환을 하면 훅은 그대로 돌아 랜딩에서 환율 조회(`useFx`)가 나간다 — 랜딩이 쓰지 않는 값이다.
+ *
+ * <p><b>클라이언트 경계는 이 껍데기까지다.</b> `children`은 서버에서 렌더된 그대로 통과하므로
+ * 화면들은 서버 컴포넌트로 남는다(`AGENTS.md §8`). 내비 둘은 이미 `usePathname`을 쓰는
+ * 클라이언트 컴포넌트여서 새로 내려간 것도 없다.
+ */
+export function ShellFrame({ children }: { children: ReactNode }) {
+  const pathname = usePathname() ?? "/";
+  const bare = hidesGlobalNav(pathname);
+
+  return (
+    <>
+      {/*
+        배경 지구본 슬롯 (005 FR-028). 클릭 대상이 아니다(`screens.md §3`).
+
+        **`padding`이 아니라 박스 자체를 옮긴다.** 엔진의 `resizeToHost()`가
+        `parent.clientWidth`를 읽는데 `clientWidth`에는 padding이 포함되므로 `sm:pl-16`으로는
+        폭이 줄지 않는다. 그러면 투영 중심은 뷰포트 중앙인데 캔버스는 레일을 뺀 폭으로
+        오른쪽에 붙어, 그려진 지구본이 반대 방향으로 어긋난다.
+
+        **랜딩에서는 비켜서지 않는다** — 레일이 없으므로 비켜설 대상도 없다.
+      */}
+      <div
+        id="globe-backdrop"
+        aria-hidden
+        className={
+          "pointer-events-none fixed inset-y-0 left-0 right-0 z-0 " + (bare ? "" : "sm:left-16")
+        }
+      />
+
+      {/* 640px 이상 좌측 레일. 미만에서는 아래 MobileTabBar가 대신한다. */}
+      {!bare && <SideNav />}
+
+      {/* 콘텐츠 영역. `sm:pl-16`은 SideNav의 `w-16`과 같은 값이어야 한다. */}
+      <div className={"flex min-h-screen flex-col " + (bare ? "" : "sm:pl-16")}>
+        {bare ? (
+          /*
+            랜딩은 폭과 여백을 자기가 정한다 — 절마다 sticky 두 열의 폭이 다르고, 히어로는
+            뷰포트를 가득 쓴다. 셸이 최대 폭과 여백을 걸면 그 안에서 다시 음수 여백으로
+            되돌리게 되고, 되돌리는 값이 셸의 값과 어긋나는 순간 가로 스크롤이 생긴다.
+          */
+          <main className="relative z-20 w-full grow">{children}</main>
+        ) : (
+          /*
+            콘텐츠 최대 폭은 화면 단계마다 다르다(001 FR-034). 한 값으로 두면 좁은 데스크톱에서는
+            넘치고 넓은 화면에서는 늘어진다.
+
+            1024 미만 · 세로 스택 → 1024로 묶는다(읽기 폭)
+            xl(1280~1439) · 3열이 겨우 들어가는 폭 → 1200
+            wide(1440~) · 설계 프레임 → 1440
+
+            `wide`는 `globals.css`의 `--breakpoint-wide`가 만든다.
+          */
+          <main className="relative z-20 mx-auto w-full max-w-[1024px] grow px-4 py-6 xl:max-w-[1200px] wide:max-w-[1440px]">
+            {children}
+          </main>
+        )}
+      </div>
+
+      {/* 640px 미만 하단 탭 바. 자기 높이만큼의 여백도 자기가 만든다. */}
+      <MobileTabBar />
+    </>
+  );
+}

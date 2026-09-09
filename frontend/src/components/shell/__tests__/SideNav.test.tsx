@@ -83,7 +83,7 @@ describe("SideNav — 항목과 활성 표시 (001 FR-010)", () => {
 
     const links = within(nav()).getAllByRole("link");
     // 브랜드 마크와 계정 진입점을 빼고 항목만 본다.
-    expect(within(nav()).getByRole("link", { name: "뉴스" })).toHaveAttribute("href", "/");
+    expect(within(nav()).getByRole("link", { name: "뉴스" })).toHaveAttribute("href", "/news");
     expect(within(nav()).getByRole("link", { name: "주식" })).toHaveAttribute("href", "/stocks");
     expect(within(nav()).getByRole("link", { name: "랭킹" })).toHaveAttribute("href", "/ranking");
     expect(within(nav()).getByRole("link", { name: "검색" })).toHaveAttribute("href", "/search");
@@ -110,6 +110,17 @@ describe("SideNav — 항목과 활성 표시 (001 FR-010)", () => {
       "page",
     );
     expect(within(nav()).getByRole("link", { name: "주식" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("랜딩(`/`)에서는 활성인 항목이 하나도 없다 (010 FR-012)", () => {
+    // 랜딩은 내비 항목이 아니다. `isActive`가 접두사로만 판정하므로 `/`를 항목으로 두면
+    // 모든 항목이 어느 화면에서나 활성이 된다 — 그 특례를 지웠다는 것을 여기서 지킨다.
+    pathname.current = "/";
+    renderNav();
+
+    for (const label of ["뉴스", "주식", "랭킹", "검색"]) {
+      expect(within(nav()).getByRole("link", { name: label })).not.toHaveAttribute("aria-current");
+    }
   });
 
   it("스크리너(/stocks)는 종목 상세(/stocks/42)에서도 활성이다", () => {

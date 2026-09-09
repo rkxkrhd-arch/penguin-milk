@@ -48,7 +48,7 @@ export default function TopicReportPage({
         message="이 토픽을 찾을 수 없습니다"
         className="mx-auto max-w-[720px] py-16"
         actions={
-          <Link href="/" className="text-sm text-neon-blue hover:underline">
+          <Link href="/news" className="text-sm text-neon-blue hover:underline">
             뉴스로 돌아가기
           </Link>
         }

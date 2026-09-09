@@ -130,7 +130,7 @@ describe("RequireAuth", () => {
       </RequireAuth>,
     );
 
-    await waitFor(() => expect(nav.replaced).toContain("/"));
+    await waitFor(() => expect(nav.replaced).toContain("/news"));
     expect(screen.queryByText("내 지갑")).toBeNull();
   });
 
@@ -165,7 +165,7 @@ describe("RequireAuth", () => {
         "/onboarding/nickname?returnTo=" + encodeURIComponent("/ranking?tab=rivals"),
       ),
     );
-    expect(nav.replaced).not.toContain("/");
+    expect(nav.replaced).not.toContain("/news");
   });
 
   it("닉네임까지 확정되면 내용을 그리고 아무 데도 보내지 않는다", async () => {

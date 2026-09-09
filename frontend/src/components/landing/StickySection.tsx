@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { LANDING_FRAME } from "./frame";
 
 /**
  * 랜딩의 한 칸 — **스냅 한 칸이 한 화면이다** (010 FR-002a·017).
@@ -41,18 +42,35 @@ export function StickySection({
       className={`flex min-h-svh snap-start flex-col justify-center ${className}`}
     >
       {/*
-        오른쪽에 **인디케이터 자리를 비운다**(010 FR-017). 인디케이터는 뷰포트 오른쪽에 고정된
-        층이라 칸의 내용이 그 아래로 흘러 들어가면 글자가 가려진다 — 이름표가 오른쪽에서
-        왼쪽으로 뻗으므로 점 하나 폭으로는 부족하다. 비우는 폭은 `landingPages.ts`의 가장 긴
-        라벨이 정한다. 인디케이터가 없는 폭(640px 미만)에서는 비우지 않는다.
+        **상자는 아홉 칸이 공유한다**(`frame.ts`). 인디케이터 자리를 비우는 여백도 거기에
+        들어 있고, **양쪽에 같은 값**이라 이 칸의 내용이 화면 중앙에 선다. 2026-09-09까지는
+        오른쪽만 비워서 이 세 칸의 내용이 화면 왼쪽 끝에 붙어 있었다.
       */}
-      <div className="mx-auto w-full max-w-[1440px] px-4 sm:pl-8 sm:pr-8 lg:pr-40">
-        <div className="grid gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-center">
-          <div className="flex flex-col gap-4 lg:sticky lg:top-10 lg:h-fit lg:self-center">
+      <div className={LANDING_FRAME}>
+        {/*
+          **인디케이터 자리를 비운다**(010 FR-017). 비워야 하는 폭은 160px인데 상자가 이미
+          `sm:px-8`로 32px을 갖고 있으므로 **여기서는 128px만 더 뺀다**(`pr-32`). 그냥 `pr-40`을
+          주면 합이 192px이 되어, 1024에서 오른쪽 열이 400px로 줄고 **랭킹 표(416px)의 확인율
+          칸이 잘린다.**
+
+          `xl`부터는 상자가 그 몫을 양쪽에서 빼므로 끈다(`frame.ts`).
+        */}
+        <div className="grid gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-center lg:pr-32 xl:pr-0">
+          {/*
+            ⚠️ **두 칸 모두 `min-w-0`이다.** 그리드 항목의 기본 `min-width`는 `auto`라서 **안에
+            있는 가장 넓은 것보다 좁아지지 않는다.** 랭킹 표가 `min-w-[26rem]`(416px)이므로
+            390px 화면에서 이 열이 466px로 벌어져 **문서에 92px짜리 가로 스크롤이 생겼다**
+            (010 FR-015 위반, 2026-09-09 확인). 표를 감싼 `overflow-x-auto`는 부모가 좁아질 수
+            있어야 제 일을 하므로, 여기서 `auto`를 풀어 주어야 표만 안에서 스크롤된다.
+
+            `lg` 이상에서는 열 정의가 이미 `minmax(0,...)`이라 같은 일을 하고 있었다. 빠져
+            있던 것은 한 열로 쌓이는 `lg` 미만이다.
+          */}
+          <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-10 lg:h-fit lg:self-center">
             {head}
           </div>
 
-          <div className="flex flex-col gap-4">{children}</div>
+          <div className="flex min-w-0 flex-col gap-4">{children}</div>
         </div>
       </div>
     </section>

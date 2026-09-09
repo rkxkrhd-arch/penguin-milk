@@ -5,12 +5,12 @@ import { ArrowRight } from "lucide-react";
 import { useEffect } from "react";
 import { COUNTRY_ORDER, type CountryCode } from "@/api/news";
 import { buttonClass } from "@/components/ui/Button";
-import { Surface } from "@/components/ui/Surface";
 import { countryFlag, countryLabel } from "@/lib/country";
 import { loadGlobeGeo } from "@/lib/globe/geo";
 import { useGlobeStore } from "@/lib/globe/store";
 import { useNewsGlobe } from "@/lib/news";
 import { COUNTRY_SECTION } from "./copy";
+import { LANDING_FRAME } from "./frame";
 import { countryPageId } from "./landingPages";
 import { useCountUp } from "./useCountUp";
 import { useActiveIndex } from "./useReveal";
@@ -85,7 +85,7 @@ export function CountryTour() {
   useEffect(() => () => spotlight(null), [spotlight]);
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] px-4 sm:pl-8 sm:pr-8">
+    <div className={LANDING_FRAME}>
       {/*
         **두 열을 반씩 나눈다**(2026-09-08 오너 결정). 상자가 뷰포트 가운데에 정렬되어 있으므로
         오른쪽 열의 시작이 곧 **지구본의 중앙**이다 — 나라 이름·건수·링크가 한 덩어리로 그
@@ -139,10 +139,13 @@ export function CountryTour() {
           필요는 없다.
 
           `lg:pr-40`이 **인디케이터 자리를 비운다**(010 FR-017). 이것이 없으면 나라 이름과
-          링크가 뷰포트 오른쪽에 고정된 인디케이터 아래로 흘러 들어가 가려진다. 비우는 폭은
-          `landingPages.ts`의 가장 긴 라벨이 정한다.
+          링크가 뷰포트 오른쪽에 고정된 인디케이터 아래로 흘러 들어가 가려진다.
+
+          **`xl`부터는 상자가 그 몫을 양쪽에서 빼므로 여기서는 끈다**(`frame.ts`). 두 번 빼면
+          박스가 지구본 쪽으로 밀린다. **상자의 좌우 여백이 같아야 두 열의 경계가 화면 중앙,
+          곧 지구본의 중앙에 오므로** 이 칸은 상자를 대칭으로 두고 비우는 일만 열에 맡긴다.
         */}
-        <div className="flex flex-col lg:pr-40">
+        <div className="flex flex-col lg:pr-40 xl:pr-0">
           {COUNTRY_ORDER.map((code, index) => {
             const country = globe.data?.countries.find((c) => c.code === code);
             const id = countryPageId(code);
@@ -175,14 +178,19 @@ export function CountryTour() {
 /**
  * 나라 하나 — **국기와 이름 · 건수 · 링크를 한 박스에 세로로 묶는다** (010 FR-004).
  *
- * <p>2026-09-08까지는 표면 없이 지형 위에 서 있었다. 오른쪽 절반을 카드가 덮으면 소개하려는
- * 대상(지구본)이 가려진다는 이유였고, `FR-014`(지구본 위 글자는 표면을 갖는다)의 예외로
- * 적어 두었다. **2026-09-09 오너 결정으로 박스로 묶었다** — 셋이 한 덩어리라는 것이 자리로
- * 드러나고, 폭을 묶으면 지구본을 덮는 면적도 그 박스만큼으로 한정된다.
+ * <p><b>박스는 묶기만 하고 배경은 갖지 않는다</b>(2026-09-09 오너 결정 ②). 셋을 한 덩어리로
+ * 세우고 폭을 26rem으로 묶는 일은 그대로 하되, 그 상자에 `glass`를 깔지 않는다 — 이 칸이
+ * 소개하려는 대상은 지구본이고, 오른쪽 절반에 뜬 판은 그것을 그만큼 가린다. 같은 날 히어로가
+ * 표면을 걷은 것과 한 짝이다(`LandingHero`).
  *
- * <p><b>그래서 이 자리의 `FR-014` 예외가 사라졌다.</b> `glass`가 뒤를 흐려 주므로 지구본이
- * 무엇이든 그 위 글자가 일정한 배경을 얻는다 — 지형의 밝은 쪽과 어두운 쪽을 따로 계산할
- * 필요가 없어졌다.
+ * <p>⚠️ <b>그래서 이 자리에 `FR-014` 예외가 돌아왔고, 그 값은 글자색이 치른다.</b> 판이
+ * 뒤를 흐려 주지 않으므로 지형이 그대로 글자 뒤에 온다 — <b>박스 안 글자를 모두 1급 색으로
+ * 둔다.</b> 지구본의 음영진 자리에서 `ink-dim`은 <b>2.69:1</b>로 AA에 미달하고 `ink`는
+ * 5.39:1이다(육지 위에서는 5.88:1과 11.77:1이다). 링크가 `outlineStrong`인 이유도 그것뿐이다
+ * — `outline`의 2급 글자는 <b>표면 위에서만</b> 4.5:1을 넘는다.
+ *
+ * <p><b>위계는 색이 아니라 크기와 굵기가 만든다</b>(FR-018). 이름과 건수가 `text-4xl`
+ * `font-bold`이고 라벨은 `text-base`다 — 같은 색이어도 무엇이 주어인지 읽힌다.
  *
  * <p>건수는 칸이 화면에 들어온 뒤에 올라간다(`active`) — 스크롤이 닿기 전에 끝나 있으면
  * 연출이 없는 것과 같다. 값이 아직 없으면 세지 않고 `—`를 쓴다(`AGENTS.md §3`).
@@ -207,14 +215,27 @@ function CountryPanel({
 
   return (
     /*
-      **셋을 한 박스에 세로로 쌓는다**(2026-09-09 오너 결정). 폭을 묶어 두는 것이 이 배치의
-      절반이다 — 열 전체를 쓰면 박스가 지구본을 가로로 덮고, 그러면 표면으로 묶은 이득이
-      사라진다.
+      **셋을 한 박스에 세로로 쌓는다**(2026-09-09 오너 결정). 이 상자가 하는 일은 셋을 한
+      덩어리로 묶고 폭을 정하는 것뿐이다 — 배경도 테두리도 그림자도 없으므로 `Surface`가
+      아니라 맨 `div`다. 안쪽 여백도 두지 않는다: 판이 없으면 그 여백은 글자를 열의 왼쪽
+      끝에서 안으로 들여쓸 뿐이고, 그 끝이 곧 지구본의 중앙이라 기준선이 흐려진다.
 
-      `wide`(1440)에서만 글자를 한 단계 키운다. 박스 폭이 26rem이라 `lg`(1024)에서 `text-5xl`은
-      이름 한 줄이 그 폭을 거의 다 쓴다.
+      **폭은 내용에 맞춘다**(`w-fit`, 2026-09-09 오너 요청 ⑫). 26rem으로 묶어 두었을 때는
+      이름이 짧은 나라에서도 상자가 416px을 차지했고, 그만큼이 지구본을 덮었다. 덮는 면적은
+      글자가 실제로 차지하는 만큼이면 된다.
+
+      ⚠️ **그리고 자기 폭만큼 오른쪽으로 물러난다**(`lg:translate-x-full`). 지구본은 고른 나라를
+      정면으로 돌리므로 **그 나라의 영토가 화면 중앙에 온다.** 상자는 그 바로 오른쪽에서
+      시작하니 영토를 덮고 있었다. 자기 폭만큼 밀면 영토 오른쪽으로 비켜선다.
+
+      `translate`는 배치를 바꾸지 않으므로 밀어낸 만큼이 화면 밖으로 나갈 수 있다. 1024부터
+      2560까지 재서 **가로 스크롤이 생기지 않고 인디케이터 라벨과도 겹치지 않는 것**을
+      확인했다(1024에서 여유 21px이 가장 좁다). 상자를 더 줄이거나 이름이 더 긴 나라가
+      들어오면 이 값을 다시 재야 한다.
+
+      `wide`(1440)에서만 글자를 한 단계 키운다.
     */
-    <Surface radius="lg" pad="lg" className="flex w-full max-w-[26rem] flex-col gap-5">
+    <div className="flex w-fit flex-col gap-5 lg:translate-x-full">
       <h2
         id={titleId}
         className="flex items-center gap-3 text-4xl font-bold text-ink wide:text-5xl"
@@ -224,21 +245,28 @@ function CountryPanel({
         {name}
       </h2>
 
+      {/* ⚠️ 라벨과 단위도 1급 색이다 — 표면이 없으므로 `ink-dim`은 음영진 지형 위에서 2.69:1이다. */}
       <p className="flex items-baseline gap-2">
-        <span className="text-base text-ink-dim">{COUNTRY_SECTION.cardCountLabel}</span>
+        <span className="text-base text-ink">{COUNTRY_SECTION.cardCountLabel}</span>
         <span className="num text-4xl font-bold text-ink wide:text-5xl">
           {shown === null ? "—" : shown}
         </span>
-        <span className="text-base text-ink-dim">건</span>
+        <span className="text-base text-ink">건</span>
       </p>
 
+      {/*
+        `outline`이 아니라 `outlineStrong`이다. 표면이 없어져 이 버튼도 지형 위에 직접 서므로
+        글자가 1급 색이어야 한다 — 색을 클래스로 덧붙이는 방법은 통하지 않는다(`ui/Button`).
+      */}
       <Link
         href="/news"
-        className={buttonClass({ variant: "outline", size: "lg", shape: "pill" }) + " self-start"}
+        className={
+          buttonClass({ variant: "outlineStrong", size: "lg", shape: "pill" }) + " self-start"
+        }
       >
         {COUNTRY_SECTION.cardLink}
         <ArrowRight aria-hidden className="size-4" />
       </Link>
-    </Surface>
+    </div>
   );
 }

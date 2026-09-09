@@ -1,5 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { HERO } from "./copy";
+import { LANDING_FRAME } from "./frame";
 import { LandingCta } from "./LandingCta";
 
 /**
@@ -46,37 +47,42 @@ export function LandingHero() {
     <section
       id="landing-hero"
       aria-labelledby="landing-hero-title"
-      className="relative flex min-h-svh snap-start flex-col items-center justify-center px-4 py-10 sm:px-8"
+      className="relative flex min-h-svh snap-start flex-col items-center justify-center py-10"
     >
       {/*
-        **표면이 없다**(2026-09-09 오너 결정). 이 상자가 하는 일은 넷을 한 덩어리로 묶고 폭을
-        정하는 것뿐이고, 배경과 테두리는 없다 — 지구본이 아래로 잠겨 있어(`HeroGlobeSink`)
-        글자 뒤에 오지 않으므로 **글자를 읽히게 하려고 깔던 판이 필요 없어졌다**(아래 대비 문단).
-
-        폭을 42rem으로 묶는 이유는 남는다. 이 상자는 화면 가운데에 있으므로 좁은 데스크톱(1024)
-        에서 넓게 두면 오른쪽 끝이 **인디케이터 아래로 들어간다** — 가운데 정렬을 지키면서
-        겹침을 피하는 방법은 폭을 줄이는 것뿐이다(오른쪽에만 여백을 주면 상자가 왼쪽으로 밀린다).
+        **상자는 아홉 칸이 공유한다**(`frame.ts`). 이 칸의 내용은 42rem이라 그 안에서 남으므로
+        보이는 결과가 달라지지는 않지만, **폭을 정하는 자리가 한 곳**이어야 칸마다 갈리지 않는다.
       */}
-      <div className="animate-rise-in flex w-full max-w-[42rem] flex-col items-center gap-6 text-center">
-        <p className="flex items-center gap-2 text-sm font-semibold text-ink">
-          {/* 이모지를 아이콘으로 쓰지 않는다는 규칙의 유일한 예외 — 브랜드 마크다(`AGENTS.md §6`). */}
-          <span aria-hidden>🐧</span>
-          {HERO.brand}
-        </p>
+      <div className={LANDING_FRAME}>
+        {/*
+          **표면이 없다**(2026-09-09 오너 결정). 이 상자가 하는 일은 넷을 한 덩어리로 묶고 폭을
+          정하는 것뿐이고, 배경과 테두리는 없다 — 지구본이 아래로 잠겨 있어(`HeroGlobeSink`)
+          글자 뒤에 오지 않으므로 **글자를 읽히게 하려고 깔던 판이 필요 없어졌다**(아래 대비 문단).
 
-        <h1
-          id="landing-hero-title"
-          className="text-3xl font-bold leading-tight text-ink sm:text-5xl"
-        >
-          {HERO.title}
-        </h1>
+          폭을 42rem으로 묶는 이유는 남는다. 화면이 넓어졌다고 제목 한 줄이 늘어나면 읽기
+          어렵고, 이 덩어리는 화면 가운데에 있으므로 폭이 곧 좌우 여백을 정한다.
+        */}
+        <div className="animate-rise-in mx-auto flex w-full max-w-[42rem] flex-col items-center gap-6 text-center">
+          <p className="flex items-center gap-2 text-sm font-semibold text-ink">
+            {/* 이모지를 아이콘으로 쓰지 않는다는 규칙의 유일한 예외 — 브랜드 마크다(`AGENTS.md §6`). */}
+            <span aria-hidden>🐧</span>
+            {HERO.brand}
+          </p>
 
-        {/* 사실 한 줄 — 확정 상수다(`spec/plan.md §14`). 숫자가 대부분이라 `num`을 쓴다. */}
-        <p className="num animate-rise-in text-base text-ink [--rise-delay:120ms] sm:text-lg">
-          {HERO.facts}
-        </p>
+          <h1
+            id="landing-hero-title"
+            className="text-3xl font-bold leading-tight text-ink sm:text-5xl"
+          >
+            {HERO.title}
+          </h1>
 
-        <LandingCta className="animate-rise-in justify-center [--rise-delay:240ms]" />
+          {/* 사실 한 줄 — 확정 상수다(`spec/plan.md §14`). 숫자가 대부분이라 `num`을 쓴다. */}
+          <p className="num animate-rise-in text-base text-ink [--rise-delay:120ms] sm:text-lg">
+            {HERO.facts}
+          </p>
+
+          <LandingCta className="animate-rise-in justify-center [--rise-delay:240ms]" />
+        </div>
       </div>
 
       {/*

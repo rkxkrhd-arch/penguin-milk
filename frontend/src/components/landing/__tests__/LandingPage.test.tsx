@@ -55,6 +55,7 @@ import LandingPage from "@/app/page";
 import { buttonClass } from "@/components/ui/Button";
 import { useGlobeStore } from "@/lib/globe/store";
 import { COUNTRY_SECTION, DEMO_BADGE, HERO } from "../copy";
+import { LANDING_FRAME } from "../frame";
 import { LANDING_PAGES } from "../landingPages";
 
 const GLOBE = {
@@ -366,24 +367,58 @@ describe("랜딩 — 나라 칸의 왼쪽 문구 (010 FR-002c)", () => {
     expect(container.querySelector("#landing-flow")).not.toBeNull();
   });
 
-  it("★ 이름·건수·링크가 한 박스에 세로로 묶인다", async () => {
+  it("★ 이름·건수·링크가 한 박스에 세로로 묶인다 — 묶기만 하고 배경은 없다", async () => {
     const { container } = renderPage();
 
     await screen.findByText(COUNTRY_SECTION.lead);
 
     /*
-     * 셋이 **같은 상자**에 있어야 한 덩어리로 읽힌다. 그 상자가 표면(`glass`)을 가지므로
-     * 지구본 위에서도 글자가 일정한 배경을 얻는다(FR-014) — 그전에는 표면이 없어 지형의
-     * 밝은 쪽과 어두운 쪽을 따로 계산해야 했다.
+     * 셋이 **같은 상자**에 있어야 한 덩어리로 읽힌다. 그 상자가 하는 일은 묶는 것과 폭을
+     * 정하는 것뿐이고 **표면은 없다**(2026-09-09 오너 결정 ②) — 카드로 되돌리면 이 단언이
+     * 걸린다. 히어로에 건 단언과 같은 짝이다.
      */
     const box = container.querySelector("#landing-country-kr-title")?.parentElement;
-    expect(box?.className).toContain("glass");
+    expect(box?.className).not.toContain("glass");
+    expect(container.querySelectorAll("#landing-country-kr .glass")).toHaveLength(0);
     expect(box?.className).toContain("flex-col");
     expect(box?.textContent).toContain(COUNTRY_SECTION.cardCountLabel);
     expect(box?.textContent).toContain(COUNTRY_SECTION.cardLink);
 
-    // 폭을 묶는다 — 열 전체를 쓰면 박스가 지구본을 가로로 덮는다.
-    expect(box?.className).toContain("max-w-[26rem]");
+    /*
+     * **폭은 내용에 맞추고 자기 폭만큼 오른쪽으로 물러난다**(2026-09-09 오너 요청 ⑫).
+     * 지구본이 고른 나라를 정면으로 돌리므로 그 영토가 화면 중앙에 오는데, 상자가 중앙
+     * 바로 오른쪽에서 시작해 그 영토를 덮고 있었다.
+     */
+    expect(box?.className).toContain("w-fit");
+    expect(box?.className).toContain("lg:translate-x-full");
+    expect(box?.className).not.toContain("max-w-[26rem]");
+  });
+
+  it("★ 표면이 없으므로 박스 안 글자는 모두 1급 색이다 — `ink-dim`은 음영 위에서 2.69:1이다", async () => {
+    const { container } = renderPage();
+
+    /*
+     * 이름과 건수는 원래 1급이었다. **판을 걷으면서 딸려 올라간 것은 라벨·단위·링크 셋**이고,
+     * 그 셋이 되돌아가면 지형의 어두운 쪽에서 AA가 무너진다(FR-014).
+     */
+    await screen.findByText(COUNTRY_SECTION.lead);
+
+    // 라벨과 단위는 칸마다 하나씩 다섯 벌이다 — 다섯이 같은 자리이므로 첫 칸으로 본다.
+    const label = screen.getAllByText(COUNTRY_SECTION.cardCountLabel)[0];
+    expect(label.className).toContain("text-ink");
+    expect(label.className).not.toContain("text-ink-dim");
+
+    const unit = screen.getAllByText("건")[0];
+    expect(unit.className).not.toContain("text-ink-dim");
+
+    /*
+     * 링크의 색은 **변형이 고른다.** `outline` 뒤에 `text-ink`를 덧붙이는 방법은 통하지
+     * 않으므로(생성된 CSS에서 `.text-ink`가 먼저 온다) 클래스 전체를 맞춰 본다.
+     */
+    const link = container.querySelector("#landing-country-kr a[href='/news']");
+    expect(link?.className).toBe(
+      buttonClass({ variant: "outlineStrong", size: "lg", shape: "pill" }) + " self-start",
+    );
   });
 
   it("★ 나라 칸이 지구본 중앙 오른쪽에 선다 — 두 열을 반씩 나눈 것이 그 근거다", async () => {
@@ -396,19 +431,83 @@ describe("랜딩 — 나라 칸의 왼쪽 문구 (010 FR-002c)", () => {
     expect(grid?.className).toContain("lg:grid-cols-2");
   });
 
-  it("★ 모든 칸이 오른쪽에 인디케이터 자리를 비운다 — 비우지 않으면 글자가 가려진다", async () => {
+  it("★ 아홉 칸이 같은 상자를 쓴다 — 칸마다 폭과 중심이 갈리면 넘길 때 내용이 흔들린다", async () => {
     const { container } = renderPage();
 
     await screen.findByText(COUNTRY_SECTION.lead);
 
-    // 나라 칸의 오른쪽 열
+    /*
+     * 히어로와 나라 칸, 그리고 `StickySection`을 쓰는 세 칸은 상자를 조립하는 코드가 서로
+     * 다르므로, **셋이 같은 상수를 부르는지**를 본다. 하나라도 자기 폭을 따로 적으면 걸린다.
+     */
+    const hero = container.querySelector("#landing-hero > div");
+    expect(hero?.className).toBe(LANDING_FRAME);
+
+    // 나라 다섯 칸은 상자 하나를 함께 쓴다 — 그 상자는 두 열 그리드의 부모다.
+    const countryFrame = container.querySelector("#landing-country-kr")?.parentElement?.parentElement
+      ?.parentElement;
+    expect(countryFrame?.className).toBe(LANDING_FRAME);
+
+    for (const id of ["landing-flow", "landing-judgement", "landing-ranking"]) {
+      expect(container.querySelector(`#${id}`)?.firstElementChild?.className).toBe(LANDING_FRAME);
+    }
+  });
+
+  it("★ 상자는 좌우가 같다 — 한쪽만 비우면 중심이 화면 중심에서 밀린다", () => {
+    /*
+     * 오른쪽만 `pr-40`으로 비우던 2026-09-09까지는 상자의 중심이 화면 중심에서 80px 왼쪽에
+     * 있었고, 1920에서 흐름·판단·랭킹 칸의 내용이 **272에서 시작해 폭이 1223**이었다.
+     * 지구본은 화면 중심에 있으므로 그만큼 어긋나 보인다.
+     *
+     * **상자는 어느 폭에서도 좌우가 같아야 한다.** 인디케이터 자리를 비우는 일은 칸이 자기
+     * 안에서 하고(`xl` 미만), 남는 폭이 있는 `xl`부터는 상자가 양쪽에서 함께 뺀다.
+     */
+    expect(LANDING_FRAME).toContain("mx-auto");
+    expect(LANDING_FRAME).toContain("xl:px-40");
+    expect(LANDING_FRAME).not.toContain("pr-");
+    expect(LANDING_FRAME).not.toContain("pl-");
+  });
+
+  it("★ `xl` 미만에서는 칸이 자기 안에서 인디케이터 자리를 비운다", async () => {
+    const { container } = renderPage();
+
+    await screen.findByText(COUNTRY_SECTION.lead);
+
+    /*
+     * 상자가 좌우 대칭이므로 이 몫은 칸 안에 있어야 한다. 없으면 1024~1279에서 나라 이름과
+     * 랭킹 표가 인디케이터 아래로 흘러 들어간다.
+     *
+     * ⚠️ **두 칸의 값이 다른 것이 맞다.** 나라 칸은 오른쪽 열이 상자의 안쪽 여백 <b>바깥</b>에
+     * 있어 160px(`pr-40`)을 그대로 빼고, `StickySection`의 그리드는 그 여백 <b>안</b>에 있어
+     * 이미 32px을 갖고 있으므로 128px(`pr-32`)만 뺀다. 합이 둘 다 160px이다.
+     */
     const countryColumn = container.querySelector("#landing-country-kr")?.parentElement;
     expect(countryColumn?.className).toContain("lg:pr-40");
+    expect(countryColumn?.className).toContain("xl:pr-0");
 
-    // 흐름·판단·랭킹 칸 — `StickySection`이 같은 폭을 비운다
     for (const id of ["landing-flow", "landing-judgement", "landing-ranking"]) {
-      const inner = container.querySelector(`#${id}`)?.firstElementChild;
-      expect(inner?.className).toContain("lg:pr-40");
+      const grid = container.querySelector(`#${id}`)?.firstElementChild?.firstElementChild;
+      expect(grid?.className).toContain("lg:pr-32");
+      expect(grid?.className).toContain("xl:pr-0");
+    }
+  });
+
+  it("★ 그리드 열이 좁아질 수 있다 — `min-width:auto`가 남아 있으면 390에서 가로 스크롤이 생긴다", async () => {
+    const { container } = renderPage();
+
+    await screen.findByText(COUNTRY_SECTION.lead);
+
+    /*
+     * 랭킹 표가 `min-w-[26rem]`(416px)이라, 그리드 항목의 기본 `min-width: auto`를 풀지 않으면
+     * 한 열로 쌓이는 폭에서 열이 466px로 벌어져 **문서에 92px짜리 가로 스크롤이 생긴다**
+     * (010 FR-015 위반, 2026-09-09에 390에서 실측). 표를 감싼 `overflow-x-auto`는 부모가
+     * 좁아질 수 있어야 제 일을 한다.
+     */
+    for (const id of ["landing-flow", "landing-judgement", "landing-ranking"]) {
+      const grid = container.querySelector(`#${id}`)?.firstElementChild?.firstElementChild;
+      for (const column of [...(grid?.children ?? [])]) {
+        expect(column.className).toContain("min-w-0");
+      }
     }
   });
 

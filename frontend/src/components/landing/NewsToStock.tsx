@@ -61,12 +61,20 @@ export function NewsToStock() {
         </>
       }
     >
-      <div ref={ref} className="flex flex-col gap-4 lg:flex-row lg:items-start">
+      {/*
+        **위아래로 쌓는다**(2026-09-09). 예전에는 `lg`부터 좌우로 세웠는데, 상자를 1200px로
+        좁히면서(`frame.ts`) 이 열이 480px이 되었다. 그 폭에서 좌우로 세우면 **헤드라인 카드가
+        112px까지 줄어 글자가 네 줄로 끊긴다** — 좌우 배치는 26rem + 22rem + 간격, 곧 784px을
+        요구한다.
+
+        **쌓은 뒤에는 22rem으로 묶는다**(오너 요청 ⑬ — *"다이어그램 카드가 불필요하게 넓다"*).
+        열 폭을 그대로 쓰면 480px인데, 세 단계의 설명이 한 줄 반으로 끊겨 **카드가 담은 것보다
+        넓어 보인다.** 22rem은 좌우로 세우던 시절 이 목록이 쓰던 폭이고, 그 폭에서 설명이 두
+        줄로 고르게 앉는다. 헤드라인 카드도 같은 폭이라 위아래가 한 덩어리로 읽힌다.
+      */}
+      <div ref={ref} className="flex max-w-[22rem] flex-col gap-4">
         {/* 실제 헤드라인. 없으면 이 자리에 문구 한 줄만 남는다. */}
-        <div
-          data-reveal={shown ? "shown" : "pending"}
-          className="w-full lg:max-w-[26rem] lg:flex-1"
-        >
+        <div data-reveal={shown ? "shown" : "pending"} className="w-full">
           {items.length > 0 ? (
             <TodayHeadlineCard items={items} />
           ) : (
@@ -80,7 +88,7 @@ export function NewsToStock() {
           흐름 세 단계. **`ol`이다** — 순서가 내용의 일부이므로 보조 기술에도 순서로 전달된다.
           화살표는 `aria-hidden`이고 뜻은 목록의 순서가 갖는다(`AGENTS.md §6`).
         */}
-        <ol className="flex w-full flex-col gap-2 lg:max-w-[22rem]">
+        <ol className="flex w-full flex-col gap-2">
           {FLOW_SECTION.steps.map((flowStep, index) => (
             <li key={flowStep.title} className="flex flex-col gap-2">
               <Surface

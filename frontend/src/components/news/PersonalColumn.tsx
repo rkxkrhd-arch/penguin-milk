@@ -4,7 +4,9 @@ import type { ReactNode } from "react";
 import { useEffect } from "react";
 import { RetryCard } from "@/components/shell/RetryCard";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { Button } from "@/components/ui/Button";
 import { Surface } from "@/components/ui/Surface";
+import { useTourStore } from "@/lib/tutorial/store";
 import { markAssetReady } from "@/lib/perf";
 import { useAuth, useWallet } from "@/lib/session";
 import { HoldingsMiniCard } from "./HoldingsMiniCard";
@@ -135,8 +137,28 @@ function Column({
 }) {
   return (
     <div className={`pointer-events-auto flex w-full flex-col gap-4 xl:w-auto xl:max-w-[300px] xl:flex-1 ${order} ${className}`}>
+      <TourButton />
       {children}
     </div>
+  );
+}
+
+/**
+ * 둘러보기 입구 (S15P21E103-168).
+ *
+ * <p><b>카드 안이 아니라 카드 위에 둔다.</b> 아래 카드는 로그인 여부에 따라 갈리는데
+ * (안내 · 닉네임 · 지갑 · 재시도) 그중 하나에 넣으면 나머지 상태에서 입구가 사라진다.
+ * 열 껍데기가 그 넷을 모두 감싸므로 여기가 유일하게 항상 서는 자리다.
+ *
+ * <p>`outline`인 것은 위계다 — 이 열의 1급 행동은 로그인이거나 내 지갑이고, 둘러보기는
+ * 그 옆의 선택지다. 채운 버튼이 둘이면 어느 쪽이 본론인지 사라진다.
+ */
+function TourButton() {
+  const start = useTourStore((t) => t.start);
+  return (
+    <Button variant="outline" size="sm" shape="pill" fullWidth onClick={start}>
+      둘러보기
+    </Button>
   );
 }
 

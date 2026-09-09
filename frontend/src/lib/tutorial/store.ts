@@ -1,0 +1,56 @@
+"use client";
+
+import { create } from "zustand";
+import { TOUR_STEPS } from "./steps";
+
+/**
+ * 튜토리얼 진행 상태 (S15P21E103-168 · `AGENTS.md §4` — 소유자는 하나다).
+ *
+ * **UI 상태만 담는다.** 어느 단계인지와 열려 있는지가 전부다. 가리킬 요소의 좌표는 여기
+ * 두지 않는다 — 스크롤·리사이즈로 매 프레임 바뀌는 값이라 스토어에 넣으면 렌더가 그만큼
+ * 돈다. 오버레이가 직접 재서 자기 안에 든다(`lib/globe/store.ts`가 토픽 건수를 복사하지
+ * 않는 것과 같은 이유다).
+ */
+interface TourState {
+  /** 열려 있나. 닫혀 있으면 오버레이는 아무것도 그리지 않는다. */
+  open: boolean;
+  /** 0부터. `TOUR_STEPS`의 인덱스다. */
+  index: number;
+  /**
+   * 몇 번째 둘러보기인가. 열 때마다 하나 오른다.
+   *
+   * **오버레이가 지난 회차의 좌표를 물려받지 않게 하는 표시다.** 닫아도 마지막으로 잰 값은
+   * 남는데, 다시 열면 그 자리에서 1단계로 미끄러져 "엉뚱한 데서 출발하는" 것으로 보인다.
+   * 회차가 다르면 없는 값으로 친다.
+   */
+  run: number;
+  start: () => void;
+  next: () => void;
+  /**
+   * 그 단계로 건너뛴다 — 사용자가 화면을 옮겨 뒷단계에 도착했을 때 오버레이가 부른다.
+   *
+   * **뒤로는 가지 않는다.** 종목 상세까지 갔다가 지구본으로 돌아온 사람을 1단계로 되돌리면
+   * 본 것을 또 보게 된다. 앞으로만 따라간다.
+   */
+  goTo: (index: number) => void;
+  /** 건너뛰기와 마지막 단계의 "시작하기"가 같은 것을 부른다 — 결과가 같다. */
+  close: () => void;
+}
+
+export const useTourStore = create<TourState>((set) => ({
+  // 스스로 열리지 않는다 — `SignInPromptCard`의 "둘러보기"가 연다.
+  // 로그인한 사람이 여는 길(레일 / 계정 메뉴)은 스펙에서 정한다.
+  open: false,
+  index: 0,
+  run: 0,
+  start: () => set((s) => ({ open: true, index: 0, run: s.run + 1 })),
+  next: () =>
+    set((s) => {
+      const last = s.index >= TOUR_STEPS.length - 1;
+      // 마지막에서 `next`가 오면 닫는다. 인덱스를 범위 밖으로 올리면 오버레이가
+      // 없는 단계를 찾다가 조용히 빈 화면을 덮는다.
+      return last ? { open: false, index: 0 } : { index: s.index + 1 };
+    }),
+  goTo: (index) => set((s) => (index > s.index ? { index } : {})),
+  close: () => set({ open: false, index: 0 }),
+}));

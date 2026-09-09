@@ -67,7 +67,7 @@ export function RankingRowsTable({
   children: ReactNode;
 }) {
   return (
-    <table className="w-full border-collapse text-sm">
+    <table data-tour="ranking" className="w-full border-collapse text-sm">
       <caption className="sr-only">{caption}</caption>
       {/* 모바일에서는 행이 2줄 그리드라 6칸 머리글이 맞지 않는다 — 대신 각 셀이 sr-only 라벨을
           갖는다(RankingRow). 표 자체의 설명은 위 `caption`이 한다. */}

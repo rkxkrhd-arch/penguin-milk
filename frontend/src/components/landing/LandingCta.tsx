@@ -56,16 +56,13 @@ export function LandingCta({
   return (
     <div className={`flex flex-wrap items-center gap-3 ${className}`}>
       {/*
-        1차는 채움이라 두 표면에서 그대로다 — `neon-blue` 위 흰 글자가 5.71:1이고, 밤 위에서도
-        버튼의 면 자체가 3.48:1이라 경계가 보인다(WCAG 1.4.11의 3:1).
+        ⚠️ **보조가 먼저다**(2026-09-09 오너 요청 ⑱). 읽는 순서로는 로그인이 앞에 오고 지구본이
+        뒤에 온다 — DOM 순서를 바꿨으므로 **탭 순서도 함께 바뀐다.**
+
+        그래서 **1급을 가리키는 일이 채움 하나에 온전히 걸린다.** 종전에는 자리(앞)와 채움이
+        같은 방향을 가리켰는데 이제 자리는 반대를 가리킨다. 채움을 옅게 만드는 변경은 이
+        화면에서 **무엇을 눌러야 하는지를 지우는 것**이 된다.
       */}
-      <Link
-        href="/news"
-        className={buttonClass({ size: "xl", shape: "pill" })}
-      >
-        {HERO.primaryCta}
-        <ArrowRight aria-hidden className="size-5" />
-      </Link>
       <a
         href={loginHref("/news", "")}
         className={buttonClass({
@@ -76,6 +73,16 @@ export function LandingCta({
       >
         {HERO.secondaryCta}
       </a>
+      {/*
+        1차는 **펭귄 부리색**이다(2026-09-09 오너 요청 ⑱). 채움이라 두 표면에서 그대로인 것은
+        `neon-blue` 때와 같지만, **경계를 만드는 것이 면이 아니라 테두리다** — 밝은 채움이라
+        `void` 위에서 면 대비가 1.87:1이고 `beak-edge` 테두리가 4.63:1로 그 몫을 한다.
+        근거는 `Button`의 `beak` 주석에 있다.
+      */}
+      <Link href="/news" className={buttonClass({ variant: "beak", size: "xl", shape: "pill" })}>
+        {HERO.primaryCta}
+        <ArrowRight aria-hidden className="size-5" />
+      </Link>
     </div>
   );
 }

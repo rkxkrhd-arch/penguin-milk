@@ -79,6 +79,12 @@ describe("ShellFrame — 앱 화면", () => {
     expect(screen.getByText("화면 내용")).toBeInTheDocument();
   });
 
+  it("★ 밤하늘을 그리지 않는다 — 그 층은 첫 칸의 것이고 나머지 화면은 밝다", () => {
+    const { container } = renderShell();
+
+    expect(container.querySelector("[data-landing-sky]")).toBeNull();
+  });
+
   it("배경 슬롯이 레일만큼 비켜선다 — 슬롯과 레일이 같은 상자여야 지구본 좌표가 맞는다", () => {
     renderShell();
 
@@ -111,6 +117,33 @@ describe("ShellFrame — 랜딩 (010 FR-016)", () => {
     renderShell();
 
     expect(document.getElementById("globe-backdrop")?.className).not.toContain("sm:left-16");
+  });
+
+  it("★ 밤하늘이 지구본 슬롯보다 **먼저** 온다 — 순서가 뒤집히면 지구본이 검정에 덮인다", () => {
+    const { container } = renderShell();
+
+    const night = container.querySelector("[data-landing-sky]");
+    const globe = document.getElementById("globe-backdrop");
+    expect(night).not.toBeNull();
+    expect(globe).not.toBeNull();
+
+    /*
+     * ⚠️ **z가 아니라 순서로 가른다.** 둘 다 배경(`screens.md §3`의 0)이라 새 z를 만들 수
+     * 없고, 같은 z에서는 문서 순서가 나중인 쪽이 위에 그려진다. 그래서 밤이 앞이어야 한다 —
+     * 뒤집히면 잠긴 지구본이 검정에 덮여 배경 뒤에 있는 것처럼 보인다(2026-09-09에 겪었다).
+     */
+    expect(night!.compareDocumentPosition(globe!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(night!.className).toContain("z-0");
+    expect(globe!.className).toContain("z-0");
+  });
+
+  it("★ 밤하늘은 스크롤과 함께 올라간다 — `fixed`면 열 칸 내내 따라다닌다", () => {
+    const { container } = renderShell();
+
+    const night = container.querySelector("[data-landing-sky]")!;
+    // 지구본은 화면에 붙어 있고(`fixed`) 밤은 첫 칸의 것이다.
+    expect(night.className).toContain("absolute");
+    expect(night.className).not.toContain("fixed");
   });
 
   it("콘텐츠 영역에 셸의 최대 폭과 여백을 걸지 않는다 — 랜딩이 폭을 자기가 정한다", () => {

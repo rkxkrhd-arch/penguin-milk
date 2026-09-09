@@ -1,5 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { HERO } from "./copy";
+import { HeroAurora } from "./HeroAurora";
 import { LANDING_FRAME } from "./frame";
 import { LandingCta } from "./LandingCta";
 
@@ -52,7 +53,24 @@ export function LandingHero() {
       {/*
         **상자는 열 칸이 공유한다**(`frame.ts`). 이 칸의 내용은 42rem이라 그 안에서 남으므로
         보이는 결과가 달라지지는 않지만, **폭을 정하는 자리가 한 곳**이어야 칸마다 갈리지 않는다.
+
+        **이 칸은 랜딩 하늘의 맨 위다**(2026-09-09 오너 요청). 열 칸을 덮는 한 장이 여기서
+        완전한 검정으로 시작해 여덟째 칸(확인 항목)에서 `void`가 된다.
+
+        ⚠️ **그 층은 여기 없다.** `ShellFrame`이 배경 슬롯(`#globe-backdrop`) **바로 앞에**
+        `LandingSky`를 놓는다 — `main`이 `z-20`이라 이 칸 안에 두면 잠긴 지구본이 검정에
+        덮인다. 곡선과 별은 `globals.css`의 `landing-sky`·`landing-stars`에 있다.
       */}
+
+      {/*
+        **밤하늘 위 한 뼘의 오로라**(React Bits `Backgrounds/Aurora`). 밤이 생겼으므로 원본이
+        의도한 대로 어둠 위에 빛을 더한다 — 흰 바닥에서 쓰던 `lightMode`는 물러섬이었다.
+
+        ⚠️ **가운데 덩어리보다 위에서 끝난다.** 띠의 밝은 쪽이 글자 뒤로 오면 흰 글자가 라임
+        위에 앉아 2.5:1이 된다. 그 계산은 `HeroAurora`에 있다.
+      */}
+      <HeroAurora />
+
       <div className={LANDING_FRAME}>
         {/*
           **표면이 없다**(2026-09-09 오너 결정). 이 상자가 하는 일은 넷을 한 덩어리로 묶고 폭을
@@ -61,9 +79,17 @@ export function LandingHero() {
 
           폭을 42rem으로 묶는 이유는 남는다. 화면이 넓어졌다고 제목 한 줄이 늘어나면 읽기
           어렵고, 이 덩어리는 화면 가운데에 있으므로 폭이 곧 좌우 여백을 정한다.
+
+          ⚠️ **글자는 밤의 사다리를 쓴다**(`night-ink`). 이 칸의 하늘은 완전한 검정이고 이
+          덩어리에는 표면이 없다 — `ink`는 그 위에서 **1.1:1**이다. 아래 문단의 지구본 대비
+          계산은 하늘이 밝던 시절의 것이다.
+
+          **`relative z-20`은 오로라 위에 서기 위한 것이다**(`screens.md §3` — 배경 0 ·
+          콘텐츠 20). 자리를 갖지 않은 요소는 자리를 가진 배경 층보다 먼저 그려지므로, 이것이
+          없으면 덩어리가 오로라 아래로 들어간다.
         */}
-        <div className="animate-rise-in mx-auto flex w-full max-w-[42rem] flex-col items-center gap-6 text-center">
-          <p className="flex items-center gap-2 text-sm font-semibold text-ink">
+        <div className="animate-rise-in relative z-20 mx-auto flex w-full max-w-[42rem] flex-col items-center gap-6 text-center">
+          <p className="flex items-center gap-2 text-sm font-semibold text-night-ink">
             {/* 이모지를 아이콘으로 쓰지 않는다는 규칙의 유일한 예외 — 브랜드 마크다(`AGENTS.md §6`). */}
             <span aria-hidden>🐧</span>
             {HERO.brand}
@@ -71,17 +97,17 @@ export function LandingHero() {
 
           <h1
             id="landing-hero-title"
-            className="text-3xl font-bold leading-tight text-ink sm:text-5xl"
+            className="text-3xl font-bold leading-tight text-night-ink sm:text-5xl"
           >
             {HERO.title}
           </h1>
 
           {/* 사실 한 줄 — 확정 상수다(`spec/plan.md §14`). 숫자가 대부분이라 `num`을 쓴다. */}
-          <p className="num animate-rise-in text-base text-ink [--rise-delay:120ms] sm:text-lg">
+          <p className="num animate-rise-in text-base text-night-ink [--rise-delay:120ms] sm:text-lg">
             {HERO.facts}
           </p>
 
-          <LandingCta className="animate-rise-in justify-center [--rise-delay:240ms]" />
+          <LandingCta tone="night" className="animate-rise-in justify-center [--rise-delay:240ms]" />
         </div>
       </div>
 
@@ -95,6 +121,9 @@ export function LandingHero() {
 
         ⚠️ **이 글자는 잠긴 지구본 위에 앉는다.** 아래에 남는 30%가 정확히 이 자리이므로
         1급 색이어야 한다 — `ink-dim`은 지구본의 음영 위에서 2.69:1이다(위 대비 문단).
+
+        **여기만 `ink`로 남는다.** 덩어리는 밤 위라 `night-ink`인데 이 자리는 그라디언트가
+        이미 놓아 준 뒤여서 `void`에 가깝다 — 밤의 사다리를 가져오면 흰 글자가 흰 바닥에 앉는다.
 
         **글자와 아이콘을 함께 둔다** — 아이콘만 두면 그 뜻이 색과 모양에만 실린다
         (`AGENTS.md §6`). 스크롤 자체가 조작이므로 링크나 버튼으로 만들지 않는다.

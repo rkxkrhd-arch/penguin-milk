@@ -211,6 +211,31 @@ describe("랜딩 — 첫 화면 (010 FR-002b·016)", () => {
     expect(directHeaders).toHaveLength(0);
   });
 
+  it("★ 밤하늘을 이 화면이 그리지 않는다 — 그리면 지구본이 검정에 덮인다", async () => {
+    const { container } = renderPage();
+
+    await screen.findByText(HERO.title);
+
+    /*
+     * ⚠️ **`main`이 `z-20`이라 이 트리 안의 무엇이든 배경 슬롯(`z-0`)보다 위에 그려진다.**
+     * 그래서 밤은 `ShellFrame`이 지구본 슬롯 바로 앞에 두고, 이 화면은 그 위에 글자만 얹는다
+     * (순서 단언은 `ShellFrame.test.tsx`에 있다). 여기로 되돌아오면 지구본이 다시 덮인다.
+     */
+    expect(container.querySelector("[data-landing-sky]")).toBeNull();
+  });
+
+  it("★ 밤 위의 글자는 밤의 사다리를 쓴다 — `ink`는 이 하늘 위에서 1.1:1이다", async () => {
+    renderPage();
+
+    /*
+     * ⚠️ **되돌리기 쉬운 자리라 단언한다.** 다른 22개 화면이 전부 `text-ink`이므로 이 칸만
+     * 다른 것이 실수처럼 보인다 — 되돌리면 첫 화면의 글자가 통째로 보이지 않는다.
+     */
+    const title = await screen.findByText(HERO.title);
+    expect(title.className).toContain("text-night-ink");
+    expect(title.className).not.toContain("text-ink");
+  });
+
   it("★ 히어로에 오늘 집계 카드를 두지 않는다 — 이 칸의 1급은 지구본이다", async () => {
     const { container } = renderPage();
 
@@ -319,18 +344,31 @@ describe("랜딩 — 첫 칸에서 지구본이 잠긴다 (010 FR-003a)", () => 
 
 describe("랜딩 — CTA의 치수는 버튼이 갖는다 (010 FR-018)", () => {
   it("★ 두 CTA가 `xl` 한 단계를 그대로 쓴다 — 글자 크기만 덮어쓰면 여백이 따라오지 않는다", async () => {
-    renderPage();
+    const { container } = renderPage();
 
     const primary = await screen.findAllByRole("link", { name: /뉴스 지구본 열기/ });
     for (const link of primary) {
+      // 1차는 채움이라 두 표면에서 같다.
       expect(link.className).toBe(buttonClass({ size: "xl", shape: "pill" }));
     }
 
-    const secondary = await screen.findAllByRole("link", { name: /구글로 시작하기/ });
-    for (const link of secondary) {
-      // 색까지 변형이 정한 그대로다 — 덧붙인 클래스가 있으면 이 단언이 걸린다(`LandingCta`).
-      expect(link.className).toBe(buttonClass({ variant: "outline", size: "xl", shape: "pill" }));
-    }
+    await screen.findAllByRole("link", { name: /구글로 시작하기/ });
+
+    /*
+     * ⚠️ **보조는 칸마다 다르다**(2026-09-09). 첫 칸은 밤이고 마지막 칸은 `void`다 —
+     * `outline`의 테두리(`glass-border`)는 검정 위에서 보이지 않고 글자 `ink-dim`은 1.4:1이라
+     * 그 칸만 `outline-night`을 쓴다. **둘을 한 덩어리로 단언하면 그 구분이 사라진다.**
+     *
+     * 색까지 변형이 정한 그대로다 — 덧붙인 클래스가 있으면 이 단언이 걸린다(`LandingCta`).
+     */
+    const inHero = container.querySelector<HTMLElement>('#landing-hero a[href*="oauth2"]');
+    expect(inHero?.className).toBe(
+      buttonClass({ variant: "outline-night", size: "xl", shape: "pill" }),
+    );
+
+    // 2026-09-09에 진입 버튼 둘이 마지막 칸으로 옮겨 갔다 — 그 칸의 하늘은 이미 `void`다.
+    const inEntry = container.querySelector<HTMLElement>('#landing-entry a[href*="oauth2"]');
+    expect(inEntry?.className).toBe(buttonClass({ variant: "outline", size: "xl", shape: "pill" }));
   });
 
   it("★ 누를 수 있다는 것을 화면이 말한다 — hover와 press가 붙는다", async () => {
@@ -432,22 +470,25 @@ describe("랜딩 — 나라 칸의 왼쪽 문구 (010 FR-002c)", () => {
     expect(box?.className).not.toContain("max-w-[26rem]");
   });
 
-  it("★ 표면이 없으므로 박스 안 글자는 모두 1급 색이다 — `ink-dim`은 음영 위에서 2.69:1이다", async () => {
+  it("★ 표면이 없으므로 박스 안 글자는 모두 1급 색이다 — 그리고 그 1급은 밤의 1급이다", async () => {
     const { container } = renderPage();
 
     /*
      * 이름과 건수는 원래 1급이었다. **판을 걷으면서 딸려 올라간 것은 라벨·단위·링크 셋**이고,
-     * 그 셋이 되돌아가면 지형의 어두운 쪽에서 AA가 무너진다(FR-014).
+     * 그 셋이 되돌아가면 배경의 어두운 쪽에서 AA가 무너진다(FR-014).
+     *
+     * ⚠️ **2026-09-09에 그 1급이 `night-ink`가 되었다.** 나라 칸의 배경이 밤이므로 `ink`는
+     * 거기서 1.1:1이다 — 판단(맨몸 글자는 1급)은 그대로이고 어느 쪽이 1급인지만 바뀌었다.
      */
     await screen.findByText(COUNTRY_SECTION.lead);
 
     // 라벨과 단위는 칸마다 하나씩 다섯 벌이다 — 다섯이 같은 자리이므로 첫 칸으로 본다.
     const label = screen.getAllByText(COUNTRY_SECTION.cardCountLabel)[0];
-    expect(label.className).toContain("text-ink");
-    expect(label.className).not.toContain("text-ink-dim");
+    expect(label.className).toContain("text-night-ink");
+    expect(label.className).not.toContain("text-night-ink-dim");
 
     const unit = screen.getAllByText("건")[0];
-    expect(unit.className).not.toContain("text-ink-dim");
+    expect(unit.className).not.toContain("text-night-ink-dim");
 
     /*
      * 링크의 색은 **변형이 고른다.** `outline` 뒤에 `text-ink`를 덧붙이는 방법은 통하지
@@ -455,7 +496,7 @@ describe("랜딩 — 나라 칸의 왼쪽 문구 (010 FR-002c)", () => {
      */
     const link = container.querySelector("#landing-country-kr a[href='/news']");
     expect(link?.className).toBe(
-      buttonClass({ variant: "outlineStrong", size: "lg", shape: "pill" }) + " self-start",
+      buttonClass({ variant: "outline-night", size: "lg", shape: "pill" }) + " self-start",
     );
   });
 
@@ -478,7 +519,12 @@ describe("랜딩 — 나라 칸의 왼쪽 문구 (010 FR-002c)", () => {
      * 히어로와 나라 칸, 그리고 `StickySection`을 쓰는 세 칸은 상자를 조립하는 코드가 서로
      * 다르므로, **셋이 같은 상수를 부르는지**를 본다. 하나라도 자기 폭을 따로 적으면 걸린다.
      */
-    const hero = container.querySelector("#landing-hero > div");
+    /*
+     * ⚠️ **`> div`로 첫 자식을 잡지 않는다.** 2026-09-09부터 히어로의 첫 자식은 오로라 층이다
+     * (`HeroAurora`) — 배경 층이 하나 늘 때마다 이 단언이 엉뚱한 상자를 보게 된다.
+     * 상자는 **글자를 담은 것**이므로 그것으로 찾는다.
+     */
+    const hero = container.querySelector("#landing-hero-title")?.closest("section > div");
     expect(hero?.className).toBe(LANDING_FRAME);
 
     // 나라 다섯 칸은 상자 하나를 함께 쓴다 — 그 상자는 두 열 그리드의 부모다.

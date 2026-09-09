@@ -102,9 +102,15 @@ export function CountryTour() {
           정렬이 화면 가운데와 어긋난다.
         */}
         <div className="flex flex-col justify-center gap-4 pt-24 lg:sticky lg:top-0 lg:h-svh lg:max-w-[22rem] lg:self-start lg:pt-0">
-          {/* 이 다섯 칸이 한 묶음이라는 것만 말한다 — 제목은 오른쪽의 나라 이름이다. */}
-          <p className="text-sm font-semibold text-ink-faint">{COUNTRY_SECTION.title}</p>
-          <p className="text-base leading-relaxed text-ink-dim sm:text-lg">
+          {/*
+            이 다섯 칸이 한 묶음이라는 것만 말한다 — 제목은 오른쪽의 나라 이름이다.
+
+            ⚠️ **밤의 사다리를 쓴다**(2026-09-09). 나라 칸은 하늘이 아직 검정 76% 이상인
+            구간이고 이 글자는 **표면 없이** 그 위에 놓인다 — `ink`는 거기서 1.1:1이다.
+            오른쪽 박스도 2026-09-09에 표면을 잃었으므로(아래 `CountryCard`) 같은 사다리를 쓴다.
+          */}
+          <p className="text-sm font-semibold text-night-ink-faint">{COUNTRY_SECTION.title}</p>
+          <p className="text-base leading-relaxed text-night-ink-dim sm:text-lg">
             {COUNTRY_SECTION.lead}
           </p>
 
@@ -122,8 +128,8 @@ export function CountryTour() {
                   className={
                     "flex items-center gap-2 border-l-2 py-1 pl-3 text-base transition-colors " +
                     (here
-                      ? "border-neon-blue font-semibold text-ink"
-                      : "border-line-faint/40 text-ink-faint")
+                      ? "border-neon-blue font-semibold text-night-ink"
+                      : "border-night-border/50 text-night-ink-faint")
                   }
                 >
                   <span aria-hidden>{countryFlag(code)}</span>
@@ -238,7 +244,7 @@ function CountryPanel({
     <div className="flex w-fit flex-col gap-5 lg:translate-x-full">
       <h2
         id={titleId}
-        className="flex items-center gap-3 text-4xl font-bold text-ink wide:text-5xl"
+        className="flex items-center gap-3 text-4xl font-bold text-night-ink wide:text-5xl"
       >
         {/* 국기는 국가명과 항상 병기한다 — 색·이모지만으로 구분하지 않는다(`screens.md §2-3`). */}
         <span aria-hidden>{countryFlag(code)}</span>
@@ -247,21 +253,23 @@ function CountryPanel({
 
       {/* ⚠️ 라벨과 단위도 1급 색이다 — 표면이 없으므로 `ink-dim`은 음영진 지형 위에서 2.69:1이다. */}
       <p className="flex items-baseline gap-2">
-        <span className="text-base text-ink">{COUNTRY_SECTION.cardCountLabel}</span>
-        <span className="num text-4xl font-bold text-ink wide:text-5xl">
+        <span className="text-base text-night-ink">{COUNTRY_SECTION.cardCountLabel}</span>
+        <span className="num text-4xl font-bold text-night-ink wide:text-5xl">
           {shown === null ? "—" : shown}
         </span>
-        <span className="text-base text-ink">건</span>
+        <span className="text-base text-night-ink">건</span>
       </p>
 
       {/*
-        `outline`이 아니라 `outlineStrong`이다. 표면이 없어져 이 버튼도 지형 위에 직접 서므로
-        글자가 1급 색이어야 한다 — 색을 클래스로 덧붙이는 방법은 통하지 않는다(`ui/Button`).
+        ⚠️ **`outlineStrong`이 아니라 `outline-night`이다**(2026-09-09 하늘 이후). 표면이
+        없어 이 버튼도 배경 위에 직접 서는 것은 같은데, **나라 칸의 배경이 이제 밤이다** —
+        `outlineStrong`의 테두리 `glass-border`는 검정 위에서 보이지 않고 글자 `ink`는 1.1:1이다.
+        판단은 그대로이고 어느 쪽이 1급인지만 바뀌었다.
       */}
       <Link
         href="/news"
         className={
-          buttonClass({ variant: "outlineStrong", size: "lg", shape: "pill" }) + " self-start"
+          buttonClass({ variant: "outline-night", size: "lg", shape: "pill" }) + " self-start"
         }
       >
         {COUNTRY_SECTION.cardLink}

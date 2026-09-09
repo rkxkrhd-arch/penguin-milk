@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /**
- * 버튼 — 1차(`primary`) · 위험(`danger`) · 보조(`outline`·`outlineStrong`).
+ * 버튼 — 1차(`primary`) · 위험(`danger`) · 보조(`outline`·`outlineStrong`·`outline-night`).
  *
  * <p>보조가 둘인 것은 <b>글자색이 자리에 매여 있기 때문이다</b> — 표면 위에서는 2급,
  * 표면 없이 지구본 위에 설 때는 1급이다. 근거는 `VARIANT`의 `outlineStrong`에 있다.
@@ -63,6 +63,19 @@ const VARIANT = {
    * 함께 갖는 `brightness-95`와 `active:scale`이 만든다.
    */
   outlineStrong: "border border-glass-border text-ink",
+
+  /**
+   * 밤 표면 위의 보조 — 랜딩 첫 칸의 CTA 하나뿐이다 (2026-09-09 오너 요청).
+   *
+   * <p><b>`outline`을 그대로 쓸 수 없어서 생겼다.</b> 그 변형의 테두리 `glass-border`는
+   * `rgb(31 74 143 / 0.16)`이라 검정 위에서 <b>보이지 않고</b>, 글자 `ink-dim`은 <b>1.4:1</b>이다.
+   * 색을 덧붙여 고칠 수 없는 자리이기도 하다 — `text-ink-dim`과 덧붙인 클래스는 특이도가 같아
+   * <b>생성된 CSS의 순서가 이기므로 조용히 무시된다</b>(`LandingCta`의 주석에 그 사례가 있다).
+   *
+   * <p><b>hover는 `brightness-95`가 아니라 채움이다.</b> 어둡게 하는 hover는 밝은 배경 위에서
+   * 대비를 올리는 방향이었는데(위 문단), 검정 위에서는 반대로 버튼이 배경에 녹는다.
+   */
+  "outline-night": "border border-night-border text-night-ink-dim hover:bg-white/10 hover:text-night-ink",
 } as const;
 
 const SIZE = {
@@ -101,6 +114,8 @@ export function buttonClass({
   fullWidth?: boolean;
 } = {}): string {
   const weight = variant === "primary" || variant === "danger" ? "font-semibold" : "";
+  // 밤 위의 보조 버튼은 어둡게 하는 hover가 배경에 녹는다 — 자기 hover를 변형이 갖는다.
+  const hover = variant === "outline-night" ? "" : "hover:brightness-95";
   return [
     "inline-flex items-center justify-center gap-1.5 disabled:opacity-50",
     /*
@@ -117,7 +132,8 @@ export function buttonClass({
      * **누름은 크기로 알린다.** 2% 축소는 손가락이 닿은 자리에서만 일어나므로 동작 줄이기에서는
      * 끈다 — 화면 전체가 움직이는 연출은 아니지만, 이 서비스는 그 설정을 존중한다.
      */
-    "transition hover:brightness-95 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100",
+    "transition active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100",
+    hover,
     SHAPE[shape],
     SIZE[size],
     VARIANT[variant],

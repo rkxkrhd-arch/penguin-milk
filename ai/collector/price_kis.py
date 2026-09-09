@@ -11,15 +11,18 @@
 """
 
 import argparse
+import hashlib
 import json
 import logging
 import os
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 from common import kafka, pg
 
@@ -29,23 +32,120 @@ BASE_URL = os.environ.get("KIS_BASE_URL", "https://openapi.koreainvestment.com:9
 US_DELAY_SECONDS = 15 * 60  # 무료 시세 15분 지연 (FR-001) — asOf에 반영
 RATE_LIMIT_CODE = "EGW00201"  # 초당 거래건수 초과
 MAX_RETRIES = 5
+
+# 읽기 타임아웃은 **쓰는 쪽마다 다르다.**
+#
+# 상시 수집기(`main`)는 60초 주기로 48종목을 순서대로 돈다. 한 종목을 오래 붙잡으면
+# 나머지 47종목의 시세까지 함께 늦는다 — 여기서는 빨리 포기하고 다음 주기에 다시 받는
+# 편이 낫다(`fetch_quote` 실패는 FR-024대로 마지막 값을 유지한다).
+#
+# 백필(`make_client`)은 하루 한 번 도는 일회성이고 **빠짐 없이 받는 것**이 목적이다.
+# 2026-09-09 국내장 시간에 10초 타임아웃으로 48종목이 전부 빠졌다 — 같은 코드가 전날
+# 장 마감 후에는 한 번도 안 걸렸다. 장중에는 넉넉히 기다리고 재시도해야 한다.
+REQUEST_TIMEOUT = float(os.environ.get("KIS_REQUEST_TIMEOUT", "10"))
+BACKFILL_REQUEST_TIMEOUT = float(os.environ.get("KIS_BACKFILL_TIMEOUT", "30"))
 # 토큰 발급은 1분당 1회 제한(EGW00133) — 즉시 재시도는 무조건 또 403이라 분 단위로 기다린다.
 TOKEN_RETRY_WAIT = float(os.environ.get("KIS_TOKEN_RETRY_WAIT", "65"))
 TOKEN_RETRIES = 3
+
+# 접근토큰 캐시. **KIS는 토큰 발급을 1분에 1회로 제한한다.** 토큰 자체는 24시간 유효한데
+# 프로세스마다 새로 발급받으면, CLI를 두 번 연달아 돌리는 것만으로 403이 난다.
+# 파일에 담아 프로세스 사이에서 재사용한다. 레포가 아니라 홈 디렉터리에 둔다 — 베어러
+# 자격증명이라 실수로 커밋될 자리에 두지 않는다.
+
+
+def _default_token_cache() -> Path:
+    """홈을 못 찾으면 임시 디렉터리로 물러선다.
+
+    `Path.home()`은 `HOME`이 없으면 `RuntimeError`를 던진다. 이 값이 **모듈 최상단**에서
+    계산되므로 그 예외는 임포트를 통째로 실패시키고, `collector-price` 컨테이너가 기동조차
+    못 한다 — 캐시는 편의일 뿐인데 상시 서비스를 죽이는 자리에 두지 않는다.
+    """
+    try:
+        return Path.home() / ".penguinmilk-kis-token.json"
+    except (RuntimeError, OSError):
+        return Path(tempfile.gettempdir()) / ".penguinmilk-kis-token.json"
+
+
+TOKEN_CACHE_PATH = Path(os.environ.get("KIS_TOKEN_CACHE") or _default_token_cache())
+TOKEN_ISSUE_COOLDOWN_HINT = (
+    "KIS 접근토큰 발급은 1분에 1회다. 방금 발급받았다면 1분 뒤 다시 시도한다 "
+    f"(캐시: {TOKEN_CACHE_PATH})"
+)
 
 # 해외 기간별시세(일봉). 1콜 100행 상한은 2026-09-03 실측 — BYMD로 과거 페이징한다.
 OVERSEAS_DAILY_PATH = "/uapi/overseas-price/v1/quotations/dailyprice"
 OVERSEAS_DAILY_TR_ID = "HHDFS76240000"
 
+# 국내 기간별시세(일봉) — `daily_price` 실데이터 원천.
+#
+# ⚠️ **아래 네 상수와 응답 필드명은 KIS 문서 기준이고 실호출로 검증하지 않았다.**
+# 해외 쪽(위)은 2026-09-03 실측이 끝났지만 국내는 이번에 처음 붙인다. 전체 백필 전에
+# `python -m collector.batch_daily --probe 005930` 으로 응답을 눈으로 확인한다 —
+# 필드명이 다르면 조용히 0건이 되고, 그러면 그 종목만 옛 목 데이터가 남는다.
+DOMESTIC_DAILY_PATH = "/uapi/domestic-stock/v1/quotations/inquire-daily-itemchartprice"
+DOMESTIC_DAILY_TR_ID = "FHKST03010100"
+# 0 = 수정주가. 액면분할·유상증자를 반영한 값이라 과거 구간이 현재가와 같은 축에 놓인다.
+# 원주가(1)를 쓰면 분할 시점에 차트가 계단처럼 튄다. 해외도 MODP=1(수정주가)로 맞춰 둔다.
+DOMESTIC_ADJUSTED_PRICE = "0"
+DOMESTIC_DAILY_FIELDS = ("stck_bsop_date", "stck_clpr", "acml_vol")  # 날짜·종가·누적거래량
+
 
 class KisClient:
     """토큰 수명 관리 + 한도 백오프. 2026-09-03 실키 검증."""
 
-    def __init__(self, app_key: str, app_secret: str):
+    def __init__(
+        self,
+        app_key: str,
+        app_secret: str,
+        *,
+        timeout: float = REQUEST_TIMEOUT,
+        retry_on_timeout: bool = False,
+    ):
+        """@param retry_on_timeout 읽기 타임아웃을 백오프 재시도 대상에 넣을지.
+
+        <b>기본이 `False`인 것은 상시 수집기를 위해서다.</b> 60초 주기로 48종목을 도는
+        루프에서 한 종목을 최대 `MAX_RETRIES`번 붙잡으면 나머지 종목의 시세까지 늦는다 —
+        그 자리에서는 포기하고 다음 주기에 다시 받는 편이 낫다.
+        일회성 백필만 `True`로 켠다({@link make_client}).
+        """
         self.app_key = app_key
         self.app_secret = app_secret
+        self.timeout = timeout
+        self.retry_on_timeout = retry_on_timeout
         self._token: str | None = None
         self._token_expires_at = 0.0
+        self._load_cached_token()
+
+    def _cache_id(self) -> str:
+        """앱키를 식별하되 값은 남기지 않는다 — 키가 바뀌면 캐시를 버려야 한다."""
+        return hashlib.sha256(self.app_key.encode()).hexdigest()[:16]
+
+    def _load_cached_token(self) -> None:
+        """살아 있는 캐시 토큰이 있으면 쓴다. 없거나 깨졌으면 조용히 무시한다."""
+        try:
+            cached = json.loads(TOKEN_CACHE_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if cached.get("cache_id") != self._cache_id():
+            return  # 다른 앱키로 받은 토큰이다
+        if time.time() >= float(cached.get("expires_at", 0)):
+            return
+        self._token = cached.get("access_token")
+        self._token_expires_at = float(cached["expires_at"])
+        log.info("KIS 토큰 캐시 재사용 (%ds 남음)", int(self._token_expires_at - time.time()))
+
+    def _save_cached_token(self) -> None:
+        try:
+            TOKEN_CACHE_PATH.write_text(json.dumps({
+                "cache_id": self._cache_id(),
+                "access_token": self._token,
+                "expires_at": self._token_expires_at,
+            }), encoding="utf-8")
+            os.chmod(TOKEN_CACHE_PATH, 0o600)
+        except OSError:
+            # 캐시는 편의다. 못 써도 수집은 계속한다 — 다만 다음 실행이 또 발급을 시도한다.
+            log.warning("토큰 캐시 저장 실패: %s", TOKEN_CACHE_PATH)
 
     def _issue_token(self) -> None:
         body = json.dumps({
@@ -59,23 +159,36 @@ class KisClient:
         )
         # 발급 한도(1분당 1회)에 걸리면 KIS는 403을 던진다 — 2026-09-03 실측.
         # 앞선 발급이 성공했을 때만 나는 오류라 0.5초 백오프로는 절대 안 풀린다.
+        # 토큰 캐시(`_load_cached_token`)가 대부분 막아 주지만, 캐시가 없는 첫 실행과
+        # 만료 직후에는 여기로 온다. 그때는 기다리는 수밖에 없다.
         for attempt in range(TOKEN_RETRIES):
             try:
                 with urllib.request.urlopen(request, timeout=10) as response:
                     data = json.loads(response.read())
                 break
             except urllib.error.HTTPError as e:
-                if attempt == TOKEN_RETRIES - 1:
-                    raise
-                log.warning(
-                    "KIS 토큰 발급 HTTP %d — %.0fs 대기 후 재시도 %d/%d",
-                    e.code, TOKEN_RETRY_WAIT, attempt + 1, TOKEN_RETRIES - 1,
-                )
-                time.sleep(TOKEN_RETRY_WAIT)
+                if attempt < TOKEN_RETRIES - 1:
+                    log.warning(
+                        "KIS 토큰 발급 HTTP %d — %.0fs 대기 후 재시도 %d/%d",
+                        e.code, TOKEN_RETRY_WAIT, attempt + 1, TOKEN_RETRIES - 1,
+                    )
+                    time.sleep(TOKEN_RETRY_WAIT)
+                    continue
+                # 끝까지 실패하면 사유를 그대로 올린다. KIS는 이유를 본문의 `msg_cd`·`msg1`에
+                # 담는데, 상태 코드만 봐서는 "키가 틀렸다"와 "너무 자주 발급했다"가 갈리지 않는다.
+                detail = ""
+                try:
+                    detail = e.read().decode("utf-8", "replace").strip()
+                except Exception:  # noqa: BLE001 - 본문을 못 읽는다고 원인을 덮지 않는다
+                    pass
+                if e.code in (403, 429):
+                    raise RuntimeError(f"{TOKEN_ISSUE_COOLDOWN_HINT}\nKIS 응답: {detail}") from e
+                raise RuntimeError(f"KIS 토큰 발급 실패 ({e.code})\nKIS 응답: {detail}") from e
         self._token = data["access_token"]
         # 24h 유효 — 만료 5분 전 재발급
         self._token_expires_at = time.time() + int(data.get("expires_in", 86400)) - 300
         log.info("KIS 토큰 발급, %ds 유효", int(data.get("expires_in", 86400)))
+        self._save_cached_token()
 
     def token(self) -> str:
         if self._token is None or time.time() >= self._token_expires_at:
@@ -83,7 +196,14 @@ class KisClient:
         return self._token
 
     def get(self, path: str, tr_id: str, params: dict) -> dict:
-        """GET + 한도 지수 백오프. 401류는 토큰 재발급 1회."""
+        """GET + 한도 지수 백오프. 401류는 토큰 재발급 1회.
+
+        <p><b>읽기 타임아웃은 `retry_on_timeout`일 때만 재시도한다.</b> 예전에는 `HTTPError`만
+        잡아서 `TimeoutError`·`URLError`가 백오프 루프를 통째로 건너뛰고 밖으로 나갔다.
+        그러면 `real_daily_prices`의 종목별 `except`가 그 종목을 실패로 적고 넘어가,
+        **한 번 느린 응답에 종목 하나가 통째로 빠졌다** — 2026-09-09 국내장 시간에 48종목이
+        전부 그렇게 빠졌다. 다만 상시 수집기에서는 그 즉시 포기가 오히려 옳다(생성자 주석).
+        """
         url = f"{BASE_URL}{path}?{urllib.parse.urlencode(params)}"
         delay = 0.5
         for attempt in range(MAX_RETRIES):
@@ -96,7 +216,7 @@ class KisClient:
             }
             try:
                 with urllib.request.urlopen(
-                    urllib.request.Request(url, headers=headers), timeout=10
+                    urllib.request.Request(url, headers=headers), timeout=self.timeout
                 ) as response:
                     data = json.loads(response.read())
             except urllib.error.HTTPError as e:
@@ -109,9 +229,18 @@ class KisClient:
                     data = None
                 else:
                     raise
+            except (urllib.error.URLError, TimeoutError, OSError) as e:
+                # 연결·읽기 실패. 백필은 백오프를 태우고, 상시 수집기는 그대로 올려보내
+                # 호출부가 그 종목만 건너뛰게 한다(생성자 주석).
+                if not self.retry_on_timeout:
+                    raise
+                log.warning("KIS 응답 없음 %s (%s)", path, type(e).__name__)
+                data = None
             if data is not None and data.get("msg_cd") != RATE_LIMIT_CODE:
                 return data
-            log.warning("KIS 재시도 %d/%d (%.1fs 대기)", attempt + 1, MAX_RETRIES, delay)
+            if attempt == MAX_RETRIES - 1:
+                break
+            log.warning("KIS 재시도 %d/%d (%.1fs 대기)", attempt + 1, MAX_RETRIES - 1, delay)
             time.sleep(delay)
             delay *= 2  # 지수 백오프
         raise RuntimeError(f"KIS 호출 실패 ({MAX_RETRIES}회): {path}")
@@ -178,20 +307,20 @@ def _overseas_exchanges(default: str = "AMS,NAS,NYS") -> list[str]:
     return os.environ.get("KIS_US_EXCHANGES", default).split(",")
 
 
-def fetch_overseas_daily(
+def fetch_overseas_daily_rows(
     client: KisClient, symbol: str, start: date, end: date
-) -> list[tuple[date, float]]:
-    """해외 종목 일봉 → [(날짜, 종가)] 오름차순, `start`~`end` 양끝 포함.
+) -> list[tuple[date, float, int]]:
+    """해외 종목 일봉 → [(날짜, 종가, 거래량)] 오름차순, `start`~`end` 양끝 포함.
 
     1콜당 100행이라 `BYMD`(조회 기준일)를 과거로 밀며 페이징한다. 응답이 비거나 더
     과거로 가지 못하면(상장 이전) 멈춘다 — 무한 루프 방지.
 
-    T065에서 매크로 원천으로 쓴다: ECOS 국제상품가격은 월별이 최소 단위라 유가·금값의
-    간접 매핑이 월 1회만 발동했다. USO·GLD는 현물이 아니라 ETF지만, 우리가 쓰는 값은
-    절대가가 아니라 **일간 변동률과 σ₂₀ 대비 크기**라 추종 오차가 판정에 들어오지 않는다.
+    거래량(`tvol`)은 `daily_price.volume`이 요구한다. 매크로(USO·GLD)는 종가만 쓰므로
+    {@link fetch_overseas_daily}가 이 함수를 감싸 종가만 돌려준다 — 페이징 로직이 두 벌이
+    되면 한쪽만 고쳐지는 일이 생긴다.
     """
     exchange = None
-    points: dict[date, float] = {}
+    points: dict[date, tuple[float, int]] = {}
     cursor = end
 
     while cursor >= start:
@@ -219,7 +348,7 @@ def fetch_overseas_daily(
                 continue
             oldest = min(oldest, observed)
             if start <= observed <= end:
-                points[observed] = float(raw_close)
+                points[observed] = (float(raw_close), _as_volume(row.get("tvol")))
 
         if oldest <= start:   # 요청 구간 시작을 지났다 — 더 받을 이유가 없다
             break
@@ -227,7 +356,114 @@ def fetch_overseas_daily(
             break
         cursor = oldest - timedelta(days=1)
 
-    return sorted(points.items())
+    return [(day, close, volume) for day, (close, volume) in sorted(points.items())]
+
+
+def fetch_overseas_daily(
+    client: KisClient, symbol: str, start: date, end: date
+) -> list[tuple[date, float]]:
+    """해외 일봉의 (날짜, 종가)만 — 매크로 원천(T065)이 쓴다.
+
+    ECOS 국제상품가격은 월별이 최소 단위라 유가·금값의 간접 매핑이 월 1회만 발동했다.
+    USO·GLD는 현물이 아니라 ETF지만, 우리가 쓰는 값은 절대가가 아니라 **일간 변동률과
+    σ₂₀ 대비 크기**라 추종 오차가 판정에 들어오지 않는다.
+    """
+    return [(day, close) for day, close, _ in fetch_overseas_daily_rows(client, symbol, start, end)]
+
+
+def _as_volume(raw: object) -> int:
+    """거래량 문자열 → int. 없거나 깨졌으면 0 ({@link is_traded} 참고)."""
+    try:
+        return int(float(str(raw)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def is_traded(volume: int) -> bool:
+    """그날 실제로 거래가 있었는가 — KIS 응답의 성질을 아는 판정이다.
+
+    **개장 전에 조회하면 KIS가 오늘 행을 전일 종가·거래량 0으로 채워 보낸다**
+    (2026-09-08 03:00 ET, NVDA 실측: `2026-09-08 | 230.36 | 0`, 직전 거래일 09-04와 같은 종가).
+
+    <p><b>이 함수를 `fetch_*`가 직접 부르지 않는다.</b> 조회 함수는 응답을 그대로 옮기고,
+    무엇을 거래일로 볼지는 쓰는 쪽이 정한다. 조회 안에서 걸러 버리면 종가만 필요한
+    매크로 경로(USO·GLD, {@link fetch_overseas_daily})까지 값을 잃는다 — 실제로 그렇게
+    넣었다가 `tvol`을 안 주는 기존 테스트 4건이 빈 결과를 받고 깨졌다.
+    `daily_price` 적재(`batch_daily.real_daily_prices`)가 유일한 호출부다.
+    """
+    return volume > 0
+
+
+def fetch_domestic_daily(
+    client: KisClient, code: str, start: date, end: date
+) -> list[tuple[date, float, int]]:
+    """국내 종목 일봉 → [(날짜, 종가, 거래량)] 오름차순, `start`~`end` 양끝 포함.
+
+    해외와 달리 조회 구간을 직접 받지만 1콜 100행 상한은 같아서, 종료일을 과거로 밀며
+    페이징한다(해외 `BYMD`와 같은 모양).
+
+    ⚠️ 경로·TR ID·필드명 미검증 — 모듈 상단 상수 주석 참고. 전체 백필 전에
+    `--probe`로 한 종목을 찍어 본다.
+    """
+    date_field, close_field, volume_field = DOMESTIC_DAILY_FIELDS
+    points: dict[date, tuple[float, int]] = {}
+    cursor = end
+
+    while cursor >= start:
+        data = client.get(DOMESTIC_DAILY_PATH, DOMESTIC_DAILY_TR_ID, {
+            "FID_COND_MRKT_DIV_CODE": "J",
+            "FID_INPUT_ISCD": code,
+            "FID_INPUT_DATE_1": start.strftime("%Y%m%d"),
+            "FID_INPUT_DATE_2": cursor.strftime("%Y%m%d"),
+            "FID_PERIOD_DIV_CODE": "D",
+            "FID_ORG_ADJ_PRC": DOMESTIC_ADJUSTED_PRICE,
+        })
+        rows = data.get("output2") or []
+        if not rows:
+            break
+
+        oldest = cursor
+        for row in rows:
+            raw_date, raw_close = row.get(date_field), row.get(close_field)
+            if not raw_date or not raw_close:
+                continue
+            try:
+                observed = datetime.strptime(raw_date, "%Y%m%d").date()
+            except ValueError:
+                continue
+            oldest = min(oldest, observed)
+            if start <= observed <= end:
+                points[observed] = (float(raw_close), _as_volume(row.get(volume_field)))
+
+        if oldest <= start:
+            break
+        if oldest >= cursor:
+            break
+        cursor = oldest - timedelta(days=1)
+
+    return [(day, close, volume) for day, (close, volume) in sorted(points.items())]
+
+
+def fetch_daily(
+    client: KisClient, market: str, code: str, start: date, end: date
+) -> list[tuple[date, float, int]]:
+    """시장에 맞는 일봉 조회. 호출부가 국내·해외를 갈라 알 필요가 없다."""
+    if market == "KR":
+        return fetch_domestic_daily(client, code, start, end)
+    return fetch_overseas_daily_rows(client, code, start, end)
+
+
+def make_client() -> KisClient:
+    """백필용 KIS 클라이언트 — **넉넉히 기다리고 재시도한다**(상수 주석 참고).
+
+    키가 없으면 여기서 멈춘다 — 호출부마다 검사하지 않는다.
+    """
+    app_key, app_secret = os.environ.get("KIS_APP_KEY"), os.environ.get("KIS_APP_SECRET")
+    if not app_key or not app_secret:
+        raise SystemExit("KIS_APP_KEY/KIS_APP_SECRET 없음 — .env에 채우고 다시 실행한다")
+    return KisClient(
+        app_key, app_secret, timeout=BACKFILL_REQUEST_TIMEOUT, retry_on_timeout=True
+    )
 
 
 def load_companies(codes_arg: str | None) -> list[tuple[str, str]]:

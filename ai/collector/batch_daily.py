@@ -4,14 +4,19 @@
 
 - market_calendar: 오늘부터 1년, KR·US. open/close는 현지 개장 시간을 zoneinfo로 만든
   aware datetime — 서머타임은 TIMESTAMPTZ가 흡수한다(001 스키마 주석).
-- daily_price: 종목별 일봉 (기본 550일 ≈ 1.5년). --mock = 시드 고정 랜덤워크.
+- daily_price: 종목별 일봉 (기본 550일 ≈ 1.5년). 기본은 KIS 실데이터, --mock = 시드 고정 랜덤워크.
 - macro_daily: 금리·유가·환율·금값 4변수, change_pct = 직전 관측일 대비 %(첫날 NULL).
   실모드 원천이 셋이다 — rate = 한국은행 ECOS(국고채 3년 일별),
   oil·gold = KIS 해외 ETF 일봉(USO·GLD, T065), fx = 수출입은행(fx_koreaexim 재사용).
   전부 **일별**이어야 한다: ADR-0002의 σ₂₀ 대비 정규화가 일간 변동 분포를 전제한다.
 - 멱등: 전부 자연키 upsert (ON CONFLICT DO UPDATE) — 재실행 안전 (FR-027).
 
-daily_price 실데이터 원천(KIS 일봉)은 키·계약 확정 후 — --mock만 동작.
+daily_price 실데이터 원천은 KIS 일봉이다 — 국내 `inquire-daily-itemchartprice`,
+미국 `dailyprice`. **국내 경로는 미검증**이라 전체 백필 전에 `--probe 005930`으로 응답을
+확인한다(price_kis.py 상단 상수 주석).
+
+받아 온 종목은 백필 구간을 지우고 다시 넣는다 — upsert만 하면 목 데이터가 만든 공휴일 행이
+살아남아 있지도 않은 거래일이 차트에 점으로 찍힌다.
 
 ⚠ 헌법 III: fx는 고시값 수집·적재만 — 환산·캐시 코드 없음 (fx_koreaexim과 동일 원칙).
 """
@@ -28,7 +33,13 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from collector.fx_koreaexim import fetch_rate
-from collector.price_kis import KisClient, fetch_overseas_daily
+from collector.price_kis import (
+    KisClient,
+    fetch_daily,
+    fetch_overseas_daily,
+    is_traded,
+    make_client,
+)
 from common import config, pg
 
 log = logging.getLogger("batch_daily")
@@ -42,6 +53,20 @@ MOCK_MACRO_BASE = {"rate": 3.5, "oil": 78.0, "fx": 1390.0, "gold": 2650.0}
 
 ECOS_API_URL = "https://ecos.bok.or.kr/api/StatisticSearch"
 FX_CALL_SLEEP = 0.1  # 수출입은행 일 1,000회 한도 — 550콜이면 여유지만 호출 간 예의
+
+# 일봉 백필의 종목 간 간격. 같은 앱키를 현재가 수집기가 함께 쓴다 — 백필이 초당 한도를
+# 다 먹으면 현재가가 밀리고, 사이트 전체 시세가 멈춘 것처럼 보인다.
+DAILY_CALL_SLEEP = 0.3
+
+# `daily_price`가 요구하는 최소 거리 — 차트 `1Y`(250거래일) + MA60 룩백(60거래일).
+# backend `PriceWindow.Range.Y1` · `PriceWindow.LOOKBACK`과 짝이다. 여기가 모자라면
+# 1Y 탭의 이동평균선이 앞부분에서 끊긴다.
+MIN_TRADING_DAYS_FOR_1Y = 310
+
+# 백필 구간의 기존 행을 지우고 넣는다. upsert만 하면 **목 데이터가 남는다** —
+# 목 생성기는 주말만 건너뛰어 공휴일에도 행을 만들었고, 실제 일봉에는 그 날짜가 없어
+# 덮이지 않는다. 차트에 있지도 않은 거래일이 점으로 찍힌다.
+DELETE_DAILY_WINDOW = "DELETE FROM daily_price WHERE company_id = %s AND trade_date >= %s"
 
 # ECOS 통계코드·주기·항목코드 — 2026-09-03 실호출로 확정 (키 발급 후, S15P21E103-129).
 #
@@ -120,6 +145,59 @@ def calendar_rows(start: date, days: int = 365) -> list[dict]:
                 "close_at": datetime.combine(cal_date, close_t, tz) if trading else None,
             })
     return rows
+
+
+def real_daily_prices(
+    client: KisClient, companies: list[tuple[int, str, str]], end: date, days: int
+) -> tuple[list[dict], list[int], list[str]]:
+    """KIS 일봉 → (행, 성공한 company_id, 실패한 종목 라벨).
+
+    <b>한 종목이 실패해도 전체를 멈추지 않는다.</b> 48종목 백필 도중 하나가 상장폐지·티커
+    변경으로 0건이면, 나머지 47종목까지 버리는 것이 손해다. 대신 실패 목록을 돌려주고
+    호출부가 요약을 찍는다 — 조용히 넘어가면 그 종목만 옛 목 데이터로 남는다.
+
+    호출 사이에 {@link DAILY_CALL_SLEEP}만큼 쉰다. 같은 앱키를 현재가 수집기가 함께 쓰므로,
+    백필이 한도를 다 먹으면 사이트의 현재가가 멈춘다.
+
+    <b>거래량 0인 행은 버린다</b>({@link is_traded}) — 개장 전에 돌리면 KIS가 오늘 행을
+    전일 종가·거래량 0으로 채워 보낸다. 그대로 넣으면 차트 끝에 가짜 점이 붙고 최근 두
+    종가가 같아져 등락률이 `0.00%`로 죽는다. 판정은 `price_kis`가 알고, 적용은 여기서 한다.
+    """
+    start = end - timedelta(days=days)
+    rows: list[dict] = []
+    succeeded: list[int] = []
+    failed: list[str] = []
+
+    for company_id, market, code in companies:
+        label = f"{market}:{code}"
+        try:
+            points = fetch_daily(client, market, code, start, end)
+        except Exception:
+            log.exception("일봉 실패 %s - 건너뛴다", label)
+            failed.append(label)
+            continue
+
+        traded = [p for p in points if is_traded(p[2])]
+        if len(traded) < len(points):
+            log.info("일봉 %s 거래량 0인 %d행 제외 (개장 전 자리표시자)",
+                     label, len(points) - len(traded))
+        if not traded:
+            log.warning("일봉 0건 %s - 티커, 거래소 코드를 확인하라", label)
+            failed.append(label)
+            continue
+
+        for trade_date, close_local, volume in traded:
+            rows.append({
+                "company_id": company_id,
+                "trade_date": trade_date,
+                "close_local": round(Decimal(close_local), 4),
+                "volume": volume,
+            })
+        succeeded.append(company_id)
+        log.info("일봉 %s %d행 (%s ~ %s)", label, len(traded), traded[0][0], traded[-1][0])
+        time_mod.sleep(DAILY_CALL_SLEEP)
+
+    return rows, succeeded, failed
 
 
 def mock_daily_prices(companies: list[tuple[int, str, str]], end: date, days: int) -> list[dict]:
@@ -308,19 +386,55 @@ def real_macro_rows(end: date, days: int) -> list[dict]:
     return with_change_pct(series)
 
 
+def _warn_short_history(rows: list[dict], succeeded: list[int]) -> None:
+    """1Y 탭을 그리기에 거래일이 모자란 종목을 알린다.
+
+    조용히 넘어가면 화면에서만 드러난다 — 1Y를 눌렀을 때 이동평균선이 앞부분에서 끊긴
+    차트가 나오고, 왜 그런지는 코드를 읽어야 안다.
+    """
+    counts: dict[int, int] = {}
+    for row in rows:
+        counts[row["company_id"]] = counts.get(row["company_id"], 0) + 1
+    short = [cid for cid in succeeded if counts.get(cid, 0) < MIN_TRADING_DAYS_FOR_1Y]
+    if short:
+        log.warning(
+            "거래일 %d일 미만 %d종목 - 1Y 탭의 MA60이 앞부분에서 끊긴다 (company_id: %s)",
+            MIN_TRADING_DAYS_FOR_1Y, len(short),
+            ", ".join(str(cid) for cid in short[:10]) + ("..." if len(short) > 10 else ""),
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="배치 수집 — 캘린더·일봉·매크로")
     parser.add_argument("--only", default="calendar,daily_price,macro",
                         help="쉼표 구분: calendar,daily_price,macro")
     parser.add_argument("--mock", action="store_true", help="목 데이터 생성 (원천 API 미계약)")
     parser.add_argument("--days", type=int, default=550, help="일봉·매크로 소급 일수 (약 1.5년)")
+    parser.add_argument(
+        "--probe", default=None, metavar="CODE",
+        help="종목 하나의 일봉 최근 10행만 찍고 종료 — DB를 건드리지 않는다. "
+             "국내 엔드포인트가 미검증이라 전체 백필 전에 응답 모양을 눈으로 확인한다",
+    )
     args = parser.parse_args()
     only = set(args.only.split(","))
 
     logging.basicConfig(level=logging.INFO)
+    today = date.today()
+
+    # --probe는 DB도 PG_DSN도 필요 없다. 키만 있으면 응답을 볼 수 있어야 한다.
+    if args.probe:
+        market = "KR" if args.probe.isdigit() else "US"
+        points = fetch_daily(make_client(), market, args.probe, today - timedelta(days=30), today)
+        # 출력은 ASCII 기호만 쓴다 - Windows 콘솔이 cp949라 em dash 하나에 죽는다.
+        print(f"{market}:{args.probe} - {len(points)}행")
+        for trade_date, close_local, volume in points[-10:]:
+            print(f"  {trade_date}  종가 {close_local:>12,.2f}  거래량 {volume:>12,}")
+        if not points:
+            print("0건 - price_kis.py 상단의 경로, TR ID, 필드명 상수를 KIS 문서와 대조하라")
+        return
+
     if not config.PG_DSN:
         raise SystemExit("PG_DSN 없음")
-    today = date.today()
 
     with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
         if "calendar" in only:
@@ -329,14 +443,29 @@ def main() -> None:
             log.info("market_calendar upsert %d행", len(rows))
 
         if "daily_price" in only:
-            if not args.mock:
-                raise SystemExit(
-                    "daily_price 실데이터 원천 미계약 — --mock으로 실행 (KIS 일봉은 키 발급 후)"
-                )
             cur.execute("SELECT id, market, code FROM company ORDER BY id")
-            rows = mock_daily_prices(cur.fetchall(), today, args.days)
-            cur.executemany(UPSERT_DAILY_PRICE, rows)
-            log.info("daily_price upsert %d행", len(rows))
+            companies = cur.fetchall()
+            if args.mock:
+                rows = mock_daily_prices(companies, today, args.days)
+                cur.executemany(UPSERT_DAILY_PRICE, rows)
+                log.info("daily_price upsert %d행 (목)", len(rows))
+            else:
+                rows, succeeded, failed = real_daily_prices(
+                    make_client(), companies, today, args.days
+                )
+                # 받아 온 종목만 구간을 비우고 다시 넣는다. 실패한 종목의 기존 행은 건드리지
+                # 않는다 — 지우면 그 종목 차트가 통째로 사라진다.
+                window_start = today - timedelta(days=args.days)
+                for company_id in succeeded:
+                    cur.execute(DELETE_DAILY_WINDOW, (company_id, window_start))
+                cur.executemany(UPSERT_DAILY_PRICE, rows)
+                log.info(
+                    "daily_price 실데이터 %d행 · 성공 %d종목 · 실패 %d종목",
+                    len(rows), len(succeeded), len(failed),
+                )
+                if failed:
+                    log.warning("실패 종목(옛 데이터가 그대로 남는다): %s", ", ".join(failed))
+                _warn_short_history(rows, succeeded)
 
         if "macro" in only:
             rows = (

@@ -23,10 +23,14 @@ LOG_DIR="${PIPELINE_LOG_DIR:-/data/pipeline-logs}"
 # (2026-09-07 첫 관통에서 확인). Phase 0 수동 실행이 `--country us`(소문자)라 안 걸렸다.
 COUNTRIES="${PIPELINE_COUNTRIES:-kr us cn jp de}"
 
-# 일봉·매크로의 실데이터 원천(KIS·ECOS·수출입은행)이 아직 미계약이라 `collector.batch_daily`가
-# `--mock` 없이는 종료코드 1로 죽는다(`ai/collector/batch_daily.py:332`). 그것 때문에 체인이
-# 첫 단계에서 매번 끝났다 — 2026-09-03에 확인했다. 키가 생기면 `.env`에서 이 값을 0으로
-# 바꾸면 되고 스크립트는 건드릴 필요가 없다.
+# 일봉은 이제 KIS 실데이터로 받는다(`collector.batch_daily`, KIS_APP_KEY/SECRET 필요).
+# 매크로는 여전히 ECOS·수출입은행 키를 요구하고, 없으면 `--mock` 없는 실행이 종료코드 1로
+# 죽는다 — 그것 때문에 체인이 첫 단계에서 매번 끝났다(2026-09-03 확인).
+#
+# ⚠️ **`1`로 두면 매일 밤 목 일봉이 `daily_price`를 덮어쓴다.** 실데이터를 백필해 둔 DB라면
+# 다음 날 아침 차트가 다시 목으로 돌아간다. 실데이터를 쓰기로 했으면 `.env`에서 이 값을
+# 0으로 바꾸고 **ECOS_API_KEY·KOREAEXIM_API_KEY를 함께 채워야 한다** — 매크로가 같은
+# 실행에 묶여 있어 키가 없으면 일봉까지 못 돌린다.
 COLLECTOR_MOCK="${PIPELINE_COLLECTOR_MOCK:-1}"
 
 # 컨테이너 안 드라이버를 YARN이 되찾아올 수 있게 하는 conf. 주소가 주어지지 않으면

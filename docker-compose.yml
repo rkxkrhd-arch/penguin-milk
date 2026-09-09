@@ -79,6 +79,13 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+      # 이 줄이 없으면 기동 중의 실패가 retries를 그대로 깎아 5s × 10 = 50초 안에 Spring Boot가
+      # 뜨지 못하면 사망 판정이 난다. 아래 nginx가 `condition: service_healthy`로 걸려 있어
+      # 낙인이 찍히는 순간 기다림을 포기하고 `up -d`가 통째로 죽는다.
+      # 2026-09-08 CI가 57초에 `is unhealthy`로 끊겼고 같은 커밋이 다음 날 통과했다 —
+      # blue·green·frontend를 함께 빌드한 직후라 JVM 두 개가 1g씩 물고 같이 뜬다.
+      # 기동에 걸리는 시간은 실패 횟수가 아니다. 유예 60초 뒤부터 10번을 다시 센다.
+      start_period: 60s
     mem_limit: 1g
 
   backend-green:
@@ -116,6 +123,9 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+      # blue와 같은 이유다(위 설명 참고). 지금 nginx가 기다리는 것은 blue뿐이라 green은
+      # CI를 막지 않지만, 색을 전환하면 green이 그 자리에 선다.
+      start_period: 60s
     mem_limit: 1g
 
   frontend:

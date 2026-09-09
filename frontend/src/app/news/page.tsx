@@ -14,6 +14,7 @@ import { TodayHeadlineCard } from "@/components/news/TodayHeadlineCard";
 import { TodaySummaryRow } from "@/components/news/TodaySummaryRow";
 import { TrendingKeywordCard } from "@/components/news/TrendingKeywordCard";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { Surface } from "@/components/ui/Surface";
 import { getEngine } from "@/lib/globe/engine";
 import { useGlobeStore } from "@/lib/globe/store";
 import { markPanelClick } from "@/lib/perf";
@@ -81,6 +82,21 @@ export default function NewsPage() {
     industries.length > 0 ||
     overlapItems.length > 0 ||
     keywords.length > 0;
+
+  /*
+   * **네 조회가 도착하기 전에도 지표 열의 자리를 지킨다**(`AGENTS.md §3` — 로딩은
+   * `Skeleton`이고 `빈 화면`이 아니다).
+   *
+   * 이 값이 없던 동안 `hasIndicators`만으로 열을 그렸는데, 도착 전에는 그것이 거짓이라
+   * **flex 줄에 자식이 개인 열 하나뿐**이었다. `justify-between`은 자식이 하나면 그것을
+   * 시작 쪽에 붙이므로 개인 열이 좌상단에 있다가, 조회가 도착하는 순간 지표 열이 생기며
+   * 오른쪽으로 튀었다 — 사용자에게는 화면이 새로고침된 것으로 보였다(2026-09-09 보고).
+   *
+   * **다 비어서 안 그리는 것과는 갈라야 한다.** 오늘 토픽이 없어 넷 다 빈 경우에는 열이
+   * 아예 서지 않고, 그때는 튀는 일도 없다 — 처음부터 끝까지 한 자리에 있으므로.
+   */
+  const indicatorsPending =
+    headlines.isPending || globe.isPending || overlaps.isPending || trending.isPending;
 
   /*
    * 나라를 고른 뒤에는 **지구본과 브리핑 패널만 남긴다**(005 FR-031).
@@ -154,12 +170,20 @@ export default function NewsPage() {
         비로그인 안내만 맨 뒤로 가고, 그 판단은 `PersonalColumn`이 자기 안에서 한다.
       */}
       <div className="flex w-full flex-col items-center gap-6 xl:flex-row xl:items-start xl:justify-between">
-        {hasIndicators && !focused && (
-          <div className="pointer-events-auto order-3 flex w-full flex-col gap-4 xl:order-1 xl:w-auto xl:max-w-[300px] xl:flex-1">
+        {(hasIndicators || indicatorsPending) && !focused && (
+          <div
+            className={
+              "pointer-events-auto order-3 flex w-full flex-col gap-4 xl:order-1 xl:w-auto xl:max-w-[300px] xl:flex-1 " +
+              // 아직 골격뿐이면 큰 화면에서만 선다 — 이유는 `IndicatorSkeleton`에 있다.
+              (hasIndicators ? "" : "hidden xl:flex")
+            }
+          >
             {/*
               헤드라인이 맨 위다. 나머지 셋은 오늘을 **집계로** 읽는 장치이고 이것만 오늘
               무슨 일이 있었는지를 말로 한다 — 읽는 순서가 그래야 카드 셋이 이유를 갖는다.
             */}
+            {/* 한 장도 도착하지 않았으면 골격이 자리를 든다. 첫 카드가 오면 물러난다. */}
+            {!hasIndicators && <IndicatorSkeleton />}
             {headlineItems.length > 0 && <TodayHeadlineCard items={headlineItems} />}
             {/*
               키워드가 헤드라인 바로 아래다(2026-09-08 오너 결정). 둘은 **오늘 무슨 말이
@@ -239,4 +263,35 @@ export default function NewsPage() {
     markPanelClick();
     select(code, centroid);
   }
+}
+
+/**
+ * 지표 열이 아직 비어 있는 동안의 골격 (`AGENTS.md §3` — 로딩은 `Skeleton`이다).
+ *
+ * <p><b>카드 넷을 다 그리지 않는다.</b> 열의 자리를 잡는 것은 폭이고(`xl:flex-1`), 높이까지
+ * 실제와 맞추려 들면 도착한 카드 수에 따라 골격이 남거나 모자라 보인다. 두 장이면 "여기에
+ * 무언가 온다"가 읽히고, 첫 카드가 도착하는 순간 물러난다.
+ *
+ * <p><b>`sr-only`는 첫 장에만 둔다.</b> 장마다 붙이면 보조 기술이 같은 말을 두 번 읽는다.
+ *
+ * <p><b>`xl` 미만에서는 이 열을 세우지 않는다</b>(감싸는 쪽의 `hidden xl:flex`).
+ * `PersonalColumn`이 <b>지표 카드에 골격을 두지 않기로</b> 적어 둔 이유가 좁은 폭에 있다 —
+ * 그 폭은 열이 아니라 세로 스택이라 상자가 생기고 사라지며 지구본이 덜컹인다. 그리고
+ * <b>고치려던 증상 자체가 `xl`에서만 생긴다</b>: 좌우로 튀는 것은 `xl:flex-row`와
+ * `justify-between`이 만드는 것이고, 그 아래는 `flex-col`이라 튈 방향이 없다.
+ * 같은 주석이 "데스크톱은 열 위치가 고정이라 덜컹임이 없으므로 골격을 둔다"고 이미
+ * 갈라 두었고, 이 선이 그 선이다.
+ */
+function IndicatorSkeleton() {
+  return (
+    <>
+      {[0, 1].map((i) => (
+        <Surface key={i} aria-busy="true" className="flex flex-col gap-3">
+          {i === 0 && <span className="sr-only">오늘 요약을 불러오는 중</span>}
+          <Skeleton className="h-4 w-24" />
+          <Skeleton className="h-16" />
+        </Surface>
+      ))}
+    </>
+  );
 }

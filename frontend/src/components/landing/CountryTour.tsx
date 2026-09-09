@@ -1,0 +1,244 @@
+"use client";
+
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
+import { useEffect } from "react";
+import { COUNTRY_ORDER, type CountryCode } from "@/api/news";
+import { buttonClass } from "@/components/ui/Button";
+import { Surface } from "@/components/ui/Surface";
+import { countryFlag, countryLabel } from "@/lib/country";
+import { loadGlobeGeo } from "@/lib/globe/geo";
+import { useGlobeStore } from "@/lib/globe/store";
+import { useNewsGlobe } from "@/lib/news";
+import { COUNTRY_SECTION } from "./copy";
+import { countryPageId } from "./landingPages";
+import { useCountUp } from "./useCountUp";
+import { useActiveIndex } from "./useReveal";
+
+/**
+ * 나라 다섯 칸 — 스크롤을 내리면 지구본이 그 나라를 정면으로 돌린다 (010 FR-004·017).
+ *
+ * <h2>왼쪽 문구는 다섯 칸에 걸쳐 하나다 ★</h2>
+ * <p>2026-09-08까지는 칸마다 같은 문구를 <b>다시 그리고</b> 있었다. 가만히 보면 붙어 있는 것
+ * 같지만 <b>칸이 넘어가는 동안 그 문구도 함께 움직인다</b> — 칸마다 자기 사본을 갖고 있으니
+ * 스크롤을 타는 것이 당연하다. 오너 요청대로 <b>진짜 `sticky`</b>로 바꿨다.
+ *
+ * <p>구조가 그 요구를 그대로 만든다. 다섯 칸을 <b>한 상자</b>에 넣고 그 상자를 두 열 그리드로
+ * 두면, 왼쪽 칸의 컨테이닝 블록이 <b>다섯 칸 전체 높이</b>가 된다. `sticky top-0`은 그 안에서만
+ * 붙으므로 <b>다섯째 칸이 끝나는 순간(6번 → 7번) 저절로 떠난다.</b> 사라지는 시점을 자바스크립트로
+ * 계산하지 않는다 — 계산하면 스냅이 멈추는 위치와 한 프레임씩 어긋난다.
+ *
+ * <p>`lg` 미만에서는 한 열이라 왼쪽 칸이 자기 행 안에만 갇힌다(`sticky`의 컨테이닝 블록이 그
+ * 행이다). 그래서 문구가 맨 위에 한 번 서고 그 아래로 나라가 흐른다 — 좁은 폭에서 화면 절반을
+ * 문구가 차지하는 것보다 낫다.
+ *
+ * <h2>지구본</h2>
+ * <p><b>`select()`가 아니라 `spotlight()`를 쓴다.</b> `selectedCountry`가 차면 엔진이 브리핑
+ * 패널 자리를 만들어 지구본을 460px 왼쪽으로 밀고 크기를 100%로 키운다(005 FR-033·035).
+ * 랜딩에는 패널이 없으므로 필요한 것은 회전과 강조뿐이고, 자리와 크기는 그대로 있어야 한다.
+ *
+ * <p><b>건수는 실제 값이다</b>(FR-008). 조회에 실패하면 지구본은 그대로 돌아가고
+ * <b>건수만 `—`</b>가 된다(005와 같은 처리 · `AGENTS.md §3`).
+ */
+export function CountryTour() {
+  const globe = useNewsGlobe();
+  const spotlight = useGlobeStore((s) => s.spotlight);
+
+  const { setRef, active } = useActiveIndex(COUNTRY_ORDER.length, { threshold: 0.5 });
+
+  /*
+   * 지형에서 중심 좌표를 얻어 그 나라를 정면으로 돌린다.
+   *
+   * **`loadGlobeGeo()`를 다시 부르는 것이 낭비가 아니다** — 그 함수가 프로미스를 캐시하므로
+   * 엔진이 이미 받아 둔 105KB를 두 번 내려받지 않는다. 엔진의 `geo` 필드를 직접 읽으면
+   * 아직 도착하지 않은 순간에 `null`이고, 도착을 알려 주는 신호가 없어 영영 회전하지 않는다.
+   *
+   * **좌표가 없으면 비추지 않는다.** `spotlight`는 자전을 멈추므로(`shouldAutoSpin`), 회전
+   * 목표 없이 나라만 넣으면 지구본이 그 자리에 굳는다. 지형이 오기 전에는 도는 편이 낫다.
+   */
+  useEffect(() => {
+    if (active === null) {
+      spotlight(null);
+      return;
+    }
+
+    const code: CountryCode = COUNTRY_ORDER[active];
+    let cancelled = false;
+
+    loadGlobeGeo()
+      .then((geo) => {
+        if (cancelled) return;
+        const centroid = geo.countries.find((c) => c.code === code)?.centroid;
+        if (centroid) spotlight(code, centroid);
+      })
+      .catch(() => {
+        // 지형을 못 받아도 배경은 계속 돈다. 랜딩에 조회 실패 안내를 세우지 않는다 —
+        // 이 칸의 본문은 카드에 적힌 건수이고 지구본은 그것을 거드는 그림이다.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [active, spotlight]);
+
+  /** 칸들을 떠나면 비추기를 끝낸다 — 남기면 다음 화면에서 지구본이 멈춘 채로 굳는다. */
+  useEffect(() => () => spotlight(null), [spotlight]);
+
+  return (
+    <div className="mx-auto w-full max-w-[1440px] px-4 sm:pl-8 sm:pr-8">
+      {/*
+        **두 열을 반씩 나눈다**(2026-09-08 오너 결정). 상자가 뷰포트 가운데에 정렬되어 있으므로
+        오른쪽 열의 시작이 곧 **지구본의 중앙**이다 — 나라 이름·건수·링크가 한 덩어리로 그
+        오른쪽에 선다. 왼쪽 열을 22rem으로 고정했던 판에서는 오른쪽 열이 중앙보다 왼쪽에서
+        시작해 지구본 위를 덮었다.
+
+        글자 폭은 왼쪽 칸 안에서 22rem으로 묶는다 — 열이 넓어졌다고 문구가 늘어나면 한 줄이
+        너무 길어 읽기 어렵다.
+      */}
+      <div className="grid gap-x-12 lg:grid-cols-2">
+        {/*
+          ★ **다섯 칸에 걸쳐 붙어 있는 문구.** `self-start`가 없으면 이 칸이 그리드 행 높이만큼
+          늘어나 붙을 여지가 사라지고, `h-svh`가 없으면 붙은 상자가 뷰포트보다 짧아 세로 가운데
+          정렬이 화면 가운데와 어긋난다.
+        */}
+        <div className="flex flex-col justify-center gap-4 pt-24 lg:sticky lg:top-0 lg:h-svh lg:max-w-[22rem] lg:self-start lg:pt-0">
+          {/* 이 다섯 칸이 한 묶음이라는 것만 말한다 — 제목은 오른쪽의 나라 이름이다. */}
+          <p className="text-sm font-semibold text-ink-faint">{COUNTRY_SECTION.title}</p>
+          <p className="text-base leading-relaxed text-ink-dim sm:text-lg">
+            {COUNTRY_SECTION.lead}
+          </p>
+
+          {/*
+            진행 표시. **`aria-current`로도 알린다** — 강조가 색과 굵기에만 실리면 그 정보가
+            보조 기술에서 사라진다(`AGENTS.md §6`). 목록이 하나뿐이라 지금 칸도 하나다.
+          */}
+          <ol aria-label={COUNTRY_SECTION.progressLabel} className="flex flex-col gap-1">
+            {COUNTRY_ORDER.map((code, index) => {
+              const here = active === index;
+              return (
+                <li
+                  key={code}
+                  aria-current={here ? "true" : undefined}
+                  className={
+                    "flex items-center gap-2 border-l-2 py-1 pl-3 text-base transition-colors " +
+                    (here
+                      ? "border-neon-blue font-semibold text-ink"
+                      : "border-line-faint/40 text-ink-faint")
+                  }
+                >
+                  <span aria-hidden>{countryFlag(code)}</span>
+                  {countryLabel(code)}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+
+        {/*
+          오른쪽만 흐른다. 스냅 지점은 이 안의 칸들이다 — 스크롤 컨테이너의 직계 자식일
+          필요는 없다.
+
+          `lg:pr-40`이 **인디케이터 자리를 비운다**(010 FR-017). 이것이 없으면 나라 이름과
+          링크가 뷰포트 오른쪽에 고정된 인디케이터 아래로 흘러 들어가 가려진다. 비우는 폭은
+          `landingPages.ts`의 가장 긴 라벨이 정한다.
+        */}
+        <div className="flex flex-col lg:pr-40">
+          {COUNTRY_ORDER.map((code, index) => {
+            const country = globe.data?.countries.find((c) => c.code === code);
+            const id = countryPageId(code);
+
+            return (
+              <section
+                key={code}
+                id={id}
+                ref={setRef(index)}
+                aria-labelledby={`${id}-title`}
+                className="flex min-h-svh snap-start flex-col justify-center"
+              >
+                <CountryPanel
+                  code={code}
+                  titleId={`${id}-title`}
+                  name={country?.name ?? countryLabel(code)}
+                  /* 조회 실패는 `—`다. `0`으로 채우면 "오늘 뉴스가 없다"는 거짓말이 된다. */
+                  topicCount={globe.isError ? null : (country?.topicCount ?? null)}
+                  active={active === index}
+                />
+              </section>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 나라 하나 — **국기와 이름 · 건수 · 링크를 한 박스에 세로로 묶는다** (010 FR-004).
+ *
+ * <p>2026-09-08까지는 표면 없이 지형 위에 서 있었다. 오른쪽 절반을 카드가 덮으면 소개하려는
+ * 대상(지구본)이 가려진다는 이유였고, `FR-014`(지구본 위 글자는 표면을 갖는다)의 예외로
+ * 적어 두었다. **2026-09-09 오너 결정으로 박스로 묶었다** — 셋이 한 덩어리라는 것이 자리로
+ * 드러나고, 폭을 묶으면 지구본을 덮는 면적도 그 박스만큼으로 한정된다.
+ *
+ * <p><b>그래서 이 자리의 `FR-014` 예외가 사라졌다.</b> `glass`가 뒤를 흐려 주므로 지구본이
+ * 무엇이든 그 위 글자가 일정한 배경을 얻는다 — 지형의 밝은 쪽과 어두운 쪽을 따로 계산할
+ * 필요가 없어졌다.
+ *
+ * <p>건수는 칸이 화면에 들어온 뒤에 올라간다(`active`) — 스크롤이 닿기 전에 끝나 있으면
+ * 연출이 없는 것과 같다. 값이 아직 없으면 세지 않고 `—`를 쓴다(`AGENTS.md §3`).
+ *
+ * <p>이름은 <b>서버가 준 것</b>을 쓴다(`Country.name`). `lib/country`의 라벨은 응답이 오기
+ * 전의 자리를 메우는 용도다.
+ */
+function CountryPanel({
+  code,
+  titleId,
+  name,
+  topicCount,
+  active,
+}: {
+  code: CountryCode;
+  titleId: string;
+  name: string;
+  topicCount: number | null;
+  active: boolean;
+}) {
+  const shown = useCountUp(topicCount, active);
+
+  return (
+    /*
+      **셋을 한 박스에 세로로 쌓는다**(2026-09-09 오너 결정). 폭을 묶어 두는 것이 이 배치의
+      절반이다 — 열 전체를 쓰면 박스가 지구본을 가로로 덮고, 그러면 표면으로 묶은 이득이
+      사라진다.
+
+      `wide`(1440)에서만 글자를 한 단계 키운다. 박스 폭이 26rem이라 `lg`(1024)에서 `text-5xl`은
+      이름 한 줄이 그 폭을 거의 다 쓴다.
+    */
+    <Surface radius="lg" pad="lg" className="flex w-full max-w-[26rem] flex-col gap-5">
+      <h2
+        id={titleId}
+        className="flex items-center gap-3 text-4xl font-bold text-ink wide:text-5xl"
+      >
+        {/* 국기는 국가명과 항상 병기한다 — 색·이모지만으로 구분하지 않는다(`screens.md §2-3`). */}
+        <span aria-hidden>{countryFlag(code)}</span>
+        {name}
+      </h2>
+
+      <p className="flex items-baseline gap-2">
+        <span className="text-base text-ink-dim">{COUNTRY_SECTION.cardCountLabel}</span>
+        <span className="num text-4xl font-bold text-ink wide:text-5xl">
+          {shown === null ? "—" : shown}
+        </span>
+        <span className="text-base text-ink-dim">건</span>
+      </p>
+
+      <Link
+        href="/news"
+        className={buttonClass({ variant: "outline", size: "lg", shape: "pill" }) + " self-start"}
+      >
+        {COUNTRY_SECTION.cardLink}
+        <ArrowRight aria-hidden className="size-4" />
+      </Link>
+    </Surface>
+  );
+}

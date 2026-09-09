@@ -189,7 +189,9 @@ describe("WalletCard — 지갑 (T057, FR-012·013)", () => {
 
     renderCard();
 
-    // 온 길로 돌아가되(`history`), 앞 기록이 없을 때 갈 곳이 `/`다 — 동작은 `BackLink` 테스트가 본다
-    expect(await screen.findByRole("link", { name: "뒤로" })).toHaveAttribute("href", "/");
+    // 온 길로 돌아가되(`history`), 앞 기록이 없을 때 갈 곳이 `/news`다(010 FR-013) —
+    // `/`는 서비스 소개 화면이라 앱 안에서 지갑을 열었던 사람을 보낼 자리가 아니다.
+    // 동작 자체는 `BackLink` 테스트가 본다.
+    expect(await screen.findByRole("link", { name: "뒤로" })).toHaveAttribute("href", "/news");
   });
 });

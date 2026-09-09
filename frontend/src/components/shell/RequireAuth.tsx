@@ -53,7 +53,10 @@ function RequireAuthInner({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (blocked) {
       window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT, { detail: { returnTo: here } }));
-      router.replace("/");
+      // 되돌리는 곳은 **앱 안(`/news`)이다**(010 FR-013). `/`는 서비스 소개 화면이라 로그인
+      // 다이얼로그가 그 위에 떠도 뒤에 보이는 것이 앱이 아니고, 다이얼로그를 닫은 사람이
+      // 하던 일로 돌아갈 길이 없다.
+      router.replace("/news");
     }
   }, [blocked, here, router]);
 

@@ -98,7 +98,7 @@ describe("PortfolioPage", () => {
     renderWithClient(<PortfolioPage />);
 
     // 401을 받아 로그인 다이얼로그가 뜨는 것이 아니라, **부르기 전에** 가드가 막는다.
-    await waitFor(() => expect(routes.replaced).toContain("/"));
+    await waitFor(() => expect(routes.replaced).toContain("/news"));
     expect(routes.called.filter((p) => p.includes("/portfolio"))).toHaveLength(0);
   });
 

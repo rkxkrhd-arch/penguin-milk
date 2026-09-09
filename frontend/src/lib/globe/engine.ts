@@ -80,6 +80,8 @@ interface Engine {
   panelInset: number;
   /** 지금 지구본이 차지하는 비율 (005 FR-035). 패널 여백과 같은 방식으로 다가간다. */
   fill: number;
+  /** 지금 아래로 가라앉은 정도 (0~1, 010 FR-003a). 같은 방식으로 다가간다. */
+  sink: number;
   unsubscribe: (() => void) | null;
 }
 
@@ -119,6 +121,18 @@ export const GLOBE_FILL = 0.86;
 export const GLOBE_FILL_FOCUSED = 1;
 
 /**
+ * 가라앉은 지구본이 아래쪽에 남기는 몫 — **지름의 30%** (010 FR-003a).
+ *
+ * 랜딩 첫 칸에서 지구본을 화면 아래로 내려 **70%를 감춘다**(2026-09-09 오너 결정). 첫 화면의
+ * 주어는 소개 문구이고 지구본은 그 아래에서 **다음 칸을 예고하는 그림**이다 — 나라 칸으로
+ * 넘어가면 제자리로 올라온다.
+ *
+ * **표면을 뺀 히어로 카드가 이 값에 기대고 있다.** 지구본이 글자 뒤에 오지 않으므로 배경 없는
+ * 글자를 둘 수 있다(010 FR-014의 히어로 예외). 이 값을 키우면 그 근거가 무너진다.
+ */
+export const GLOBE_PEEK = 0.3;
+
+/**
  * 화면 픽셀 하나가 몇 도인가 (005 FR-002).
  *
  * **지구본 크기에 따라 달라진다.** 반지름 r인 구의 중앙에서 1px은 `(180/π)/r`도에 해당하고,
@@ -137,19 +151,28 @@ export function degPerPx(radius: number): number {
  *
  * **뉴스 화면에서도 돈다**(2026-09-03 오너 결정). 예전에는 배경일 때만 돌렸는데, 그 이유는
  * 손을 뗀 지구본이 제멋대로 돌아 커서와 국가가 어긋난다는 것이었다. 그래서 멈추는 조건을
- * 셋으로 둔다.
+ * 넷으로 둔다.
  *
  * - 나라를 골랐다 — 고른 나라가 화면 밖으로 흘러가면 안 된다
  * - 누르고 있다 — 사용자가 돌리는 중이다
  * - **커서가 나라 위에 있다** — 여기서 계속 돌면 툴팁이 가리키는 나라가 커서 아래에서
  *   빠져나간다. 초당 4도면 반지름 387px에서 1초에 약 27px이 밀리므로 곧 눈에 보인다
+ * - **랜딩이 나라를 비추고 있다**(010 FR-004) — 같은 이유다. 정면 회전이 끝난 뒤에도 자전이
+ *   이어지면 카드가 가리키는 나라가 옆으로 흘러간다. 회전 중에는 아래 `step()`이 자전을
+ *   건너뛰지만 그것은 0.6초뿐이고, 절을 읽는 시간은 그보다 길다
  */
 export function shouldAutoSpin(s: {
   selectedCountry: unknown;
+  spotlightCountry?: unknown;
   grabbing: boolean;
   hoveredCountry: unknown;
 }): boolean {
-  return s.selectedCountry === null && !s.grabbing && s.hoveredCountry === null;
+  return (
+    s.selectedCountry === null &&
+    (s.spotlightCountry ?? null) === null &&
+    !s.grabbing &&
+    s.hoveredCountry === null
+  );
 }
 
 /** 위아래 회전의 한계 — 극을 넘어가면 지구본이 뒤집혀 방향 감각을 잃는다(005 FR-002). */
@@ -211,6 +234,7 @@ export function initGlobeEngine(): void {
     autoSpinDegPerSec: reducedMotion ? 0 : AUTO_SPIN_DEG_PER_SEC,
     panelInset: 0,
     fill: GLOBE_FILL,
+    sink: 0,
     unsubscribe: null,
   };
 
@@ -366,7 +390,22 @@ function start(): void {
 function step(dtMs: number): void {
   if (!engine || dtMs <= 0) return;
   const state = useGlobeStore.getState();
-  const { hoveredCountry, selectedCountry, highlightedCountries } = state;
+  const { hoveredCountry, selectedCountry, highlightedCountries, spotlightCountry } = state;
+
+  /*
+   * 렌더러가 받는 강조 목록은 **하나다**(010 FR-004). 목록에 없는 나라는 0.22로 낮춰지므로
+   * 비추는 나라만 밝게 남는다 — 랜딩이 원하는 것이 정확히 그것이고 `render.ts`가 이미 한다.
+   *
+   * 둘 중 비어 있지 않은 쪽을 고른다. 뉴스 화면은 `spotlightCountry`를 채우지 않고 랜딩은
+   * `highlightedCountries`(업종 행 호버, 005 FR-023)를 채우지 않으므로 둘이 동시에 차는 일이
+   * 없다. 합치거나 우선순위를 만들면 쓰이지 않는 분기가 생긴다.
+   */
+  const highlights =
+    highlightedCountries.length > 0
+      ? highlightedCountries
+      : spotlightCountry
+        ? [spotlightCountry]
+        : highlightedCountries;
 
   /*
    * **정면 회전이 돌 때는 드래그·자전을 겹치지 않는다.** 겹치면 목표에 도착해도
@@ -419,6 +458,17 @@ function step(dtMs: number): void {
   if (Math.abs(fillTarget - engine.fill) < 0.001) engine.fill = fillTarget;
 
   /*
+   * **아래로 가라앉는 것도 같은 방식으로 다가간다**(010 FR-003a). 랜딩 첫 칸에서 1이고 그
+   * 뒤로는 0이다. 즉시 바꾸면 칸이 넘어가는 순간 지구본이 화면 아래에서 툭 튀어 오른다.
+   *
+   * `leaveStage`가 이 값을 비우므로(스토어) 랜딩을 떠나면 저절로 중앙으로 돌아온다 —
+   * **다른 화면의 지구본 자리는 이 기능이 생겨도 그대로다.**
+   */
+  const sinkTarget = state.globeSunken ? 1 : 0;
+  engine.sink += (sinkTarget - engine.sink) * approach;
+  if (Math.abs(sinkTarget - engine.sink) < 0.001) engine.sink = sinkTarget;
+
+  /*
    * **시차도 같은 방식으로 다가간다**(005 FR-036). 포인터 좌표를 그대로 쓰면 커서를 움직일
    * 때마다 배경이 툭 밀린다. 포인터가 문서를 벗어나면 목표가 0이 되므로 저절로 제자리로
    * 돌아온다.
@@ -437,9 +487,9 @@ function step(dtMs: number): void {
   if (cssW === 0 || cssH === 0) return;
   const dpr = window.devicePixelRatio || 1;
 
-  resizeToHost(cssW, cssH, dpr, engine.panelInset, engine.fill);
+  resizeToHost(cssW, cssH, dpr, engine.panelInset, engine.fill, engine.sink);
   drawStarLayer(cssW, cssH, dpr);
-  renderGlobe(engine.canvas, engine.projection, engine.geo, hoveredCountry, highlightedCountries);
+  renderGlobe(engine.canvas, engine.projection, engine.geo, hoveredCountry, highlights);
 }
 
 /**
@@ -500,6 +550,7 @@ function resizeToHost(
   dpr: number,
   insetRight = 0,
   fill = GLOBE_FILL,
+  sink = 0,
 ): void {
   if (!engine) return;
   if (cssW === 0 || cssH === 0) return;
@@ -509,7 +560,7 @@ function resizeToHost(
     engine.canvas.width = backing.w;
     engine.canvas.height = backing.h;
   }
-  fitProjection(engine.projection, cssW, cssH, insetRight, fill);
+  fitProjection(engine.projection, cssW, cssH, insetRight, fill, sink);
 }
 
 /** 백킹 스토어 크기 — 해상도만 담당한다. 투영은 이 값을 보지 않는다. */
@@ -532,12 +583,28 @@ export function fitProjection(
   insetRight = 0,
   /** 짧은 변을 얼마나 채우는가 (005 FR-035). 1이면 여백이 없다. */
   fill = GLOBE_FILL,
+  /**
+   * 아래로 가라앉은 정도 (0~1, 010 FR-003a). 0이면 중앙, 1이면 아래쪽에 지름의
+   * {@link GLOBE_PEEK}만 남는다. 중간값은 그 사이를 선형으로 잇는다 — 엔진이 매 프레임
+   * 목표로 다가가므로 이 함수는 계산만 한다.
+   */
+  sink = 0,
 ): GeoProjection {
   // 반지름도 남는 폭을 본다 — 중심만 옮기면 좁은 화면에서 지구본이 패널 뒤로 파고든다.
   const free = cssW - insetRight;
+  const radius = (Math.min(free, cssH) * fill) / 2 - 2;
+
+  /*
+   * 가라앉은 중심의 y다. 위쪽 끝(`cy - radius`)이 `cssH - PEEK × 지름`에 오게 두면 아래쪽에
+   * 남는 띠가 정확히 지름의 `PEEK`가 된다. 화면 높이가 아니라 **지름**을 기준으로 삼는 것이
+   * 의도다 — 높이 기준이면 짧은 화면에서 남는 몫이 지구본 크기와 무관하게 달라진다.
+   */
+  const sunkenY = cssH - GLOBE_PEEK * 2 * radius + radius;
+  const centerY = cssH / 2;
+
   return projection
-    .scale((Math.min(free, cssH) * fill) / 2 - 2)
-    .translate([free / 2, cssH / 2]);
+    .scale(radius)
+    .translate([free / 2, centerY + (sunkenY - centerY) * sink]);
 }
 
 /** 무대 컴포넌트가 포인터 이벤트를 넘길 때 쓴다. */

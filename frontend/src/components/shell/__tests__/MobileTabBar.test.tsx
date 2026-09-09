@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * **매수·매도 버튼을 누를 수 없게 된다.** 렌더 결과가 아니라 경로별 동작을 직접 단언한다.
  */
 
-const pathname = vi.hoisted(() => ({ current: "/" }));
+const pathname = vi.hoisted(() => ({ current: "/news" }));
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname.current,
   useRouter: () => ({ replace: () => {}, push: () => {} }),
@@ -46,7 +46,7 @@ function renderBar() {
 
 beforeEach(() => {
   routes.map.clear();
-  pathname.current = "/";
+  pathname.current = "/news";
   routes.map.set("/api/auth/me", {
     authenticated: true,
     nicknameConfirmed: true,
@@ -104,6 +104,15 @@ describe("MobileTabBar", () => {
 
     // 숨기는 것이 아니라 없어야 한다. 둘 다 z-30이라 남아 있으면 주문 바 위에 그려지고,
     // 그러면 매수·매도 버튼을 누를 수 없다.
+    expect(screen.queryByRole("navigation", { name: "전역" })).toBeNull();
+  });
+
+  it("★ 랜딩에서는 아예 렌더하지 않는다 — 그 화면은 자기 상단 바를 갖는다 (010 FR-016)", () => {
+    pathname.current = "/";
+    renderBar();
+
+    // 전역 내비를 그리지 않는 화면이다(`hidesGlobalNav`). 남아 있으면 랜딩 하단에
+    // 갈 곳이 아닌 항목 넷이 서고, 소개 화면의 CTA와 목적지가 겹친다.
     expect(screen.queryByRole("navigation", { name: "전역" })).toBeNull();
   });
 

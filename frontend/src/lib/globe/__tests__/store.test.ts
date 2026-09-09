@@ -56,6 +56,73 @@ describe("leaveStage — 떠날 때 되돌린다", () => {
     expect(after.highlightedCountries).toEqual([]);
     expect(after.focusLonLat).toBeNull();
   });
+
+  it("★ 가라앉힌 지구본도 함께 올린다 — 남으면 모든 화면의 지구본이 아래에 잠긴다", () => {
+    useGlobeStore.getState().setGlobeSunken(true);
+
+    useGlobeStore.getState().leaveStage();
+
+    // 랜딩을 한 번 지난 뒤로 다른 21개 화면의 지구본이 화면 밖으로 내려가 있게 된다.
+    expect(useGlobeStore.getState().globeSunken).toBe(false);
+  });
+
+  it("★ 랜딩이 비추던 나라도 함께 비운다 — 남으면 다음 화면의 자전이 멈춘 채로 굳는다", () => {
+    useGlobeStore.getState().spotlight("us", [-98, 39]);
+
+    useGlobeStore.getState().leaveStage();
+
+    const after = useGlobeStore.getState();
+    expect(after.spotlightCountry).toBeNull();
+    expect(after.focusLonLat).toBeNull();
+  });
+});
+
+/**
+ * 랜딩이 스크롤에 따라 나라를 비춘다 (010 FR-004).
+ *
+ * ⚠️ **`selectedCountry`를 건드리지 않는 것이 이 액션의 존재 이유다.** 그 값이 차면 엔진이
+ * 브리핑 패널 자리를 만들어 지구본을 460px 왼쪽으로 밀고 크기를 100%로 키운다
+ * (005 FR-033·035 · `panelInset`·`GLOBE_FILL_FOCUSED`). 랜딩에는 패널이 없으므로 지구본이
+ * 이유 없이 옮겨 앉는다. **화면은 그럴듯하게 그려지므로 여기서 지키지 않으면 아무도 못 잡는다.**
+ */
+describe("spotlight — 랜딩이 나라를 비춘다 (010 FR-004)", () => {
+  it("★ 회전 목표만 갱신하고 선택은 비워 둔다 — 지구본이 밀리거나 커지지 않는다", () => {
+    useGlobeStore.getState().spotlight("us", [-98, 39]);
+
+    const s = useGlobeStore.getState();
+    expect(s.spotlightCountry).toBe("us");
+    expect(s.focusLonLat).toEqual([-98, 39]);
+    // 이 한 줄이 지구본의 자리와 크기를 지킨다.
+    expect(s.selectedCountry).toBeNull();
+  });
+
+  it("나라를 옮기면 목표도 함께 옮겨진다 — 스크롤이 다음 카드로 넘어가는 경우다", () => {
+    useGlobeStore.getState().spotlight("kr", [127, 37]);
+    useGlobeStore.getState().spotlight("jp", [138, 36]);
+
+    const s = useGlobeStore.getState();
+    expect(s.spotlightCountry).toBe("jp");
+    expect(s.focusLonLat).toEqual([138, 36]);
+  });
+
+  it("null이면 비추기를 끝낸다 — 엔진이 원래 회전으로 되돌린다", () => {
+    useGlobeStore.getState().spotlight("de", [10, 51]);
+
+    useGlobeStore.getState().spotlight(null);
+
+    const s = useGlobeStore.getState();
+    expect(s.spotlightCountry).toBeNull();
+    // `focusLonLat`이 null이 되어야 엔진의 구독이 `focus.restore()`를 부른다.
+    expect(s.focusLonLat).toBeNull();
+  });
+
+  it("좌표를 모르면 나라만 비춘다 — 지형이 아직 오지 않은 경우다", () => {
+    useGlobeStore.getState().spotlight("cn");
+
+    const s = useGlobeStore.getState();
+    expect(s.spotlightCountry).toBe("cn");
+    expect(s.focusLonLat).toBeNull();
+  });
 });
 
 describe("grabbing", () => {
@@ -65,5 +132,36 @@ describe("grabbing", () => {
 
     useGlobeStore.getState().setGrabbing(false);
     expect(useGlobeStore.getState().grabbing).toBe(false);
+  });
+});
+
+/**
+ * 랜딩 첫 칸이 지구본을 아래로 내린다 (010 FR-003a).
+ *
+ * **표면을 뺀 히어로가 이 값에 기대고 있다.** 지구본이 글자 뒤에 오지 않는다는 사실이 배경 없는
+ * 글자를 두는 근거이므로(`LandingHero`의 대비 문단), 이 값이 켜지지 않으면 가독성이 무너진다.
+ * 내려가는 양과 그 기하는 `fitProjection`이 갖는다 — 스토어는 목표만 든다.
+ */
+describe("globeSunken — 첫 칸에서만 잠긴다 (010 FR-003a)", () => {
+  it("기본값은 잠기지 않은 것이다 — 22개 화면의 지구본은 화면 가운데에 있다", () => {
+    expect(useGlobeStore.getState().globeSunken).toBe(false);
+  });
+
+  it("켜고 끄는 것뿐이다 — 자리와 크기를 정하는 값은 스토어에 없다", () => {
+    useGlobeStore.getState().setGlobeSunken(true);
+    expect(useGlobeStore.getState().globeSunken).toBe(true);
+
+    useGlobeStore.getState().setGlobeSunken(false);
+    expect(useGlobeStore.getState().globeSunken).toBe(false);
+  });
+
+  it("★ 비추던 나라를 건드리지 않는다 — 첫 칸에서 나라 칸으로 넘어가는 순간이 그 경우다", () => {
+    useGlobeStore.getState().spotlight("kr", [127, 37]);
+
+    useGlobeStore.getState().setGlobeSunken(false);
+
+    const s = useGlobeStore.getState();
+    expect(s.spotlightCountry).toBe("kr");
+    expect(s.focusLonLat).toEqual([127, 37]);
   });
 });

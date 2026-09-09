@@ -1,242 +1,67 @@
-"use client";
+import type { Metadata } from "next";
+import { CountryTour } from "@/components/landing/CountryTour";
+import { HeroGlobeSink } from "@/components/landing/HeroGlobeSink";
+import { JudgementScene } from "@/components/landing/JudgementScene";
+import { LandingGlobeStage } from "@/components/landing/LandingGlobeStage";
+import { LandingHero } from "@/components/landing/LandingHero";
+import { LandingIndicator } from "@/components/landing/LandingIndicator";
+import { LandingRoot } from "@/components/landing/LandingRoot";
+import { NewsToStock } from "@/components/landing/NewsToStock";
+import { RankingScene } from "@/components/landing/RankingScene";
 
-import { useState } from "react";
-import type { CountryCode } from "@/api/news";
-import { AreaState } from "@/components/shell/AreaState";
-import { BriefingPanel } from "@/components/news/BriefingPanel";
-import { CountryFallbackList } from "@/components/news/CountryFallbackList";
-import { CountryTooltip } from "@/components/news/CountryTooltip";
-import { GlobeStage } from "@/components/news/GlobeStage";
-import { IndustryStatCard } from "@/components/news/IndustryStatCard";
-import { OverlapCard } from "@/components/news/OverlapCard";
-import { PersonalColumn } from "@/components/news/PersonalColumn";
-import { TodayHeadlineCard } from "@/components/news/TodayHeadlineCard";
-import { TodaySummaryRow } from "@/components/news/TodaySummaryRow";
-import { TrendingKeywordCard } from "@/components/news/TrendingKeywordCard";
-import { Skeleton } from "@/components/ui/Skeleton";
-import { getEngine } from "@/lib/globe/engine";
-import { useGlobeStore } from "@/lib/globe/store";
-import { markPanelClick } from "@/lib/perf";
-import {
-  useNewsGlobe,
-  useNewsHeadlines,
-  useNewsOverlaps,
-  useTrendingKeywords,
-} from "@/lib/news";
+export const metadata: Metadata = {
+  title: "펭귄밀크 — 뉴스에서 종목까지",
+  description:
+    "5개국의 오늘 뉴스를 업종과 종목으로 이어 보고, 시드 ₩10,000,000으로 실제 시세에 모의 투자합니다.",
+};
 
 /**
- * 뉴스 페이지 — 지구본 + 오늘 요약 + 개인 정보 (005 US1·US5 · 009 US2·US3·US4).
+ * 랜딩 화면 (S12 · `specs/010-landing/spec.md`).
  *
- * **지구본을 카드로 감싸지 않는다.** 감싸는 순간 하나 더 늘어난 위젯이 되고, 지구본이 1급인
- * 근거(크기와 조작 가능성, 005 FR-027)가 사라진다.
+ * **스크롤을 내리면 칸이 한 번에 하나씩 넘어간다**(010 FR-017). 아홉 칸이다 — 히어로, 나라
+ * 다섯, 흐름, 판단, 랭킹. 조작을 요구하지 않는 것이 이 화면의 성격이다: 사용자가 무엇을 누르는
+ * 화면은 `/news`이고 여기는 그리로 가기 전에 무엇을 하는 서비스인지 보여 주는 자리다.
+ * 2026-09-08까지 이 주소가 뉴스 지구본이었다.
  *
- * **좌측은 시장, 우측은 나다.** 좌측 세 장은 오늘의 시장을 읽는 장치이고(005 FR-023~025),
- * 우측은 내 지갑이다(001 FR-011). 예전에는 겹침과 키워드가 우측에 있었는데, 개인 정보가
- * 들어올 자리를 만들면서 좌측으로 모았다 — 성격이 같은 것끼리 한 열에 있어야 눈이 좌우로
- * 오가지 않는다.
+ * **스냅 선언은 문서 루트에 있다**(`LandingRoot` → `globals.css`). 스크롤 컨테이너가 선언해야
+ * 하고 이 서비스의 스크롤 주인은 문서다(001 FR-032). 랜딩을 떠나면 그 표시를 지운다 —
+ * 남기면 앱 화면 전체가 칸 단위로 튄다.
+ *
+ * **어디쯤 왔는지는 인디케이터가 말한다**(`LandingIndicator`). 점이 아니라 앵커 링크라
+ * 자바스크립트가 없어도 그 칸으로 갈 수 있다.
+ *
+ * **전역 내비가 없고 상단 바가 그 자리를 갖는다**(FR-016 · `ShellFrame`). 그래서 이 화면은
+ * 셸이 정한 최대 폭과 여백을 물려받지 않고 폭을 자기가 정한다.
+ *
+ * **서버 컴포넌트다.** 이 파일이 하는 일은 칸을 순서대로 놓는 것뿐이고, 조회하거나 관찰자를
+ * 다는 칸만 자기 파일에서 클라이언트로 내려간다(`AGENTS.md §8`).
+ *
+ * **히어로와 나라 다섯 칸만 지구본을 무대로 올린다**(FR-003). 그 판단은 `LandingGlobeStage`가
+ * 자기 상자를 관찰해서 하고, 흐름 칸부터는 그 상자 밖이라 지구본이 저절로 흐린 배경으로
+ * 돌아간다. 칸마다 켜고 끄면 칸 사이를 지날 때 배경이 한 번 흐려졌다 다시 진해진다.
+ *
+ * **첫 칸에서는 그 지구본이 화면 아래에 잠겨 있다**(FR-003a · `HeroGlobeSink`). 첫 화면의
+ * 주어는 소개 문구이고, 지구본은 아래에서 다음 칸을 예고하는 그림이다. 나라 칸으로 넘어가면
+ * 올라온다 — **그때가 지구본이 주어가 되는 자리다.**
+ *
+ * ⚠️ **여기에 지구본 조작판을 두지 않는다**(FR-005). 그 판은 `touch-action: none`을 걸어야
+ * 드래그를 받는데, 스크롤로 읽는 화면에 두면 **좁은 폭에서 지구본 위를 문질러도 화면이
+ * 스크롤되지 않는다.** 돌려 보는 즐거움은 `/news`가 갖는다.
  */
-export default function NewsPage() {
-  const globe = useNewsGlobe();
-  const overlaps = useNewsOverlaps();
-  const trending = useTrendingKeywords();
-  /*
-   * 오늘의 헤드라인 — **기사가 가장 많이 붙은 토픽 3건**이다(005 FR-037).
-   *
-   * 국가로 좁히지 않으므로 지구본 응답을 기다리지 않고 곧바로 나간다. 예전에는 "토픽이 가장
-   * 많은 나라"를 먼저 골라야 해서 `useNewsGlobe`에 매여 있었다.
-   */
-  const headlines = useNewsHeadlines();
-
-  const selected = useGlobeStore((s) => s.selectedCountry);
-  const select = useGlobeStore((s) => s.select);
-  const grabbing = useGlobeStore((st) => st.grabbing);
-  const [tooltip, setTooltip] = useState<{
-    code: CountryCode;
-    clientX: number;
-    clientY: number;
-  } | null>(null);
-
-  const countries = globe.data?.countries ?? [];
-  const hoveredCountry = tooltip ? countries.find((c) => c.code === tooltip.code) : undefined;
-  const selectedCountry = countries.find((c) => c.code === selected) ?? null;
-
-  /*
-   * **데이터가 없는 카드는 통째로 숨긴다**(005 FR-026 · T077).
-   * `AreaState`의 `empty`를 쓰지 않는 것이 의도다 — 그건 "이 영역은 비었습니다"를 그리는데,
-   * 여기서 요구되는 것은 **자리 자체를 없애는 것**이다. `0건` 카드가 남으면 첫 화면이
-   * 빈 상자로 채워지고 지구본이 그만큼 밀린다.
-   *
-   * 로딩 중에도 그리지 않는다. 스켈레톤 카드 셋이 떴다가 사라지면 화면이 덜컹인다 —
-   * 이 카드들은 지구본을 읽는 보조 장치라 늦게 나타나도 손해가 없다.
-   *
-   * **우측 개인 열만 예외다**(005 FR-026) — 그릴 데이터가 없어도 안내 카드로 폭을 유지한다.
-   * 그 열이 사라지면 지구본이 중앙에서 벗어난다.
-   */
-  const industries = globe.data?.industries ?? [];
-  const overlapItems = overlaps.data?.items ?? [];
-  const keywords = trending.data ?? [];
-  const headlineItems = headlines.data?.items ?? [];
-  const hasIndicators =
-    headlineItems.length > 0 ||
-    industries.length > 0 ||
-    overlapItems.length > 0 ||
-    keywords.length > 0;
-
-  /*
-   * 나라를 고른 뒤에는 **지구본과 브리핑 패널만 남긴다**(005 FR-031).
-   *
-   * **흐리게 하는 것이 아니라 자리까지 비운다**(2026-09-03 오너 결정). 불투명도만 낮추면
-   * 후경이 그대로 보이고 지구본이 원래 자리에 묶여 있다. 아예 그리지 않으면 레이아웃이 다시
-   * 흘러 지구본이 화면 가운데로 오고, 포커스와 보조 기술에서도 함께 빠진다(005 FR-031).
-   *
-   * **국가 폴백 목록은 비우지 않는다.** 지구본에는 키보드 조작이 없으므로 그 목록이 나라를
-   * 바꾸는 유일한 키보드 경로다(005 FR-007 · 005 FR-007). 패널이 열린 동안 그것을 없애면,
-   * 마우스 사용자는 지구본을 눌러 나라를 바꿀 수 있는데 키보드 사용자는 패널을 닫아야만 바꿀
-   * 수 있는 비대칭이 생긴다. FR-007이 막으려는 것이 바로 그 상황이다. 목록은 지구본에 딸린
-   * 조작이라 "나머지 카드나 버튼"이 아니라 지구본 쪽에 묶는다.
-   */
-  const focused = selected !== null;
-
+export default function LandingPage() {
   return (
-    /*
-     * 누르고 있는 동안 **콘텐츠만 반투명해진다**(005 FR-032).
-     *
-     * 지구본 캔버스는 이 트리 밖(배경 슬롯)에 있으므로 여기에 `opacity`를 걸어도 지구본은
-     * 그대로다. 그래서 카드마다 따로 손볼 것이 없다 — 이 한 줄이 "지구본만 남는다"를 만든다.
-     */
-    <div
-      className={
-        // `pointer-events-none`이 핵심이다. `GlobeStage`의 조작 판은 `-z-10`이라 흐름 안의
-        // 블록보다 **아래에** 그려지고, 히트 테스트는 그리는 순서를 따른다 — 배경만 칠하는
-        // 이 상자도 판보다 위라서 포인터를 통째로 먹었다. 그래서 지구본이 안 돌아갔다.
-        // 화면을 덮는 상자는 투명하게 두고 **실제로 보이는 부분만 되살린다**(`AGENTS.md §7`).
-        //
-        // ⚠️ **여기에 별 배경을 두지 않는다**(005 FR-036). `starfield` 유틸이 이 상자에 걸려
-        // 있었는데, 이 상자는 `main`(z-20) 안이라 **별이 배경 지구본(z-0) 앞을 지나갔다.**
-        // 이제 배경 슬롯의 별 캔버스가 그린다(`lib/globe/starfield.ts`).
-        "pointer-events-none -mx-4 -my-6 flex min-h-[70vh] flex-col gap-6 px-4 py-6 transition-opacity duration-150 " +
-        (grabbing ? "opacity-30" : "opacity-100")
-      }
-    >
-      {/* 조작을 받는 투명한 판. 뷰포트를 덮고 흐름 안의 콘텐츠 아래에 깔린다. */}
-      <GlobeStage onPick={pickFromGlobe} onHoverChange={setTooltip} />
+    <LandingRoot className="flex flex-col">
+      <LandingIndicator />
 
-      {tooltip && hoveredCountry && (
-        <CountryTooltip
-          code={hoveredCountry.code}
-          name={hoveredCountry.name}
-          // 조회에 실패하면 지구본은 그대로 있고 **건수만 `—`** 가 된다.
-          topicCount={globe.isError ? null : (hoveredCountry.topicCount ?? null)}
-          clientX={tooltip.clientX}
-          clientY={tooltip.clientY}
-        />
-      )}
+      <LandingGlobeStage>
+        <HeroGlobeSink />
+        <LandingHero />
+        <CountryTour />
+      </LandingGlobeStage>
 
-      {/*
-        요약 줄에 표면을 준다(005 FR-028). 지구본이 뷰포트를 채우면서 이 줄이 지형 위에 얹히므로,
-        배경 없는 글자로 두면 헌법 II의 대비 4.5:1이 무너진다. 카드는 이미 `glass`라 괜찮다.
-      */}
-      {globe.data && !focused && (
-        <div className="glass pointer-events-auto w-fit rounded-full px-4 py-2">
-          <TodaySummaryRow globe={globe.data} />
-        </div>
-      )}
-
-      {/*
-        좌 지표 · 우 개인 정보. **가운데는 비운다** — 지구본이 그 자리를 배경으로 채운다
-        (005 FR-028). 예전에는 620px 지구본이 흐름 안의 가운데 열이었는데, 이제 캔버스가
-        배경 슬롯을 떠나지 않으므로 열이 둘이고 `justify-between`으로 양끝에 붙는다.
-
-        **3열은 `xl`(1280)부터 켠다.** `lg`(1024)에서는 좌우 300 + 지구본 620 + 간격 48 = 1268이
-        필요한데 쓸 수 있는 폭이 928이라 319px이 넘쳐 가로 스크롤이 생겼다(001 FR-034).
-
-        세로 스택 순서는 `order-*`가 정한다(005 FR-030): 개인 → 지표.
-        비로그인 안내만 맨 뒤로 가고, 그 판단은 `PersonalColumn`이 자기 안에서 한다.
-      */}
-      <div className="flex w-full flex-col items-center gap-6 xl:flex-row xl:items-start xl:justify-between">
-        {hasIndicators && !focused && (
-          <div className="pointer-events-auto order-3 flex w-full flex-col gap-4 xl:order-1 xl:w-auto xl:max-w-[300px] xl:flex-1">
-            {/*
-              헤드라인이 맨 위다. 나머지 셋은 오늘을 **집계로** 읽는 장치이고 이것만 오늘
-              무슨 일이 있었는지를 말로 한다 — 읽는 순서가 그래야 카드 셋이 이유를 갖는다.
-            */}
-            {headlineItems.length > 0 && <TodayHeadlineCard items={headlineItems} />}
-            {/*
-              키워드가 헤드라인 바로 아래다(2026-09-08 오너 결정). 둘은 **오늘 무슨 말이
-              오갔나**를 말하고, 아래 둘은 **그것이 어디로 이어지나**(업종·종목)를 말한다 —
-              성격이 같은 것끼리 붙어 있어야 위에서 아래로 한 번에 읽힌다.
-            */}
-            {keywords.length > 0 && <TrendingKeywordCard keywords={keywords} />}
-            {industries.length > 0 && <IndustryStatCard industries={industries} />}
-            {overlapItems.length > 0 && <OverlapCard items={overlapItems} />}
-          </div>
-        )}
-
-        {!focused && <PersonalColumn />}
-      </div>
-
-      {/*
-        국가 목록은 **조건 없이 항상 있다**(005 FR-007). 지구본이 실패했을 때만 띄우면
-        키보드 사용자는 영영 못 쓴다 — 캔버스는 정상이고 실패한 적이 없기 때문이다.
-        지구본이 배경으로 내려가면서 이 목록이 지구본을 조작하는 **유일한 눈에 보이는 장치**가
-        되었으므로, 화면 아래쪽 가운데에 둔다.
-
-        **높이는 선택 여부와 무관하게 같다**(005 FR-007). 예전에는 고르기 전에는 흐름 안의
-        맨 아래, 고른 뒤에는 `bottom-6`이라 y가 튀었다. 이제 `sm:` 이상에서 **항상 `bottom-6`에
-        고정**하고 **x만 바뀐다** — 고르기 전에는 콘텐츠 중앙, 고른 뒤에는 좌측이다.
-        우측은 패널이 차지하므로 남는 자리가 좌측이고, `sm:left-20`은 내비 64px + 콘텐츠 여백
-        16px이라 본문의 왼쪽 끝과 같은 선이다.
-
-        `sm:` 미만에서는 흐름 안에 둔다 — 그 폭에서 패널은 하단 시트라 고정해 두면 시트와
-        탭 바 사이에 끼인다.
-
-        **표면은 항상 갖는다**(005 FR-028). 지구본이 뷰포트를 채우므로 이 칩들은 늘 지형 위에
-        얹힌다. `glass`는 뒤를 흐려 주므로 지구본이 무엇이든 그 위 글자가 일정한 배경을 얻는다.
-      */}
-      <div
-        data-tour="countries"
-        className={
-          "glass pointer-events-auto mt-auto w-fit self-center rounded-full px-2 py-1.5 " +
-          "sm:fixed sm:bottom-6 sm:z-30 sm:mt-0 sm:self-auto " +
-          // `inset-x-0`은 `left`도 함께 써서 `left-16`과 다투므로 좌우를 따로 준다.
-          (focused ? "sm:left-20" : "sm:left-16 sm:right-0 sm:mx-auto")
-        }
-      >
-        <AreaState
-          isPending={globe.isPending}
-          error={globe.error}
-          hasData={globe.data !== undefined}
-          onRetry={() => void globe.refetch()}
-          skeleton={<Skeleton radius="full" className="h-8 w-64" />}
-        >
-          <CountryFallbackList
-            countries={countries}
-            selected={selected}
-            onSelect={pickFromList}
-          />
-        </AreaState>
-      </div>
-
-      {/* 패널은 조작 대상이다 — 부모가 `pointer-events-none`이라 여기서 되살린다. */}
-      <div className="pointer-events-auto">
-        <BriefingPanel country={selectedCountry} onClose={() => select(null, null)} />
-      </div>
-    </div>
+      <NewsToStock />
+      <JudgementScene />
+      <RankingScene />
+    </LandingRoot>
   );
-
-  /**
-   * 폴백 목록에서 고를 때도 지구본이 그 나라로 돈다(FR-006·007).
-   * 중심 좌표는 지형에서 오므로 아직 로드 전이면 회전 없이 패널만 연다 —
-   * 목록으로 고르는 사람에게 지형 로딩을 기다리게 하지 않는다.
-   */
-  function pickFromList(code: CountryCode) {
-    const found = getEngine()?.geo?.countries.find((c) => c.code === code);
-    pickFromGlobe(code, found?.centroid ?? null);
-  }
-
-  /** 지구본·목록 어느 쪽으로 골라도 같은 지점에서 계측이 시작된다(SC-001). */
-  function pickFromGlobe(code: CountryCode, centroid: [number, number] | null) {
-    markPanelClick();
-    select(code, centroid);
-  }
 }

@@ -354,3 +354,131 @@ body {
  * **그래도 React 컴포넌트는 아니다**(`screens.md §6`). 렌더 상태를 React에 두면 60fps로
  * 리렌더가 돈다.
  */
+
+/*
+ * 랜딩(S12)의 절 진입 연출 — 010 FR-002·006·007.
+ *
+ * **숨김에 조건이 둘 붙는다.** 이것이 이 블록의 핵심이다. 진입 연출은 `opacity: 0`에서
+ * 시작하는데, 그 상태가 최종 상태로 남으면 **내용이 통째로 사라진다.** 그래서 숨김을
+ * 두 겹의 조건 안쪽에만 둔다.
+ *
+ * 1. `prefers-reduced-motion: no-preference` — 동작 줄이기를 켠 사용자에게는 아무것도 숨지
+ *    않는다(FR-007 — 최종 상태로 즉시 보인다).
+ * 2. `[data-reveal-ready]` — `RevealRoot`가 클라이언트에서 붙이는 표시다. 자바스크립트가
+ *    실행되지 않거나 `IntersectionObserver`가 없으면 이 표시가 없으므로 역시 숨지 않는다.
+ *
+ * 커브는 `--ease-out-expo` 하나를 쓴다 — 화면마다 다른 커브를 쓰면 같은 서비스로 안 느껴진다.
+ *
+ * `--reveal-delay`는 같은 절 안에서 항목을 차례로 내보낼 때 부르는 쪽이 **리터럴 클래스**로
+ * 준다(`[--reveal-delay:120ms]`) — 문자열을 조립하면 Tailwind가 빌드 때 못 본다(§1).
+ */
+@media (prefers-reduced-motion: no-preference) {
+  [data-reveal-ready] [data-reveal] {
+    transition:
+      opacity 0.5s var(--ease-out-expo),
+      transform 0.5s var(--ease-out-expo);
+    transition-delay: var(--reveal-delay, 0s);
+  }
+
+  [data-reveal-ready] [data-reveal="pending"] {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+/*
+ * 랜딩 히어로의 진입 연출 — 010 FR-006.
+ *
+ * **관찰자를 쓰지 않고 애니메이션으로 만든다.** 첫 화면은 자바스크립트를 기다리지 않아야
+ * 하는데, 위의 `data-reveal`은 숨김에서 출발해 스크립트가 보이게 만드는 방식이라 그 요구를
+ * 만족하지 못한다. 애니메이션은 자기 힘으로 끝 상태에 도착하고(`both`), 동작 줄이기에서는
+ * 아예 재생되지 않아 요소가 원래 자리에 그대로 있다.
+ *
+ * 순서는 `--rise-delay`로 준다 — 제목 · 부제 · CTA가 차례로 올라온다.
+ */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@utility animate-rise-in {
+  animation: rise-in 0.6s var(--ease-out-expo) both;
+  animation-delay: var(--rise-delay, 0s);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise-in {
+    animation: none;
+  }
+}
+
+/*
+ * 랜딩(S12)의 한 칸씩 넘기는 스크롤 — 010 FR-017.
+ *
+ * **스냅은 스크롤 컨테이너가 선언한다.** 이 서비스의 스크롤 주인은 문서이므로(001 FR-032)
+ * 선언도 문서 루트에 붙는다. 표시는 `LandingRoot`가 클라이언트에서 켜고 떠날 때 지운다 —
+ * 남기면 랜딩을 한 번 지난 뒤로 앱 화면 전체가 칸 단위로 튄다.
+ *
+ * `scroll-padding-top`이 없다. 2026-09-08까지는 상단 바(3.5rem)를 비켜서는 값이 있었는데
+ * 그 바를 걷어냈으므로(010 FR-016) 칸이 뷰포트 위쪽에 그대로 맞는다.
+ *
+ * ⚠️ **세로가 짧으면 스냅을 끈다.** `mandatory`는 칸이 뷰포트보다 길 때 그 아래쪽을 볼 수
+ * 없게 가둔다 — 스크롤을 내려도 브라우저가 다음 칸으로 되돌려 버린다. 700px은 판단·랭킹 칸의
+ * 내용이 한 화면에 들어가는 하한이고, 그 아래에서는 자유 스크롤이 되면서 절의 왼쪽 열이
+ * `sticky`로 맥락을 잡아 준다(`StickySection`).
+ */
+html[data-landing-snap] {
+  scroll-snap-type: y mandatory;
+}
+
+@media (max-height: 699px), (max-width: 639px) {
+  html[data-landing-snap] {
+    scroll-snap-type: none;
+  }
+}
+
+/*
+ * 인디케이터의 앵커로 갈 때 부드럽게 움직인다. **동작 줄이기에서는 즉시 이동한다** —
+ * 그 설정에서 화면이 흐르는 것 자체가 문제이므로 커브를 줄이는 것으로는 부족하다.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-landing-snap] {
+    scroll-behavior: smooth;
+  }
+}
+
+/*
+ * 아래로 내리라는 안내가 튄다 — 010 FR-002b.
+ *
+ * **폭이 작다.** 6px이고 1.6초에 한 번이다. 배경 지구본의 자전이 1회전 90초인 화면에서
+ * 그보다 크게 움직이면 그 안내가 지구본보다 먼저 읽힌다 — 이 칸의 1급은 지구본이다.
+ *
+ * **글자와 아이콘을 한 상자에 묶어 그 상자에 건다.** 각각 걸면 같은 키프레임이라도 시작 시각이
+ * 어긋나 둘이 따로 움직인다. 진입 애니메이션(`animate-rise-in`)과는 요소를 나눠야 한다 —
+ * 둘 다 `animation`을 쓰므로 한 요소에 겹치면 나중에 정의된 쪽이 이긴다.
+ */
+@keyframes bounce-hint {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(6px);
+  }
+}
+
+@utility animate-bounce-hint {
+  animation: bounce-hint 1.6s var(--ease-out-expo) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-bounce-hint {
+    animation: none;
+  }
+}

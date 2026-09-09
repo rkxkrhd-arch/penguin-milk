@@ -25,4 +25,57 @@ import { afterEach } from "vitest";
  */
 configure({ asyncUtilTimeout: 5_000 });
 
+/**
+ * jsdom에 없는 브라우저 API 둘을 세운다 (010 T030).
+ *
+ * <p><b>둘 다 jsdom이 구현하지 않는다.</b> 랜딩의 절 연출은 `IntersectionObserver`로 시작
+ * 신호를 받고 `matchMedia`로 동작 줄이기 설정을 읽으므로, 없으면 그 컴포넌트가 렌더 단계에서
+ * 죽는다. 화면 하나마다 목을 세우면 같은 스텁이 파일마다 조금씩 다르게 복제된다.
+ *
+ * <p><b>스텁은 "보인다"와 "동작 줄이기 아님"을 돌려준다.</b> 그래야 연출이 켜진 경로가
+ * 테스트에 잡힌다 — 동작 줄이기를 켠 쪽은 그 값을 확인하는 테스트가 이 스텁을 자기 안에서
+ * 덮어쓴다(`useCountUp.test.ts`).
+ *
+ * <p>⚠️ <b>관찰 콜백을 즉시 한 번 부른다.</b> 실제 `IntersectionObserver`도 `observe()` 직후
+ * 현재 상태로 한 번 부르므로 그 동작을 흉내낸 것이다. 이것이 없으면 `useReveal`을 쓰는 모든
+ * 테스트가 영영 나타나지 않는 요소를 기다린다.
+ */
+if (!("IntersectionObserver" in globalThis)) {
+  class StubIntersectionObserver implements IntersectionObserver {
+    readonly root = null;
+    readonly rootMargin = "";
+    readonly thresholds: readonly number[] = [];
+
+    constructor(private readonly callback: IntersectionObserverCallback) {}
+
+    observe(target: Element): void {
+      this.callback(
+        [{ target, isIntersecting: true, intersectionRatio: 1 } as IntersectionObserverEntry],
+        this,
+      );
+    }
+
+    unobserve(): void {}
+    disconnect(): void {}
+    takeRecords(): IntersectionObserverEntry[] {
+      return [];
+    }
+  }
+
+  globalThis.IntersectionObserver = StubIntersectionObserver as unknown as typeof IntersectionObserver;
+}
+
+if (typeof window !== "undefined" && !window.matchMedia) {
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+}
+
 afterEach(cleanup);

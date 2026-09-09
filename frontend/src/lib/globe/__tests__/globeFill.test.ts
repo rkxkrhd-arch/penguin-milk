@@ -114,4 +114,12 @@ describe("shouldAutoSpin — 언제 자전하는가 (005 FR-028)", () => {
   it("★ 커서가 나라 위에 있으면 멈춘다 — 툴팁이 가리키는 나라가 빠져나가면 안 된다", () => {
     expect(shouldAutoSpin({ ...idle, hoveredCountry: "de" })).toBe(false);
   });
+
+  it("★ 랜딩이 나라를 비추고 있으면 멈춘다 — 카드가 가리키는 나라가 흘러가면 안 된다 (010 FR-004)", () => {
+    expect(shouldAutoSpin({ ...idle, spotlightCountry: "kr" })).toBe(false);
+  });
+
+  it("비추기가 끝나면 다시 돈다", () => {
+    expect(shouldAutoSpin({ ...idle, spotlightCountry: null })).toBe(true);
+  });
 });

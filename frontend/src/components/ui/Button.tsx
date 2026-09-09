@@ -19,7 +19,15 @@ import type { ReactNode } from "react";
  * </ul>
  *
  * <p><b>활성/1차 배경 위에는 흰 글자다</b>(`screens.md §2-9` — `neon-blue` 위 검정은 2.33:1로
- * AA 미달, 흰색이 9.03:1).
+ * AA 미달, 흰색이 그 문서 기준 9.03:1).
+ *
+ * <p>⚠️ <b>그 9.03:1이 재현되지 않는다.</b> WCAG 2.1 상대휘도로 `#1462cf` 위 흰 글자를 다시
+ * 계산하면 <b>5.71:1</b>이다. 둘 다 AA를 넘으므로 이 코드가 고를 색은 달라지지 않지만,
+ * <b>여유가 두 배 가까이 다르므로</b> `screens.md §2-9`의 그 칸을 확인해야 한다. 스펙의 숫자는
+ * 스펙에서 고친다(헌법 I) — 코드 MR에서 값을 바꾸지 않고 여기에 적어 둔다.
+ *
+ * <p><b>hover와 press를 세 변형이 함께 갖는다</b>(2026-09-09). `transition-colors`를 선언해
+ * 두고 바뀌는 색이 없던 자리다 — 자세한 근거는 `buttonClass()` 안의 주석에 있다.
  *
  * <p><b>`disabled`는 `opacity-50`이다.</b> 40%였던 자리가 셋 있었는데, 3급 텍스트 대비가
  * 4.93:1이라 40%면 2:1 아래로 떨어진다(§1 ⑥).
@@ -43,6 +51,14 @@ const SIZE = {
   md: "px-4 py-2.5 text-sm",
   /** 주문 확정처럼 화면의 1급 조작 */
   lg: "px-4 py-3 text-sm",
+  /**
+   * 랜딩(S12)의 CTA — 화면에 버튼이 둘뿐인 자리다 (010 FR-018).
+   *
+   * <p>`lg`는 정보가 빽빽한 화면에서 1급 조작을 가리키는 크기다. 랜딩은 한 칸에 한 가지만
+   * 말하고 그 칸의 결론이 이 버튼이므로, 같은 크기로 두면 주변 글자(제목 `text-5xl`)에 눌려
+   * 부차적으로 보인다. **`AGENTS.md §2`의 랜딩 사다리와 같은 이유의 한 단계다.**
+   */
+  xl: "px-6 py-3.5 text-base",
 } as const;
 
 const SHAPE = {
@@ -63,7 +79,22 @@ export function buttonClass({
 } = {}): string {
   const weight = variant === "primary" || variant === "danger" ? "font-semibold" : "";
   return [
-    "inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50",
+    "inline-flex items-center justify-center gap-1.5 disabled:opacity-50",
+    /*
+     * **누르면 눌린다.** 2026-09-09까지 `transition-colors`만 선언하고 정작 바뀌는 색이
+     * 없었다 — 1차·위험 버튼에 hover가 아예 없어서 **누를 수 있는 것인지 화면이 말해 주지
+     * 않았다**(랜딩 CTA에서 드러났다).
+     *
+     * **어둡게 해서 알린다.** 색을 옅게(`/90`) 하는 흔한 방법을 쓰지 않았다. 이 서비스는
+     * 배경이 밝으므로 옅게 하면 채움색이 배경 쪽으로 끌려가고, 그 위의 흰 글자가
+     * **`neon-pink`에서 4.51:1까지 떨어져 AA 경계에 걸린다.** `brightness-95`는 반대 방향이라
+     * 대비가 오히려 오른다(파랑 5.71 → 6.18, 진홍 5.18 → 5.63). 필터는 색을 새로 만드는 것이
+     * 아니므로 토큰 규칙(`AGENTS.md §1`)에도 걸리지 않는다.
+     *
+     * **누름은 크기로 알린다.** 2% 축소는 손가락이 닿은 자리에서만 일어나므로 동작 줄이기에서는
+     * 끈다 — 화면 전체가 움직이는 연출은 아니지만, 이 서비스는 그 설정을 존중한다.
+     */
+    "transition hover:brightness-95 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100",
     SHAPE[shape],
     SIZE[size],
     VARIANT[variant],

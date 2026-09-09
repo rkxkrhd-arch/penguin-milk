@@ -205,7 +205,7 @@ describe("닉네임 설정", () => {
     expect(nav.replaced).toHaveLength(0);
 
     await leaveFromWelcome();
-    expect(nav.replaced).toEqual(["/"]);
+    expect(nav.replaced).toEqual(["/news"]);
   });
 
   it("returnTo가 있으면 그 자리로 돌려보낸다 — RequireAuth가 보낸 경우", async () => {
@@ -218,14 +218,14 @@ describe("닉네임 설정", () => {
     await waitFor(() => expect(nav.replaced).toEqual(["/ranking?tab=rivals"]));
   });
 
-  it("returnTo가 외부 주소면 홈으로 보낸다 — 열린 리다이렉트를 만들지 않는다", async () => {
+  it("returnTo가 외부 주소면 앱 안(`/news`)으로 보낸다 — 열린 리다이렉트를 만들지 않는다", async () => {
     nav.returnTo = "//evil.example/steal";
     renderPage();
 
     await typeAndSubmit(EVENT_NICKNAME);
     await leaveFromWelcome();
 
-    await waitFor(() => expect(nav.replaced).toEqual(["/"]));
+    await waitFor(() => expect(nav.replaced).toEqual(["/news"]));
   });
 
   it("밑줄이 든 닉네임은 형식 위반이 아니다 — 이벤트 형식이 입력조차 안 되던 자리다", async () => {
@@ -296,7 +296,7 @@ describe("이벤트 형식 경고", () => {
 
     await waitFor(() => expect(server.posted).toEqual([{ nickname: PLAIN_NICKNAME }]));
     await leaveFromWelcome();
-    expect(nav.replaced).toEqual(["/"]);
+    expect(nav.replaced).toEqual(["/news"]);
   });
 
   it("`다시 입력`을 누르면 확정하지 않고 입력 단계로 돌아온다 — 입력값이 남는다", async () => {

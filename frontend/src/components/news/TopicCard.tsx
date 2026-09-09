@@ -4,6 +4,7 @@ import { DirectionBadge, ImpactBadge, IndustryBadge } from "./badges";
 import { KeywordChip } from "./KeywordChip";
 import { Sparkline } from "./Sparkline";
 import { formatSignedPct } from "@/lib/format";
+import { SummaryPendingBadge } from "@/components/shell/SummaryPending";
 import { Surface } from "@/components/ui/Surface";
 import { topicHref } from "@/lib/routes";
 import { pctTone } from "@/lib/tone";
@@ -16,6 +17,9 @@ type Card = CountryTopics["items"][number];
  * **제목이 카드에서 가장 크다**(`text-base`) — 카드의 1급 정보다. 배지·변동률·키워드는
  * 그 아래 위계다. 폴백 제목(대표 키워드 나열)도 같은 크기로 둔다: 작게 만들면
  * "덜 중요한 토픽"으로 읽히는데 사실은 배치가 제목을 못 만든 것뿐이다.
+ *
+ * 다만 **그 사실은 말한다** — `fallback`이면 배지 줄 끝에 `요약 준비 중`을 붙인다. 이유와
+ * 문구는 `shell/SummaryPending`이 갖는다(S15P21E103-184).
  *
  * ⚠️ **카드 전체를 `<Link>`로 감싸지 않는다.** 안에 키워드 칩이라는 또 다른 링크가 있고,
  * 앵커 중첩은 HTML상 불법이라 하이드레이션이 깨지고 키워드를 눌러도 카드 이동이 같이 걸린다.
@@ -36,6 +40,7 @@ export function TopicCard({ card }: { card: Card }) {
         <IndustryBadge industry={card.industry} />
         <DirectionBadge direction={card.direction} />
         <ImpactBadge impact={card.impact} />
+        {card.fallback && <SummaryPendingBadge className="ml-auto" />}
       </div>
 
       <h3 className="font-display text-base leading-snug font-bold text-ink">

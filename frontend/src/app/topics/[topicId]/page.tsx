@@ -8,6 +8,7 @@ import { ArticleGroup } from "@/components/news/ArticleGroup";
 import { KeywordChip } from "@/components/news/KeywordChip";
 import { DirectionBadge, ImpactBadge, IndustryBadge } from "@/components/news/badges";
 import { RetryCard } from "@/components/shell/RetryCard";
+import { SUMMARY_PENDING_MESSAGE, SummaryPendingBadge } from "@/components/shell/SummaryPending";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useTopicReport } from "@/lib/news";
@@ -84,6 +85,7 @@ export default function TopicReportPage({
           <IndustryBadge industry={r.industry} />
           <DirectionBadge direction={r.direction} />
           <ImpactBadge impact={r.impact} />
+          {r.fallback && <SummaryPendingBadge />}
           <span className="num ml-auto text-xs text-ink-faint">{r.date}</span>
         </div>
 
@@ -95,11 +97,14 @@ export default function TopicReportPage({
       </header>
 
       {/*
-        T059 — 폴백이면 **요약 영역을 통째로 생략한다.** `요약 없음` 같은 자리표시를 두면
-        오류처럼 보이는데, 사실은 배치가 제목을 못 만든 것뿐이고 기사는 정상이다(FR-015).
+        폴백(`fallback=true`)이면 제목은 대표 키워드 나열이고 요약은 없다 — 배치가 제목을 못
+        만든 것뿐이고 기사는 정상이다(FR-015). 그 자리를 비워 두지 않고 상태를 한 문장으로
+        말한다. 왜 그렇게 바꿨는지와 문구는 `shell/SummaryPending`이 갖는다(S15P21E103-184).
       */}
-      {!r.fallback && r.summary && (
-        <p className="text-sm leading-relaxed text-ink">{r.summary}</p>
+      {r.fallback ? (
+        <p className="text-sm leading-relaxed text-ink-dim">{SUMMARY_PENDING_MESSAGE}</p>
+      ) : (
+        r.summary && <p className="text-sm leading-relaxed text-ink">{r.summary}</p>
       )}
 
       {r.keywords.length > 0 && (

@@ -11,7 +11,7 @@ import { LANDING_PAGES } from "../landingPages";
  * 바뀌면 이 테스트가 먼저 빨개진다.
  *
  * ⚠️ **이름이 없으면 링크가 아니다.** 점은 `aria-hidden`이므로 이름은 옆의 이름표가 만든다.
- * 그 이름표를 지우면 스크린리더에 "링크"만 아홉 개 읽힌다.
+ * 그 이름표를 지우면 스크린리더에 "링크"만 열 개 읽힌다.
  */
 
 describe("LandingIndicator", () => {

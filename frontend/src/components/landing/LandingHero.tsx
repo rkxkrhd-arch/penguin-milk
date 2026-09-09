@@ -50,7 +50,7 @@ export function LandingHero() {
       className="relative flex min-h-svh snap-start flex-col items-center justify-center py-10"
     >
       {/*
-        **상자는 아홉 칸이 공유한다**(`frame.ts`). 이 칸의 내용은 42rem이라 그 안에서 남으므로
+        **상자는 열 칸이 공유한다**(`frame.ts`). 이 칸의 내용은 42rem이라 그 안에서 남으므로
         보이는 결과가 달라지지는 않지만, **폭을 정하는 자리가 한 곳**이어야 칸마다 갈리지 않는다.
       */}
       <div className={LANDING_FRAME}>

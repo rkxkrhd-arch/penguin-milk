@@ -39,7 +39,17 @@ export function MobileOrderBar({ companyId }: { companyId: number }) {
        * 시트가 열리면 바가 그 밑으로 들어간다.
        * `StockDetailShell`이 `pb-[72px]`로 본문 끝에 이만큼 자리를 비워 둬서 마지막 줄을 덮지 않는다.
        */}
-      <div className="glass fixed inset-x-0 bottom-0 z-30 flex h-[72px] items-center gap-3 px-4 lg:hidden">
+      {/*
+       * `data-tour`는 5단계의 **대비책**이다(001 FR-042). 주 대상인 우측 주문 패널은
+       * `hidden lg:block`이라 이 바가 서는 폭에서는 DOM에 없고, 대비책이 없으면 오버레이가
+       * 2초 찾다 포기해 **딤도 말풍선도 없는 상태로 멈춘다** — 말풍선이 없으니 `다음`도
+       * 없어서 스스로 넘어갈 수 없다. 이 바와 그 패널은 `lg`에서 정확히 갈리므로
+       * (`lg:hidden` ↔ `hidden lg:block`) 둘 중 하나는 언제나 있다.
+       */}
+      <div
+        data-tour="order-mobile"
+        className="glass fixed inset-x-0 bottom-0 z-30 flex h-[72px] items-center gap-3 px-4 lg:hidden"
+      >
         <div className="min-w-0 grow">
           <p className="text-xs text-ink-faint">현재가</p>
           {panel?.quote ? (

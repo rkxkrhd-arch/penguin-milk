@@ -2,10 +2,12 @@
 
 import type { ReactNode } from "react";
 import { useEffect } from "react";
+import { CircleAlert } from "lucide-react";
 import { RetryCard } from "@/components/shell/RetryCard";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { Button } from "@/components/ui/Button";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { Surface } from "@/components/ui/Surface";
+import { TOUR_LABEL } from "@/lib/tutorial/steps";
 import { useTourStore } from "@/lib/tutorial/store";
 import { markAssetReady } from "@/lib/perf";
 import { useAuth, useWallet } from "@/lib/session";
@@ -144,21 +146,43 @@ function Column({
 }
 
 /**
- * 둘러보기 입구 (S15P21E103-168).
+ * 화면 안내 입구 (S15P21E103-168).
  *
  * <p><b>카드 안이 아니라 카드 위에 둔다.</b> 아래 카드는 로그인 여부에 따라 갈리는데
  * (안내 · 닉네임 · 지갑 · 재시도) 그중 하나에 넣으면 나머지 상태에서 입구가 사라진다.
  * 열 껍데기가 그 넷을 모두 감싸므로 여기가 유일하게 항상 서는 자리다.
  *
- * <p>`outline`인 것은 위계다 — 이 열의 1급 행동은 로그인이거나 내 지갑이고, 둘러보기는
- * 그 옆의 선택지다. 채운 버튼이 둘이면 어느 쪽이 본론인지 사라진다.
+ * <p><b>아이콘 하나다 — 열 폭을 쓰는 알약이 아니다.</b> 이 안내는 처음 온 사람이 한 번 열고,
+ * 두 번째부터는 찾을 사람만 찾는다. 그런데 알약은 <b>열 전체 폭을 상시로</b> 물고 있었고,
+ * 이 열의 1급 행동(로그인·내 지갑) 위에 같은 크기로 앉아 어느 쪽이 본론인지 흐렸다.
+ * 자리를 줄이면서도 있던 곳에 그대로 두어, 찾는 사람은 같은 자리에서 찾는다.
+ *
+ * <p><b>이름은 `sr-only`와 툴팁이 함께 준다</b>(`AGENTS.md §6` · `SideNav`와 같은 배선).
+ * 아이콘만 두면 보조 기술은 `sr-only`로 이름을 받지만 <b>마우스 사용자는 받을 곳이 없다.</b>
+ * {@link Tooltip}이 호버와 <b>포커스</b> 둘 다에 열리므로 키보드도 같은 것을 읽는다 —
+ * 호버만으로 만들면 그 두 부류가 무엇인지 모르는 동그라미를 보게 된다.
+ *
+ * <p>누르면 바로 열리므로 터치에서는 툴팁을 거치지 않는다. 툴팁은 <b>이름을 눈에 보이게</b>
+ * 하는 장치이고 여는 조작은 버튼이 갖는다.
  */
 function TourButton() {
   const start = useTourStore((t) => t.start);
   return (
-    <Button variant="outline" size="sm" shape="pill" fullWidth onClick={start}>
-      둘러보기
-    </Button>
+    // 오른쪽 끝에 붙인다 — 아래 카드들의 오른쪽 선과 맞아야 떠 있는 것으로 보이지 않는다.
+    <div className="flex justify-end">
+      <Tooltip content={TOUR_LABEL.entry}>
+        <button
+          type="button"
+          onClick={start}
+          className="flex size-7 items-center justify-center rounded-full text-ink-faint transition-colors hover:bg-void-2 hover:text-ink"
+        >
+          {/* 아이콘이 이미 동그라미다 — 테두리를 더하면 원이 둘이 된다. */}
+          <CircleAlert aria-hidden className="size-[18px]" />
+          {/* 아이콘만 있는 버튼의 이름 — `aria-label`로 덮지 않고 내용으로 준다. */}
+          <span className="sr-only">{TOUR_LABEL.entry}</span>
+        </button>
+      </Tooltip>
+    </div>
   );
 }
 

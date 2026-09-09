@@ -17,7 +17,7 @@ interface TourState {
   /** 0부터. `TOUR_STEPS`의 인덱스다. */
   index: number;
   /**
-   * 몇 번째 둘러보기인가. 열 때마다 하나 오른다.
+   * 몇 번째 화면 안내인가. 열 때마다 하나 오른다.
    *
    * **오버레이가 지난 회차의 좌표를 물려받지 않게 하는 표시다.** 닫아도 마지막으로 잰 값은
    * 남는데, 다시 열면 그 자리에서 1단계로 미끄러져 "엉뚱한 데서 출발하는" 것으로 보인다.
@@ -37,8 +37,44 @@ interface TourState {
   close: () => void;
 }
 
+/** 저절로 열어 준 적이 있다는 표시. 값은 뜻이 없고 있느냐 없느냐만 본다. */
+const OFFERED_KEY = "tour:offered";
+
+/**
+ * 이 세션에서 이미 저절로 열어 줬는가 (FR-043).
+ *
+ * <p><b>세션에 적는 이유는 새로고침이다.</b> 이 기억을 {@code useRef}로만 들고 있었더니
+ * 페이지가 다시 뜰 때마다 처음 값으로 돌아가, 안내를 닫고 새로고침한 사람에게 같은 안내가
+ * 또 열렸다 — 스펙이 "닫은 뒤에는 다시 열리지 않는다"고 한 바로 그 자리다.
+ *
+ * <p><b>{@code sessionStorage}인 것은 스펙이 정한 범위다.</b> 기억은 세션 안에만 두고,
+ * 브라우저를 다시 열면 한 번 더 열리는 것은 1차에서 받아들인 값이다(헌법 V).
+ *
+ * <p><b>저장이 막힌 브라우저에서는 기억이 없다.</b> 사파리 사생활 보호 모드가 던진다.
+ * 그때는 새로고침마다 다시 열리는데, {@code CutInLayer}가 고른 것과 같은 쪽이다 —
+ * 안내가 한 번 더 보이는 것이 아예 사라지는 것보다 낫다.
+ */
+export function tourOffered(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.sessionStorage.getItem(OFFERED_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** 저절로 열어 준 순간에 적는다 — 닫을 때가 아니다. 한 번 제안했다는 사실이 기억할 것이다. */
+export function markTourOffered(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(OFFERED_KEY, "1");
+  } catch {
+    // 저장이 막혔다 — 새로고침에 한 번 더 열리는 것이 유일한 손해다.
+  }
+}
+
 export const useTourStore = create<TourState>((set) => ({
-  // 스스로 열리지 않는다 — `SignInPromptCard`의 "둘러보기"가 연다.
+  // 스스로 열리지 않는다 — `SignInPromptCard`의 "화면 안내"가 연다.
   // 로그인한 사람이 여는 길(레일 / 계정 메뉴)은 스펙에서 정한다.
   open: false,
   index: 0,

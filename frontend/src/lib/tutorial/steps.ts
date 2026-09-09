@@ -92,35 +92,35 @@ export interface TourStep {
  *
  * **투어가 사용자를 끌고 다니지 않는다. 사용자를 따라간다.** 다음 단계의 화면에 도착하면
  * 그 단계로 넘어가고, 도중에 딴 데로 가면 조용히 비켜선다 — 튜토리얼이 길을 막으면
- * 둘러보기가 아니라 통행세가 된다.
+ * 화면 안내가 아니라 통행세가 된다.
  */
 export const TOUR_STEPS: readonly TourStep[] = [
   {
     area: "globe",
     target: "countries",
     waitFor: "countrySelected",
-    title: "나라를 눌러 보세요",
-    body: "지구본을 돌려 고르거나 아래 목록에서 눌러도 돼요.",
+    title: "나라부터 골라 보세요",
+    body: "지구본을 돌려도 되고, 아래 목록에서 눌러도 돼요.",
   },
   {
     area: "globe",
     target: "briefing",
     placement: "right",
-    title: "오늘의 이슈가 모였어요",
-    body: "업종과 호재·악재가 배지로 붙어 있어요. 카드를 눌러 열어 보세요.",
+    title: "오늘은 이런 이슈가 있어요",
+    body: "업종과 호재·악재가 함께 붙어 있어요. 카드를 눌러 자세히 보세요.",
   },
   {
     area: "topic",
     target: "affected",
-    title: "제목과 요약만 AI가 씁니다",
-    body: "업종과 호재·악재는 규칙이 정해요. AI가 투자 판단을 대신하지 않아요.",
+    title: "영향을 받는 종목이에요",
+    body: "이 이슈가 어느 종목에 닿는지 모아 뒀어요. 하나를 눌러 상세로 가 보세요.",
   },
   {
     area: "stock",
     target: "metrics",
     lockScroll: true,
-    title: "지표는 참고예요",
-    body: "먼저 볼 것은 차트와 뉴스예요. ⓘ를 누르면 '다만' 줄까지 읽을 수 있어요.",
+    title: "이제 숫자도 같이 봐요",
+    body: "뉴스와 차트로 흐름을 봤다면, PER·부채비율 같은 지표도 함께 봐요. 옆의 ⓘ가 읽는 법을 알려 줘요.",
   },
   {
     area: "stock",
@@ -129,16 +129,18 @@ export const TOUR_STEPS: readonly TourStep[] = [
     // 위아래를 오간다(브리핑 패널과 같은 사정).
     placement: "right",
     lockScroll: true,
+    // 좁은 폭에서는 우측 패널이 없고 하단 바가 주문을 맡는다(`MobileOrderBar`).
+    fallback: "order-mobile",
     nextHref: "/ranking",
-    title: "보고 나서 사는 거예요",
-    body: "뉴스·차트·거래량·재무 중 무엇을 봤는지가 함께 기록돼요. 이게 확인율이에요.",
+    title: "여기서 사고팔아요",
+    body: "무엇을 보고 정했는지가 주문에 함께 남아요 — 뉴스·차트·거래량·재무 넷이에요.",
   },
   {
     area: "ranking",
     target: "my-rank",
     fallback: "ranking",
-    title: "수익률만 보지 않아요",
-    body: "자산이 같으면 확인율이 높은 쪽이 위로 갑니다. 무엇을 보고 샀는지가 순위가 돼요.",
+    title: "수익률만으로 줄 세우지 않아요",
+    body: "넷 중 몇 개를 봤는지가 확인율이에요. 자산이 같으면 확인율이 높은 쪽이 위로 올라가요.",
   },
 ] as const;
 
@@ -151,6 +153,14 @@ export const TOUR_STEPS: readonly TourStep[] = [
 export const TOUR_TOTAL = TOUR_STEPS.length;
 
 export const TOUR_LABEL = {
+  /**
+   * 다시 여는 두 입구가 읽는 말 — 뉴스 우측 열의 동그라미와 계정 메뉴 항목이다(FR-043).
+   *
+   * **두 곳이 각자 적어 두면 갈린다.** 우측 열의 동그라미는 아이콘만 두고 이름을
+   * `sr-only`와 툴팁으로 주므로 **한 입구 안에서도 같은 말이 두 번** 쓰인다 — 세 자리가
+   * 어긋나면 보조 기술이 읽는 이름과 눈에 보이는 말이 달라진다.
+   */
+  entry: "화면 안내",
   next: "다음",
   done: "시작하기",
   skip: "건너뛰기",

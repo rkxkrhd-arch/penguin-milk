@@ -21,7 +21,7 @@ import {
 } from "@/lib/tutorial/steps";
 import { useGlobeStore } from "@/lib/globe/store";
 import { useAuth } from "@/lib/session";
-import { useTourStore } from "@/lib/tutorial/store";
+import { markTourOffered, tourOffered, useTourStore } from "@/lib/tutorial/store";
 
 /**
  * 구멍이 대상 둘레에 남기는 여백 (px).
@@ -169,7 +169,7 @@ function centerOf(el: Element): number {
 
 /** 한 프레임에 재서 그리는 것 전부. 셋이 함께 바뀌므로 상태도 하나다. */
 interface Frame {
-  /** 몇 번째 둘러보기에서 잰 것인가. 지난 회차 값은 쓰지 않는다. */
+  /** 몇 번째 화면 안내에서 잰 것인가. 지난 회차 값은 쓰지 않는다. */
   readonly run: number;
   /** 어느 단계의 대상을 잰 것인가. 단계가 넘어가면 옛 좌표를 쓰지 않기 위해 함께 든다. */
   readonly target: string;
@@ -224,7 +224,7 @@ export function TutorialOverlay() {
    *
    * 로그인하지 않은 방문자가 그 대상이다 — 계정을 만들지 정하기 전에 무엇을 하는 곳인지
    * 먼저 보여 준다. 로그인한 사람은 이미 한 바퀴 돈 사람이므로 열지 않고, 다시 보고 싶으면
-   * 계정 메뉴나 우측 열의 "둘러보기"로 연다.
+   * 계정 메뉴나 우측 열의 "화면 안내"로 연다.
    *
    * ⚠️ **여는 것과 보이는 것이 갈린다.** 2026-09-09부터 첫 화면은 랜딩(S12)이고 1단계가 사는
    * 구역은 `/news`다(010 FR-001). 그래서 방문자가 도착하는 순간 이 투어는 <b>열리지만 아무것도
@@ -233,14 +233,23 @@ export function TutorialOverlay() {
    * 랜딩 위에 딤을 얹으면 아무것도 누르지 않은 방문자의 화면을 가리는 셈이다(001 FR-007).
    *
    * **한 번만 연다.** 닫은 사람에게 화면을 옮길 때마다 다시 들이밀면 그건 안내가 아니라
-   * 방해다. 그 기억을 세션 안에만 두는 것은 아직 스펙이 정하지 않아서다 —
-   * `localStorage`인지 서버인지는 거기서 정한다.
+   * 방해다. **새로고침도 화면을 옮기는 것과 같다** — 이 기억을 `useRef`로만 들었더니
+   * 페이지가 다시 뜰 때마다 처음 값으로 돌아가 같은 안내가 또 열렸다. 그래서 세션에
+   * 적는다(`tourOffered`).
+   *
+   * **적는 시점은 여기가 아니다.** 위의 갈림 때문이다 — 랜딩에 도착하면 열리기만 하고
+   * 아무것도 그려지지 않는데, 그 순간 적으면 화면을 한 번도 못 본 사람에게 "봤다"는 기억이
+   * 남는다. 그 사람이 `/news`를 새로 불러 들어오면 스토어는 비어 있고 세션 기억은 남아 있어
+   * **1단계를 영영 놓친다.** 그래서 한 단계라도 실제로 그려진 뒤에 적는다(아래).
+   *
+   * **ref를 함께 남기는 것은 저장이 막힌 브라우저 때문이다.** 거기서는 세션 기억이 비므로,
+   * 이 화면이 살아 있는 동안 다시 열리는 것을 ref가 막는다.
    */
   const { authenticated, isLoading: authLoading } = useAuth();
   const offered = useRef(false);
 
   useEffect(() => {
-    if (authLoading || authenticated || offered.current) return;
+    if (authLoading || authenticated || offered.current || tourOffered()) return;
     offered.current = true;
     start();
   }, [authLoading, authenticated, start]);
@@ -270,6 +279,19 @@ export function TutorialOverlay() {
   const locked = active && step.lockScroll === true;
   const fallback = active ? step.fallback : undefined;
 
+  /*
+   * **한 단계라도 그려졌으면 세션에 적는다** (FR-043 · 010 FR-019 · US6 시나리오 1a).
+   *
+   * 여는 자리에서 적지 않는 이유는 위에 있다. `active`는 단계가 사는 구역에 **실제로**
+   * 들어섰을 때만 참이므로, 랜딩에서 열린 채 기다리는 동안에는 적히지 않는다.
+   *
+   * 같은 값으로 여러 번 불려도 상관없다 — 세션에 있는지 없는지만 보는 표시라 덮어써도
+   * 결과가 같다. 여기서 회차나 단계를 세지 않는 것도 그래서다.
+   */
+  useEffect(() => {
+    if (active) markTourOffered();
+  }, [active]);
+
   const bubbleRef = useRef<HTMLDivElement>(null);
   const [frame, setFrame] = useState<Frame | null>(null);
 
@@ -294,7 +316,7 @@ export function TutorialOverlay() {
    * 오버레이가 한 번 접혔다 펴지면(다른 화면으로 나갔다 돌아오면 `active`가 그렇게 된다)
    * 같은 한 벌이 새로 태어나 처음부터 다시 물러난다 — **지나간 말풍선이 다시 떠올랐다 사라진다.**
    *
-   * 한 번 끝난 것은 여기 적어 두고 두 번 만들지 않는다. 회차까지 함께 적는 것은, 둘러보기를
+   * 한 번 끝난 것은 여기 적어 두고 두 번 만들지 않는다. 회차까지 함께 적는 것은, 화면 안내를
    * 다시 열면 같은 단계를 또 지나가기 때문이다.
    */
   const [sunk, setSunk] = useState<string | null>(null);
@@ -494,7 +516,7 @@ export function TutorialOverlay() {
    * `selectedCountry`를 직접 본다 — 늘어나면 그때 `waitFor` 값별로 가른다.
    *
    * ⚠️ **들어올 때 이미 조건이 참이면** 곧바로 넘어가 버린다. 그래서 들어온 시점의 값을
-   * 기준으로 "바뀌었는가"를 본다 — 나라를 골라 둔 채 둘러보기를 다시 누른 사람이 1단계를
+   * 기준으로 "바뀌었는가"를 본다 — 나라를 골라 둔 채 화면 안내를 다시 누른 사람이 1단계를
    * 못 보는 일이 없어야 한다.
    */
   const selectedCountry = useGlobeStore((s) => s.selectedCountry);
@@ -613,7 +635,7 @@ export function TutorialOverlay() {
 
   const onNext = () => {
     /*
-     * **마지막에는 시작한 화면으로 돌려보낸다.** 둘러보기가 끝난 자리는 랭킹인데, 거기 두고
+     * **마지막에는 시작한 화면으로 돌려보낸다.** 화면 안내가 끝난 자리는 랭킹인데, 거기 두고
      * 끝내면 방금 배운 것을 써 볼 곳이 아니라 결과표 앞에 남는다. 시작점으로 데려다 놓는다.
      *
      * 그 시작점은 **`/news`**다(010 FR-001). 2026-09-09까지 `/`였는데 그 자리는 서비스를
@@ -665,7 +687,7 @@ export function TutorialOverlay() {
       className="pointer-events-none fixed inset-0"
       role="dialog"
       aria-modal="false"
-      aria-label="서비스 둘러보기"
+      aria-label="화면 안내"
     >
       {/*
         스포트라이트. 인라인 style은 허용된 예외다 — **데이터가 정하는 기하**이고

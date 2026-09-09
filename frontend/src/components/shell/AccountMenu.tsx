@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useLogout } from "@/lib/auth";
 import { WithdrawDialog } from "./WithdrawDialog";
+import { TOUR_LABEL } from "@/lib/tutorial/steps";
 import { useTourStore } from "@/lib/tutorial/store";
 
 /**
@@ -109,7 +110,7 @@ export function AccountMenu({ nickname }: { nickname?: string }) {
           )}
 
           {/*
-            둘러보기는 로그인해도 남는 유일한 입구다. `SignInPromptCard`의 버튼은 비로그인
+            화면 안내는 로그인해도 남는 유일한 입구다. `SignInPromptCard`의 버튼은 비로그인
             방문자에게만 보이므로(005 FR-026), 로그인하면 다시 열 길이 사라진다.
           */}
           <button
@@ -122,7 +123,7 @@ export function AccountMenu({ nickname }: { nickname?: string }) {
             className="flex items-center gap-2 px-3 py-2 text-left text-sm text-ink-dim hover:bg-glass-border hover:text-ink"
           >
             <Compass aria-hidden className="size-4" />
-            둘러보기
+            {TOUR_LABEL.entry}
           </button>
           <Link
             href="/wallet"

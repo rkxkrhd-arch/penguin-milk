@@ -58,6 +58,15 @@ import { COUNTRY_SECTION, DEMO_BADGE, ENTRY_SECTION, HERO, RANKING_SECTION } fro
 import { LANDING_FRAME } from "../frame";
 import { LANDING_PAGES } from "../landingPages";
 
+/**
+ * 히어로가 그려진 것을 기다리는 자리 — 서비스 이름이 곧 이 화면의 `<h1>`이다.
+ *
+ * 종전에는 `PENGUIN\nMILK` 한 값이라 줄바꿈을 공백으로 바꿔야 찾을 수 있었다. 2026-09-09
+ * 요청 ⑯으로 인사와 이름이 값 둘로 갈리면서 **이름 자체에 공백이 들어왔으므로** 그 손질이
+ * 필요 없다.
+ */
+const WORDMARK = HERO.wordmark;
+
 const GLOBE = {
   date: "2026-09-08",
   countries: [
@@ -198,7 +207,7 @@ describe("랜딩 — 첫 화면 (010 FR-002b·016)", () => {
   it("★ 헤더를 두지 않는다 — 들어가는 길은 히어로 CTA와 마지막 칸 CTA 둘이다", async () => {
     const { container } = renderPage();
 
-    await screen.findByText(HERO.title);
+    await screen.findByText(WORDMARK);
 
     /*
      * ⚠️ **`role="banner"`로 찾지 않는다.** 카드 헤더도 `<header>`이고(`InsightCardHeader`·
@@ -214,7 +223,7 @@ describe("랜딩 — 첫 화면 (010 FR-002b·016)", () => {
   it("★ 밤하늘을 이 화면이 그리지 않는다 — 그리면 지구본이 검정에 덮인다", async () => {
     const { container } = renderPage();
 
-    await screen.findByText(HERO.title);
+    await screen.findByText(WORDMARK);
 
     /*
      * ⚠️ **`main`이 `z-20`이라 이 트리 안의 무엇이든 배경 슬롯(`z-0`)보다 위에 그려진다.**
@@ -231,7 +240,7 @@ describe("랜딩 — 첫 화면 (010 FR-002b·016)", () => {
      * ⚠️ **되돌리기 쉬운 자리라 단언한다.** 다른 22개 화면이 전부 `text-ink`이므로 이 칸만
      * 다른 것이 실수처럼 보인다 — 되돌리면 첫 화면의 글자가 통째로 보이지 않는다.
      */
-    const title = await screen.findByText(HERO.title);
+    const title = await screen.findByText(WORDMARK);
     expect(title.className).toContain("text-night-ink");
     expect(title.className).not.toContain("text-ink");
   });
@@ -239,7 +248,7 @@ describe("랜딩 — 첫 화면 (010 FR-002b·016)", () => {
   it("★ 히어로에 오늘 집계 카드를 두지 않는다 — 이 칸의 1급은 지구본이다", async () => {
     const { container } = renderPage();
 
-    await screen.findByText(HERO.title);
+    await screen.findByText(WORDMARK);
     // 그 카드는 `aside`였다. 좌우로 카드가 둘이면 지구본이 그 사이로만 보인다.
     expect(container.querySelector("#landing-hero aside")).toBeNull();
   });
@@ -262,31 +271,90 @@ describe("랜딩 — 첫 화면 (010 FR-002b·016)", () => {
     expect(hint.parentElement?.className).toContain("bottom-4");
   });
 
-  it("★ 첫 화면에 부제 문장을 두지 않는다 — 사실 한 줄이 그 자리를 갖는다", async () => {
+  it("★ 첫 화면은 이름만 말한다 — 브랜드 줄·제목·사실 한 줄을 두지 않는다 (2026-09-09 오너 요청)", async () => {
+    const { container } = renderPage();
+
+    await screen.findByText(WORDMARK);
+
+    /*
+     * 이 자리는 설명을 줄이는 방향으로 두 번 고쳐진 뒤(부제 → 사실 한 줄, 시드 금액 제거)
+     * 세 번째 요청으로 **없애는 쪽**이 되었다. 그래서 "무엇이 있다"가 아니라 **"무엇도 없다"**를
+     * 단언한다 — 설명을 한 줄 되돌려 놓으면 이 단언이 걸린다.
+     */
+    const hero = container.querySelector("#landing-hero");
+    expect(hero).not.toBeNull();
+
+    // 걷어낸 셋. 되돌아오면 걸린다.
+    expect(hero?.textContent).not.toContain("펭귄밀크");
+    expect(hero?.textContent).not.toContain("5개국");
+    expect(hero?.textContent).not.toMatch(/오늘의 뉴스가/);
+
+    /*
+     * **덩어리는 둘뿐이다** — 인사와 이름 한 묶음, 그리고 CTA. 글자를 세는 것보다 이쪽이
+     * 정확하다: 걷어낸 셋은 전부 이 덩어리의 형제 `<p>`였으므로, 설명을 한 줄 되돌리면
+     * 자식이 셋이 된다.
+     */
+    const block = container.querySelector("#landing-hero .max-w-\\[42rem\\]");
+    expect(block?.children).toHaveLength(2);
+
+    // 남는 글자는 인사·이름·CTA 둘·안내뿐이다.
+    for (const kept of [HERO.greeting, HERO.wordmark, HERO.primaryCta, HERO.scrollHint]) {
+      expect(hero?.textContent).toContain(kept);
+    }
+  });
+
+  it("★ 제목은 이름 하나다 — 인사를 `<h1>` 안에 두지 않는다", async () => {
     renderPage();
 
-    await screen.findByText(HERO.title);
-    // 확정 상수(`spec/plan.md §14`)로 만든 **사실 한 줄**이다.
-    expect(screen.getByText(HERO.facts)).toBeInTheDocument();
     /*
-     * 길이로 재지 않는다 — 짧은 문장이 긴 나열보다 읽는 부담이 클 수 있다. 문장인지 아닌지가
-     * 판정 기준이므로 **종결어미**를 본다.
+     * ⚠️ **인사를 제목 안에 넣으면 이 단언이 걸린다.** 이름이 `welcome PENGUIN MILK`가 되어
+     * 보조 기술로 제목을 훑는 사람이 인사부터 듣는다. 이 화면의 제목은 서비스 이름이다.
+     *
+     * ⚠️ **낱말을 상자 둘로 나눠 쌓아도 걸린다.** 상자 경계에 공백을 넣어 주는지가 이름 계산
+     * 구현마다 달라 `PENGUINMILK`로 붙을 수 있다(2026-09-09 실측: jsdom은 넣지 않는다).
      */
-    expect(HERO.facts).not.toMatch(/(습니다|합니다|다)\.?$/);
-    expect(HERO.facts).toContain("·");
+    const heading = await screen.findByRole("heading", { name: HERO.wordmark });
+    expect(heading.tagName).toBe("H1");
+    expect(heading.textContent).toBe(HERO.wordmark);
+    expect(heading.textContent).not.toContain(HERO.greeting);
+
+    // 인사는 제목 밖의 형제다.
+    const greeting = screen.getByText(HERO.greeting);
+    expect(greeting.tagName).toBe("P");
+    expect(heading.contains(greeting)).toBe(false);
+  });
+
+  it("★ 이름이 서비스에서 가장 큰 글자다 — 그 상한은 상자 폭이 정한다 (FR-018)", async () => {
+    renderPage();
+
+    /*
+     * ★ **폭은 폰트에서 실측했다**(2026-09-09 `Pretendard-Bold.ttf`의 `hmtx`). `PENGUIN MILK`
+     * 열두 글자의 자폭 합이 **6.92em**이고 `tracking-tight`를 넣으면 6.62em이다 —
+     * `text-8xl`(96px)의 실폭이 664px이고 `wide`의 상자가 832px이다.
+     *
+     * ⚠️ **다음 단계는 폭과 높이 둘 다에서 막힌다.** `text-9xl`(128px)은 886px로 `xl`부터
+     * 내용이 쓰는 폭 880px(FR-015a)을 넘고, 덩어리 높이도 248px가 되어 잠긴 지구본의 여유를
+     * 먹는다. **이 단언이 그 상한을 지킨다.**
+     */
+    const heading = await screen.findByRole("heading", { name: HERO.wordmark });
+    expect(heading.className).toContain("wide:text-8xl");
+    expect(heading.className).not.toContain("text-9xl");
+    // 인사보다 커야 위계가 크기에 실린다(색은 둘 다 1급이다).
+    expect(screen.getByText(HERO.greeting).className).toContain("text-2xl");
   });
 
   it("★ 첫 화면에 시드 금액을 두지 않는다 (2026-09-09 오너 결정)", async () => {
     const { container } = renderPage();
 
-    await screen.findByText(HERO.title);
+    await screen.findByText(WORDMARK);
     /*
      * 천만 원은 **서비스 안에 들어온 뒤에 알면 되는 값**이고, 첫 화면에서 그것이 하던 일은
      * 범위를 말하는 두 숫자 사이에 세 번째 숫자를 끼워 셋 다 흐릿하게 만드는 것뿐이었다.
      * 금액이 다시 들어오면 이 단언이 먼저 걸린다.
      */
-    expect(HERO.facts).not.toMatch(/[₩원]/);
-    expect(container.querySelector("#landing-hero")?.textContent).not.toContain("10,000,000");
+    const hero = container.querySelector("#landing-hero");
+    expect(hero?.textContent).not.toContain("10,000,000");
+    expect(hero?.textContent).not.toMatch(/[₩원]/);
   });
 });
 
@@ -322,14 +390,20 @@ describe("랜딩 — 첫 칸에서 지구본이 잠긴다 (010 FR-003a)", () => 
   it("★ 히어로에 표면을 두지 않는다 — 지구본이 글자 뒤에 오지 않으므로 판이 필요 없다", async () => {
     const { container } = renderPage();
 
-    const title = await screen.findByText(HERO.title);
-    const group = title.parentElement;
+    await screen.findByText(WORDMARK);
+
+    /*
+     * **덩어리를 폭으로 찾는다.** 2026-09-09 요청 ⑯으로 인사와 이름이 안쪽 상자에 한 번 더
+     * 묶였으므로 제목의 부모는 이제 그 안쪽 상자다 — `parentElement`를 타고 올라가면 무엇을
+     * 잡았는지 읽는 사람이 알 수 없다.
+     */
+    const group = container.querySelector("#landing-hero .max-w-\\[42rem\\]");
+    expect(group).not.toBeNull();
 
     // 묶음은 남고 배경만 없다. 카드로 되돌리면 이 단언이 걸린다.
     expect(group?.className).not.toContain("glass");
     expect(container.querySelectorAll("#landing-hero .glass")).toHaveLength(0);
     expect(group?.className).toContain("flex-col");
-    expect(group?.className).toContain("max-w-[42rem]");
   });
 
   it("★ 잠긴 지구본 위에 앉는 글자는 1급 색이다 — `ink-dim`은 음영 위에서 2.69:1이다", async () => {
@@ -342,14 +416,67 @@ describe("랜딩 — 첫 칸에서 지구본이 잠긴다 (010 FR-003a)", () => 
   });
 });
 
+describe("랜딩 — CTA 둘의 순서와 부리색 (2026-09-09 오너 요청 ⑱)", () => {
+  it("★ 로그인이 앞, 지구본이 뒤다 — DOM 순서가 곧 탭 순서다", async () => {
+    const { container } = renderPage();
+
+    await screen.findByText(WORDMARK);
+
+    /*
+     * 보이는 자리만 바꾸는 방법(`order-*`)을 쓰지 않았다. 그러면 **눈에 보이는 순서와 탭
+     * 순서가 갈린다** — 키보드로 넘기는 사람이 화면의 뒤쪽 버튼에 먼저 닿는다.
+     */
+    for (const id of ["#landing-hero", "#landing-entry"]) {
+      const links = [...container.querySelectorAll<HTMLAnchorElement>(`${id} a`)].filter(
+        (a) => a.href.includes("oauth2") || a.getAttribute("href") === "/news",
+      );
+      expect(links).toHaveLength(2);
+      expect(links[0].href).toContain("oauth2");
+      expect(links[1].getAttribute("href")).toBe("/news");
+    }
+  });
+
+  it("★ 1급을 가리키는 일이 채움 하나에 걸린다 — 자리는 이제 반대를 가리킨다", async () => {
+    renderPage();
+
+    /*
+     * 종전에는 자리(앞)와 채움이 같은 방향을 가리켰다. 순서를 바꾼 뒤로는 자리가 보조를
+     * 가리키므로 **채움이 유일한 신호다.** 채움을 잃으면 이 화면은 무엇을 눌러야 하는지
+     * 말하지 않는다.
+     */
+    const primary = await screen.findAllByRole("link", { name: /뉴스 지구본 열기/ });
+    for (const link of primary) {
+      expect(link.className).toContain("bg-beak");
+      expect(link.className).toContain("font-semibold");
+    }
+  });
+
+  it("★ 부리색 버튼은 테두리가 경계를 만든다 — 밝은 채움이라 면 대비가 1.87:1이다", () => {
+    /*
+     * ⚠️ **테두리를 지우면 마지막 칸에서 버튼 입지가 배경에 녹는다.** 밝은 주황 위에서 4.5:1을
+     * 넘는 글자는 `ink`뿐인데, `ink`가 통과하는 밝기와 면이 `void`와 3:1로 갈리는 밝기는
+     * 겹치지 않는다 — 그래서 경계를 테두리에 맡겼다(`Button`의 `beak` 주석).
+     *
+     * 면 대비로 풀려고 하면 휘도가 갇혀 업종색 `asset-auto`(#c2410c)와 1.08:1인 탄 주황만
+     * 남는다. **이 단언이 그 되돌림을 막는다.**
+     */
+    const cls = buttonClass({ variant: "beak", size: "xl", shape: "pill" });
+    expect(cls).toContain("bg-beak");
+    expect(cls).toContain("border-beak-edge");
+    expect(cls).toContain("text-ink");
+    // 흰 글자는 이 채움 위에서 2.03:1이다 — 되돌리면 걸린다.
+    expect(cls).not.toContain("text-white");
+  });
+});
+
 describe("랜딩 — CTA의 치수는 버튼이 갖는다 (010 FR-018)", () => {
   it("★ 두 CTA가 `xl` 한 단계를 그대로 쓴다 — 글자 크기만 덮어쓰면 여백이 따라오지 않는다", async () => {
     const { container } = renderPage();
 
     const primary = await screen.findAllByRole("link", { name: /뉴스 지구본 열기/ });
     for (const link of primary) {
-      // 1차는 채움이라 두 표면에서 같다.
-      expect(link.className).toBe(buttonClass({ size: "xl", shape: "pill" }));
+      // 1차는 채움이라 두 표면에서 같다. 2026-09-09 요청 ⑱로 부리색 변형이 되었다.
+      expect(link.className).toBe(buttonClass({ variant: "beak", size: "xl", shape: "pill" }));
     }
 
     await screen.findAllByRole("link", { name: /구글로 시작하기/ });
@@ -386,7 +513,7 @@ describe("랜딩 — 한 칸씩 넘어간다 (010 FR-017)", () => {
   it("★ 인디케이터가 가리키는 칸이 실제로 있다 — 목록과 화면이 어긋나면 링크가 허공을 가리킨다", async () => {
     const { container } = renderPage();
 
-    await screen.findByText(/오늘의 뉴스가 어느 종목까지/);
+    await screen.findByText(WORDMARK);
 
     for (const page of LANDING_PAGES) {
       expect(container.querySelector(`#${page.id}`)).not.toBeNull();
@@ -396,7 +523,7 @@ describe("랜딩 — 한 칸씩 넘어간다 (010 FR-017)", () => {
   it("★ 칸마다 스냅 지점이 붙는다 — 없으면 자유 스크롤이 되어 fullpage가 아니다", async () => {
     const { container } = renderPage();
 
-    await screen.findByText(/오늘의 뉴스가 어느 종목까지/);
+    await screen.findByText(WORDMARK);
 
     for (const page of LANDING_PAGES) {
       expect(container.querySelector(`#${page.id}`)?.className).toContain("snap-start");
@@ -406,7 +533,7 @@ describe("랜딩 — 한 칸씩 넘어간다 (010 FR-017)", () => {
   it("★ 랜딩을 떠나면 문서의 스냅 표시를 지운다 — 남으면 앱 화면 전체가 칸 단위로 튄다", async () => {
     const { unmount } = renderPage();
 
-    await screen.findByText(/오늘의 뉴스가 어느 종목까지/);
+    await screen.findByText(WORDMARK);
     expect(document.documentElement.hasAttribute("data-landing-snap")).toBe(true);
 
     unmount();

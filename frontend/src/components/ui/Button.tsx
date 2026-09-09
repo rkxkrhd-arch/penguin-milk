@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 
 /**
- * 버튼 — 1차(`primary`) · 위험(`danger`) · 보조(`outline`·`outlineStrong`·`outline-night`).
+ * 버튼 — 1차(`primary`·`beak`) · 위험(`danger`) ·
+ * 보조(`outline`·`outlineStrong`·`outline-night`).
  *
  * <p>보조가 둘인 것은 <b>글자색이 자리에 매여 있기 때문이다</b> — 표면 위에서는 2급,
  * 표면 없이 지구본 위에 설 때는 1급이다. 근거는 `VARIANT`의 `outlineStrong`에 있다.
@@ -46,6 +47,28 @@ import type { ReactNode } from "react";
 const VARIANT = {
   primary: "bg-neon-blue text-white",
   danger: "bg-neon-pink text-white",
+
+  /**
+   * 펭귄 부리색 1차 — 랜딩의 `뉴스 지구본 열기` 하나뿐이다 (2026-09-09 오너 요청 ⑱).
+   *
+   * <p>⚠️ <b>채움 버튼인데 테두리를 갖는 첫 변형이고, 그것이 이 색의 조건이다.</b> 이 버튼은
+   * 랜딩 <b>첫 칸의 밤과 마지막 칸의 `void`</b> 두 표면에 같은 모습으로 서는데, 밝은 주황
+   * 위에서 4.5:1을 넘는 글자는 `ink`뿐이고(흰 글자는 2.03:1) <b>`ink`가 통과하는 밝기와 면이
+   * `void`와 3:1로 갈리는 밝기는 겹치지 않는다.</b> 그래서 경계를 면이 아니라 테두리가 만든다 —
+   * `beak-edge`가 `void` 위 4.63:1, 밤 위 3.96:1이다(WCAG 1.4.11의 3:1).
+   *
+   * <p><b>면 대비로 풀려고 하면 색을 잃는다.</b> 그 길은 휘도를 `[0.113, 0.183]`에 갇히게 하고,
+   * 그 구간의 주황은 업종색 `asset-auto`(`#c2410c`)와 <b>1.08:1로 사실상 같은 색</b>이다 —
+   * 부리색 버튼이 업종 막대와 같은 색이 된다. 계산은 `globals.css`의 토큰 주석에 있다.
+   *
+   * <p><b>글자는 `ink`이므로 `primary`의 "채움 위에는 흰 글자" 규칙을 따르지 않는다.</b> 그
+   * 규칙은 `neon-blue`라는 <b>어두운</b> 채움에서 나온 것이고(위 문단), 이 채움은 밝다.
+   * 규칙이 색이 아니라 <b>밝기</b>에 매여 있다는 것이 이 변형이 드러낸 것이다.
+   *
+   * <p>hover는 세 채움 변형과 같은 `brightness-95`다 — 어둡게 가는 방향이라 `ink` 글자 대비가
+   * 6.91에서 6.25로 <b>내려가지만 여전히 통과한다.</b> 테두리도 함께 어두워져 경계가 진해진다.
+   */
+  beak: "bg-beak border border-beak-edge text-ink",
   outline: "border border-glass-border text-ink-dim hover:text-ink",
   /**
    * 표면 없이 지구본 위에 서는 보조 버튼 (010 FR-014 · 2026-09-09).
@@ -113,7 +136,9 @@ export function buttonClass({
   shape?: keyof typeof SHAPE;
   fullWidth?: boolean;
 } = {}): string {
-  const weight = variant === "primary" || variant === "danger" ? "font-semibold" : "";
+  // 채움 변형은 굵게 — `beak`도 채움이고 그 화면의 1급이다(2026-09-09).
+  const weight =
+    variant === "primary" || variant === "danger" || variant === "beak" ? "font-semibold" : "";
   // 밤 위의 보조 버튼은 어둡게 하는 hover가 배경에 녹는다 — 자기 hover를 변형이 갖는다.
   const hover = variant === "outline-night" ? "" : "hover:brightness-95";
   return [

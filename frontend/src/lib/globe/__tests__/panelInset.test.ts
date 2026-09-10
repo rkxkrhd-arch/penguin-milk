@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { geoOrthographic } from "d3-geo";
 import {
+  ASIDE_INSET_PX,
+  ASIDE_MIN_PX,
+  asideInset,
   fitProjection,
   GLOBE_FILL_FOCUSED,
   panelInset,
@@ -98,5 +101,29 @@ describe("fitProjection — 남는 영역의 중앙 (005 FR-033)", () => {
 
     const drawnAt = shifted([10, 20])!;
     expect(hitCountry(naive, [de], drawnAt[0], drawnAt[1])?.code).not.toBe("de");
+  });
+});
+
+describe("asideInset — 랜딩 나라 칸이 오른쪽에 비우는 폭 (010 FR-004 · 2026-09-11 요청 ㉕)", () => {
+  it("비키지 않으면 0이다", () => {
+    expect(asideInset(false, 1440)).toBe(0);
+  });
+
+  it("lg 미만에서는 0이다 — 목록이 지구본 옆에 설 자리가 없어 아래로 쌓인다", () => {
+    expect(asideInset(true, ASIDE_MIN_PX - 1)).toBe(0);
+  });
+
+  it("lg 이상에서 비키면 그 폭만큼이다", () => {
+    expect(asideInset(true, ASIDE_MIN_PX)).toBe(ASIDE_INSET_PX);
+    expect(asideInset(true, 1920)).toBe(ASIDE_INSET_PX);
+  });
+
+  it("★ 반지름은 그대로고 중심만 왼쪽으로 간다 — 남는 폭이 높이보다 넓은 화면에서", () => {
+    const centered = fitProjection(geoOrthographic(), 1440, 900, 0);
+    const aside = fitProjection(geoOrthographic(), 1440, 900, ASIDE_INSET_PX);
+
+    expect(aside.scale()).toBe(centered.scale());
+    expect(aside.translate()[0]).toBe((1440 - ASIDE_INSET_PX) / 2);
+    expect(aside.translate()[1]).toBe(centered.translate()[1]);
   });
 });

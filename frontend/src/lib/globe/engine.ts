@@ -113,6 +113,31 @@ export const PANEL_WIDTH_PX = 460;
 export const PANEL_SIDE_MIN_PX = 640;
 
 /**
+ * 랜딩 나라 칸이 지구본을 왼쪽으로 비키게 할 때 **오른쪽에 비우는 폭** (010 FR-004 · 2026-09-11 오너
+ * 요청 ㉕ — *"2번 슬라이드 내려오면 지구본이 좌측으로 가고 지구본 바로 우측에 나라 선택 컨테이너"*).
+ *
+ * 패널과 같은 장치({@link fitProjection}의 `insetRight`)를 쓰므로 지구본은 남는 영역의 중앙에 놓이고,
+ * **남는 폭이 높이보다 넓은 화면에서는 반지름이 그대로다** — 400이면 1280×800·1366×768·1440×900·
+ * 1536×864·1920×1080 전부 그렇다. 1440×900에서 지구본은 135~905px에 서고 그 오른쪽 목록은 937px에서
+ * 시작해 인디케이터 자리(1280) 앞에서 끝난다.
+ *
+ * ⚠️ **`CountryTour`의 목록 위치 클래스(`lg:left-` 뒤의 `calc` 식 — 400px과 0.43)와 같은 수여야 한다.** Tailwind 클래스는 리터럴이어서 상수를 못 쓰므로 같은 수가 두 곳에 있고,
+ * `LandingPage.test`가 클래스 문자열에 이 수와 `GLOBE_FILL / 2`가 들어 있는지 대조한다.
+ */
+export const ASIDE_INSET_PX = 400;
+/** 이 폭 미만에서는 비키지 않는다 — 목록이 지구본 옆에 설 자리가 없어 아래로 쌓인다(`CountryTour`의 `lg:`). */
+export const ASIDE_MIN_PX = 1024;
+
+/**
+ * 랜딩 나라 칸이 오른쪽에 비우는 폭. {@link panelInset}과 같은 꼴이고 같은 이유로 순수 함수다.
+ * 둘이 동시에 참일 일은 없다 — 랜딩은 `select`가 아니라 `spotlight`를 쓴다(005 FR-033·035).
+ */
+export function asideInset(aside: boolean, viewportWidth: number): number {
+  if (!aside || viewportWidth < ASIDE_MIN_PX) return 0;
+  return ASIDE_INSET_PX;
+}
+
+/**
  * 패널이 가로로 먹는 폭. 지구본은 **남는 영역의 중앙**에 놓인다(005 FR-033).
  *
  * 순수 함수로 빼 둔 이유는 배선 안에 두면 테스트가 닿지 않기 때문이다 — 이 한 줄이 틀리면
@@ -461,7 +486,11 @@ function step(dtMs: number): void {
   const focused = selectedCountry !== null;
   const approach = 1 - Math.pow(0.001, dtMs / 600);
 
-  const insetTarget = panelInset(focused, window.innerWidth);
+  // 패널(뉴스)과 나라 칸(랜딩)이 같은 장치로 오른쪽을 비운다 — 동시에 참인 경우는 없다.
+  const insetTarget = Math.max(
+    panelInset(focused, window.innerWidth),
+    asideInset(state.globeAside, window.innerWidth),
+  );
   engine.panelInset += (insetTarget - engine.panelInset) * approach;
   // 0.5px 안이면 붙인다 — 영원히 수렴만 하면 매 프레임 투영을 다시 만든다.
   if (Math.abs(insetTarget - engine.panelInset) < 0.5) engine.panelInset = insetTarget;

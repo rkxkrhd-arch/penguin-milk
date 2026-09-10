@@ -109,6 +109,17 @@ interface GlobeState {
    */
   globeSunken: boolean;
   /**
+   * 지구본이 **왼쪽으로 비켜서 있는가** (010 FR-004 · 2026-09-11 오너 요청 ㉕).
+   *
+   * 랜딩 나라 칸에서만 참이다 — 그 칸은 지구본 바로 오른쪽에 나라 목록을 세우므로 지구본이
+   * 가운데에 있으면 글자가 그 위에 얹힌다. 다른 칸으로 넘어가면 가운데로 돌아온다.
+   *
+   * **옮기는 장치는 브리핑 패널의 것과 같다**(`engine.ts`의 `asideInset` → `fitProjection`의
+   * `insetRight`). 오른쪽에 폭을 비우고 남는 영역의 중앙에 놓으므로, 남는 폭이 높이보다 넓은
+   * 화면에서는 반지름이 그대로다. 매 프레임 목표로 다가간다 — `globeSunken`과 같은 이유다.
+   */
+  globeAside: boolean;
+  /**
    * 지구본이 **그려질 준비가 끝났는가** (010 FR-020).
    *
    * 랜딩의 가림막(`LandingLoader`)이 이 값 하나를 기다린다. 참이 되는 순간은 **지형이
@@ -140,6 +151,8 @@ interface GlobeState {
   spotlight(country: CountryCode | null, lonLat?: [number, number] | null): void;
   /** 랜딩 첫 칸이 지구본을 아래로 내린다. */
   setGlobeSunken(sunken: boolean): void;
+  /** 랜딩 나라 칸이 지구본을 왼쪽으로 비킨다. */
+  setGlobeAside(aside: boolean): void;
   /**
    * 엔진이 **한 번만** 부른다 — 지형이 실린 첫 프레임을 그린 뒤다(010 FR-020).
    *
@@ -160,6 +173,7 @@ export const useGlobeStore = create<GlobeState>((set) => ({
   grabbing: false,
   focusLonLat: null,
   globeSunken: false,
+  globeAside: false,
   renderReady: false,
 
   enterStage: () => set({ placement: "stage" }),
@@ -191,6 +205,7 @@ export const useGlobeStore = create<GlobeState>((set) => ({
       grabbing: false,
       focusLonLat: null,
       globeSunken: false,
+      globeAside: false,
     }),
 
   setGrabbing: (grabbing) => set({ grabbing }),
@@ -208,6 +223,7 @@ export const useGlobeStore = create<GlobeState>((set) => ({
     set({ spotlightCountry, focusLonLat: lonLat }),
 
   setGlobeSunken: (globeSunken) => set({ globeSunken }),
+  setGlobeAside: (globeAside) => set({ globeAside }),
 
   /**
    * ⚠️ **같은 상태 객체를 그대로 돌려주는 것이 멱등성의 수단이다.** zustand는

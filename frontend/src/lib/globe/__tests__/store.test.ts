@@ -248,3 +248,22 @@ describe("renderReady — 준비 신호 (010 FR-020)", () => {
     expect(woke).toBe(0);
   });
 });
+
+describe("globeAside — 나라 칸에서만 왼쪽으로 비킨다 (010 FR-004 · 2026-09-11 요청 ㉕)", () => {
+  it("기본값은 비키지 않은 것이다 — 22개 화면의 지구본은 화면 가운데에 있다", () => {
+    expect(useGlobeStore.getState().globeAside).toBe(false);
+  });
+
+  it("켜고 끈다", () => {
+    useGlobeStore.getState().setGlobeAside(true);
+    expect(useGlobeStore.getState().globeAside).toBe(true);
+    useGlobeStore.getState().setGlobeAside(false);
+    expect(useGlobeStore.getState().globeAside).toBe(false);
+  });
+
+  it("★ leaveStage가 함께 되돌린다 — 남으면 다음 화면의 지구본이 왼쪽에 굳는다", () => {
+    useGlobeStore.getState().setGlobeAside(true);
+    useGlobeStore.getState().leaveStage();
+    expect(useGlobeStore.getState().globeAside).toBe(false);
+  });
+});

@@ -847,7 +847,7 @@ export function TutorialOverlay() {
           자리를 따라가는 것은 프레임 루프가 이미 매 프레임 하고 있어서 전환이 없어도 매끄럽다.
           오히려 전환은 대상보다 늦게 따라오게 만든다.
 
-          `animate-rise-in`은 `globals.css`의 공용 등장 애니메이션이다(0.4s, `--ease-out-expo`) —
+          `animate-rise-in`은 `globals.css`의 공용 등장 애니메이션이다(0.6s, `--ease-out-expo` · 랜딩 히어로와 함께 쓴다) —
           살짝 떠오르며 밝아진다. 옆으로 미끄러지던 `slide-in`은 자리를 옮기는 것처럼 보였다.
           `prefers-reduced-motion`에서 멈추는 것도 거기가 챙긴다.
 

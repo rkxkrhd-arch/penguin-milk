@@ -3,9 +3,10 @@
 import { ArrowDown } from "lucide-react";
 import { Surface } from "@/components/ui/Surface";
 import { FLOW_SECTION } from "./copy";
-import { SectionHead, StickySection } from "./StickySection";
-import { useReveal } from "./useReveal";
-import { useSequence } from "./useSequence";
+import { SectionHead } from "./LandingSection";
+import { StickySection } from "./StickySection";
+import { revealState, useReveal } from "./useReveal";
+import { revealStagger } from "./useSequence";
 
 /**
  * 세 번째 절 — 뉴스에서 종목까지 이어지는 흐름 (010 US3 · FR-002·008).
@@ -33,10 +34,13 @@ import { useSequence } from "./useSequence";
  * `ink`는 그대로다.
  */
 export function NewsToStock() {
+  /*
+   * 흐름 세 단계는 차례로 나타난다 — 한꺼번에 뜨면 순서가 있다는 사실이 드러나지 않는다.
+   * 차례는 CSS가 만든다(`revealStagger` — 항목마다 `--reveal-delay`만 다르다). 2026-09-10까지는
+   * `useSequence`로 타이머를 돌려 항목마다 `data-reveal`을 따로 바꿨는데, 여기서 단계를 따라
+   * 바뀌는 것은 보이는지 여부뿐이라 리렌더 세 번이 하는 일이 전환 지연 하나와 같았다.
+   */
   const { ref, shown } = useReveal<HTMLOListElement>({ threshold: 0.2 });
-
-  // 흐름 세 단계는 차례로 나타난다 — 한꺼번에 뜨면 순서가 있다는 사실이 드러나지 않는다.
-  const step = useSequence(FLOW_SECTION.steps.length, shown);
 
   return (
     <StickySection
@@ -88,8 +92,8 @@ export function NewsToStock() {
           <li key={flowStep.title} className="flex flex-col gap-2">
             <Surface
               pad="lg"
-              data-reveal={index < step ? "shown" : "pending"}
-              className="flex flex-col gap-1.5"
+              data-reveal={revealState(shown)}
+              className={`flex flex-col gap-1.5 ${revealStagger(index)}`}
             >
               <p className="text-lg font-bold text-ink">{flowStep.title}</p>
               <p className="text-base leading-relaxed text-ink-dim">{flowStep.body}</p>

@@ -67,14 +67,15 @@ function penguin(): HTMLImageElement {
 }
 
 /**
- * `globals.css`의 원문.
+ * `landing.css`의 원문 — 가림막의 두 애니메이션(`loader-out`·`loader-bail`)이 거기 있다
+ * (2026-09-10에 `globals.css`에서 옮겼다).
  *
  * ⚠️ **`import.meta.url`로 열 수 없다** — vitest가 변환한 모듈의 그 값은 `file:` 스킴이
  * 아니어서 `readFileSync`가 거부한다. vitest의 루트는 설정 파일이 있는 `frontend`이므로
  * 거기서부터의 상대 경로로 읽는다.
  */
-function globalsCss(): string {
-  return readFileSync(resolve(process.cwd(), "src/app/globals.css"), "utf8");
+function landingCss(): string {
+  return readFileSync(resolve(process.cwd(), "src/app/landing.css"), "utf8");
 }
 
 /** 프레임을 흘린다. rAF와 타이머가 같은 가짜 시계를 쓴다. */
@@ -180,7 +181,7 @@ describe("LandingLoader — 첫 페인트 (010 FR-020 ①)", () => {
     render(<LandingLoader />);
 
     /*
-     * 이 클래스가 CSS 애니메이션으로 7초 뒤에 스스로 문을 연다(`globals.css`). 지우면
+     * 이 클래스가 CSS 애니메이션으로 7초 뒤에 스스로 문을 연다(`landing.css`). 지우면
      * 스크립트가 오지 않는 방문자에게 랜딩이 **검은 화면**이 된다 — 나머지 칸은
      * 스크립트가 없어도 읽을 수 있는 화면이다.
      */
@@ -567,14 +568,14 @@ describe("LandingLoader — 두 곳에 있는 같은 수", () => {
      * **CSS가 더 짧으면** 다 옅어진 상자가 그만큼 더 남고, **더 길면** 옅어지는 중에
      * 요소가 사라져 검정이 툭 걷힌다.
      */
-    const css = globalsCss();
+    const css = landingCss();
     const seconds = (__LOADER_TIMING.LEAVE_MS / 1000).toFixed(2);
 
     expect(css).toContain(`animation: loader-out ${seconds}s var(--ease-out-expo) both;`);
   });
 
   it("★ 안전 밸브가 자바스크립트의 한도보다 늦게 열린다 — 먼저 열리면 세는 중에 걷힌다", () => {
-    const css = globalsCss();
+    const css = landingCss();
     const bail = /animation: loader-bail (\d+(?:\.\d+)?)s linear both;/.exec(css);
 
     expect(bail).not.toBeNull();

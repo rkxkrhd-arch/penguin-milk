@@ -10,8 +10,8 @@ import { loadGlobeGeo } from "@/lib/globe/geo";
 import { useGlobeStore } from "@/lib/globe/store";
 import { useNewsGlobe } from "@/lib/news";
 import { COUNTRY_SECTION } from "./copy";
-import { LANDING_FRAME } from "./frame";
 import { COUNTRY_PAGE_ID } from "./landingPages";
+import { LandingSection, SectionLead } from "./LandingSection";
 import { useCountUp } from "./useCountUp";
 import { useOnScreen } from "./useReveal";
 
@@ -43,6 +43,9 @@ import { useOnScreen } from "./useReveal";
  *
  * <p><b>건수는 실제 값이다</b>(FR-008). 조회에 실패하면 지구본은 그대로 돌아가고
  * <b>건수만 `—`</b>가 된다(005와 같은 처리 · `AGENTS.md §3`).
+ *
+ * <p>칸의 껍데기는 `LandingSection`이다. <b>스크림은 없다</b> — 이 칸이 소개하려는 대상이
+ * 지구본이라, 지구본을 옅게 가리는 층을 두면 주어를 가리는 셈이다.
  */
 export function CountryTour() {
   const globe = useNewsGlobe();
@@ -57,7 +60,7 @@ export function CountryTour() {
   /*
    * 이 칸이 화면에 있는가. **`useActiveIndex`를 쓰던 자리다** — 관찰 대상이 다섯에서 하나로
    * 줄었으므로 인덱스가 아니라 참·거짓이면 된다. 절반(0.5)을 기준으로 두어 다음 칸으로
-   * 넘어가는 순간 비추기가 풀린다.
+   * 넘어가는 순간 비추기가 풀린다. 관찰 대상은 `LandingSection`의 `<section>`이다(`ref`).
    */
   const { ref, onScreen } = useOnScreen<HTMLElement>({ threshold: 0.5 });
 
@@ -101,103 +104,95 @@ export function CountryTour() {
   const country = globe.data?.countries.find((c) => c.code === picked);
 
   return (
-    <section
-      id={COUNTRY_PAGE_ID}
-      ref={ref}
-      aria-labelledby={`${COUNTRY_PAGE_ID}-title`}
-      className="flex min-h-svh snap-start flex-col justify-center"
-    >
-      <div className={LANDING_FRAME}>
-        {/*
-          **두 열을 반씩 나눈다**(2026-09-08 오너 결정). 상자가 뷰포트 가운데에 정렬되어 있으므로
-          오른쪽 열의 시작이 곧 **지구본의 중앙**이다 — 나라 이름·건수·링크가 한 덩어리로 그
-          오른쪽에 선다. 왼쪽 열을 22rem으로 고정했던 판에서는 오른쪽 열이 중앙보다 왼쪽에서
-          시작해 지구본 위를 덮었다.
+    <LandingSection id={COUNTRY_PAGE_ID} ref={ref}>
+      {/*
+        **두 열을 반씩 나눈다**(2026-09-08 오너 결정). 프레임이 뷰포트 가운데에 정렬되어 있으므로
+        오른쪽 열의 시작이 곧 **지구본의 중앙**이다 — 나라 이름·건수·링크가 한 덩어리로 그
+        오른쪽에 선다. 왼쪽 열을 22rem으로 고정했던 판에서는 오른쪽 열이 중앙보다 왼쪽에서
+        시작해 지구본 위를 덮었다.
 
-          글자 폭은 왼쪽 칸 안에서 22rem으로 묶는다 — 열이 넓어졌다고 문구가 늘어나면 한 줄이
-          너무 길어 읽기 어렵다.
+        글자 폭은 왼쪽 칸 안에서 22rem으로 묶는다 — 열이 넓어졌다고 문구가 늘어나면 한 줄이
+        너무 길어 읽기 어렵다.
 
-          `lg` 미만에서는 한 열로 쌓인다. **고르는 목록이 위, 고른 나라가 아래다** — 누른 결과가
-          누른 자리보다 위에 있으면 무엇이 바뀌었는지 보이지 않는다.
-        */}
-        <div className="grid gap-x-12 gap-y-10 lg:grid-cols-2 lg:items-center">
-          <div className="flex min-w-0 flex-col gap-4 lg:max-w-[22rem]">
-            {/*
-              이 칸이 무엇을 보이는 자리인지만 말한다 — 제목은 오른쪽의 나라 이름이다.
+        `lg` 미만에서는 한 열로 쌓인다. **고르는 목록이 위, 고른 나라가 아래다** — 누른 결과가
+        누른 자리보다 위에 있으면 무엇이 바뀌었는지 보이지 않는다.
+      */}
+      <div className="grid gap-x-12 gap-y-10 lg:grid-cols-2 lg:items-center">
+        <div className="flex min-w-0 flex-col gap-4 lg:max-w-[22rem]">
+          {/*
+            이 칸이 무엇을 보이는 자리인지만 말한다 — 제목은 오른쪽의 나라 이름이다. 그래서
+            `SectionHead`가 아니라 라벨 한 줄과 `SectionLead`다.
 
-              ⚠️ **밤의 사다리를 쓴다**(2026-09-09). 나라 칸은 하늘이 아직 검정 76% 이상인
-              구간이고 이 글자는 **표면 없이** 그 위에 놓인다 — `ink`는 거기서 1.1:1이다.
-              오른쪽 박스도 2026-09-09에 표면을 잃었으므로(아래 `CountryPanel`) 같은 사다리를 쓴다.
-            */}
-            <p className="text-sm font-semibold text-night-ink-faint">{COUNTRY_SECTION.title}</p>
-            <p className="text-base leading-relaxed text-night-ink-dim sm:text-lg">
-              {COUNTRY_SECTION.lead}
-            </p>
-
-            {/*
-              ★ **나라를 고르는 목록.** 2026-09-09까지 이 자리는 스크롤이 어디까지 왔는지만
-              알리는 표시였다 — 이제 그 자리가 조작을 받는다.
-
-              `ul`에 이름을 달아 다섯 개짜리 묶음이라는 것을 먼저 알린다. 항목마다 이름을
-              반복하지 않아도 "나라 고르기, 목록, 항목 5개"로 읽힌다.
-            */}
-            <ul aria-label={COUNTRY_SECTION.pickerLabel} className="flex flex-col gap-1">
-              {COUNTRY_ORDER.map((code) => {
-                const here = picked === code;
-                return (
-                  <li key={code}>
-                    <button
-                      type="button"
-                      /* 고른 것을 색·굵기 말고 의미로도 알린다(`AGENTS.md §6`). */
-                      aria-pressed={here}
-                      onClick={() => setPicked(code)}
-                      /*
-                        **줄 전체가 누르는 자리다**(`w-full`) — 국기와 이름만 누를 수 있으면
-                        목표가 좁아 빗나간다.
-
-                        ⚠️ **`outline-none`은 `focus-visible:ring`과 반드시 함께 쓴다**
-                        (`stock/ScreenerFilters`와 같은 판단). 키보드 사용자가 지금 어느 나라에
-                        있는지 놓치면 이 목록은 마우스 전용이 된다.
-                      */
-                      className={
-                        "flex w-full items-center gap-2 border-l-2 py-1.5 pl-3 text-left text-base " +
-                        "outline-none transition-colors focus-visible:ring-2 focus-visible:ring-neon-blue " +
-                        (here
-                          ? "border-neon-blue font-semibold text-night-ink"
-                          : "border-night-border/50 text-night-ink-faint hover:border-night-ink-dim hover:text-night-ink-dim")
-                      }
-                    >
-                      {/* 국기는 국가명과 항상 병기한다 — 색·이모지만으로 구분하지 않는다(`screens.md §2-3`). */}
-                      <span aria-hidden>{countryFlag(code)}</span>
-                      {countryLabel(code)}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+            ⚠️ **밤의 사다리를 쓴다**(2026-09-09). 나라 칸의 하늘은 검정이고 이 글자는 **표면
+            없이** 그 위에 놓인다 — `ink`는 거기서 1.1:1이다. 오른쪽 박스도 2026-09-09에 표면을
+            잃었으므로(아래 `CountryPanel`) 같은 사다리를 쓴다.
+          */}
+          <p className="text-sm font-semibold text-night-ink-faint">{COUNTRY_SECTION.title}</p>
+          <SectionLead>{COUNTRY_SECTION.lead}</SectionLead>
 
           {/*
-            `lg:pr-40`이 **인디케이터 자리를 비운다**(010 FR-017). 이것이 없으면 나라 이름과
-            링크가 뷰포트 오른쪽에 고정된 인디케이터 아래로 흘러 들어가 가려진다.
+            ★ **나라를 고르는 목록.** 2026-09-09까지 이 자리는 스크롤이 어디까지 왔는지만
+            알리는 표시였다 — 이제 그 자리가 조작을 받는다.
 
-            **`xl`부터는 상자가 그 몫을 양쪽에서 빼므로 여기서는 끈다**(`frame.ts`). 두 번 빼면
-            박스가 지구본 쪽으로 밀린다. **상자의 좌우 여백이 같아야 두 열의 경계가 화면 중앙,
-            곧 지구본의 중앙에 오므로** 이 칸은 상자를 대칭으로 두고 비우는 일만 열에 맡긴다.
+            `ul`에 이름을 달아 다섯 개짜리 묶음이라는 것을 먼저 알린다. 항목마다 이름을
+            반복하지 않아도 "나라 고르기, 목록, 항목 5개"로 읽힌다.
           */}
-          <div className="flex min-w-0 flex-col lg:pr-40 xl:pr-0">
-            <CountryPanel
-              code={picked}
-              titleId={`${COUNTRY_PAGE_ID}-title`}
-              name={country?.name ?? countryLabel(picked)}
-              /* 조회 실패는 `—`다. `0`으로 채우면 "오늘 뉴스가 없다"는 거짓말이 된다. */
-              topicCount={globe.isError ? null : (country?.topicCount ?? null)}
-              active={onScreen}
-            />
-          </div>
+          <ul aria-label={COUNTRY_SECTION.pickerLabel} className="flex flex-col gap-1">
+            {COUNTRY_ORDER.map((code) => {
+              const here = picked === code;
+              return (
+                <li key={code}>
+                  <button
+                    type="button"
+                    /* 고른 것을 색·굵기 말고 의미로도 알린다(`AGENTS.md §6`). */
+                    aria-pressed={here}
+                    onClick={() => setPicked(code)}
+                    /*
+                      **줄 전체가 누르는 자리다**(`w-full`) — 국기와 이름만 누를 수 있으면
+                      목표가 좁아 빗나간다.
+
+                      ⚠️ **`outline-none`은 `focus-visible:ring`과 반드시 함께 쓴다**
+                      (`stock/ScreenerFilters`와 같은 판단). 키보드 사용자가 지금 어느 나라에
+                      있는지 놓치면 이 목록은 마우스 전용이 된다.
+                    */
+                    className={
+                      "flex w-full items-center gap-2 border-l-2 py-1.5 pl-3 text-left text-base " +
+                      "outline-none transition-colors focus-visible:ring-2 focus-visible:ring-neon-blue " +
+                      (here
+                        ? "border-neon-blue font-semibold text-night-ink"
+                        : "border-night-border/50 text-night-ink-faint hover:border-night-ink-dim hover:text-night-ink-dim")
+                    }
+                  >
+                    {/* 국기는 국가명과 항상 병기한다 — 색·이모지만으로 구분하지 않는다(`screens.md §2-3`). */}
+                    <span aria-hidden>{countryFlag(code)}</span>
+                    {countryLabel(code)}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
+        {/*
+          `lg:pr-40`이 **인디케이터 자리를 비운다**(010 FR-017). 이것이 없으면 나라 이름과
+          링크가 뷰포트 오른쪽에 고정된 인디케이터 아래로 흘러 들어가 가려진다.
+
+          **`xl`부터는 프레임이 그 몫을 양쪽에서 빼므로 여기서는 끈다**(`frame.ts`). 두 번 빼면
+          박스가 지구본 쪽으로 밀린다. **프레임의 좌우 여백이 같아야 두 열의 경계가 화면 중앙,
+          곧 지구본의 중앙에 오므로** 이 칸은 프레임을 대칭으로 두고 비우는 일만 열에 맡긴다.
+        */}
+        <div className="flex min-w-0 flex-col lg:pr-40 xl:pr-0">
+          <CountryPanel
+            code={picked}
+            titleId={`${COUNTRY_PAGE_ID}-title`}
+            name={country?.name ?? countryLabel(picked)}
+            /* 조회 실패는 `—`다. `0`으로 채우면 "오늘 뉴스가 없다"는 거짓말이 된다. */
+            topicCount={globe.isError ? null : (country?.topicCount ?? null)}
+            active={onScreen}
+          />
         </div>
       </div>
-    </section>
+    </LandingSection>
   );
 }
 

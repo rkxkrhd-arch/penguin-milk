@@ -4,6 +4,7 @@
  * SC-009(헤더 자산·환율 p95 1초) 예산을 폰트 왕복이 먼저 갉아먹었다.
  */
 @import "tailwindcss";
+@import "./landing.css";
 
 /*
  * 디자인 토큰 — spec/screens.md §2 (2026-08-28 블루·라이트 전환).
@@ -234,113 +235,6 @@ body {
  * 금액·수량·환율 전용. Pretendard 전면 적용 후 `font-mono`만으로는 등폭이 되지 않으므로
  * 숫자 표시는 이 유틸 하나를 쓴다 — `tabular-nums`를 따로 붙이는 걸 잊지 않게 하려는 장치다.
  */
-/*
- * 랜딩의 하늘 — 여섯 칸 내내 우주다 (2026-09-09 오너 요청 ⑭ · 2026-09-10 요청 ㉑·㉓).
- *
- * **여섯 칸을 한 장으로 덮는다.** 칸마다 배경을 두면 칸 경계마다 색이 끊긴다. 이 한 장은
- * **랜딩 문서 전체 높이**다(`LandingSky` — `ShellFrame`의 `relative` 상자에 `inset-0`).
- *
- * <h2>★ 2026-09-10 요청 ㉓ — 마지막 칸도 검정이 된다</h2>
- * <p>요청 ㉑까지는 **마지막 칸만 대낮**이었다(그 앞 경위는 아래 "이전 판" 문단). 그런데
- * 마지막 칸의 글자·버튼이 밝은 `ink` 사다리로 남아 있어 다섯 칸의 검정과 이어지지 않고
- * 화면이 갈라져 보였다. 오너 요청으로 **어둠을 문서 끝까지 그대로 붙잡는다** — 이제 정지점이
- * 없다. 그래서 이전 판이 갖고 있던 <b>"경계"(다섯째·마지막 칸 사이, `calc(100% - 100svh)`)
- * 도, 그 경계를 급하게 지나던 밝기 곡선도, 41~58% 사이의 안전하지 않은 띠도 전부 없어졌다 —
- * 색이 하나뿐이면 넘어가야 할 구간 자체가 없다. 마지막 칸의 글자·버튼도 다른 다섯 칸과 같은
- * 밤의 사다리(`night-ink`)를 쓴다(`EntryScene`·`LandingCta`의 `tone="night"`).
- *
- * <h2>천체의 빛</h2>
- * <p>붉은 빛과 노란 빛을 어둠 **위에** 얹는다(목록에서 먼저 오는 층이 위다). 해나 달을 원반으로
- * 그리지 않는 것은 의도다 — 지평선 아래에서 올라오는 빛만 보이는 편이 하늘로 읽힌다. 자리는
- * 이전 판에서 "경계"였던 자리(다섯째 칸이 100svh일 때의 문서 하단 − 100svh)를 그대로 쓴다 —
- * 어둠이 이제 균일해도 빛이 문서 특정 지점 하나에 있는 편이 우주 전체를 밝히는 것보다
- * 자연스럽다.
- *
- * <p>⚠️ **지구본이 이 층 위에 있다**(`ShellFrame`이 두 슬롯의 순서로 가른다). 어둠을 내려도
- * 지구본은 어두워지지 않는다 — 3~5번 칸은 그래서 `landing-globe-scrim`을 별도로 둔다
- * (`StickySection`).
- *
- * <h2>이전 판 — 왜 마지막 칸만 대낮이었나 (2026-09-10 요청 ㉑까지)</h2>
- * <p>2026-09-09(요청 ⑭)에는 나라 칸까지만 검정을 붙잡고 셋째 칸에서 대낮이 됐는데, 그러면
- * 셋째 칸부터 16%로 흐려진 지구본이 밝은 하늘 위에서 <b>지구본과 내용 사이에 낀 흰 막</b>으로
- * 읽혔다(요청 ㉑). 그래서 지구본이 무대에 있는 다섯 칸의 배경은 우주로, 마지막 칸만 대낮으로
- * 두었었다. 그 판은 정지점을 문서 바닥에서 잰 `calc(100% - Nsvh)`로 두어 칸이 뷰포트보다
- * 길어지거나 칸 수가 바뀌어도 경계가 옮겨가지 않게 했고, 41~58% 사이 안전하지 않은 띠를
- * 글자 없는 자리에서 빠르게 지나도록 곡선을 급하게 꺾었다. 그 값들이 이번 판에서 다
- * 없어졌다.
- */
-@utility landing-sky {
-  background-color: var(--color-night);
-  background-image:
-    radial-gradient(
-      68% 56svh at 14% calc(100% - 114svh),
-      color-mix(in srgb, var(--color-sky-ember) 42%, transparent) 0%,
-      transparent 72%
-    ),
-    radial-gradient(
-      74% 64svh at 84% calc(100% - 108svh),
-      color-mix(in srgb, var(--color-sky-amber) 34%, transparent) 0%,
-      transparent 74%
-    );
-}
-
-/*
- * 별 — 우주에서만 보이는 것 (2026-09-09 오너 요청).
- *
- * ⚠️ **2026-09-04에 걷어낸 `@utility starfield`와 같은 방식이지만 같은 실수가 아니다.**
- * 그때 문제는 둘이었고(위 `lib/globe/starfield.ts` 문단) 여기서는 둘 다 해당하지 않는다.
- *
- *   ① 그 유틸은 콘텐츠 상자(`main`의 z-20) 안에 있어서 별이 배경 지구본 앞을 지나갔다.
- *      이 층은 배경 슬롯에 있다 — 지구본보다 뒤다.
- *   ② 시차와 표류로 **움직이려면** 매 프레임 그려야 해서 캔버스로 갔다. 이 별은 움직이지
- *      않는다 — 여섯 칸을 스크롤하는 동안 별이 지나가는 것 자체가 움직임이다.
- *
- * **타일 크기를 층마다 다르게 둔다.** 여섯 겹이 같은 주기로 반복하면 눈이 그 격자를 읽는다.
- * 서로 나누어떨어지지 않는 크기를 골라 최소공배수를 화면 밖으로 밀어낸다.
- *
- * <h2>2026-09-10 요청 ㉓ — 이제 마스크가 없다</h2>
- * <p>하늘이 문서 끝까지 검정 하나이므로(위 `landing-sky`) 별이 사라져야 할 자리도 없다.
- * 이전 판에는 어둠이 걷히는 마지막 칸 앞에서 별도 함께 걷어 내는 마스크가 있었다 — 어둠이
- * 옅어진 자리에 별만 남으면 "낮에 별이 보이는" 그림이 되기 때문이었다. 어둠이 균일해진
- * 지금은 그 마스크를 지운다. 남기면 마지막 칸에도 별이 있어야 하는데 없는, 반대의 어긋남이
- * 생긴다.
- */
-@utility landing-stars {
-  background-image:
-    radial-gradient(circle 1.6px at 38px 52px, rgb(255 255 255 / 0.95) 0 55%, transparent 100%),
-    radial-gradient(circle 1px at 152px 24px, rgb(255 255 255 / 0.7) 0 55%, transparent 100%),
-    radial-gradient(circle 1.2px at 96px 186px, rgb(255 255 255 / 0.8) 0 55%, transparent 100%),
-    radial-gradient(circle 1px at 214px 132px, rgb(255 255 255 / 0.55) 0 55%, transparent 100%),
-    radial-gradient(circle 1.8px at 12px 224px, rgb(255 255 255 / 0.9) 0 50%, transparent 100%),
-    radial-gradient(circle 1px at 178px 244px, rgb(255 255 255 / 0.6) 0 55%, transparent 100%);
-  background-size: 263px 263px, 191px 191px, 317px 317px, 149px 149px, 421px 421px, 227px 227px;
-}
-
-/*
- * 3~5번 칸의 지구본 스크림 — 밝은 지구본과 그 위 맨몸 글자 사이를 가른다(2026-09-10 오너 요청).
- *
- * <p><b>왜 필요한가.</b> `landing-sky`의 주석이 이미 적어 둔 대로 <b>어둠(하늘)을 내려도
- * 지구본은 어두워지지 않는다</b> — 지구본은 하늘보다 위에 있는 별도 층이다(`ShellFrame`이
- * 두 슬롯의 순서로 가른다). 그런데 2026-09-10에 받아 온 다른 변경(S15P21E103-180)이 지구본을
- * 3~5번 칸에서도 무대(밝고 큰 상태)에 계속 띄우면서, 그 칸들의 맨몸 글자(`night-ink`, 어두운
- * 배경을 전제한다)가 밝은 지구본 표면과 겹쳐 대비가 무너졌다. 하늘을 다시 어둡게 하는 것으로는
- * 이 문제를 풀 수 없다 — 지구본 자체를 가리는 층이 하나 더 있어야 한다.
- *
- * <p><b>지구본만 가린다, 칸의 글자와 카드는 그대로 둔다.</b> 이 스크림은 각 칸(`StickySection`)
- * 안, 콘텐츠보다 먼저 그려지는 자리에 둔다 — 지구본(배경, z-0)보다는 위이고 그 칸의 실제
- * 콘텐츠(z-20 안의 형제, 나중에 그려진다)보다는 아래다. 그래서 지구본만 옅어지고 글자·카드는
- * 어느 것도 가려지지 않는다. `Surface`(glass) 카드는 이미 자기 배경으로 대비를 지키므로
- * 이 스크림이 없어도 문제가 없지만, 카드 밑에 있어도 상관없다 — 카드가 카드 배경으로 덮는다.
- *
- * <p><b>색은 `landing-sky`와 같은 `--color-night`다.</b> 이 칸들의 하늘이 이미 그 색이므로
- * 지구본이 옅어질수록 하늘과 자연스럽게 이어진다. 40%는 헤드리스 Chrome으로 실측하며 고른
- * 값이다 — 그보다 낮으면 밝은 지형(북미·유럽 등)에서 아직 대비가 부족하고, 그보다 높으면
- * 지구본이 카드보다 어두워져 "그 뒤에 지구본이 있다"는 것 자체가 흐려진다.
- */
-@utility landing-globe-scrim {
-  background-color: color-mix(in srgb, var(--color-night) 40%, transparent);
-}
-
 @utility num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -447,11 +341,27 @@ body {
   animation: spot-out 0.28s var(--ease-out-expo) both;
 }
 
-/* 살짝 떠오르며 밝아지기 — 둘러보기 말풍선이 제자리에서 앉는다. */
+/*
+ * 살짝 떠오르며 밝아지기 — 둘러보기 말풍선(`TutorialOverlay`)과 랜딩 히어로(`LandingHero`)가 쓴다.
+ *
+ * **히어로는 관찰자를 쓰지 않고 이 애니메이션으로 올라온다**(010 FR-006). 첫 화면은
+ * 자바스크립트를 기다리지 않아야 하는데, `landing.css`의 `data-reveal`은 숨김에서 출발해
+ * 스크립트가 보이게 만드는 방식이라 그 요구를 만족하지 못한다. 애니메이션은 자기 힘으로 끝
+ * 상태에 도착하고(`both`), 동작 줄이기에서는 아예 재생되지 않아 요소가 원래 자리에 그대로 있다
+ * (아래 감속 목록).
+ *
+ * 순서는 `--rise-delay`로 준다 — 인사·이름 덩어리, CTA, 안내가 차례로 올라온다. 부르는 쪽이
+ * 리터럴 클래스(`[--rise-delay:120ms]`)로 넘기고, 말풍선처럼 안 넘기면 0이다.
+ *
+ * ⚠️ **2026-09-10까지 이 유틸이 두 번 정의돼 있었다.** 말풍선용(8px·0.4s)이 여기 있었고, 랜딩이
+ * 파일 뒤쪽에서 12px·0.6s에 `--rise-delay`를 붙여 다시 정의했다. CSS는 뒤가 이기므로 실제로
+ * 화면에 나가던 것은 랜딩 판이었고 말풍선도 그것을 쓰고 있었다 — 그래서 합칠 때 그 값을
+ * 남겼다. 말풍선을 다시 0.4s로 하려면 값을 하나 더 두는 것이 아니라 이름을 가른다.
+ */
 @keyframes rise-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(12px);
   }
   to {
     opacity: 1;
@@ -460,7 +370,8 @@ body {
 }
 
 @utility animate-rise-in {
-  animation: rise-in 0.4s var(--ease-out-expo) both;
+  animation: rise-in 0.6s var(--ease-out-expo) both;
+  animation-delay: var(--rise-delay, 0s);
 }
 
 @utility animate-fade-in {
@@ -510,62 +421,6 @@ body {
   animation: cut-in 1.2s var(--ease-out-expo) 1 forwards;
 }
 
-/*
- * 랜딩 가림막이 걷히는 것 — 검정이 옅어지며 히어로가 드러난다 (010 FR-020 · `LandingLoader`).
- *
- * **첫 칸의 하늘이 같은 검정이라(`--color-night`) 걷히는 동안 바뀌는 것은 글자뿐이다.**
- * 숫자가 사라지고 워드마크가 나타난다 — 배경이 검정에서 흰색으로 뒤집히는 전환이 아니므로
- * 이 시간이 짧아도 끊겨 보이지 않는다.
- *
- * ⚠️ **길이는 `LandingLoader`의 `LEAVE_MS`와 같아야 한다.** 여기가 더 길면 다 옅어지기 전에
- * 요소가 사라져 검정이 툭 걷히고, 짧으면 이미 보이지 않는 상자가 그만큼 더 남아 있는다.
- */
-@keyframes loader-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
-@utility animate-loader-out {
-  animation: loader-out 0.42s var(--ease-out-expo) both;
-}
-
-/*
- * ⚠️ **가림막의 안전 밸브 — 자바스크립트가 걷어 주지 못한 경우다** (010 FR-020).
- *
- * 가림막은 **첫 페인트에 이미 있어야** 뜻이 있으므로 서버 렌더된 HTML에 보이는 상태로
- * 들어간다. 그런데 그것을 걷는 것은 자바스크립트다 — **오지 않으면 랜딩이 검은 화면으로
- * 잠긴다.** 배포 직후 청크가 404거나, 확장이 막았거나, 사용자가 스크립트를 끈 경우다.
- * 랜딩은 이 서비스의 현관이고, 나머지 아홉 칸은 스크립트가 없어도 읽을 수 있는 화면이다.
- *
- * **그래서 CSS가 스스로 문을 연다.** 7초 동안 잠자코 있다가 마지막 6%에서 옅어지고
- * `visibility`까지 내려 클릭도 통과시킨다.
- *
- * **정상 경로에서는 이 애니메이션이 끝까지 가지 않는다.** 자바스크립트는 늦어도
- * `LOADER_MAX_MS`(6초)에 마감을 걸고 6.6초 안에 요소를 지운다.
- *
- * ⚠️ **동작 줄이기에서 끄지 않는다.** 아래 `prefers-reduced-motion` 목록에 이것을 넣으면
- * 안전 밸브가 사라진다 — 이것은 연출이 아니고, 94%까지 불투명도가 1로 붙어 있어 눈에
- * 보이는 움직임도 없다.
- */
-@keyframes loader-bail {
-  0%,
-  94% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    visibility: hidden;
-  }
-}
-
-@utility animate-loader-bail {
-  animation: loader-bail 7s linear both;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in,
   .animate-rise-in,
@@ -575,8 +430,7 @@ body {
   .animate-spot-out,
   .animate-pulse-ring,
   .animate-slow-spin,
-  .animate-cut-in,
-  .animate-loader-out {
+  .animate-cut-in {
     animation: none;
   }
 
@@ -585,8 +439,7 @@ body {
    * 남는다 — 물러나는 스포트라이트가 그대로 켜져 있으면 밝은 상자가 두 개가 된다.
    */
   .animate-sink-out,
-  .animate-spot-out,
-  .animate-loader-out {
+  .animate-spot-out {
     opacity: 0;
   }
 }
@@ -608,147 +461,3 @@ body {
  * **그래도 React 컴포넌트는 아니다**(`screens.md §6`). 렌더 상태를 React에 두면 60fps로
  * 리렌더가 돈다.
  */
-
-/*
- * 랜딩(S12)의 절 진입 연출 — 010 FR-002·006·007.
- *
- * **숨김에 조건이 둘 붙는다.** 이것이 이 블록의 핵심이다. 진입 연출은 `opacity: 0`에서
- * 시작하는데, 그 상태가 최종 상태로 남으면 **내용이 통째로 사라진다.** 그래서 숨김을
- * 두 겹의 조건 안쪽에만 둔다.
- *
- * 1. `prefers-reduced-motion: no-preference` — 동작 줄이기를 켠 사용자에게는 아무것도 숨지
- *    않는다(FR-007 — 최종 상태로 즉시 보인다).
- * 2. `[data-reveal-ready]` — `RevealRoot`가 클라이언트에서 붙이는 표시다. 자바스크립트가
- *    실행되지 않거나 `IntersectionObserver`가 없으면 이 표시가 없으므로 역시 숨지 않는다.
- *
- * 커브는 `--ease-out-expo` 하나를 쓴다 — 화면마다 다른 커브를 쓰면 같은 서비스로 안 느껴진다.
- *
- * `--reveal-delay`는 같은 절 안에서 항목을 차례로 내보낼 때 부르는 쪽이 **리터럴 클래스**로
- * 준다(`[--reveal-delay:120ms]`) — 문자열을 조립하면 Tailwind가 빌드 때 못 본다(§1).
- */
-@media (prefers-reduced-motion: no-preference) {
-  [data-reveal-ready] [data-reveal] {
-    transition:
-      opacity 0.5s var(--ease-out-expo),
-      transform 0.5s var(--ease-out-expo);
-    transition-delay: var(--reveal-delay, 0s);
-  }
-
-  [data-reveal-ready] [data-reveal="pending"] {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-}
-
-/*
- * 랜딩 히어로의 진입 연출 — 010 FR-006.
- *
- * **관찰자를 쓰지 않고 애니메이션으로 만든다.** 첫 화면은 자바스크립트를 기다리지 않아야
- * 하는데, 위의 `data-reveal`은 숨김에서 출발해 스크립트가 보이게 만드는 방식이라 그 요구를
- * 만족하지 못한다. 애니메이션은 자기 힘으로 끝 상태에 도착하고(`both`), 동작 줄이기에서는
- * 아예 재생되지 않아 요소가 원래 자리에 그대로 있다.
- *
- * 순서는 `--rise-delay`로 준다 — 제목 · 부제 · CTA가 차례로 올라온다.
- */
-@keyframes rise-in {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@utility animate-rise-in {
-  animation: rise-in 0.6s var(--ease-out-expo) both;
-  animation-delay: var(--rise-delay, 0s);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-rise-in {
-    animation: none;
-  }
-}
-
-/*
- * 랜딩(S12)의 한 칸씩 넘기는 스크롤 — 010 FR-017.
- *
- * **스냅은 스크롤 컨테이너가 선언한다.** 이 서비스의 스크롤 주인은 문서이므로(001 FR-032)
- * 선언도 문서 루트에 붙는다. 표시는 `LandingRoot`가 클라이언트에서 켜고 떠날 때 지운다 —
- * 남기면 랜딩을 한 번 지난 뒤로 앱 화면 전체가 칸 단위로 튄다.
- *
- * `scroll-padding-top`이 없다. 2026-09-08까지는 상단 바(3.5rem)를 비켜서는 값이 있었는데
- * 그 바를 걷어냈으므로(010 FR-016) 칸이 뷰포트 위쪽에 그대로 맞는다.
- *
- * ⚠️ **세로가 짧으면 스냅을 끈다.** `mandatory`는 칸이 뷰포트보다 길 때 그 아래쪽을 볼 수
- * 없게 가둔다 — 스크롤을 내려도 브라우저가 다음 칸으로 되돌려 버린다. 700px은 판단·랭킹 칸의
- * 내용이 한 화면에 들어가는 하한이고, 그 아래에서는 자유 스크롤이 되면서 절의 왼쪽 열이
- * `sticky`로 맥락을 잡아 준다(`StickySection`).
- */
-html[data-landing-snap] {
-  scroll-snap-type: y mandatory;
-}
-
-@media (max-height: 699px), (max-width: 639px) {
-  html[data-landing-snap] {
-    scroll-snap-type: none;
-  }
-}
-
-/*
- * 랜딩의 스크롤 막대는 `LandingLoader`가 **마운트하는 순간부터** 감춘다(2026-09-10 오너
- * 요청 — 가로·세로 둘 다). `scrollbar-width`(Firefox)는 그 컴포넌트가 인라인 스타일로 직접
- * 주므로 여기 없다 — WebKit 계열(Chrome·Safari·최신 Edge)만 가상 요소라 인라인으로 못 주고
- * `::-webkit-scrollbar`를 스타일시트에서 없애야 한다. 표시(`data-hide-scrollbar`)는
- * `LandingLoader`와 같은 수명이라 22개 다른 화면에는 새지 않는다.
- *
- * ⚠️ **가림막이 걷힌 뒤에야 감추는 방식으로 두지 않는다.** 그 사이에 잠그던 것(`overflow:
- * hidden`)을 되돌리면서 막대 자리를 메우던 오른쪽 여백(`gutter`)도 함께 지우면, 감추는
- * CSS가 그제야 켜져도 이미 폭이 한 번 넓어진 뒤다(2026-09-10 실측 — 사이드바처럼 있다가
- * 사라지는 것으로 보였다). **마운트할 때부터 감춰 두면 그 여백 자체가 필요 없다.**
- */
-html[data-hide-scrollbar]::-webkit-scrollbar {
-  display: none;
-}
-
-/*
- * 인디케이터의 앵커로 갈 때 부드럽게 움직인다. **동작 줄이기에서는 즉시 이동한다** —
- * 그 설정에서 화면이 흐르는 것 자체가 문제이므로 커브를 줄이는 것으로는 부족하다.
- */
-@media (prefers-reduced-motion: no-preference) {
-  html[data-landing-snap] {
-    scroll-behavior: smooth;
-  }
-}
-
-/*
- * 아래로 내리라는 안내가 튄다 — 010 FR-002b.
- *
- * **폭이 작다.** 6px이고 1.6초에 한 번이다. 배경 지구본의 자전이 1회전 90초인 화면에서
- * 그보다 크게 움직이면 그 안내가 지구본보다 먼저 읽힌다 — 이 칸의 1급은 지구본이다.
- *
- * **글자와 아이콘을 한 상자에 묶어 그 상자에 건다.** 각각 걸면 같은 키프레임이라도 시작 시각이
- * 어긋나 둘이 따로 움직인다. 진입 애니메이션(`animate-rise-in`)과는 요소를 나눠야 한다 —
- * 둘 다 `animation`을 쓰므로 한 요소에 겹치면 나중에 정의된 쪽이 이긴다.
- */
-@keyframes bounce-hint {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(6px);
-  }
-}
-
-@utility animate-bounce-hint {
-  animation: bounce-hint 1.6s var(--ease-out-expo) infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-bounce-hint {
-    animation: none;
-  }
-}

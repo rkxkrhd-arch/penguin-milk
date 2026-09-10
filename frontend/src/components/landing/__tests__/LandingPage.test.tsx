@@ -662,7 +662,7 @@ describe("랜딩 — 나라를 고르는 칸 (010 FR-002c·004)", () => {
 
     /*
      * 2026-09-09까지 나라가 다섯 칸을 차지했다(`landing-country-kr` … `-de`). 되돌리면
-     * **하늘의 곡선도 함께 어긋나므로**(`globals.css` — 백분율이 칸 수 기준이다) 여기서 잡는다.
+     * **하늘의 곡선도 함께 어긋나므로**(`landing.css`의 `landing-sky` — 백분율이 칸 수 기준이던 시절의 판단이다) 여기서 잡는다.
      */
     expect(LANDING_PAGES.filter((page) => page.id.startsWith("landing-country"))).toHaveLength(1);
     expect(container.querySelectorAll("section[id^='landing-country']")).toHaveLength(1);

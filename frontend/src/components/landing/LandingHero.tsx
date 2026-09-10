@@ -1,8 +1,9 @@
 import { ChevronDown } from "lucide-react";
 import { HERO } from "./copy";
 import { HeroAurora } from "./HeroAurora";
-import { LANDING_FRAME } from "./frame";
+import { LANDING_BLOCK } from "./frame";
 import { LandingCta } from "./LandingCta";
+import { LandingSection } from "./LandingSection";
 
 /**
  * 히어로 — 랜딩의 첫 칸 (010 FR-003·006·014·017·018).
@@ -10,7 +11,7 @@ import { LandingCta } from "./LandingCta";
  * <p><b>가운데에 한 덩어리, 화면 아래에 안내뿐이다</b>(2026-09-08 오너 결정). 예전에는 오른쪽에
  * 오늘 집계 카드가 서 있었다 — 첫 화면이 그 주장을 증명해야 한다고 보았기 때문인데, 두 카드가
  * 좌우로 서면 <b>지구본이 그 사이로만 보인다.</b> 이 칸의 1급은 지구본이므로 하나로 줄이고
- * 가운데로 모았다. 오늘 실제 값은 나라 칸(건수)과 흐름 칸(헤드라인)이 계속 보여 준다.
+ * 가운데로 모았다. 오늘 실제 값은 나라 칸(건수)이 계속 보여 준다.
  *
  * <p><b>그 안은 둘뿐이다 — 인사와 이름 한 덩어리 · CTA.</b> 2026-09-09 오너 요청 ⑮로 브랜드
  * 줄과 제목, 사실 한 줄을 <b>셋 다 걷고 이름만 남겼고</b>, 요청 ⑯으로 그 위에 인사 한 줄이
@@ -59,125 +60,38 @@ import { LandingCta } from "./LandingCta";
  * <b>높이도 여기가 끝이다.</b> 더 키우려면 잠긴 지구본의 양(`GLOBE_PEEK`)을 먼저 다시 정해야
  * 한다. 그리고 좁은 화면에서 이름이 두 줄로 접히면 그 자리에서 이 여유가 먼저 사라진다.
  *
+ * <p><b>이 칸은 랜딩 하늘의 맨 위다</b>(2026-09-09 오너 요청). 여섯 칸을 덮는 한 장이 여기서
+ * 완전한 검정으로 시작해 <b>마지막 칸까지 그대로다</b>(2026-09-10 요청 ㉓). ⚠️ <b>그 층은 여기
+ * 없다.</b> `ShellFrame`이 배경 슬롯(`#globe-backdrop`) <b>바로 앞에</b> `LandingSky`를 놓는다 —
+ * `main`이 `z-20`이라 이 칸 안에 두면 잠긴 지구본이 검정에 덮인다. 색과 별은 `landing.css`의
+ * `landing-sky`·`landing-stars`에 있다.
+ *
  * <p>서버 컴포넌트다 — 조작하는 것은 CTA 하나뿐이고 그것만 클라이언트다(`AGENTS.md §8`).
+ * 칸의 껍데기(세로 한 화면·스냅·이름·프레임)는 `LandingSection`이 정한다. 스크림은 없다 —
+ * 지구본이 아래로 잠겨 있어 글자 뒤에 오지 않는다.
  */
 export function LandingHero() {
   return (
-    <section
+    <LandingSection
       id="landing-hero"
-      aria-labelledby="landing-hero-title"
-      className="relative flex min-h-svh snap-start flex-col items-center justify-center py-10"
-    >
-      {/*
-        **상자는 여섯 칸이 공유한다**(`frame.ts`). 이 칸의 내용은 42rem이라 그 안에서 남으므로
-        보이는 결과가 달라지지는 않지만, **폭을 정하는 자리가 한 곳**이어야 칸마다 갈리지 않는다.
-
-        **이 칸은 랜딩 하늘의 맨 위다**(2026-09-09 오너 요청). 여섯 칸을 덮는 한 장이 여기서
-        완전한 검정으로 시작해 **마지막 칸까지 그대로다**(2026-09-10 요청 ㉓ — 그전에는 요청
-        ㉑대로 마지막 칸 직전에 `void`가 됐었다).
-
-        ⚠️ **그 층은 여기 없다.** `ShellFrame`이 배경 슬롯(`#globe-backdrop`) **바로 앞에**
-        `LandingSky`를 놓는다 — `main`이 `z-20`이라 이 칸 안에 두면 잠긴 지구본이 검정에
-        덮인다. 색과 별은 `globals.css`의 `landing-sky`·`landing-stars`에 있다.
-      */}
-
-      {/*
+      padded
+      /*
         **밤하늘 위 한 뼘의 오로라**(React Bits `Backgrounds/Aurora`). 밤이 생겼으므로 원본이
         의도한 대로 어둠 위에 빛을 더한다 — 흰 바닥에서 쓰던 `lightMode`는 물러섬이었다.
 
         ⚠️ **가운데 덩어리보다 위에서 끝난다.** 띠의 밝은 쪽이 글자 뒤로 오면 흰 글자가 라임
-        위에 앉아 2.5:1이 된다. 그 계산은 `HeroAurora`에 있다.
-      */}
-      <HeroAurora />
-
-      <div className={LANDING_FRAME}>
-        {/*
-          **표면이 없다**(2026-09-09 오너 결정). 이 상자가 하는 일은 넷을 한 덩어리로 묶고 폭을
-          정하는 것뿐이고, 배경과 테두리는 없다 — 지구본이 아래로 잠겨 있어(`HeroGlobeSink`)
-          글자 뒤에 오지 않으므로 **글자를 읽히게 하려고 깔던 판이 필요 없어졌다**(아래 대비 문단).
-
-          폭을 42rem으로 묶는 이유는 남는다. 화면이 넓어졌다고 제목 한 줄이 늘어나면 읽기
-          어렵고, 이 덩어리는 화면 가운데에 있으므로 폭이 곧 좌우 여백을 정한다.
-
-          ⚠️ **`wide`에서만 52rem으로 넓힌다**(2026-09-09 오너 요청 ⑰). 42rem은 문장 제목과
-          부제가 있던 시절의 폭이고, 지금 이 안에 있는 것은 **일곱 글자 인사와 열두 글자
-          이름**이라 글줄 길이가 걸릴 것이 없다. 넓히는 이유는 하나다 — `text-8xl`(96px)의
-          실폭 664px이 672px 상자에 8px만 남기고 들어차기 때문이다(위 h1의 실측 문단).
-
-          **인디케이터는 여전히 비켜선다.** 1440에서 상자가 832px이면 좌우 여백이 304px씩이고
-          인디케이터가 요구하는 160px보다 넓다. `xl`부터 내용이 쓰는 폭 880px(FR-015a) 안에도
-          들어가므로 프레임의 대칭을 건드리지 않는다.
-
-          ⚠️ **글자는 밤의 사다리를 쓴다**(`night-ink`). 이 칸의 하늘은 완전한 검정이고 이
-          덩어리에는 표면이 없다 — `ink`는 그 위에서 **1.1:1**이다. 아래 문단의 지구본 대비
-          계산은 하늘이 밝던 시절의 것이다.
-
-          **`relative z-20`은 오로라 위에 서기 위한 것이다**(`screens.md §3` — 배경 0 ·
-          콘텐츠 20). 자리를 갖지 않은 요소는 자리를 가진 배경 층보다 먼저 그려지므로, 이것이
-          없으면 덩어리가 오로라 아래로 들어간다.
-        */}
-        <div className="animate-rise-in relative z-20 mx-auto flex w-full max-w-[42rem] flex-col items-center gap-6 text-center wide:max-w-[52rem]">
-          {/*
-            **인사와 이름이 한 덩어리다**(2026-09-09 오너 요청 ⑯). 둘 사이는 `gap-2`이고 이
-            덩어리와 CTA 사이는 겉 상자의 `gap-6`이다 — 인사가 이름에 붙어야 두 줄이 한
-            덩어리로 읽힌다.
-
-            ⚠️ **인사는 `<h1>` 밖이다.** 넣으면 제목의 접근 가능한 이름이 `welcome PENGUIN
-            MILK`가 되어 보조 기술로 제목을 훑는 사람이 인사부터 듣는다. 이 화면의 제목은
-            서비스 이름이다. 근거는 `copy.ts`에 있다.
-          */}
-          <div className="flex flex-col items-center gap-2">
-            <p className="text-2xl font-semibold text-night-ink sm:text-3xl">{HERO.greeting}</p>
-
-            {/*
-              ⚠️ **이 칸만 쓰는 크기 단계다**(FR-018 · `AGENTS.md §2`의 랜딩 사다리). 서비스에서
-              가장 큰 글자이고 **워드마크 하나만 쓴다** — 앱 화면의 가장 큰 숫자는 종목 상세의
-              현재가(`text-4xl`)여야 한다.
-
-              ★ **폭은 폰트에서 실측한 값으로 정했다**(2026-09-09). `Pretendard-Bold.ttf`의
-              `hmtx`를 읽어 `PENGUIN MILK` 열두 글자의 자폭을 더하면 **6.92em**이고,
-              `tracking-tight`(-0.025em × 12)를 넣으면 **6.62em**이다. 그래서 한 줄로 남는
-              한계 글자 크기는 `상자 폭 ÷ 6.92`다.
-
-                모바일 390px — 가용 358px(`px-4`) ÷ 6.92 = 51px  → `text-5xl`(48px) · 실폭 332px
-                sm 640px     — 가용 576px(`px-8`) ÷ 6.92 = 83px  → `text-7xl`(72px) · 실폭 498px
-                wide 1440px  — 상자 832px        ÷ 6.92 = 120px → `text-8xl`(96px) · 실폭 664px
-
-              ⚠️ **`wide`에서 상자를 52rem으로 넓힌 것이 96px을 가능하게 했다**(아래 겉 상자).
-              42rem(672px)에 두면 96px의 실폭 664px이 8px만 남기고 들어차, 폰트가 한 번
-              갱신되면 줄이 넘어간다.
-
-              ⚠️ **여기서 더 키우는 길은 막혀 있다.** `text-9xl`(128px)은 886px이고 `xl`부터
-              내용이 쓸 수 있는 폭이 880px이다(FR-015a) — 프레임의 `xl:px-40`을 줄여야 하는데
-              그 160px이 인디케이터 자리다.
-
-              ⚠️ **넘쳐도 잘리지는 않는다** — 이름에 공백이 있어 좁은 화면에서는 두 줄로
-              접힌다(320px 화면이 그렇다). 가로 스크롤이 생기는 것이 아니라 덩어리가 높아지므로,
-              **그때 걸리는 것은 폭이 아니라 아래 문단의 잠긴 지구본 여유다.**
-
-              `leading-none`은 한 줄짜리 대문자라 안전하고(내려가는 획이 없다) 덩어리 높이를
-              줄 높이 1.25 대비 24px 줄인다 — 그 여유가 그만큼 남는다.
-            */}
-            <h1
-              id="landing-hero-title"
-              className="text-5xl font-bold leading-none tracking-tight text-night-ink sm:text-7xl wide:text-8xl"
-            >
-              {HERO.wordmark}
-            </h1>
-          </div>
-
-          {/* 앞에 있던 사실 한 줄이 사라졌으므로 이 칸의 두 번째 순서다(종전 240ms). */}
-          <LandingCta tone="night" className="animate-rise-in justify-center [--rise-delay:120ms]" />
-        </div>
-      </div>
-
-      {/*
+        위에 앉아 2.5:1이 된다. 그 계산은 `HeroAurora`에 있다. 프레임 밖(`backdrop`)에 두는
+        이유는 칸 전체에 깔리는 층이기 때문이다(`LandingSection`).
+      */
+      backdrop={<HeroAurora />}
+      /*
         아래로 내리라는 안내 — **화면 아래에서 16px**(2026-09-08 오너 결정). 문구 바로 아래에
         두었을 때는 위의 덩어리에 붙어 보여서 그 덩어리가 길어진 것처럼 읽혔다. 첫 화면의 맨
         아래에 있어야 "여기서 끝이 아니다"를 말한다.
 
-        `absolute`의 기준은 이 칸이다(`relative`). 흐름에서 빼는 것이 의도다 — 흐름 안에 두면
-        위 덩어리의 세로 중앙 정렬이 이 상자의 높이만큼 위로 밀린다.
+        `absolute`의 기준은 이 칸(`LandingSection`의 `relative`)이다. 흐름에서 빼는 것이
+        의도다 — 흐름 안에 두면 위 덩어리의 세로 중앙 정렬이 이 상자의 높이만큼 위로 밀린다.
+        그래서 프레임 안이 아니라 프레임 뒤(`foot`)에 형제로 선다.
 
         ⚠️ **이 글자는 잠긴 지구본 위에 앉는다.** 아래에 남는 30%가 정확히 이 자리이므로
         1급 색이어야 한다 — `ink-dim`은 지구본의 음영 위에서 2.69:1이다(위 대비 문단).
@@ -193,13 +107,95 @@ export function LandingHero() {
 
         ⚠️ **진입과 반복을 같은 요소에 걸지 않는다.** 두 유틸이 모두 `animation`을 쓰므로
         나중에 정의된 쪽이 이긴다 — 상자를 하나 더 두어 겉은 올라오고 안이 튄다.
+      */
+      foot={
+        <div className="animate-rise-in absolute bottom-4 left-1/2 -translate-x-1/2 [--rise-delay:400ms]">
+          <p className="animate-bounce-hint flex flex-col items-center gap-1 text-sm text-ink">
+            {HERO.scrollHint}
+            <ChevronDown aria-hidden className="size-5" />
+          </p>
+        </div>
+      }
+    >
+      {/*
+        **표면이 없다**(2026-09-09 오너 결정). 이 상자가 하는 일은 넷을 한 덩어리로 묶고 폭을
+        정하는 것뿐이고, 배경과 테두리는 없다 — 지구본이 아래로 잠겨 있어(`HeroGlobeSink`)
+        글자 뒤에 오지 않으므로 **글자를 읽히게 하려고 깔던 판이 필요 없어졌다**(위 대비 문단).
+
+        상자는 마지막 칸과 같은 것이다(`frame.ts`의 `LANDING_BLOCK` — 42rem). 화면이
+        넓어졌다고 제목 한 줄이 늘어나면 읽기 어렵고, 이 덩어리는 화면 가운데에 있으므로 폭이
+        곧 좌우 여백을 정한다.
+
+        ⚠️ **`wide`에서만 52rem으로 넓힌다**(2026-09-09 오너 요청 ⑰). 42rem은 문장 제목과
+        부제가 있던 시절의 폭이고, 지금 이 안에 있는 것은 **일곱 글자 인사와 열두 글자
+        이름**이라 글줄 길이가 걸릴 것이 없다. 넓히는 이유는 하나다 — `text-8xl`(96px)의
+        실폭 664px이 672px 상자에 8px만 남기고 들어차기 때문이다(아래 h1의 실측 문단).
+
+        **인디케이터는 여전히 비켜선다.** 1440에서 상자가 832px이면 좌우 여백이 304px씩이고
+        인디케이터가 요구하는 160px보다 넓다. `xl`부터 내용이 쓰는 폭 880px(FR-015a) 안에도
+        들어가므로 프레임의 대칭을 건드리지 않는다.
+
+        ⚠️ **글자는 밤의 사다리를 쓴다**(`night-ink`). 이 칸의 하늘은 완전한 검정이고 이
+        덩어리에는 표면이 없다 — `ink`는 그 위에서 **1.1:1**이다. 위 문단의 지구본 대비
+        계산은 하늘이 밝던 시절의 것이다.
+
+        **`relative z-20`은 오로라 위에 서기 위한 것이다**(`screens.md §3` — 배경 0 ·
+        콘텐츠 20). 자리를 갖지 않은 요소는 자리를 가진 배경 층보다 먼저 그려지므로, 이것이
+        없으면 덩어리가 오로라 아래로 들어간다.
       */}
-      <div className="animate-rise-in absolute bottom-4 left-1/2 -translate-x-1/2 [--rise-delay:400ms]">
-        <p className="animate-bounce-hint flex flex-col items-center gap-1 text-sm text-ink">
-          {HERO.scrollHint}
-          <ChevronDown aria-hidden className="size-5" />
-        </p>
+      <div className={`${LANDING_BLOCK} animate-rise-in relative z-20 wide:max-w-[52rem]`}>
+        {/*
+          **인사와 이름이 한 덩어리다**(2026-09-09 오너 요청 ⑯). 둘 사이는 `gap-2`이고 이
+          덩어리와 CTA 사이는 겉 상자의 `gap-6`이다 — 인사가 이름에 붙어야 두 줄이 한
+          덩어리로 읽힌다.
+
+          ⚠️ **인사는 `<h1>` 밖이다.** 넣으면 제목의 접근 가능한 이름이 `welcome PENGUIN
+          MILK`가 되어 보조 기술로 제목을 훑는 사람이 인사부터 듣는다. 이 화면의 제목은
+          서비스 이름이다. 근거는 `copy.ts`에 있다.
+        */}
+        <div className="flex flex-col items-center gap-2">
+          <p className="text-2xl font-semibold text-night-ink sm:text-3xl">{HERO.greeting}</p>
+
+          {/*
+            ⚠️ **이 칸만 쓰는 크기 단계다**(FR-018 · `AGENTS.md §2`의 랜딩 사다리). 서비스에서
+            가장 큰 글자이고 **워드마크 하나만 쓴다** — 앱 화면의 가장 큰 숫자는 종목 상세의
+            현재가(`text-4xl`)여야 한다.
+
+            ★ **폭은 폰트에서 실측한 값으로 정했다**(2026-09-09). `Pretendard-Bold.ttf`의
+            `hmtx`를 읽어 `PENGUIN MILK` 열두 글자의 자폭을 더하면 **6.92em**이고,
+            `tracking-tight`(-0.025em × 12)를 넣으면 **6.62em**이다. 그래서 한 줄로 남는
+            한계 글자 크기는 `상자 폭 ÷ 6.92`다.
+
+              모바일 390px — 가용 358px(`px-4`) ÷ 6.92 = 51px  → `text-5xl`(48px) · 실폭 332px
+              sm 640px     — 가용 576px(`px-8`) ÷ 6.92 = 83px  → `text-7xl`(72px) · 실폭 498px
+              wide 1440px  — 상자 832px        ÷ 6.92 = 120px → `text-8xl`(96px) · 실폭 664px
+
+            ⚠️ **`wide`에서 상자를 52rem으로 넓힌 것이 96px을 가능하게 했다**(위 겉 상자).
+            42rem(672px)에 두면 96px의 실폭 664px이 8px만 남기고 들어차, 폰트가 한 번
+            갱신되면 줄이 넘어간다.
+
+            ⚠️ **여기서 더 키우는 길은 막혀 있다.** `text-9xl`(128px)은 886px이고 `xl`부터
+            내용이 쓸 수 있는 폭이 880px이다(FR-015a) — 프레임의 `xl:px-40`을 줄여야 하는데
+            그 160px이 인디케이터 자리다.
+
+            ⚠️ **넘쳐도 잘리지는 않는다** — 이름에 공백이 있어 좁은 화면에서는 두 줄로
+            접힌다(320px 화면이 그렇다). 가로 스크롤이 생기는 것이 아니라 덩어리가 높아지므로,
+            **그때 걸리는 것은 폭이 아니라 위 문단의 잠긴 지구본 여유다.**
+
+            `leading-none`은 한 줄짜리 대문자라 안전하고(내려가는 획이 없다) 덩어리 높이를
+            줄 높이 1.25 대비 24px 줄인다 — 그 여유가 그만큼 남는다.
+          */}
+          <h1
+            id="landing-hero-title"
+            className="text-5xl font-bold leading-none tracking-tight text-night-ink sm:text-7xl wide:text-8xl"
+          >
+            {HERO.wordmark}
+          </h1>
+        </div>
+
+        {/* 앞에 있던 사실 한 줄이 사라졌으므로 이 칸의 두 번째 순서다(종전 240ms). */}
+        <LandingCta className="animate-rise-in justify-center [--rise-delay:120ms]" />
       </div>
-    </section>
+    </LandingSection>
   );
 }

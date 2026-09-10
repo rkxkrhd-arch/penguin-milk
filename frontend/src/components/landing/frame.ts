@@ -38,3 +38,13 @@
  * 콘텐츠 사이에 34px이 남는다(1024·1280·1440에서 같다).
  */
 export const LANDING_FRAME = "mx-auto w-full max-w-[1200px] px-4 sm:px-8 xl:px-40";
+
+/**
+ * 가운데 한 덩어리로 서는 칸(히어로·마지막)의 안쪽 상자 — 프레임 안에서 42rem으로 다시 묶는다.
+ *
+ * <p>문장 두 줄과 버튼 둘이 880px을 다 쓰면 글줄이 길어진다. 처음과 끝이 같은 자리에서 같은 것을
+ * 권하는 것이 의도이므로(`EntryScene`) 상자도 같은 것이어야 한다 — 2026-09-10까지 두 칸이 같은
+ * 클래스를 각자 적고 있었다. 히어로는 여기에 `wide:max-w-[52rem]`을 더한다(`LandingHero`의
+ * 워드마크 실측 문단).
+ */
+export const LANDING_BLOCK = "mx-auto flex w-full max-w-[42rem] flex-col items-center gap-6 text-center";

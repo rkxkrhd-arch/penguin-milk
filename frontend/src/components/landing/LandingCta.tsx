@@ -29,6 +29,12 @@ import { HERO } from "./copy";
  * 눌러야 하는지 고민한다.</b> 이 화면에서 눌러야 하는 것은 지구본을 여는 쪽이고, 로그인은
  * 그것을 본 다음의 선택이다.
  *
+ * <p><b>보조는 `outline-night`다 — 두 자리가 다 밤이다.</b> 2026-09-10 요청 ㉓로 하늘이 문서
+ * 끝까지 검정이 되면서 히어로와 마지막 칸이 같은 표면 위에 섰다. 그전에는 마지막 칸이
+ * `void`(대낮)라 어느 표면에 앉는지를 `tone` 인자로 받았는데, 쓰는 곳이 하나로 줄어 그 인자를
+ * 걷었다(2026-09-10). 밝은 표면에서 다시 쓸 일이 생기면 그때 `outline`로 가르는 인자를 되살린다
+ * — 지금 없는 경우를 위해 분기를 남겨 두면 어느 쪽이 살아 있는 코드인지 읽는 사람이 알 수 없다.
+ *
  * <p><b>보조의 글자는 변형이 정한 2급을 그대로 쓴다.</b> 표면이 없는 자리라 한때 1급으로
  * 올릴까 계산했는데, <b>이 두 자리에서는 지구본이 버튼 뒤에 오지 않는다</b> — 히어로에서는
  * 지구본이 아래로 잠기고(`HeroGlobeSink`) 마지막 칸에서는 16%로 흐려진 배경이다. 밤 위
@@ -39,22 +45,7 @@ import { HERO } from "./copy";
  * 선언 순서를 따른다). 덧붙인 쪽이 조용히 무시되므로 <b>지워도 화면이 그대로다</b> — 실제
  * CSS를 확인하고 되돌린 자리다. 필요해지면 `Button`에 색을 정하는 인자를 두어야 한다.
  */
-export function LandingCta({
-  className = "",
-  tone = "night",
-}: {
-  className?: string;
-  /**
-   * 어떤 표면 위에 앉는가 (2026-09-09 오너 요청 · 2026-09-10 요청 ㉓로 사실상 `night` 하나다).
-   *
-   * <p>**두 칸(히어로·마지막 칸) 모두 밤이다.** 2026-09-10 요청 ㉓ 전에는 마지막 칸이
-   * `void`(대낮)라 이 값이 둘로 갈렸는데, 지금은 하늘이 문서 끝까지 검정이라 두 칸 다
-   * `"night"`를 넘긴다. <b>`"day"`를 남겨 둔 것은 다음에 밝은 표면 위에서 이 컴포넌트를
-   * 다시 쓸 일이 생길 수 있어서다</b> — 지금은 쓰는 자리가 없다. **부르는 쪽이 자기 표면을
-   * 안다**는 원칙은 그대로다(`ShellFrame`이 내비를 끄는 판단과 같다).
-   */
-  tone?: "day" | "night";
-}) {
+export function LandingCta({ className = "" }: { className?: string }) {
   return (
     <div className={`flex flex-wrap items-center gap-3 ${className}`}>
       {/*
@@ -67,11 +58,7 @@ export function LandingCta({
       */}
       <a
         href={loginHref("/news", "")}
-        className={buttonClass({
-          variant: tone === "night" ? "outline-night" : "outline",
-          size: "xl",
-          shape: "pill",
-        })}
+        className={buttonClass({ variant: "outline-night", size: "xl", shape: "pill" })}
       >
         {HERO.secondaryCta}
       </a>

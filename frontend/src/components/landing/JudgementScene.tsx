@@ -4,13 +4,15 @@ import { DirectionBadge } from "@/components/news/badges";
 import { Badge } from "@/components/ui/Badge";
 import { Meter } from "@/components/ui/Meter";
 import { SawChecklist } from "@/components/ui/SawChecklist";
+import { AmountRow } from "@/components/ui/Stat";
 import { Surface } from "@/components/ui/Surface";
 import { FeeBreakdown } from "@/features/trade/FeeBreakdown";
 import { formatKrw, formatPct, formatSignedPct } from "@/lib/format";
 import { industryLabel } from "@/lib/industry";
 import { SAW_ITEMS, type Saw } from "@/lib/saw";
 import { pctTone } from "@/lib/tone";
-import { DEMO_BADGE, JUDGEMENT_SECTION } from "./copy";
+import { CardHead } from "./CardHead";
+import { JUDGEMENT_SECTION } from "./copy";
 import {
   DEMO_COMPANY,
   DEMO_COSTS,
@@ -20,10 +22,11 @@ import {
   DEMO_SAW_RATE_PCT,
   DEMO_TOPIC,
 } from "./demoScenario";
-import { SectionHead, StickySection } from "./StickySection";
+import { SectionHead } from "./LandingSection";
+import { StickySection } from "./StickySection";
 import { useCountUp } from "./useCountUp";
-import { useReveal } from "./useReveal";
-import { useSequence } from "./useSequence";
+import { revealState, useReveal } from "./useReveal";
+import { revealStagger, useSequence } from "./useSequence";
 
 /**
  * 네 번째 절 — 투자 습관을 교정하세요: 무엇을 보고 샀는지가 주문 옆에 남는다
@@ -41,6 +44,10 @@ import { useSequence } from "./useSequence";
  * 시세를 그 회사의 것으로 보이게 만든다.
  *
  * <p>카드 셋을 두 열로 두는 것이 의도다. 한 열로 쌓으면 세로가 세 화면이 되고 그 대부분이 빈다.
+ *
+ * <p><b>이 칸은 `useSequence`를 그대로 쓴다.</b> 흐름·랭킹 칸은 2026-09-10에 CSS 지연
+ * (`revealStagger`)으로 바꿨지만, 여기서는 단계마다 <b>확인 항목의 체크 상태(데이터)</b>가 바뀌고
+ * 넷이 끝난 사실이 비용 내역·확인율의 시작 신호다 — 보이는지 여부만 바뀌는 곳이 아니다.
  */
 export function JudgementScene() {
   const { ref, shown } = useReveal<HTMLDivElement>({ threshold: 0.2 });
@@ -75,13 +82,8 @@ export function JudgementScene() {
       <div ref={ref} className="grid gap-3 sm:grid-cols-2">
         {/* ① 무엇을 보고 판단했나 */}
         <Surface radius="lg" pad="lg" className="flex flex-col gap-4 sm:row-span-2">
-          <header className="flex items-baseline gap-2">
-            <h3 className="text-base font-bold text-ink">{JUDGEMENT_SECTION.orderHeading}</h3>
-            {/* 예시임을 알리는 표시는 헤더에 고정이다(FR-009). */}
-            <Badge tone="outline" size="sm">
-              {DEMO_BADGE}
-            </Badge>
-          </header>
+          {/* 예시임을 알리는 표시는 헤더에 고정이다(FR-009 · `CardHead`). */}
+          <CardHead demo>{JUDGEMENT_SECTION.orderHeading}</CardHead>
 
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -102,14 +104,14 @@ export function JudgementScene() {
             </p>
           </div>
 
-          <div data-reveal={sawDone ? "shown" : "pending"}>
+          <div data-reveal={revealState(sawDone)}>
             <FeeBreakdown costs={DEMO_COSTS} side="buy" currency="KRW" />
           </div>
         </Surface>
 
         {/* ② 무엇을 확인했나 */}
         <Surface radius="lg" pad="lg" className="flex flex-col gap-4">
-          <h3 className="text-base font-bold text-ink">{JUDGEMENT_SECTION.sawHeading}</h3>
+          <CardHead>{JUDGEMENT_SECTION.sawHeading}</CardHead>
 
           <SawChecklist saw={saw} />
 
@@ -124,7 +126,7 @@ export function JudgementScene() {
                 {sawRate === null ? "—" : formatPct(sawRate, 0)}
               </span>
             </p>
-            <Meter percent={sawRate ?? 0} label={`확인율 ${DEMO_SAW_RATE_PCT}%`} size="md" />
+            <Meter percent={sawRate ?? 0} label={`${JUDGEMENT_SECTION.sawRateLabel} ${DEMO_SAW_RATE_PCT}%`} size="md" />
           </div>
         </Surface>
 
@@ -132,32 +134,37 @@ export function JudgementScene() {
         <Surface
           radius="lg"
           pad="lg"
-          data-reveal={sawDone ? "shown" : "pending"}
-          className="flex flex-col gap-3 [--reveal-delay:200ms]"
+          data-reveal={revealState(sawDone)}
+          /* 비용 내역이 먼저, 이 카드가 한 박자 뒤다 — 간격은 확인 항목이 켜지던 것과 같다. */
+          className={`flex flex-col gap-3 ${revealStagger(1)}`}
         >
-          <header className="flex items-baseline gap-2">
-            <h3 className="text-base font-bold text-ink">{JUDGEMENT_SECTION.resultHeading}</h3>
-            <Badge tone="outline" size="sm">
-              {DEMO_BADGE}
-            </Badge>
-          </header>
+          <CardHead demo>{JUDGEMENT_SECTION.resultHeading}</CardHead>
 
+          {/*
+            **줄은 `AmountRow`다**(`AGENTS.md` 인벤토리 — 왼쪽 라벨 · 오른쪽 금액). 바로 옆
+            카드의 비용 내역(`FeeBreakdown`)이 같은 줄을 쓰므로, 여기서 따로 조립하면 같은 칸
+            안에서 라벨 색이 두 가지가 된다(2026-09-10까지 그랬다). 평가액이 이 카드의 합계
+            줄이라 `emphasis`다.
+          */}
           <dl className="flex flex-col gap-2 text-base">
-            <div className="flex items-baseline justify-between">
-              <dt className="text-ink-dim">종가</dt>
-              <dd className="num text-ink">{formatKrw(DEMO_RESULT.closeKrw)}</dd>
-            </div>
-            <div className="flex items-baseline justify-between">
-              <dt className="text-ink-dim">평가액</dt>
-              <dd className="num font-bold text-ink">{formatKrw(DEMO_RESULT.valueKrw)}</dd>
-            </div>
-            <div className="flex items-baseline justify-between">
-              <dt className="text-ink-dim">주가</dt>
-              {/* 색과 부호를 같은 숫자 하나에서 낸다(`lib/tone.pctTone`). */}
-              <dd className={`num font-bold ${pctTone(DEMO_RESULT.changePct)}`}>
-                {formatSignedPct(DEMO_RESULT.changePct)}
-              </dd>
-            </div>
+            <AmountRow
+              label={JUDGEMENT_SECTION.resultLabels.close}
+              value={formatKrw(DEMO_RESULT.closeKrw)}
+            />
+            <AmountRow
+              label={JUDGEMENT_SECTION.resultLabels.value}
+              value={formatKrw(DEMO_RESULT.valueKrw)}
+              emphasis
+            />
+            <AmountRow
+              label={JUDGEMENT_SECTION.resultLabels.change}
+              /* 색과 부호를 같은 숫자 하나에서 낸다(`lib/tone.pctTone`). */
+              value={
+                <span className={pctTone(DEMO_RESULT.changePct)}>
+                  {formatSignedPct(DEMO_RESULT.changePct)}
+                </span>
+              }
+            />
           </dl>
         </Surface>
       </div>

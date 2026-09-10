@@ -10,9 +10,11 @@ import { LANDING_PAGES } from "./landingPages";
  * 키보드 사용자에게는 아무것도 아니다. `#id`로 가는 앵커라 자바스크립트가 없어도 동작하고
  * 새 탭·주소 복사도 그대로 산다(`AGENTS.md` — 목적지가 있는 것은 `<a>`다).
  *
- * <p><b>이름은 보조 기술에 항상 준다.</b> 눈에 보이는 것은 지금 칸의 이름 하나뿐이다 —
- * 열 개를 모두 펼치면 인디케이터가 목차가 되어 화면의 오른쪽을 통째로 먹는다. 점만 있는
- * 링크는 접근 가능한 이름이 없으므로 `sr-only`로 이름을 붙인다(`AGENTS.md §6`).
+ * <p><b>이름은 보조 기술에 항상 준다.</b> 눈에 보이는 것은 포인터나 포커스가 올라간 점의
+ * 이름 하나뿐이다 — 열 개를 모두 펼치면 인디케이터가 목차가 되어 화면의 오른쪽을 통째로
+ * 먹고, 지금 칸의 이름을 계속 띄워 두면 그 하나가 지구본을 가린 채 남는다. 이름을 `opacity`로
+ * 숨기는 것은 그래서다. `display: none`이면 링크의 접근 가능한 이름까지 사라진다
+ * (`AGENTS.md §6`).
  *
  * <p><b>현재 칸을 `aria-current`로도 알린다.</b> 강조가 크기와 색에만 실리면 그 정보가
  * 보조 기술에서 사라진다.
@@ -73,17 +75,15 @@ export function LandingIndicator() {
                 className="group flex items-center justify-end gap-2"
               >
                 {/*
-                  이름은 지금 칸에서만 눈에 보이고, 호버·포커스에서도 보인다.
-                  표면을 갖는 이유는 지구본 위에 얹히기 때문이다(FR-014).
+                  이름은 호버·포커스에서만 눈에 보인다 — 지금 칸이라고 해서 계속 띄우지
+                  않는다. 늘 떠 있는 이름표는 지구본을 가리고, 어디쯤 왔는지는 점의 크기와
+                  색이 이미 말한다(FR-017). 표면을 갖는 이유는 지구본 위에 얹히기
+                  때문이다(FR-014).
+
+                  opacity로만 숨기므로 이름은 보조 기술에 그대로 남는다 — 링크의 접근 가능한
+                  이름이 여기에서 나온다(`AGENTS.md §6`).
                 */}
-                <span
-                  className={
-                    "glass rounded-full px-2.5 py-1 text-sm text-ink transition-opacity " +
-                    (here
-                      ? "opacity-100"
-                      : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100")
-                  }
-                >
+                <span className="glass rounded-full px-2.5 py-1 text-sm text-ink opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                   {page.label}
                 </span>
 

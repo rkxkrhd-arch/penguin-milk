@@ -4,6 +4,7 @@ import { geoOrthographic, type GeoProjection } from "d3-geo";
 import { loadGlobeGeo, type GlobeGeo } from "./geo";
 import { createFocus, type Focus } from "./focus";
 import { createInertia, type Inertia } from "./inertia";
+import { HALO } from "./light";
 import { useGlobeStore, type GlobeDensity, type GlobePlacement } from "./store";
 import { readPalette } from "./palette";
 import { renderGlobe } from "./render";
@@ -407,7 +408,7 @@ function start(): void {
 function step(dtMs: number): void {
   if (!engine || dtMs <= 0) return;
   const state = useGlobeStore.getState();
-  const { hoveredCountry, selectedCountry, highlightedCountries, spotlightCountry } = state;
+  const { hoveredCountry, selectedCountry, highlightedCountries, spotlightCountry, halo } = state;
 
   /*
    * 렌더러가 받는 강조 목록은 **하나다**(010 FR-004). 목록에 없는 나라는 0.22로 낮춰지므로
@@ -505,8 +506,9 @@ function step(dtMs: number): void {
   const dpr = window.devicePixelRatio || 1;
 
   resizeToHost(cssW, cssH, dpr, engine.panelInset, engine.fill, engine.sink);
-  drawStarLayer(cssW, cssH, dpr);
-  renderGlobe(engine.canvas, engine.projection, engine.geo, hoveredCountry, highlights);
+  // 후광 폭은 화면이 선언한다(랜딩만 얇다). 별을 파내는 고리도 같은 폭이어야 둘이 맞물린다.
+  drawStarLayer(cssW, cssH, dpr, HALO[halo].outer);
+  renderGlobe(engine.canvas, engine.projection, engine.geo, hoveredCountry, highlights, halo);
 
   /*
    * **여기가 "지구본이 준비됐다"의 정의다** (010 FR-020 · `store.ts`의 `renderReady`).
@@ -535,7 +537,7 @@ function step(dtMs: number): void {
  * 같은 그림을 다시 칠하는 것이 순수한 낭비다. 서명에 지구본의 자리를 넣는 이유는 패널이 열려
  * 지구본이 옮겨 앉으면 **파낸 자리도 함께 움직여야** 하기 때문이다.
  */
-function drawStarLayer(cssW: number, cssH: number, dpr: number): void {
+function drawStarLayer(cssW: number, cssH: number, dpr: number, haloOuter: number): void {
   if (!engine) return;
 
   const backing = backingSize(cssW, cssH, dpr);
@@ -556,7 +558,8 @@ function drawStarLayer(cssW: number, cssH: number, dpr: number): void {
 
   const [cx, cy] = engine.projection.translate();
   const r = engine.projection.scale();
-  const signature = `${cssW}x${cssH}|${Math.round(cx)}|${Math.round(cy)}|${Math.round(r)}`;
+  // 후광 폭도 서명에 든다 — 감속 모드에서 랜딩에 들어오고 나갈 때 파낸 고리가 따라와야 한다.
+  const signature = `${cssW}x${cssH}|${Math.round(cx)}|${Math.round(cy)}|${Math.round(r)}|${haloOuter}`;
   if (engine.reducedMotion && engine.starSignature === signature) return;
   engine.starSignature = signature;
 
@@ -566,6 +569,7 @@ function drawStarLayer(cssW: number, cssH: number, dpr: number): void {
     parallax: engine.parallax,
     reduced: engine.reducedMotion,
     occluder: r > 0 ? { cx, cy, r } : null,
+    haloOuter,
   });
 }
 

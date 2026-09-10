@@ -3,8 +3,7 @@ import type { GlobeGeo } from "./geo";
 import type { CountryCode } from "@/api/news";
 import { alphaScale, paletteVersion, readPalette } from "./palette";
 import {
-  HALO_ALPHA,
-  HALO_OUTER,
+  HALO,
   LIT_MID,
   LIT_TOP,
   SHADOW_BOTTOM,
@@ -14,6 +13,7 @@ import {
   shadowGeometry,
   type Sphere,
 } from "./light";
+import type { GlobeHalo } from "./store";
 
 /**
  * 지구본 렌더 (T028 · FR-001·003·004 · `screens.md §2-8`).
@@ -59,17 +59,27 @@ function gradients(
   ctx: CanvasRenderingContext2D,
   sphere: Sphere,
   colors: Record<string, string>,
+  halo: GlobeHalo,
 ): Baked {
-  const key = `${paletteVersion()}|${Math.round(sphere.cx)}|${Math.round(sphere.cy)}|${Math.round(sphere.r)}`;
+  // 후광 폭도 키에 든다 — 랜딩에 들어오고 나갈 때 바뀌는 값이라, 빼면 굽은 고리가 그대로 남는다.
+  const key = `${paletteVersion()}|${halo}|${Math.round(sphere.cx)}|${Math.round(sphere.cy)}|${Math.round(sphere.r)}`;
   if (baked && baked.key === key) return baked;
 
   const globe = colors["--color-globe"];
   const litColor = colors["--color-globe-lit"];
   const shadowColor = colors["--color-globe-shadow"];
 
-  const halo = haloGeometry(sphere);
-  const haloGradient = ctx.createRadialGradient(halo.x0, halo.y0, halo.r0, halo.x1, halo.y1, halo.r1);
-  haloGradient.addColorStop(0, alphaScale(globe, HALO_ALPHA));
+  const ring = HALO[halo];
+  const haloRing = haloGeometry(sphere, ring.outer);
+  const haloGradient = ctx.createRadialGradient(
+    haloRing.x0,
+    haloRing.y0,
+    haloRing.r0,
+    haloRing.x1,
+    haloRing.y1,
+    haloRing.r1,
+  );
+  haloGradient.addColorStop(0, alphaScale(globe, ring.alpha));
   haloGradient.addColorStop(1, alphaScale(globe, 0));
 
   const lit = litGeometry(sphere);
@@ -112,6 +122,8 @@ export function renderGlobe(
   hovered: CountryCode | null,
   /** 업종 통계 호버 시 밝게 그릴 국가 (FR-023). 비어 있으면 강조 없음. */
   highlighted: readonly CountryCode[] = [],
+  /** 대기 후광의 폭. 랜딩만 `thin`이다(`store.ts`의 `halo`). */
+  halo: GlobeHalo = "normal",
 ): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -133,13 +145,14 @@ export function renderGlobe(
   if (r <= 0) return;
 
   const sphere: Sphere = { cx, cy, r };
-  const g = gradients(ctx, sphere, colors);
+  const g = gradients(ctx, sphere, colors, halo);
 
   // ── ③ 대기 후광 — 원판 **밖**의 고리(§2-8 ③). 하드 엣지를 풀어 주는 층이고, 밝은 쪽이
   //    더 넓게 번진다. 원판 안쪽으로 들어온 부분은 바로 아래에서 구체가 덮는다.
+  //    폭은 화면이 선언한다 — 밤하늘 위의 랜딩만 얇다(`light.ts`의 `HALO_OUTER_THIN`).
   ctx.save();
   ctx.beginPath();
-  ctx.arc(cx, cy, r * HALO_OUTER, 0, Math.PI * 2);
+  ctx.arc(cx, cy, r * HALO[halo].outer, 0, Math.PI * 2);
   ctx.fillStyle = g.halo;
   ctx.fill();
   ctx.restore();

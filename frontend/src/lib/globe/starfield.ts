@@ -141,6 +141,12 @@ export function drawStars(
     reduced: boolean;
     /** 파낼 지구본. 아직 크기를 모르면 `null`. */
     occluder: Sphere | null;
+    /**
+     * 파내는 고리의 바깥 반지름 비율. **후광의 폭과 같아야 한다**(`light.ts`의 `HALO`) —
+     * 후광보다 넓게 파내면 지구본 둘레에 별 없는 띠가 남고, 좁게 파내면 후광 위로 별이 비친다.
+     * 기본은 밝은 배경의 값이다.
+     */
+    haloOuter?: number;
   },
 ): void {
   const ctx = canvas.getContext("2d");
@@ -164,18 +170,18 @@ export function drawStars(
   ctx.globalAlpha = 1;
 
   if (options.occluder && options.occluder.r > 0) {
-    punchGlobe(ctx, options.occluder);
+    punchGlobe(ctx, options.occluder, options.haloOuter ?? HALO_OUTER);
   }
 }
 
 /**
  * 지구본이 가리는 별을 지운다.
  *
- * 후광 폭(`HALO_OUTER`)까지 부드럽게 걷어내서 대기에 가려진 것처럼 보이게 한다. 검정은 색이
- * 아니라 마스크의 알파다 — `destination-out`은 알파만 본다.
+ * 후광 폭(기본 `HALO_OUTER`, 랜딩은 얇다)까지 부드럽게 걷어내서 대기에 가려진 것처럼 보이게
+ * 한다. 검정은 색이 아니라 마스크의 알파다 — `destination-out`은 알파만 본다.
  */
-function punchGlobe(ctx: CanvasRenderingContext2D, { cx, cy, r }: Sphere): void {
-  const outer = r * HALO_OUTER;
+function punchGlobe(ctx: CanvasRenderingContext2D, { cx, cy, r }: Sphere, haloOuter: number): void {
+  const outer = r * haloOuter;
   const mask = ctx.createRadialGradient(cx, cy, 0, cx, cy, outer);
   mask.addColorStop(0, "rgb(0 0 0 / 1)");
   mask.addColorStop(r / outer, "rgb(0 0 0 / 1)");

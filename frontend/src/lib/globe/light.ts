@@ -1,3 +1,5 @@
+import type { GlobeHalo } from "./store";
+
 /**
  * 지구본의 빛 (`screens.md §2-8` · 005 FR-028).
  *
@@ -46,9 +48,37 @@ export const SHADOW_BOTTOM = 1;
 /** 종말선 중간 정지점. */
 export const SHADOW_MID = 0.25;
 
-/** 대기 후광의 바깥 반지름 비율과 최대 진하기. */
+/**
+ * 대기 후광의 바깥 반지름 비율과 최대 진하기 — **밝은 배경(`void`) 위의 값이다**(`screens.md
+ * §2-8` ③). 이 층은 `--color-globe`를 옅게 얹어 밝은 쪽 경계를 배경에 녹이는 것이라, 배경과
+ * 명도가 가까운 22개 화면에서는 고리가 지름의 18%라도 거의 드러나지 않는다.
+ */
 export const HALO_OUTER = 1.18;
 export const HALO_ALPHA = 0.55;
+
+/**
+ * 랜딩(S12)의 후광 — 밤하늘 위 (2026-09-10 오너 요청).
+ *
+ * <p>랜딩의 하늘은 검정이다(`globals.css`의 `landing-sky`). 그 위에서는 기본 고리가 구체
+ * 지름의 18%짜리 회청색 **빛무리**로 드러나고, 구가 아니라 발광체로 읽힌다(오너: *"입체감을
+ * 주기 위한 그라데이션이 너무 커"*). 1440×900에서 반지름이 387px이므로 고리가 70px이었다.
+ *
+ * <p>그래서 폭을 지름의 6%(같은 화면에서 23px)로 줄이고 진하기도 낮춘다 — 경계를 풀어 주는
+ * 데 필요한 만큼만 남긴다. 아예 없애지는 않는다. 밤 위에서 밝은 쪽 경계는 흰빛과 검정이
+ * 맞닿는 가장 센 경계라, 고리가 없으면 그쪽이 칼로 자른 원판이 된다.
+ *
+ * <p>⚠️ **랜딩만 이 값을 쓴다**(`store.ts`의 `halo` · `LandingRoot`). 다른 화면은 밝은
+ * 배경이라 기본값이 맞다. `screens.md §2-8` ③이 적은 `1.18r`도 그 화면들의 값이고, 이
+ * 예외는 아직 그 절에 없다 — 화면으로 확정되면 그 절에 한 줄 더한다.
+ */
+export const HALO_OUTER_THIN = 1.06;
+export const HALO_ALPHA_THIN = 0.4;
+
+/** 스토어의 `halo`가 가리키는 값. 렌더러와 별 마스크가 같은 표를 읽는다. */
+export const HALO: Record<GlobeHalo, { readonly outer: number; readonly alpha: number }> = {
+  normal: { outer: HALO_OUTER, alpha: HALO_ALPHA },
+  thin: { outer: HALO_OUTER_THIN, alpha: HALO_ALPHA_THIN },
+};
 
 export interface Sphere {
   readonly cx: number;
@@ -85,7 +115,11 @@ export function shadowGeometry(s: Sphere): { x: number; y: number; r0: number; r
  * **안쪽 원을 광원 반대쪽으로 옮긴다.** 그러면 두 원 사이가 광원 쪽에서 넓어져 **밝은 쪽
  * 후광이 더 넓게 번진다.** 경계가 방향마다 다르게 풀려야 원판으로 보이지 않는다.
  */
-export function haloGeometry(s: Sphere): {
+export function haloGeometry(
+  s: Sphere,
+  /** 바깥 반지름 비율. 기본은 밝은 배경의 값이고, 랜딩은 `HALO.thin.outer`를 준다. */
+  outer: number = HALO_OUTER,
+): {
   x0: number;
   y0: number;
   r0: number;
@@ -93,13 +127,18 @@ export function haloGeometry(s: Sphere): {
   y1: number;
   r1: number;
 } {
-  const shift = 0.12;
+  /*
+   * **미는 양은 고리 폭에 비례한다** — 기본 폭 0.18r에서 0.12였던 값이다. 폭을 줄였는데 미는
+   * 양이 그대로면 안쪽 원이 바깥 원을 뚫고 나가 어두운 쪽 고리가 사라지고, 그라디언트의
+   * 보간도 그 자리에서 뒤집힌다.
+   */
+  const shift = (outer - 1) / 1.5;
   return {
     x0: s.cx - LIGHT_DIR.x * s.r * shift,
     y0: s.cy - LIGHT_DIR.y * s.r * shift,
     r0: s.r,
     x1: s.cx,
     y1: s.cy,
-    r1: s.r * HALO_OUTER,
+    r1: s.r * outer,
   };
 }

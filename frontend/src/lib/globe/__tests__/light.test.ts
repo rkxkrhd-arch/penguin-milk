@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  HALO,
+  HALO_ALPHA,
   HALO_OUTER,
+  HALO_OUTER_THIN,
   LIGHT_DIR,
   LIT_TOP,
   SHADOW_BOTTOM,
@@ -57,6 +60,45 @@ describe("광원 방향", () => {
     const gap = Math.hypot(halo.x0 - halo.x1, halo.y0 - halo.y1);
     expect(halo.r0 + gap).toBeLessThan(halo.r1);
     expect(halo.r1).toBeCloseTo(SPHERE.r * HALO_OUTER, 6);
+  });
+});
+
+/**
+ * 랜딩의 후광은 얇다 (2026-09-10 오너 요청 · `store.ts`의 `halo`).
+ *
+ * 기본 고리는 밝은 배경에 녹으라고 잡은 값이라 밤하늘 위에서는 지름의 18%짜리 빛무리가 된다.
+ * 여기서 지키는 것은 **얇아졌는데도 고리의 성질은 그대로**라는 것이다 — 폭만 줄이고 안쪽 원을
+ * 미는 양을 그대로 두면 안쪽 원이 바깥 원을 뚫고 나가는 것이 실제 함정이다.
+ */
+describe("후광 — 랜딩은 얇다", () => {
+  it("기본값은 밝은 배경의 값 그대로다 — 다른 22개 화면은 바뀌지 않는다", () => {
+    expect(HALO.normal).toEqual({ outer: HALO_OUTER, alpha: HALO_ALPHA });
+    expect(haloGeometry(SPHERE)).toEqual(haloGeometry(SPHERE, HALO.normal.outer));
+  });
+
+  it("★ 얇은 고리는 기본보다 좁고 옅지만 없어지지는 않는다 — 입체감을 주는 만큼은 남는다", () => {
+    expect(HALO.thin.outer).toBeGreaterThan(1);
+    expect(HALO.thin.outer).toBeLessThan(HALO.normal.outer);
+    expect(HALO.thin.alpha).toBeGreaterThan(0);
+    expect(HALO.thin.alpha).toBeLessThan(HALO.normal.alpha);
+  });
+
+  it("얇아져도 고리의 기하는 그대로다 — 안쪽 원이 바깥 원 안에 있고 밝은 쪽이 더 넓다", () => {
+    const halo = haloGeometry(SPHERE, HALO.thin.outer);
+    const gap = Math.hypot(halo.x0 - halo.x1, halo.y0 - halo.y1);
+    expect(halo.r0 + gap).toBeLessThan(halo.r1);
+    expect(halo.r1).toBeCloseTo(SPHERE.r * HALO_OUTER_THIN, 6);
+    expect(halo.x0).toBeGreaterThan(SPHERE.cx);
+    expect(halo.y0).toBeGreaterThan(SPHERE.cy);
+  });
+
+  it("★ 미는 양은 고리 폭에 비례한다 — 폭만 줄이면 얇은 쪽에서 안쪽 원이 바깥 원에 닿는다", () => {
+    // 고리 폭에 대한 안쪽 원 이동량의 비율. 두 폭에서 같아야 얇은 쪽만 다른 모양이 되지 않는다.
+    const ratio = (outer: number) => {
+      const h = haloGeometry(SPHERE, outer);
+      return Math.hypot(h.x0 - h.x1, h.y0 - h.y1) / (h.r1 - h.r0);
+    };
+    expect(ratio(HALO.thin.outer)).toBeCloseTo(ratio(HALO.normal.outer), 6);
   });
 });
 

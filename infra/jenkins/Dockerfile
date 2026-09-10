@@ -18,6 +18,15 @@ RUN apt-get update \
 COPY --from=docker_cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker_cli /usr/local/libexec/docker/cli-plugins/docker-compose \
     /usr/local/libexec/docker/cli-plugins/docker-compose
+# buildx가 없으면 compose가 레거시(classic) 빌더로 되돌아간다. 레거시는 `ENV`·`CMD`·
+# `LABEL` 같은 0바이트 단계에도 컨테이너를 만들었다 커밋하므로, 이미지가 클수록 그 비용이
+# 커진다. 2026-09-10 pm A/B 실측(같은 컨텍스트·같은 호스트, ai 이미지 7종):
+#   증분 7종 동시   classic 180초 → BuildKit   7초   (CI에서 실제로 겪는 경로)
+#   5종 웜 계보     classic 841초 → BuildKit   3초
+#   콜드 단일       classic 232초 → BuildKit 338초   (콜드는 BuildKit이 더 느리다)
+# 플러그인은 이미 `docker:29.7.2-cli` 안에 v0.36.1로 들어 있었다. 복사만 안 하고 있었다.
+COPY --from=docker_cli /usr/local/libexec/docker/cli-plugins/docker-buildx \
+    /usr/local/libexec/docker/cli-plugins/docker-buildx
 COPY --from=node_runtime /usr/local/ /usr/local/
 
 RUN npm install -g "pnpm@${PNPM_VERSION}" --no-audit --no-fund \

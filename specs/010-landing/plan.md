@@ -206,8 +206,7 @@ frontend/src/
 │   │   ├── StickySection.tsx           ← 칸 골격(한 화면 · snap-start · 두 열)
 │   │   ├── LandingHero.tsx
 │   │   ├── CountryTour.tsx
-│   │   ├── NewsToStock.tsx
-│   │   ├── IndustryBars.tsx
+│   │   ├── NewsToStock.tsx             ← 이름·한 줄·세 단계만. 헤드라인 카드와 IndustryBars는 2026-09-10에 걷어 냈다
 │   │   ├── JudgementScene.tsx
 │   │   ├── RankingScene.tsx
 │   │   ├── LandingCta.tsx

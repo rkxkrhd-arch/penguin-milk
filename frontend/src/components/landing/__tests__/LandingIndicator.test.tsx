@@ -44,9 +44,13 @@ describe("LandingIndicator", () => {
      * 이름표는 화면 오른쪽에서 왼쪽으로 뻗는다. 길어지면 칸의 내용을 덮으므로
      * `StickySection`과 `CountryTour`가 비워 둔 폭(`lg:pr-40`)을 넘지 않아야 한다.
      * 인디케이터는 위치를 알리는 표시이고 칸을 요약하는 자리가 아니다.
+     *
+     * **공백은 세지 않는다**(2026-09-10 — `투자 습관 교정`). 폭을 정하는 것은 글자이고, 공백은
+     * `text-sm`에서 한글 한 글자의 4분의 1이다. 다만 공백도 둘을 넘기면 반 글자가 되므로 함께 본다.
      */
     for (const page of LANDING_PAGES) {
-      expect(page.label.length).toBeLessThanOrEqual(6);
+      expect(page.label.replace(/\s/g, "").length).toBeLessThanOrEqual(6);
+      expect(page.label.length - page.label.replace(/\s/g, "").length).toBeLessThanOrEqual(2);
     }
   });
 

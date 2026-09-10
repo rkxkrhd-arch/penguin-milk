@@ -318,14 +318,47 @@ export function LandingLoader() {
   }, [phase]);
 
   /*
+   * **스크롤 막대는 마운트하는 순간부터 끝까지 감춘다**(2026-09-10 오너 요청).
+   *
+   * <p>⚠️ <b>처음에는 "걷힌 뒤에" 감추려고 했는데, 그러면 그 순간 폭이 바뀐다.</b> 잠그는
+   * 동안 쓰던 `gutter`(막대 자리를 메우는 오른쪽 여백)를 걷히면서 지우면, 막대를 감추는 CSS가
+   * 그제야 켜져도 <b>이미 폭이 한 번 넓어진 뒤</b>다 — 사용자가 본 것이 이 여백이다(사이드바
+   * 처럼 있다가 사라지는 것으로 읽힌다). <b>막대를 처음부터 감춰 두면 애초에 자리를 메울
+   * 일도, 그 여백을 나중에 지울 일도 없다</b>(2026-09-10 실측 — 이 이펙트를 아래
+   * `locked` 이펙트와 합쳐 두었을 때 폭이 15px 바뀌는 것을 확인했다).
+   *
+   * <p>`scrollbar-width`(Firefox)는 인라인 스타일로 준다. WebKit 계열(Chrome·Safari·최신
+   * Edge)은 가상 요소라 인라인으로 못 주므로 `data-hide-scrollbar`를 붙이고 `globals.css`가
+   * `::-webkit-scrollbar`를 없앤다. **`-ms-overflow-style`(레거시 Edge·IE)은 넣지 않는다** —
+   * 둘 다 지원이 끝난 브라우저이고, jsdom도 이 속성을 모른다(`CSSStyleDeclaration.setProperty`가
+   * 조용히 무시한다) — 테스트로 확인할 수 없는 값을 남겨 두지 않는다.
+   *
+   * <p>**자바스크립트가 오지 않으면 감춰지지 않는다** — 이 이펙트가 유일한 주인이다.
+   */
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty("scrollbar-width", "none");
+    root.setAttribute("data-hide-scrollbar", "true");
+    return () => {
+      root.style.removeProperty("scrollbar-width");
+      root.removeAttribute("data-hide-scrollbar");
+    };
+  }, []);
+
+  /*
    * **가리는 동안 문서가 흘러가지 않게 잡는다.**
    *
-   * 가림막은 뷰포트를 덮을 뿐이므로 그 뒤에서 스크롤은 그대로 된다 — 걷혔을 때 다섯째 칸에
+   * <p>가림막은 뷰포트를 덮을 뿐이므로 그 뒤에서 스크롤은 그대로 된다 — 걷혔을 때 다섯째 칸에
    * 서 있게 되면 소개가 첫 칸부터 재생되지 않는다. `TutorialOverlay`가 스포트라이트를
-   * 고정할 때 쓰는 것과 같은 방식이고, 스크롤바가 사라지며 생기는 폭 변화도 같이 메운다.
+   * 고정할 때 쓰는 것과 같은 방식이다.
    *
-   * **자바스크립트가 오지 않으면 잠기지도 않는다** — 이 잠금은 여기 있고, CSS 안전 밸브는
-   * 잠긴 것을 풀 필요가 없다.
+   * <p>`gutter`는 위 이펙트가 스크롤 막대를 이미 감췄으므로 보통 0이다 — 그래도 재는 것은
+   * 그 이펙트가 아직 못 붙은 순간(같은 커밋의 다른 이펙트라 순서상 이 이펙트보다 먼저
+   * 돌지만, 방어적으로 남긴다)이나 `scrollbar-width`를 못 알아듣는 환경을 위해서다. 그런
+   * 경우에만 오른쪽 여백으로 자리를 메운다.
+   *
+   * <p><b>자바스크립트가 오지 않으면 잠기지도 않는다</b> — 이 이펙트가 유일한 주인이고, CSS
+   * 안전 밸브는 잠긴 것을 풀 필요가 없다.
    */
   const locked = phase !== "gone";
   useEffect(() => {

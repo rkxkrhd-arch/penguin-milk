@@ -20,6 +20,12 @@ import { LANDING_FRAME } from "./frame";
  *
  * <p>서버 컴포넌트다. `head`와 `children`을 받아 배치만 하므로 부르는 쪽이 클라이언트여도
  * 이 껍데기는 서버에 남는다(`AGENTS.md §8`).
+ *
+ * <p><b>지구본과 콘텐츠 사이에 스크림을 한 겹 둔다</b>(2026-09-10 오너 요청). 이 세 칸(흐름·
+ * 판단·랭킹)은 지구본이 무대에 계속 떠 있는 채로 그 위에 맨몸 글자(`night-ink`)를 얹는데,
+ * 지구본이 밝을수록 글자 대비가 무너진다. `landing-globe-scrim`(`globals.css`)이 지구본만
+ * 옅게 가리고, 이 칸의 실제 콘텐츠(`head`·`children`)는 그 뒤(DOM 순서상 나중)에 그려져
+ * 스크림 위에 그대로 선다 — 가려지는 것은 지구본뿐이다.
  */
 export function StickySection({
   id,
@@ -39,14 +45,28 @@ export function StickySection({
     <section
       id={id}
       aria-labelledby={`${id}-title`}
-      className={`flex min-h-svh snap-start flex-col justify-center ${className}`}
+      className={`relative flex min-h-svh snap-start flex-col justify-center ${className}`}
     >
+      {/*
+        지구본 스크림. **`relative`를 준 것이 위 `<section>`이다** — 그래야 이 칸 하나의
+        높이에만 덮인다. `main`(z-20)에 기대면 여섯 칸 전체를 덮어 버린다. 지구본(배경, z-0)
+        보다는 이미 위다 — 이 칸도 `main`의 자손이다.
+
+        ⚠️ **아래 콘텐츠 상자에도 `relative`가 붙어 있다 — 없으면 이 스크림이 그 위로 올라온다.**
+        `position: absolute`인 요소는 같은 쌓임 문맥에서 **보통 흐름의 형제보다 나중에 그려진다**
+        (DOM 순서와 무관하다) — 이 스크림이 먼저 와도 콘텐츠 상자가 `position` 없는 보통 흐름이면
+        스크림 뒤가 아니라 **앞**에 선다. 콘텐츠 상자도 `relative`(위치는 안 바뀌지만 "포지션드"가
+        된다)로 만들어야 둘이 같은 무리에 들어가 그때는 DOM 순서(스크림이 먼저, 콘텐츠가 나중)가
+        그려지는 순서를 정한다.
+      */}
+      <div aria-hidden className="landing-globe-scrim pointer-events-none absolute inset-0" />
+
       {/*
         **상자는 여섯 칸이 공유한다**(`frame.ts`). 인디케이터 자리를 비우는 여백도 거기에
         들어 있고, **양쪽에 같은 값**이라 이 칸의 내용이 화면 중앙에 선다. 2026-09-09까지는
         오른쪽만 비워서 이 세 칸의 내용이 화면 왼쪽 끝에 붙어 있었다.
       */}
-      <div className={LANDING_FRAME}>
+      <div className={`relative ${LANDING_FRAME}`}>
         {/*
           **인디케이터 자리를 비운다**(010 FR-017). 비워야 하는 폭은 160px인데 상자가 이미
           `sm:px-8`로 32px을 갖고 있으므로 **여기서는 128px만 더 뺀다**(`pr-32`). 그냥 `pr-40`을
@@ -89,10 +109,11 @@ export function StickySection({
  * 따로 적어 두었다(010 FR-018).
  *
  * <p>⚠️ <b>밤의 사다리를 쓴다</b>(`night-ink`·`night-ink-dim` · 2026-09-10 오너 요청 ㉑). 이것을
- * 쓰는 세 칸(흐름·판단·랭킹)의 하늘이 검정 100%가 되었고 이 글자는 <b>표면 없이</b> 그 위에
- * 놓인다 — `ink`는 거기서 1.1:1이다. 마지막 칸(`EntryScene`)은 하늘이 `void`라 이 컴포넌트를
- * 쓰지 않고 자기 제목을 `ink`로 둔다. <b>두 사다리는 표면이 다르고 섞이지 않는다</b>
- * (`globals.css`의 `night` 토큰 문단).
+ * 쓰는 세 칸(흐름·판단·랭킹)의 하늘이 검정 100%이고 이 글자는 <b>표면 없이</b> 그 위에
+ * 놓인다 — `ink`는 거기서 1.1:1이다. <b>마지막 칸(`EntryScene`)도 요청 ㉓로 같은 밤 사다리를
+ * 쓰지만, 이 컴포넌트는 쓰지 않는다</b> — 그 칸은 두 열이 아니라 가운데 한 덩어리라
+ * `StickySection`의 좌우 배치가 필요 없다(`EntryScene` 주석). 색은 같고 배치 껍데기만
+ * 다르다.
  */
 export function SectionHead({
   id,
@@ -105,13 +126,20 @@ export function SectionHead({
 }) {
   return (
     <>
+      {/*
+        `whitespace-pre-line` — 문구에 `\n`이 있으면 그 자리에서 줄을 바꾼다(처음에는 흐름 칸의
+        `lead`뿐이었는데, 2026-09-10에 랭킹 칸의 `title`도 정해진 자리에서 줄을 바꿔야 해서
+        제목에도 붙였다). 줄바꿈이 없는 다른 칸에는 아무 영향이 없다.
+      */}
       <h2
         id={`${id}-title`}
-        className="text-2xl font-bold leading-snug text-night-ink sm:text-3xl"
+        className="whitespace-pre-line text-2xl font-bold leading-snug text-night-ink sm:text-3xl"
       >
         {title}
       </h2>
-      <p className="text-base leading-relaxed text-night-ink-dim sm:text-lg">{lead}</p>
+      <p className="whitespace-pre-line text-base leading-relaxed text-night-ink-dim sm:text-lg">
+        {lead}
+      </p>
     </>
   );
 }

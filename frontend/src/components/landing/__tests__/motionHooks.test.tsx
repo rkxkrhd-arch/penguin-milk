@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useCountUp } from "../useCountUp";
-import { useSequence } from "../useSequence";
+import { SEQUENCE_STEP_MS, revealStagger, useSequence } from "../useSequence";
 
 /**
  * 연출 훅 둘의 **동작 줄이기 처리** (010 FR-007).
@@ -93,5 +93,17 @@ describe("useSequence (010 FR-002·007)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("revealStagger — 같은 간격의 CSS 판 (2026-09-10)", () => {
+  it("★ 간격이 `SEQUENCE_STEP_MS`와 같다 — 어긋나면 흐름 칸과 판단 칸의 박자가 다르다", () => {
+    expect(revealStagger(0)).toBe("");
+    expect(revealStagger(1)).toBe(`[--reveal-delay:${SEQUENCE_STEP_MS}ms]`);
+    expect(revealStagger(2)).toBe(`[--reveal-delay:${SEQUENCE_STEP_MS * 2}ms]`);
+  });
+
+  it("목록보다 큰 인덱스는 마지막 값에 머문다 — 존재하지 않는 클래스를 만들지 않는다", () => {
+    expect(revealStagger(99)).toBe(revealStagger(3));
   });
 });

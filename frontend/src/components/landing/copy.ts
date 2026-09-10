@@ -183,6 +183,8 @@ export const JUDGEMENT_SECTION = {
   resultHeading: "하루 뒤",
   sawHeading: "확인한 정보",
   sawRateLabel: "확인율",
+  /** 하루 뒤 카드의 세 줄 — `AmountRow`의 라벨이다. */
+  resultLabels: { close: "종가", value: "평가액", change: "주가" },
   note: "국내 위탁수수료 0.015%를 적용",
 } as const;
 
@@ -204,6 +206,8 @@ export const JUDGEMENT_SECTION = {
 export const RANKING_SECTION = {
   title: "다른 투자자들의\n평가 자산을 확인해보세요.",
   lead: "랭킹으로 투자 실력을 확인해보세요\n여러 지표로 투자자의 성향을 분석해보세요",
+  /** 표를 담은 카드의 제목(`CardHead`). 2026-09-10까지 JSX에 직접 적혀 있었다(`AGENTS.md §3`). */
+  tableHeading: "랭킹",
   columns: { rank: "순위", nickname: "닉네임", asset: "총 평가자산", sawRate: "확인율" },
 } as const;
 

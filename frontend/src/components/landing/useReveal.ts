@@ -26,7 +26,20 @@ import { useEffect, useRef, useState } from "react";
  * `RevealRoot`가 CSS 한 곳으로 옮겨 두었다 — 표시가 붙지 않으면 아무것도 숨지 않으므로,
  * 훅이 폴백으로 상태를 밀어 넣을 필요가 없다. effect 본문에서 `setState`를 부르는 방식은
  * 렌더를 한 번 더 돌리고 lint가 잡는다(`AGENTS.md §8`).
+ *
+ * <p>숨김과 전환 규칙은 `landing.css`에 있다(2026-09-10에 `globals.css`에서 옮겼다).
  */
+
+/** `data-reveal`의 값. 숨김은 `landing.css`가 `[data-reveal="pending"]`에 건다. */
+export type RevealState = "shown" | "pending";
+
+/**
+ * `data-reveal={revealState(shown)}` — 다섯 곳이 같은 문자열을 각자 적지 않게 한다. 오타가 나면
+ * 숨김 규칙이 안 걸려 그 항목만 연출 없이 서 있는데, 그 어긋남은 눈으로 잡기 어렵다.
+ */
+export function revealState(shown: boolean): RevealState {
+  return shown ? "shown" : "pending";
+}
 
 /**
  * 이 요소가 화면에 들어왔는가 (010 FR-002).

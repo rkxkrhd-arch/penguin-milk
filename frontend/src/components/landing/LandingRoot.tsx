@@ -9,7 +9,7 @@ import { useGlobeStore } from "@/lib/globe/store";
  * <h2>① `data-reveal-ready` — 숨겨도 되는 환경인가</h2>
  * <p>진입 연출은 `opacity: 0`에서 출발하는데, `IntersectionObserver`가 없거나 자바스크립트가
  * 실행되지 않으면 그 상태가 <b>최종 상태</b>가 되어 내용이 통째로 사라진다. 표시를
- * 클라이언트에서 붙이면, 붙지 않은 환경에서는 아무것도 숨지 않는다(`globals.css`).
+ * 클라이언트에서 붙이면, 붙지 않은 환경에서는 아무것도 숨지 않는다(`landing.css`).
  *
  * <p><b>훅마다 폴백을 두지 않기 위한 것이기도 하다.</b> 관찰자가 없을 때 `setShown(true)`를
  * effect 본문에서 부르는 방식은 렌더를 한 번 더 돌리고 lint가 잡는다(`AGENTS.md §8`).

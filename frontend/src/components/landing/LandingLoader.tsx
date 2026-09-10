@@ -45,7 +45,7 @@ import { onFirstPaintDone, trackFontsPainted } from "./paintGates";
  *       그 조건을 지키지 못한다.</li>
  *   <li><b>스크립트는 켜져 있는데 번들이 오지 않음 — `animate-loader-bail`이 7초에 연다.</b>
  *       배포 직후 청크가 404거나 확장이 막은 경우다. CSS는 이것을 미리 알 수 없으므로
- *       <b>시간으로만</b> 판단할 수 있다(`globals.css`). 정상 경로에서는 그 애니메이션이
+ *       <b>시간으로만</b> 판단할 수 있다(`landing.css`). 정상 경로에서는 그 애니메이션이
  *       끝까지 가지 않는다 — 자바스크립트가 늦어도 6.6초 안에 요소를 지운다.</li>
  * </ol>
  *
@@ -92,7 +92,7 @@ import { onFirstPaintDone, trackFontsPainted } from "./paintGates";
  * <h2>동작 줄이기</h2>
  * <p><b>가림막 자체는 남는다</b>(010 FR-007). 이것은 연출이 아니라 문이고, 끄면 준비되지 않은
  * 지구본을 보이게 된다. 끄는 것은 <b>세는 일</b>이다 — 숫자가 곧바로 천장에 서고 준비되면
- * 100이 된다. 걷히는 것도 옅어지지 않고 그냥 사라진다(`globals.css`의 감속 목록).
+ * 100이 된다. 걷히는 것도 옅어지지 않고 그냥 사라진다(`landing.css`의 동작 줄이기 규칙).
  */
 
 /** 세는 끝값. 백분율이므로 100이다. */
@@ -136,7 +136,7 @@ const FINISH_MIN_MS = 160;
 /**
  * 걷히는 시간.
  *
- * ⚠️ **`globals.css`의 `animate-loader-out`과 같은 값이어야 한다.** Tailwind 유틸의 길이는
+ * ⚠️ **`landing.css`의 `animate-loader-out`과 같은 값이어야 한다.** Tailwind 유틸의 길이는
  * 리터럴이어야 해서 상수를 공유할 수 없으므로 같은 수가 두 곳에 있다 — 아래 테스트가 두
  * 값의 어긋남을 잡는다.
  */
@@ -328,7 +328,7 @@ export function LandingLoader() {
    * `locked` 이펙트와 합쳐 두었을 때 폭이 15px 바뀌는 것을 확인했다).
    *
    * <p>`scrollbar-width`(Firefox)는 인라인 스타일로 준다. WebKit 계열(Chrome·Safari·최신
-   * Edge)은 가상 요소라 인라인으로 못 주므로 `data-hide-scrollbar`를 붙이고 `globals.css`가
+   * Edge)은 가상 요소라 인라인으로 못 주므로 `data-hide-scrollbar`를 붙이고 `landing.css`가
    * `::-webkit-scrollbar`를 없앤다. **`-ms-overflow-style`(레거시 Edge·IE)은 넣지 않는다** —
    * 둘 다 지원이 끝난 브라우저이고, jsdom도 이 속성을 모른다(`CSSStyleDeclaration.setProperty`가
    * 조용히 무시한다) — 테스트로 확인할 수 없는 값을 남겨 두지 않는다.

@@ -92,10 +92,29 @@ export function LandingSection({
  *
  * <p>`whitespace-pre-line` — 문구에 `\n`이 있으면 그 자리에서 줄을 바꾼다. 줄바꿈이 없는
  * 문구에는 아무 영향이 없다.
+ *
+ * <h2>접히는 자리 — `break-keep`과 `text-balance` (2026-09-11 요청 ㉙)</h2>
+ * <p><b>기본 줄바꿈은 한국어를 낱말 안에서 끊는다.</b> 마지막 칸의 설명을 새로 쓴 뒤
+ * 400px에서 `… 진행해보세` / `요`로 접혔다(실측 — 한 글자가 다음 줄에 홀로 남았다). 그
+ * 문구가 한 줄보다 딱 한 글자만큼 길었기 때문이다.
+ *
+ * <p><b>`break-keep`이 어절 단위로 끊게 하고</b>(`word-break: keep-all`) <b>`text-balance`가
+ * 줄 길이를 고르게 나눈다.</b> 둘을 함께 걸면 그 문구가 400px에서
+ * `오늘의 토픽과 다양한 주식` / `정보로 모의 투자를 진행해보세요`로 접힌다. `text-balance`는
+ * `onboarding/nickname`의 두 문단이 같은 이유로 이미 쓰고 있다.
+ *
+ * <p>⚠️ <b>`keep-all`은 낱말 하나가 줄보다 길면 넘친다.</b> 지금 가장 긴 어절은 판단 칸의
+ * `뉴스·차트·거래량·재무를`이고, <b>320 · 360 · 400 · 640 · 1024 · 1440px에서 가로 넘침이
+ * 0이다</b>(실측). 설명을 새로 쓸 때 <b>공백 없이 이어지는 토막</b>을 길게 만들면 이 계산이
+ * 깨지므로, 그때는 좁은 폭에서 다시 재야 한다.
+ *
+ * <p>⚠️ <b>`\n`이 있는 문구에도 안전하다.</b> 강제 줄바꿈이 문단을 토막으로 가르고 균형은
+ * 토막마다 따로 계산되므로 정해 둔 자리는 그대로 지켜진다. <b>접히지 않는 폭에서는 아무 일도
+ * 하지 않는다</b> — 640px 이상에서 여섯 칸의 줄바꿈이 그대로인 것을 실측했다.
  */
 export function SectionLead({ children }: { children: string }) {
   return (
-    <p className="whitespace-pre-line text-base leading-relaxed text-night-ink-dim sm:text-lg">
+    <p className="whitespace-pre-line text-base leading-relaxed break-keep text-balance text-night-ink-dim sm:text-lg">
       {children}
     </p>
   );
@@ -121,12 +140,41 @@ export function SectionLead({ children }: { children: string }) {
  * <p>`whitespace-pre-line` — 문구에 `\n`이 있으면 그 자리에서 줄을 바꾼다(처음에는 흐름 칸의
  * `lead`뿐이었는데, 2026-09-10에 랭킹 칸의 `title`도 정해진 자리에서 줄을 바꿔야 해서
  * 제목에도 붙였다). 줄바꿈이 없는 다른 칸에는 아무 영향이 없다.
+ *
+ * <h2>`titleLabel` — 제목이 완결된 문장이 아닌 칸 (2026-09-11 요청 ㉚)</h2>
+ * <p>마지막 칸의 제목은 `이제는 직접 펭귄밀크에서`이고 <b>설명의 첫 낱말로 이어지는 토막</b>
+ * 이다(오너 표기 · `copy.ts`의 `ENTRY_SECTION`). 눈으로 보는 사람에게는 두 줄이 한 문장으로
+ * 읽히지만, <b>보조 기술로 제목만 훑는 사람은 그 토막까지만 듣는다.</b>
+ *
+ * <p>그래서 <b>보이는 문구를 합치지 않고 읽히는 이름만 따로 준다.</b> 이 값을 `<h2>`의
+ * `aria-label`에 두면 <b>제목을 훑을 때도 칸을 훑을 때도 완결된 문장이 들린다</b> — 칸의 이름은
+ * `aria-labelledby`로 이 제목을 가리키고(`LandingSection`), 그 계산은 가리킨 요소의 <b>접근
+ * 가능한 이름</b>을 쓰므로 `aria-label`이 그대로 전달된다. 속성 하나로 둘이 함께 고쳐진다.
+ *
+ * <p>⚠️ <b>부르는 쪽이 제목과 설명을 이어 만든다</b>(`EntryScene`). 같은 문장을 `copy.ts`에
+ * 한 번 더 적으면 <b>둘 중 하나만 고쳐지는 자리</b>가 생긴다 — 문구의 주인은 여전히 `title`과
+ * `lead` 둘이고, 이 인자는 그것을 잇는 방법만 정한다.
+ *
+ * <p>⚠️ <b>보이는 글자를 줄이는 데 쓰지 않는다.</b> 접근 가능한 이름은 보이는 글자를 <b>담고
+ * 있어야</b> 한다 — 이 값은 제목으로 시작하는 더 긴 문장이라 그 조건을 지킨다.
  */
-export function SectionHead({ id, title, lead }: { id: string; title: string; lead: string }) {
+export function SectionHead({
+  id,
+  title,
+  lead,
+  titleLabel,
+}: {
+  id: string;
+  title: string;
+  lead: string;
+  /** 제목이 문장의 토막일 때 읽히는 완결된 이름. 마지막 칸만 쓴다(위 문단). */
+  titleLabel?: string;
+}) {
   return (
     <>
       <h2
         id={`${id}-title`}
+        aria-label={titleLabel}
         className="whitespace-pre-line text-2xl font-bold leading-snug text-night-ink sm:text-3xl"
       >
         {title}

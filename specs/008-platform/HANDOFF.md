@@ -393,6 +393,62 @@ bring-up이 한 줄도 실행되지 않았다(MR !227로 `--profile core --profi
 
 ## 5. 내가 직접 하지 않고 남긴 작업 (권한·팀 영향)
 
+### Jenkins BuildKit 전환 적용 (S15P21E103-219) — **코드는 준비됨, 적용은 사람이**
+
+`infra/jenkins/`의 두 파일은 MR로 들어가 있지만 **운영 Jenkins에는 아직 적용하지
+않았습니다.** 컨테이너를 다시 띄워야 하고 그 사이 빌드가 끊기기 때문입니다.
+
+2026-09-10 pm A/B 실측입니다. 같은 컨텍스트·같은 호스트에서 ai 이미지 7종을 쟀습니다.
+
+| 단계 | classic | BuildKit |
+| --- | --- | --- |
+| 증분 7종 동시(CI에서 겪는 경로) | 180초 | **7초** |
+| 5종 웜 계보 | 841초 | 3초 |
+| 콜드 단일 ai-batch | 232초 | **338초** (콜드는 더 느리다) |
+
+#### 적용 순서
+
+조용한 시간에 합니다. 각 단계를 확인하고 다음으로 넘어갑니다.
+
+1. Jenkins에서 `penguinmilk-deploy-dev` 잡을 **Disable**합니다. 전환 중에 배포가 끼지
+   않게 하는 것입니다.
+2. 실행 중인 빌드가 없는지 확인합니다.
+3. `cd <레포>/infra/jenkins && docker compose up -d --build`
+4. Jenkins가 뜰 때까지 기다립니다. healthcheck의 `start_period`가 60초입니다.
+   `docker ps`에서 `healthy`가 될 때까지 봅니다.
+5. **워밍업 빌드를 사람이 먼저 돌립니다. 이 단계를 건너뛰지 마십시오.**
+
+       cd "$(readlink /home/ubuntu/penguinmilk-deploy/current)"
+       docker compose --profile data build
+       docker compose --profile core build
+
+   **BuildKit은 레거시가 만든 레이어를 캐시로 인식하지 못합니다.** 워밍업 없이 켜면
+   전환 후 첫 CI와 첫 배포가 전부 콜드로 돌아 각각 10분 이상 길어집니다. 그 비용을
+   CI가 아니라 사람이 미리 치르는 것입니다.
+6. `penguinmilk-deploy-dev` 잡을 **Enable**합니다.
+
+#### 확인
+
+- 다음 빌드의 이미지에 `com.docker.compose.image.builder=classic` 라벨이 **없어야**
+  합니다: `docker inspect -f '{{index .Config.Labels "com.docker.compose.image.builder"}}' s15p21e103-ai-batch`
+- `AI_CHANGED`가 켜진 빌드의 이미지 빌드 시간(종전 296초)
+- `deploy-pm.sh` 경로도 정상인지 — 빌드 호출 12곳 중 6곳이 배포 스크립트에 있습니다
+
+#### 롤백
+
+`infra/jenkins/compose.yml`의 `DOCKER_BUILDKIT`을 `"0"`으로 바꾸고 `docker compose up -d`
+합니다. **Dockerfile을 되돌리거나 이미지를 다시 지을 필요가 없습니다.** buildx 플러그인이
+들어 있어도 이 값이 `"0"`이면 레거시 빌더로 돕니다.
+
+되돌린 뒤 첫 빌드가 한 번 콜드일 수 있습니다. 레거시가 BuildKit이 만든 레이어를 캐시로
+쓸 수 있는지는 확인하지 못했습니다.
+
+#### 새로 생기는 운영 항목
+
+BuildKit은 `/var/lib/docker/buildkit`에 자체 캐시를 쌓습니다. 증가 속도는 측정하지
+않았습니다. 디스크가 조이면 `docker builder prune`으로 정리합니다.
+
+
 ### Jenkins CD 잡 `penguinmilk-deploy-dev` 생성 (T065, S15P21E103-214) — **머지 직후 필요**
 
 2026-09-10에 CI와 pm 배포를 잡 두 개로 나눴다. `Jenkinsfile`은 검증만 하고, pm 배포는

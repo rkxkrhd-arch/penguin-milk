@@ -33,7 +33,7 @@ import { revealState, useReveal } from "./useReveal";
  * <p><b>지구본 스크림도 3~5번 칸과 같은 형식으로 둔다</b>(2026-09-10 오너 요청 — "배경과
  * overlay 형식을 일관되게"). `LandingSection`의 `scrim`이 그것이다.
  *
- * <p><b>2026-09-11 요청 ㉘부터 그 스크림이 실제로 일을 한다.</b> 그전에는 이 칸만 지구본이 무대 밖
+ * <p><b>2026-09-11 요청 ㉙부터 그 스크림이 실제로 일을 한다.</b> 그전에는 이 칸만 지구본이 무대 밖
  * (`backdrop` — 흐림 5px·16%)이라 스크림이 가릴 것이 거의 없었고, 그래서 <b>검정 하늘 위에서
  * 지구본이 사라져 배경보다 뒤에 있는 것처럼 읽혔다</b>(오너 지적 · `LandingGlobeStage`에 경위가
  * 있다). 이제 이 칸도 다른 다섯 칸과 같이 무대이므로, 스크림이 가리는 대상이 3~5번 칸과 같다.
@@ -45,7 +45,7 @@ export function EntryScene() {
     <LandingSection id="landing-entry" scrim padded>
       <div ref={ref} data-reveal={revealState(shown)} className={LANDING_BLOCK}>
         {/*
-          ⚠️ **제목이 설명으로 이어지는 토막이라 읽히는 이름을 따로 준다**(요청 ㉚ ·
+          ⚠️ **제목이 설명으로 이어지는 토막이라 읽히는 이름을 따로 준다**(요청 ㉛ ·
           `SectionHead`의 `titleLabel` 문단). 여기서 이어 만드는 이유는 같은 문장을 `copy.ts`에
           한 번 더 적지 않기 위해서다 — 문구의 주인은 `title`과 `lead` 둘이다.
 

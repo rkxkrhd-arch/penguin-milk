@@ -32,7 +32,12 @@ vi.mock("@/api/client", () => ({
 }));
 
 // 캔버스 엔진은 jsdom에서 돌 이유가 없다.
-vi.mock("@/lib/globe/engine", () => ({ initGlobeEngine: () => {}, getEngine: () => null }));
+// 상수(`ASIDE_INSET_PX`·`GLOBE_FILL`)는 원본을 그대로 쓴다 — 나라 칸의 목록 위치 클래스와 대조하는 데 쓴다.
+vi.mock("@/lib/globe/engine", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/globe/engine")>()),
+  initGlobeEngine: () => {},
+  getEngine: () => null,
+}));
 
 /**
  * 지형은 105KB fetch다 — jsdom에서 받을 수 없고 받을 이유도 없다.
@@ -55,6 +60,7 @@ import LandingPage from "@/app/page";
 import { COUNTRY_ORDER } from "@/api/news";
 import { buttonClass } from "@/components/ui/Button";
 import { countryLabel } from "@/lib/country";
+import { ASIDE_INSET_PX, GLOBE_FILL } from "@/lib/globe/engine";
 import { useGlobeStore } from "@/lib/globe/store";
 import {
   COUNTRY_SECTION,
@@ -64,6 +70,7 @@ import {
   HERO,
   RANKING_SECTION,
 } from "../copy";
+import { AUTO_ADVANCE_MS } from "../CountryTour";
 import { LANDING_FRAME } from "../frame";
 import { LANDING_PAGES } from "../landingPages";
 
@@ -103,6 +110,37 @@ function renderPage() {
       <LandingPage />
     </QueryClientProvider>,
   );
+}
+
+/**
+ * 가짜 시계 위에서 랜딩을 그리고 나라 목록을 돌려준다 (2026-09-11 요청 ㉖의 자동 전환 테스트).
+ *
+ * ⚠️ **`findBy*`를 쓰지 않는다** — 그 폴링은 시계가 멈춰 있으면 영영 끝나지 않는다. 마운트
+ * 이펙트와 목 응답의 마이크로태스크를 `act`로 한 번 흘린 뒤 동기 질의로 잡는다.
+ */
+async function renderWithFakeTimers() {
+  renderPage();
+  await act(async () => {});
+  return screen.getByLabelText(COUNTRY_SECTION.pickerLabel);
+}
+
+/** 가짜 시계를 밀고 그 사이에 걸린 갱신을 흘린다. */
+async function advance(ms: number) {
+  await act(async () => {
+    vi.advanceTimersByTime(ms);
+  });
+}
+
+/**
+ * 지금 눌린 나라의 버튼.
+ *
+ * ⚠️ **`textContent`로 이름을 읽지 않는다** — 국기가 `aria-hidden`이어도 그 문자열에는 남아
+ * 있어 `🇰🇷대한민국`이 된다. 매처가 접근 가능한 이름을 읽게 요소를 그대로 돌려준다.
+ */
+function pressedButton(list: HTMLElement): HTMLElement | undefined {
+  return within(list)
+    .getAllByRole("button")
+    .find((b) => b.getAttribute("aria-pressed") === "true");
 }
 
 beforeEach(() => {
@@ -179,19 +217,18 @@ describe("랜딩 — 흐름 칸은 이름과 세 단계만 말한다 (2026-09-10
     expect(lead.className).toContain("whitespace-pre-line");
   });
 
-  it("★ 세 단계의 중심을 위 칸의 나라 박스에 맞춘다 — 구간이 겹치지 않는 세 여백", async () => {
+  it("★ 세 단계가 열의 오른쪽 끝에 붙는다 — 폭마다 실측한 여백을 두지 않는다 (2026-09-11)", async () => {
     const { container } = renderPage();
 
     /*
-     * 값의 근거는 `NewsToStock`의 주석에 있다(첫 나라 박스 폭 실측). 여기서 지키는 것은 **세
-     * 구간이 `max-*`로 잘려 있다는 것**이다 — `xl:ml-36 wide:ml-56`으로 쌓으면 `wide`가 px이라
-     * CSS에서 `xl`보다 앞에 나와 1440 이상에서도 `ml-36`이 남는다(`globals.css`).
+     * 2026-09-10에는 위 칸의 나라 박스 **중심**에 맞추려고 폭마다 실측한 여백(`xl:ml-36`·
+     * `wide:ml-56`)을 두었다. 2026-09-11 요청 ㉕로 그 박스가 없어져 기준이 사라졌고, 끝에 붙이는
+     * 규칙(`ml-auto`)은 폭·글자 크기·나라 이름이 바뀌어도 다시 재지 않는다. 실측값이 되살아나면
+     * 이 단언이 걸린다.
      */
     const ol = container.querySelector("#landing-flow ol");
-    expect(ol?.className).toContain("lg:max-xl:ml-auto");
-    expect(ol?.className).toContain("xl:max-wide:ml-36");
-    expect(ol?.className).toContain("wide:ml-56");
-    expect(ol?.className).not.toMatch(/(^|\s)xl:ml-/);
+    expect(ol?.className).toContain("lg:ml-auto");
+    expect(ol?.className).not.toMatch(/ml-36|ml-56|max-xl:|max-wide:/);
   });
 });
 
@@ -693,27 +730,112 @@ describe("랜딩 — 나라를 고르는 칸 (010 FR-002c·004)", () => {
       .getAllByRole("button")
       .filter((b) => b.getAttribute("aria-pressed") === "true");
 
-    // 처음에는 첫 나라다 — 아무것도 고르지 않은 상태를 두면 오른쪽 박스가 빈다.
+    // 처음에는 첫 나라다 — 아무것도 고르지 않은 상태를 두면 어느 나라도 크지 않다.
     expect(pressed).toHaveLength(1);
     expect(pressed[0]).toHaveAccessibleName(countryLabel(COUNTRY_ORDER[0]));
   });
 
-  it("★ 나라를 누르면 지구본이 그 나라로 돌고 오른쪽 박스가 바뀐다", async () => {
-    const { container } = renderPage();
+  it("★ 3초마다 다음 나라로 넘어가고 마지막에서 첫 나라로 돌아온다 (2026-09-11 요청 ㉖)", async () => {
+    vi.useFakeTimers();
+    try {
+      const list = await renderWithFakeTimers();
+
+      // 한 바퀴를 돈다 — 마지막 나라 다음이 첫 나라인지가 이 반복의 요점이다.
+      for (const code of [...COUNTRY_ORDER.slice(1), COUNTRY_ORDER[0]]) {
+        await advance(AUTO_ADVANCE_MS);
+        expect(pressedButton(list)).toHaveAccessibleName(countryLabel(code));
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("★ 나라를 누르면 멈춘다 — 고른 나라를 3초 뒤에 빼앗지 않는다", async () => {
+    vi.useFakeTimers();
+    try {
+      const list = await renderWithFakeTimers();
+
+      fireEvent.click(within(list).getByRole("button", { name: countryLabel("de") }));
+      expect(pressedButton(list)).toHaveAccessibleName(countryLabel("de"));
+
+      // 세 바퀴를 돌려도 그대로다. 멈추지 않으면 여기서 다른 나라가 잡힌다.
+      await advance(AUTO_ADVANCE_MS * COUNTRY_ORDER.length * 3);
+      expect(pressedButton(list)).toHaveAccessibleName(countryLabel("de"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("★ 포커스가 목록 안에 있는 동안 멈추고 나가면 다시 돈다", async () => {
+    vi.useFakeTimers();
+    try {
+      const list = await renderWithFakeTimers();
+      const first = within(list).getByRole("button", { name: countryLabel(COUNTRY_ORDER[0]) });
+
+      // Tab으로 훑는 사이에 고른 나라가 바뀌면 지금 어느 줄에 있는지가 흐려진다.
+      await act(async () => first.focus());
+      await advance(AUTO_ADVANCE_MS * 2);
+      expect(pressedButton(list)).toHaveAccessibleName(countryLabel(COUNTRY_ORDER[0]));
+
+      // 누른 것이 아니므로 나가면 되돌아온다.
+      await act(async () => first.blur());
+      await advance(AUTO_ADVANCE_MS);
+      expect(pressedButton(list)).toHaveAccessibleName(countryLabel(COUNTRY_ORDER[1]));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("★ 동작 줄이기에서는 돌지 않는다 — 첫 나라가 선택된 채로 선다 (010 FR-007)", async () => {
+    const matchMedia = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation(
+        (query: string) =>
+          ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+      );
+    vi.useFakeTimers();
+    try {
+      const list = await renderWithFakeTimers();
+
+      await advance(AUTO_ADVANCE_MS * 3);
+      expect(pressedButton(list)).toHaveAccessibleName(countryLabel(COUNTRY_ORDER[0]));
+    } finally {
+      vi.useRealTimers();
+      matchMedia.mockRestore();
+    }
+  });
+
+  it("★ 줄 높이가 고정이다 — 고른 줄만 커지면 3초마다 목록이 출렁인다", async () => {
+    renderPage();
+
+    const list = await screen.findByLabelText(COUNTRY_SECTION.pickerLabel);
+    // 가장 큰 줄(`text-3xl`)의 높이로 모든 줄을 맞춘다. jsdom은 레이아웃이 없으므로 클래스로 본다.
+    for (const button of within(list).getAllByRole("button")) {
+      expect(button.className).toContain("min-h-12");
+    }
+  });
+
+  it("★ 나라를 누르면 지구본이 그 나라로 돌고 눌린 나라와 건수가 바뀐다", async () => {
+    renderPage();
+
+    const list = await screen.findByLabelText(COUNTRY_SECTION.pickerLabel);
+    const pressed = () =>
+      within(list)
+        .getAllByRole("button")
+        .filter((b) => b.getAttribute("aria-pressed") === "true");
 
     // 처음 상태를 확인한 뒤에 누른다 — 누르지 않아도 통과하는 단언이 되지 않게.
     await waitFor(() => expect(useGlobeStore.getState().spotlightCountry).toBe("kr"));
-    expect(container.querySelector("#landing-country-title")?.textContent).toContain("대한민국");
+    expect(pressed()[0]).toHaveAccessibleName("대한민국");
 
-    const list = screen.getByLabelText(COUNTRY_SECTION.pickerLabel);
     fireEvent.click(within(list).getByRole("button", { name: "미국" }));
 
     // 회전은 `focusLonLat`이 바뀌는 것으로 걸린다(`lib/globe/engine.ts`의 구독).
     await waitFor(() => expect(useGlobeStore.getState().spotlightCountry).toBe("us"));
     expect(useGlobeStore.getState().focusLonLat).toEqual([-98, 39]);
 
-    // 오른쪽 박스의 제목이 곧 이 칸의 접근 가능한 이름이다(`aria-labelledby`).
-    expect(container.querySelector("#landing-country-title")?.textContent).toContain("미국");
+    // 칸의 제목(`오늘의 토픽`)은 그대로고 눌린 버튼이 바뀐다(2026-09-11 요청 ㉕ — 오른쪽 박스는 없다).
+    expect(pressed()).toHaveLength(1);
     expect(within(list).getByRole("button", { name: "미국" })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -782,76 +904,64 @@ describe("랜딩 — 나라를 고르는 칸 (010 FR-002c·004)", () => {
       });
 
       await waitFor(() => expect(useGlobeStore.getState().spotlightCountry).toBeNull());
+      // 지구본의 비킴도 함께 풀린다 — 남기면 다음 칸에서 지구본이 왼쪽에 굳는다(요청 ㉕).
+      expect(useGlobeStore.getState().globeAside).toBe(false);
     } finally {
       globalThis.IntersectionObserver = original;
     }
   });
 
-  it("★ 이름·건수·링크가 한 박스에 세로로 묶인다 — 묶기만 하고 배경은 없다", async () => {
+  it("★ 오른쪽 박스가 없다 — 나라 칸의 내용은 지구본 옆 목록 하나다 (2026-09-11 요청 ㉕)", async () => {
     const { container } = renderPage();
 
     await screen.findByText(COUNTRY_SECTION.lead);
 
-    /*
-     * 셋이 **같은 상자**에 있어야 한 덩어리로 읽힌다. 그 상자가 하는 일은 묶는 것과 폭을
-     * 정하는 것뿐이고 **표면은 없다**(2026-09-09 오너 결정 ②) — 카드로 되돌리면 이 단언이
-     * 걸린다. 히어로에 건 단언과 같은 짝이다.
-     */
-    const box = container.querySelector("#landing-country-title")?.parentElement;
-    expect(box?.className).not.toContain("glass");
+    // 표면도 링크도 없다. 제목은 나라 이름이 아니라 `오늘의 토픽`이다.
     expect(container.querySelectorAll("#landing-country .glass")).toHaveLength(0);
-    expect(box?.className).toContain("flex-col");
-    expect(box?.textContent).toContain(COUNTRY_SECTION.cardCountLabel);
-    expect(box?.textContent).toContain(COUNTRY_SECTION.cardLink);
+    expect(container.querySelectorAll("#landing-country a")).toHaveLength(0);
+    expect(container.querySelector("#landing-country-title")?.textContent).toBe(COUNTRY_SECTION.title);
 
     /*
-     * **폭은 내용에 맞추고 자기 폭만큼 오른쪽으로 물러난다**(2026-09-09 오너 요청 ⑫).
-     * 지구본이 고른 나라를 정면으로 돌리므로 그 영토가 화면 중앙에 오는데, 상자가 중앙
-     * 바로 오른쪽에서 시작해 그 영토를 덮고 있었다.
+     * 목록은 `lg`부터 칸 기준 `absolute`로 지구본 바로 오른쪽에 선다. 왼쪽 끝의 식은 엔진이 지구본을
+     * 놓는 식과 같아야 한다 — 오른쪽에 비우는 폭(`ASIDE_INSET_PX`)과 반지름 비율(`GLOBE_FILL / 2`)이
+     * 클래스 문자열에 그 수 그대로 들어 있는지 본다. 한쪽만 바꾸면 목록이 지구본 위에 앉거나 멀어진다.
      */
-    expect(box?.className).toContain("w-fit");
-    expect(box?.className).toContain("lg:translate-x-full");
-    expect(box?.className).not.toContain("max-w-[26rem]");
+    const picker = container.querySelector("#landing-country > div > div");
+    expect(picker?.className).toContain("lg:absolute");
+    expect(picker?.className).toContain("lg:top-1/2");
+    expect(picker?.className).toContain(`${ASIDE_INSET_PX}px`);
+    expect(picker?.className).toContain(`${GLOBE_FILL / 2}*min(`);
   });
 
-  it("★ 표면이 없으므로 박스 안 글자는 모두 1급 색이다 — 그리고 그 1급은 밤의 1급이다", async () => {
-    const { container } = renderPage();
+  it("★ 눌린 나라는 크고 그 오른쪽에 건수가 선다 — 다른 나라에는 건수가 없다", async () => {
+    renderPage();
 
-    /*
-     * 이름과 건수는 원래 1급이었다. **판을 걷으면서 딸려 올라간 것은 라벨·단위·링크 셋**이고,
-     * 그 셋이 되돌아가면 배경의 어두운 쪽에서 AA가 무너진다(FR-014).
-     *
-     * ⚠️ **2026-09-09에 그 1급이 `night-ink`가 되었다.** 나라 칸의 배경이 밤이므로 `ink`는
-     * 거기서 1.1:1이다 — 판단(맨몸 글자는 1급)은 그대로이고 어느 쪽이 1급인지만 바뀌었다.
-     */
-    await screen.findByText(COUNTRY_SECTION.lead);
+    const list = await screen.findByLabelText(COUNTRY_SECTION.pickerLabel);
+    const buttons = within(list).getAllByRole("button");
+    const pressed = buttons.filter((b) => b.getAttribute("aria-pressed") === "true");
+    const others = buttons.filter((b) => b.getAttribute("aria-pressed") !== "true");
 
-    // 칸이 하나이므로 라벨과 단위도 한 벌이다(2026-09-09까지는 칸마다 하나씩 다섯 벌이었다).
-    const label = screen.getByText(COUNTRY_SECTION.cardCountLabel);
-    expect(label.className).toContain("text-night-ink");
-    expect(label.className).not.toContain("text-night-ink-dim");
+    // 크기는 글자 사다리로 바꾼다 — `transform: scale`은 배치를 바꾸지 않아 위아래 줄을 덮는다.
+    expect(pressed[0].className).toContain("text-3xl");
+    for (const b of others) expect(b.className).toContain("text-base");
 
-    const unit = screen.getByText("건");
-    expect(unit.className).not.toContain("text-night-ink-dim");
+    // 건수는 눌린 줄에만 있고 그 줄 안에 있다. 보조 기술에는 `오늘 토픽`이 앞에 붙는다.
+    const counts = list.querySelectorAll(".num");
+    expect(counts).toHaveLength(1);
+    expect(pressed[0].parentElement?.contains(counts[0])).toBe(true);
+    expect(within(list).getByText(COUNTRY_SECTION.cardCountLabel)).toHaveClass("sr-only");
 
-    /*
-     * 링크의 색은 **변형이 고른다.** `outline` 뒤에 `text-ink`를 덧붙이는 방법은 통하지
-     * 않으므로(생성된 CSS에서 `.text-ink`가 먼저 온다) 클래스 전체를 맞춰 본다.
-     */
-    const link = container.querySelector("#landing-country a[href='/news']");
-    expect(link?.className).toBe(
-      buttonClass({ variant: "outline-night", size: "lg", shape: "pill" }) + " self-start",
-    );
+    // 밤 위에 표면 없이 서므로 밤의 사다리다.
+    expect(pressed[0].className).toContain("text-night-ink");
+    expect(counts[0].className).toContain("text-night-ink");
   });
 
-  it("★ 나라 칸이 지구본 중앙 오른쪽에 선다 — 두 열을 반씩 나눈 것이 그 근거다", async () => {
-    const { container } = renderPage();
+  it("★ 칸에 있는 동안 지구본이 왼쪽으로 비킨다 — 다른 칸에서는 가운데다", async () => {
+    renderPage();
 
-    await screen.findByText(COUNTRY_SECTION.lead);
-
-    const grid = container.querySelector("#landing-country > div > div");
-    // 상자가 뷰포트 가운데 정렬이므로 오른쪽 열의 시작이 곧 지구본의 중앙이다.
-    expect(grid?.className).toContain("lg:grid-cols-2");
+    // 설정 파일의 관찰자 스텁은 언제나 "보인다"를 돌려주므로 마운트하면 비킴이 켜진다.
+    await waitFor(() => expect(useGlobeStore.getState().globeAside).toBe(true));
+    // 풀리는 쪽은 "비추기는 이 칸을 벗어나면 풀린다" 테스트가 함께 본다.
   });
 
   it("★ 여섯 칸이 같은 상자를 쓴다 — 칸마다 폭과 중심이 갈리면 넘길 때 내용이 흔들린다", async () => {
@@ -910,17 +1020,10 @@ describe("랜딩 — 나라를 고르는 칸 (010 FR-002c·004)", () => {
     await screen.findByText(COUNTRY_SECTION.lead);
 
     /*
-     * 상자가 좌우 대칭이므로 이 몫은 칸 안에 있어야 한다. 없으면 1024~1279에서 나라 이름과
-     * 랭킹 표가 인디케이터 아래로 흘러 들어간다.
-     *
-     * ⚠️ **두 칸의 값이 다른 것이 맞다.** 나라 칸은 오른쪽 열이 상자의 안쪽 여백 <b>바깥</b>에
-     * 있어 160px(`pr-40`)을 그대로 빼고, `StickySection`의 그리드는 그 여백 <b>안</b>에 있어
-     * 이미 32px을 갖고 있으므로 128px(`pr-32`)만 뺀다. 합이 둘 다 160px이다.
+     * 상자가 좌우 대칭이므로 이 몫은 칸 안에 있어야 한다. 없으면 1024~1279에서 랭킹 표가
+     * 인디케이터 아래로 흘러 들어간다. 나라 칸은 2026-09-11 요청 ㉕로 오른쪽 열이 없어졌다 —
+     * 목록은 지구본 옆에 `absolute`로 서고 그 자리는 인디케이터 앞에서 끝난다(나라 칸 describe).
      */
-    const countryColumn = container.querySelector("#landing-country > div > div")?.lastElementChild;
-    expect(countryColumn?.className).toContain("lg:pr-40");
-    expect(countryColumn?.className).toContain("xl:pr-0");
-
     for (const id of ["landing-flow", "landing-judgement", "landing-ranking"]) {
       const grid = container.querySelector(`#${id}`)?.lastElementChild?.firstElementChild;
       expect(grid?.className).toContain("lg:pr-32");
@@ -955,7 +1058,7 @@ describe("랜딩 — 나라를 고르는 칸 (010 FR-002c·004)", () => {
     expect(screen.queryByText(/스크롤을 내리면/)).toBeNull();
   });
 
-  it("고른 나라는 언제나 하나다 — 둘이 눌린 것으로 읽히면 오른쪽 박스와 어긋난다", async () => {
+  it("고른 나라는 언제나 하나다 — 둘이 눌린 것으로 읽히면 건수가 둘이 된다", async () => {
     renderPage();
 
     const list = await screen.findByLabelText(COUNTRY_SECTION.pickerLabel);

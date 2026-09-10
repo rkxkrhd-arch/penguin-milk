@@ -196,6 +196,7 @@ specs/010-landing/
 frontend/src/
 ├── app/
 │   ├── page.tsx                        ← 랜딩(서버 컴포넌트로 교체)
+│   ├── landing.css                     ← 랜딩 전용 CSS(하늘 · 스크림 · 연출 · 스냅 · 가림막). globals.css가 @import한다(2026-09-10)
 │   └── news/
 │       ├── page.tsx                    ← 옮겨 온 뉴스 화면(내용 그대로)
 │       └── layout.tsx                  ← metadata
@@ -203,7 +204,9 @@ frontend/src/
 │   ├── landing/                        ← 신설
 │   │   ├── landingPages.ts             ← 칸 목록의 단일 출처(스냅 순서 · 인디케이터)
 │   │   ├── LandingIndicator.tsx        ← 어디쯤 왔는지. `#id` 앵커 링크다
-│   │   ├── StickySection.tsx           ← 칸 골격(한 화면 · snap-start · 두 열)
+│   │   ├── LandingSection.tsx          ← 칸 껍데기(한 화면 · snap-start · 이름 · 프레임 · 스크림) + SectionHead·SectionLead. 여섯 칸이 쓴다(2026-09-10)
+│   │   ├── StickySection.tsx           ← 두 열 배치(왼쪽 말 · 오른쪽 내용). LandingSection 위에 선다
+│   │   ├── CardHead.tsx                ← 카드 제목 + `예시` 배지(2026-09-10)
 │   │   ├── LandingHero.tsx
 │   │   ├── CountryTour.tsx
 │   │   ├── NewsToStock.tsx             ← 이름·한 줄·세 단계만. 헤드라인 카드와 IndustryBars는 2026-09-10에 걷어 냈다
@@ -213,7 +216,7 @@ frontend/src/
 │   │   ├── LandingRoot.tsx           ← 문서에 켜는 표시 둘(reveal-ready · landing-snap)
 │   │   ├── useReveal.ts
 │   │   ├── useCountUp.ts
-│   │   ├── useSequence.ts
+│   │   ├── useSequence.ts              ← 값이 단계를 따르는 곳만. 보이기만 차례로면 revealStagger(CSS 지연)
 │   │   ├── motion.ts
 │   │   ├── copy.ts
 │   │   └── demoScenario.ts

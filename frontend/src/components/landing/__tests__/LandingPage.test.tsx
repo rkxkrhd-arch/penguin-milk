@@ -361,6 +361,31 @@ describe("랜딩 — 첫 화면 (010 FR-002b·016)", () => {
 });
 
 /**
+ * 랜딩은 지구본 후광을 얇게 선언한다 (2026-09-10 오너 요청 · `store.ts`의 `halo`).
+ *
+ * 이 화면의 하늘은 검정이라(`LandingSky`) 밝은 배경용 고리(지름의 18%)가 빛무리로 드러난다.
+ * **화면 단위로 보는 것은 켜고 끄는 두 순간이다** — 켜지 않으면 랜딩의 지구본이 발광체가 되고,
+ * 끄지 않으면 랜딩을 한 번 지난 뒤로 22개 화면의 후광이 얇은 채로 남는다. `leaveStage`는 이
+ * 값을 비우지 않으므로(`store.test`) 여기의 정리는 `LandingRoot` 혼자 하는 일이다.
+ */
+describe("랜딩 — 지구본 후광이 얇다 (2026-09-10)", () => {
+  it("★ 랜딩이 떠 있는 동안 후광이 얇다 — 밤하늘 위에서 기본 고리는 빛무리다", async () => {
+    renderPage();
+
+    await waitFor(() => expect(useGlobeStore.getState().halo).toBe("thin"));
+  });
+
+  it("★ 랜딩을 떠나면 기본 고리로 되돌린다 — 남으면 22개 화면의 후광이 얇은 채로 굳는다", async () => {
+    const { unmount } = renderPage();
+    await waitFor(() => expect(useGlobeStore.getState().halo).toBe("thin"));
+
+    unmount();
+
+    expect(useGlobeStore.getState().halo).toBe("normal");
+  });
+});
+
+/**
  * 첫 칸의 지구본은 아래에 잠긴다 (010 FR-003a).
  *
  * ⚠️ **표면을 뺀 히어로가 이 상태에 기대고 있다.** 잠기지 않으면 지구본이 배경 없는 글자

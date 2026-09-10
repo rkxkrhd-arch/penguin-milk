@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
+import { useGlobeStore } from "@/lib/globe/store";
 
 /**
- * 랜딩이 문서에 켜는 표시 둘 (010 FR-002·006·017).
+ * 랜딩이 켜는 표시 셋 — 문서에 둘, 지구본 스토어에 하나 (010 FR-002·006·017).
  *
  * <h2>① `data-reveal-ready` — 숨겨도 되는 환경인가</h2>
  * <p>진입 연출은 `opacity: 0`에서 출발하는데, `IntersectionObserver`가 없거나 자바스크립트가
@@ -28,6 +29,17 @@ import { useEffect, useRef, type ReactNode } from "react";
  * 종목 상세처럼 세로가 긴 화면에서 스크롤이 칸 단위로 튄다.
  *
  * <p>속성을 DOM에 직접 적는다 — 상태로 두면 그 한 프레임이 리렌더 한 번이 된다.
+ *
+ * <h2>③ `halo: "thin"` — 지구본 후광을 얇게</h2>
+ * <p>랜딩의 하늘은 검정이다(`LandingSky`). 밝은 배경에 녹으라고 잡은 기본 고리(지름의 18%)는
+ * 그 위에서 회청색 빛무리가 되어 구가 아니라 발광체로 읽혔다(2026-09-10 오너 요청). 값은
+ * `lib/globe/light.ts`의 `HALO`가 갖고, 여기서는 어느 쪽인지만 선언한다.
+ *
+ * <p><b>여기가 주인이다 — `LandingGlobeStage`가 아니다.</b> 그 상자는 히어로와 나라 칸만
+ * 감싸고 흐름 칸으로 넘어가면 `leaveStage`를 부른다. 후광은 랜딩 여섯 칸 내내 얇아야 하므로
+ * 화면의 뿌리에서 켜고 떠날 때 되돌린다. 그래서 `leaveStage`도 이 값을 비우지 않는다
+ * (`store.ts`). <b>되돌리는 겹은 이 하나뿐이다</b> — 남기면 랜딩을 한 번 지난 뒤로 22개
+ * 화면의 후광이 얇은 채로 굳는다.
  */
 export function LandingRoot({
   className = "",
@@ -48,6 +60,13 @@ export function LandingRoot({
     root.setAttribute("data-landing-snap", "true");
     return () => root.removeAttribute("data-landing-snap");
   }, []);
+
+  const setHalo = useGlobeStore((s) => s.setHalo);
+  useEffect(() => {
+    setHalo("thin");
+    // 떠날 때 반드시 되돌린다 — `leaveStage`는 이 값을 건드리지 않으므로 이 겹이 유일하다.
+    return () => setHalo("normal");
+  }, [setHalo]);
 
   return (
     <div ref={ref} className={className}>

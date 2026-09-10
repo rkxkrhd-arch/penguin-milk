@@ -17,7 +17,14 @@ import type { NewsGlobe } from "@/api/news";
 export function TodaySummaryRow({ globe }: { globe: NewsGlobe }) {
   const countries = globe.countries.filter((c) => (c.topicCount ?? 0) > 0);
   const industries = globe.industries ?? [];
-  const total = industries.reduce((sum, i) => sum + i.count, 0);
+
+  // ⚠️ **나라별 값을 더한다 — 업종별 건수를 더하지 않는다**(FR-022 · `S15P21E103-215`).
+  // 두 값은 세는 규칙이 다르다. `countries[].topicCount`는 업종당 1건으로 접은 수이고
+  // (툴팁·브리핑 패널이 보이는 것과 같다), `industries[].count`는 접지 않은 원래 토픽 수다.
+  // 뒤엣것을 더하면 이 줄이 나라별 합의 두세 배를 말하게 되어, 지구본을 눌러 더한 사용자에게
+  // 숫자가 새어 나간 것으로 보인다. 접지 않은 총수는 이 화면에서 도달할 수도 없다 —
+  // 패널이 업종당 한 장만 그리기 때문이다(FR-008).
+  const total = globe.countries.reduce((sum, c) => sum + (c.topicCount ?? 0), 0);
 
   // 오늘 토픽이 0건이면 숫자 셋이 전부 0이다. 그 줄을 그리지 않고 첫 방문 안내를 띄운다
   // (FR-026) — `오늘 토픽 0건 · 0개국 · 0업종`은 고장처럼 보인다.

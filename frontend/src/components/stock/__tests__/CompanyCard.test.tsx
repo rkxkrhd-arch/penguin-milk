@@ -61,7 +61,7 @@ describe("CompanyCard — FR-004 · SC-003", () => {
     }
   });
 
-  it("코드·이름·원화·등락률·배수·뉴스 칩이 있다", () => {
+  it("코드·이름·원화·등락률·배수·토픽 칩이 있다", () => {
     render(<CompanyCard card={card()} />);
 
     expect(screen.getByText("005930")).toBeInTheDocument();
@@ -69,20 +69,20 @@ describe("CompanyCard — FR-004 · SC-003", () => {
     expect(screen.getByText("₩41,104")).toBeInTheDocument();
     expect(screen.getByText("-2.08%")).toBeInTheDocument();
     expect(screen.getByText(/거래량 0\.5×/)).toBeInTheDocument();
-    expect(screen.getByText("뉴스 6건")).toBeInTheDocument();
+    expect(screen.getByText("토픽 6건")).toBeInTheDocument();
   });
 
-  /** FR-004 — **뉴스 0건이면 칩을 숨긴다.** `뉴스 0건`은 정보가 아니라 잡음이다. */
-  it("★ 뉴스 0건이면 칩을 숨긴다", () => {
+  /** FR-004 — **토픽 0건이면 칩을 숨긴다.** `토픽 0건`은 정보가 아니라 잡음이다. */
+  it("★ 토픽 0건이면 칩을 숨긴다", () => {
     render(<CompanyCard card={card({ newsCount: 0 })} />);
-    expect(screen.queryByText(/뉴스/)).toBeNull();
+    expect(screen.queryByText(/토픽/)).toBeNull();
   });
 
   /** FR-023 — 배수가 없으면 `0×`로 때우지 않는다(거래일 20일 미만). */
   it("배수가 null이면 배수 칩만 없다 — 0×를 그리지 않는다", () => {
     render(<CompanyCard card={card({ volumeRatio: null })} />);
     expect(screen.queryByText(/거래량/)).toBeNull();
-    expect(screen.getByText("뉴스 6건")).toBeInTheDocument();
+    expect(screen.getByText("토픽 6건")).toBeInTheDocument();
   });
 
   /**
@@ -94,7 +94,7 @@ describe("CompanyCard — FR-004 · SC-003", () => {
     const { container } = render(<CompanyCard card={card({ volumeRatio: null, newsCount: 0 })} />);
 
     expect(screen.queryByText(/거래량/)).toBeNull();
-    expect(screen.queryByText(/뉴스/)).toBeNull();
+    expect(screen.queryByText(/토픽/)).toBeNull();
     // 높이를 잡아 둔 빈 줄이 있다
     expect(container.querySelector(".h-4")).toBeInTheDocument();
   });

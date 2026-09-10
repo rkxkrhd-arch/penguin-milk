@@ -23,7 +23,7 @@ const SPIKE_MULTIPLE = 2;
  * │ 엔비디아     🇺🇸 NVDA   │
  * │ ₩284,916  $205.83      │  ← 원화 주 · 달러 보조(미국만)를 한 줄에
  * │ +2.40%          ▲      │
- * │ 거래량 3.2× ⚡  뉴스 2건 │
+ * │ 거래량 3.2× ⚡  토픽 2건 │
  * └────────────────────────┘
  * ```
  *
@@ -77,7 +77,7 @@ export function CompanyCard({ card }: { card: Card }) {
 
         <ChangePct changePct={changePct} />
 
-        {/* 칩 줄 — 거래량 배수 · 뉴스 건수. 둘 다 없어도 높이는 남는다 */}
+        {/* 칩 줄 — 거래량 배수 · 토픽 건수. 둘 다 없어도 높이는 남는다 */}
         <ChipRow volumeRatio={volumeRatio} newsCount={newsCount} />
 
         {badge && <SortBadge badge={badge} />}
@@ -147,7 +147,7 @@ function ChangePct({ changePct }: { changePct: number }) {
 }
 
 /**
- * 거래량 배수 + 뉴스 칩.
+ * 거래량 배수 + 토픽 칩.
  *
  * - **배수 2배 이상은 강조**(FR-004 · §2-4 급증 색) — 차트 급증 막대와 같은 `neon-blue`다.
  *
@@ -160,7 +160,7 @@ function ChangePct({ changePct }: { changePct: number }) {
  *   ⚠️ **표기는 버림이다**(`formatMultiple`). `toFixed(1)`로 반올림하면 `1.9987`이 `2.0×`로
  *   쓰이면서 강조는 안 붙어, 같은 화면에 `2.0×` 강조된 카드와 안 된 카드가 나란히 선다
  *   (코드리뷰 2026-09-02). 판정을 반올림값으로 바꾸면 차트와 갈리므로 표기를 낮췄다.
- * - **뉴스 0건이면 칩을 숨긴다**(FR-004). `뉴스 0건`은 정보가 아니라 잡음이다.
+ * - **토픽 0건이면 칩을 숨긴다**(FR-004). `토픽 0건`은 정보가 아니라 잡음이다.
  * - 배수가 `null`(거래일 21일 미만)이면 배수 칩만 없다 — `0×`로 때우지 않는다(FR-023).
  * - **둘 다 없어도 줄은 남는다** — 없애면 그 카드만 짧아져 그리드가 들쭉날쭉해진다
  *   (코드리뷰 2026-09-02. `badge()`가 값 없어도 뱃지를 만드는 것과 같은 판단이다).
@@ -186,7 +186,7 @@ function ChipRow({ volumeRatio, newsCount }: { volumeRatio: number | null; newsC
       )}
       {newsCount > 0 && (
         <Badge shape="rounded" className="num">
-          뉴스 {newsCount}건
+          토픽 {newsCount}건
         </Badge>
       )}
     </div>

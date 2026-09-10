@@ -267,7 +267,7 @@ public interface TopicQueryRepository extends Repository<Company, Long> {
             """, nativeQuery = true)
     List<OverlapBar> findOverlapBars(@Param("date") LocalDate date, @Param("from") LocalDate from);
 
-    /** 그 날 종목별 토픽 건수 — 겹침 카드의 `뉴스 N건`. */
+    /** 그 날 종목별 토픽 건수 — 겹침 카드의 `토픽 N건`. */
     interface CompanyTopicCount {
         Long getCompanyId();
 

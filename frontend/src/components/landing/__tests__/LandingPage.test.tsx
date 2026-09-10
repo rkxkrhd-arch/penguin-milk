@@ -56,7 +56,14 @@ import { COUNTRY_ORDER } from "@/api/news";
 import { buttonClass } from "@/components/ui/Button";
 import { countryLabel } from "@/lib/country";
 import { useGlobeStore } from "@/lib/globe/store";
-import { COUNTRY_SECTION, DEMO_BADGE, ENTRY_SECTION, HERO, RANKING_SECTION } from "../copy";
+import {
+  COUNTRY_SECTION,
+  DEMO_BADGE,
+  ENTRY_SECTION,
+  FLOW_SECTION,
+  HERO,
+  RANKING_SECTION,
+} from "../copy";
 import { LANDING_FRAME } from "../frame";
 import { LANDING_PAGES } from "../landingPages";
 
@@ -78,6 +85,15 @@ const GLOBE = {
     { code: "jp", name: "일본", viewOnly: true, topicCount: 1 },
     { code: "de", name: "독일", viewOnly: true, topicCount: 2 },
   ],
+  /*
+   * 업종 분포를 싣는다 — 흐름 칸이 이것을 막대로 그리던 시절이 있었다(`IndustryBars`,
+   * 2026-09-10에 걷어 냈다). 값이 있어야 "그리지 않는다"를 단언할 수 있다 — 비워 두면 그
+   * 막대를 되돌려도 `length > 0` 가드에서 빠져 단언이 통과한다.
+   */
+  industries: [
+    { industry: "semiconductor", count: 5, countries: ["kr", "us"] },
+    { industry: "auto", count: 2, countries: ["de"] },
+  ],
 };
 
 function renderPage() {
@@ -93,7 +109,6 @@ beforeEach(() => {
   routes.map.clear();
   routes.called.length = 0;
   routes.map.set("/api/news/globe", GLOBE);
-  routes.map.set("/api/news/headlines?limit=4", { date: "2026-09-08", items: [] });
   useGlobeStore.getState().leaveStage();
 });
 
@@ -108,15 +123,75 @@ describe("랜딩 — 보호 API를 부르지 않는다 (010 FR-008 · SC-002)", 
     expect(routes.called.some((p) => p.startsWith("/api/ranking"))).toBe(false);
   });
 
-  it("공개 조회는 둘뿐이다 — 지구본 건수와 오늘의 헤드라인", async () => {
+  it("★ 공개 조회는 지구본 건수 하나다 — 헤드라인은 2026-09-10에 걷어 냈다", async () => {
     renderPage();
 
     await waitFor(() => expect(routes.called).toContain("/api/news/globe"));
-    await waitFor(() => expect(routes.called).toContain("/api/news/headlines?limit=4"));
 
-    // 다른 경로가 늘어나면 이 화면의 조회 범위를 다시 판단해야 한다.
+    /*
+     * 2026-09-10까지는 흐름 칸의 헤드라인 카드가 `/api/news/headlines?limit=4`를 더 불러 둘이었다.
+     * 그 카드를 걷어 냈으므로 이제 하나다 — 다른 경로가 늘어나면 이 화면의 조회 범위를 다시
+     * 판단해야 한다.
+     */
     const unique = [...new Set(routes.called)];
-    expect(unique.sort()).toEqual(["/api/news/globe", "/api/news/headlines?limit=4"]);
+    expect(unique).toEqual(["/api/news/globe"]);
+  });
+});
+
+describe("랜딩 — 흐름 칸은 이름과 세 단계만 말한다 (2026-09-10 오너 요청)", () => {
+  it("★ 제목이 서비스 이름이고 헤드라인 카드와 업종 막대를 두지 않는다", async () => {
+    const { container } = renderPage();
+
+    // 업종 막대는 지구본 응답에서 그렸으므로 그 응답이 온 뒤에 봐야 "안 그렸다"가 성립한다.
+    await waitFor(() => expect(routes.called).toContain("/api/news/globe"));
+    await screen.findByText(COUNTRY_SECTION.lead);
+
+    const flow = container.querySelector("#landing-flow");
+    expect(flow).not.toBeNull();
+    const scope = within(flow as HTMLElement);
+
+    expect(scope.getByRole("heading", { level: 2 }).textContent).toBe(FLOW_SECTION.title);
+    expect(flow?.textContent).toContain(FLOW_SECTION.lead);
+
+    /*
+     * 걷어낸 둘. 되돌리면 걸린다 — 업종 막대는 `ul`이었고(위 `GLOBE.industries`가 있으므로
+     * 되돌리면 그려진다), 헤드라인 카드는 이 칸에서 `header`를 가진 유일한 것이었다.
+     */
+    expect(flow?.querySelector("ul")).toBeNull();
+    expect(flow?.querySelector("header")).toBeNull();
+    expect(flow?.textContent).not.toContain("오늘의 헤드라인");
+    expect(flow?.textContent).not.toContain("오늘 뉴스가 몰린 업종");
+
+    // 남는 것은 순서가 있는 세 단계다.
+    expect(scope.getByRole("list").tagName).toBe("OL");
+    expect(scope.getAllByRole("listitem")).toHaveLength(FLOW_SECTION.steps.length);
+  });
+
+  it("★ 설명은 오너가 정한 자리에서 두 줄이다 — 폭이 아니라 값이 줄을 바꾼다", async () => {
+    const { container } = renderPage();
+
+    const flow = container.querySelector("#landing-flow");
+    const lead = within(flow as HTMLElement).getByText(
+      (_, el) => el?.tagName === "P" && el.textContent === FLOW_SECTION.lead,
+    );
+    // `\n`을 그대로 두고 `whitespace-pre-line`이 줄을 바꾼다. 둘 중 하나가 빠지면 한 줄이 된다.
+    expect(FLOW_SECTION.lead).toContain("\n");
+    expect(lead.className).toContain("whitespace-pre-line");
+  });
+
+  it("★ 세 단계의 중심을 위 칸의 나라 박스에 맞춘다 — 구간이 겹치지 않는 세 여백", async () => {
+    const { container } = renderPage();
+
+    /*
+     * 값의 근거는 `NewsToStock`의 주석에 있다(첫 나라 박스 폭 실측). 여기서 지키는 것은 **세
+     * 구간이 `max-*`로 잘려 있다는 것**이다 — `xl:ml-36 wide:ml-56`으로 쌓으면 `wide`가 px이라
+     * CSS에서 `xl`보다 앞에 나와 1440 이상에서도 `ml-36`이 남는다(`globals.css`).
+     */
+    const ol = container.querySelector("#landing-flow ol");
+    expect(ol?.className).toContain("lg:max-xl:ml-auto");
+    expect(ol?.className).toContain("xl:max-wide:ml-36");
+    expect(ol?.className).toContain("wide:ml-56");
+    expect(ol?.className).not.toMatch(/(^|\s)xl:ml-/);
   });
 });
 
@@ -148,7 +223,12 @@ describe("랜딩 — 들어가는 길은 마지막 칸이 갖는다 (010 FR-011a
   it("★ 랭킹 칸에 CTA를 두지 않는다 — 표를 읽는 칸과 누르는 칸을 나눈다", async () => {
     const { container } = renderPage();
 
-    await screen.findByText(RANKING_SECTION.lead);
+    /*
+     * ⚠️ **`RANKING_SECTION.lead` 전체로 찾지 않는다.** 2026-09-10부터 그 값에 `\n`이 들어
+     * 있는데(줄바꿈이 정해진 자리), 기본 정규화는 DOM 쪽 공백만 한 칸으로 접고 이 문자열
+     * 매처는 그대로 두어 서로 어긋난다 — 찾는 문자열의 앞부분(줄바꿈 앞)만으로 기다린다.
+     */
+    await screen.findByText(/랭킹으로 투자 실력을 확인해보세요/);
 
     const ranking = container.querySelector("#landing-ranking");
     expect(ranking).not.toBeNull();
@@ -176,7 +256,12 @@ describe("랜딩 — 들어가는 길은 마지막 칸이 갖는다 (010 FR-011a
   it("★ 덩어리를 42rem으로 다시 묶는다 — 880px을 다 쓰면 글줄이 길어진다", async () => {
     const { container } = renderPage();
 
-    const block = container.querySelector("#landing-entry > div")?.firstElementChild;
+    /*
+     * ⚠️ **`> div`의 첫 번째가 아니다.** 2026-09-10부터 첫 자식은 지구본 스크림이다
+     * (`landing-globe-scrim`) — 콘텐츠 상자는 그 바로 다음 형제다.
+     */
+    const frame = container.querySelector("#landing-entry > .landing-globe-scrim + div");
+    const block = frame?.firstElementChild;
     expect(block?.className).toContain("max-w-[42rem]");
     expect(block?.className).toContain("mx-auto");
   });
@@ -509,9 +594,9 @@ describe("랜딩 — CTA의 치수는 버튼이 갖는다 (010 FR-018)", () => {
     await screen.findAllByRole("link", { name: /구글로 시작하기/ });
 
     /*
-     * ⚠️ **보조는 칸마다 다르다**(2026-09-09). 첫 칸은 밤이고 마지막 칸은 `void`다 —
-     * `outline`의 테두리(`glass-border`)는 검정 위에서 보이지 않고 글자 `ink-dim`은 1.4:1이라
-     * 그 칸만 `outline-night`을 쓴다. **둘을 한 덩어리로 단언하면 그 구분이 사라진다.**
+     * ⚠️ **보조는 두 칸이 같은 변형을 쓴다**(2026-09-10 요청 ㉓ — 그전에는 칸마다 달랐다).
+     * `outline`의 테두리(`glass-border`)는 검정 위에서 보이지 않으므로, 이제 밤인 두 칸
+     * (히어로·마지막 칸) 모두 `outline-night`을 쓴다.
      *
      * 색까지 변형이 정한 그대로다 — 덧붙인 클래스가 있으면 이 단언이 걸린다(`LandingCta`).
      */
@@ -520,9 +605,10 @@ describe("랜딩 — CTA의 치수는 버튼이 갖는다 (010 FR-018)", () => {
       buttonClass({ variant: "outline-night", size: "xl", shape: "pill" }),
     );
 
-    // 2026-09-09에 진입 버튼 둘이 마지막 칸으로 옮겨 갔다 — 그 칸의 하늘은 이미 `void`다.
     const inEntry = container.querySelector<HTMLElement>('#landing-entry a[href*="oauth2"]');
-    expect(inEntry?.className).toBe(buttonClass({ variant: "outline", size: "xl", shape: "pill" }));
+    expect(inEntry?.className).toBe(
+      buttonClass({ variant: "outline-night", size: "xl", shape: "pill" }),
+    );
   });
 
   it("★ 누를 수 있다는 것을 화면이 말한다 — hover와 press가 붙는다", async () => {
@@ -789,12 +875,18 @@ describe("랜딩 — 나라를 고르는 칸 (010 FR-002c·004)", () => {
     const countryFrame = container.querySelector("#landing-country > div");
     expect(countryFrame?.className).toBe(LANDING_FRAME);
 
-    for (const id of ["landing-flow", "landing-judgement", "landing-ranking"]) {
-      expect(container.querySelector(`#${id}`)?.firstElementChild?.className).toBe(LANDING_FRAME);
+    /*
+     * 네 칸(흐름·판단·랭킹·마지막)은 `relative`가 하나 더 붙는다(2026-09-10 지구본 스크림) —
+     * 스크림이 `absolute`라 콘텐츠 상자도 "포지션드"여야 그 앞에 선다(`StickySection`·
+     * `EntryScene` 주석). 폭·여백은 그대로 `LANDING_FRAME`이므로 완전히 같은 문자열 대신
+     * 포함 여부로 본다. 마지막 칸도 예외가 아니다(FR-011a) — 히어로처럼 상자 안에서 덩어리를
+     * 다시 묶는다.
+     */
+    for (const id of ["landing-flow", "landing-judgement", "landing-ranking", "landing-entry"]) {
+      const frame = container.querySelector(`#${id}`)?.lastElementChild;
+      expect(frame?.className, id).toContain(LANDING_FRAME);
+      expect(frame?.className, id).toBe(`relative ${LANDING_FRAME}`);
     }
-
-    // 마지막 칸(FR-011a)도 예외가 아니다 — 히어로처럼 상자 안에서 덩어리를 다시 묶는다.
-    expect(container.querySelector("#landing-entry > div")?.className).toBe(LANDING_FRAME);
   });
 
   it("★ 상자는 좌우가 같다 — 한쪽만 비우면 중심이 화면 중심에서 밀린다", () => {
@@ -830,7 +922,7 @@ describe("랜딩 — 나라를 고르는 칸 (010 FR-002c·004)", () => {
     expect(countryColumn?.className).toContain("xl:pr-0");
 
     for (const id of ["landing-flow", "landing-judgement", "landing-ranking"]) {
-      const grid = container.querySelector(`#${id}`)?.firstElementChild?.firstElementChild;
+      const grid = container.querySelector(`#${id}`)?.lastElementChild?.firstElementChild;
       expect(grid?.className).toContain("lg:pr-32");
       expect(grid?.className).toContain("xl:pr-0");
     }
@@ -848,7 +940,7 @@ describe("랜딩 — 나라를 고르는 칸 (010 FR-002c·004)", () => {
      * 좁아질 수 있어야 제 일을 한다.
      */
     for (const id of ["landing-flow", "landing-judgement", "landing-ranking"]) {
-      const grid = container.querySelector(`#${id}`)?.firstElementChild?.firstElementChild;
+      const grid = container.querySelector(`#${id}`)?.lastElementChild?.firstElementChild;
       for (const column of [...(grid?.children ?? [])]) {
         expect(column.className).toContain("min-w-0");
       }
@@ -905,31 +997,113 @@ describe("랜딩 — 지구본 무대의 범위 (010 FR-003 · 2026-09-10 오너
       expect(stage!.querySelector(`#${page.id}`)).not.toBeNull();
     }
 
-    // 마지막 칸만 밖이다 — 그 칸의 하늘이 `void`이고 흐린 지구본이 거기서만 배경이 된다.
+    /*
+     * 마지막 칸만 무대 밖이다 — 지구본이 거기서 16%로 흐려진 배경이 된다. 2026-09-10 요청 ㉓
+     * 이후에도 이 범위는 그대로다: 바뀐 것은 그 칸의 하늘 색이지 무대 여부가 아니다.
+     */
     expect(stage!.querySelector("#landing-entry")).toBeNull();
     expect(container.querySelector("#landing-entry")).not.toBeNull();
   });
 
-  it("★ 밤 위의 칸 제목은 밤의 사다리다 — 마지막 칸만 `ink`다", async () => {
+  it("★ 밤 위의 칸 제목은 밤의 사다리다 — 여섯 칸 전부다", async () => {
     const { container } = renderPage();
 
     await screen.findByText(WORDMARK);
 
     /*
-     * 셋째~다섯째 칸의 하늘이 검정 100%가 되었으므로(`landing-sky`) 표면 없는 제목·리드는
-     * `night-ink`여야 한다 — `ink`는 거기서 1.1:1이다. 되돌리기 쉬운 자리라 단언한다(첫 화면의
-     * 같은 단언과 이유가 같다).
+     * 여섯 칸의 하늘이 문서 끝까지 검정 100%이므로(`landing-sky`, 2026-09-10 요청 ㉓) 표면 없는
+     * 제목·리드는 어느 칸에서나 `night-ink`여야 한다 — `ink`는 거기서 1.1:1이다. 되돌리기 쉬운
+     * 자리라 단언한다(첫 화면의 같은 단언과 이유가 같다). 요청 ㉓ 전에는 마지막 칸만 `ink`
+     * 였다 — 그 예외가 이제 없다.
      */
-    for (const id of ["landing-flow", "landing-judgement", "landing-ranking"]) {
+    for (const id of ["landing-flow", "landing-judgement", "landing-ranking", "landing-entry"]) {
       const title = container.querySelector(`#${id}-title`);
       expect(title, id).not.toBeNull();
       expect(title!.className).toContain("text-night-ink");
-      expect(title!.className).not.toContain("text-ink");
+      /*
+       * ⚠️ **`not.toContain("text-ink")`로 걸지 않는다** — `text-night-ink` 자체가 그 문자열을
+       * 부분 문자열로 담고 있어 항상 걸린다. 클래스 목록을 공백으로 나눠 **정확히 `text-ink`인
+       * 항목**이 없는지를 본다.
+       */
+      expect(title!.className.split(/\s+/)).not.toContain("text-ink");
+    }
+  });
+  /*
+   * 마지막 칸의 버튼이 `outline-night`을 쓰는지는 "랜딩 — CTA 둘의 순서와 부리색" describe의
+   * "★ 두 CTA가 xl 한 단계를 그대로 쓴다" 테스트가 이미 `buttonClass()`로 정확히 단언한다 —
+   * 여기서 다시 대충 짚으면 같은 것을 두 벌로 확인하게 된다.
+   */
+});
+
+describe("랜딩 — 지구본과 콘텐츠 사이의 스크림 (2026-09-10 오너 요청)", () => {
+  /*
+   * 지구본이 3~5번 칸에서도 무대에 계속 떠 있으면서(위 "지구본 무대의 범위") 그 위의 밤 사다리
+   * 글자와 대비가 무너졌다. `StickySection`이 지구본과 콘텐츠 사이에 `landing-globe-scrim`을
+   * 두어 지구본만 옅게 가린다 — 나라 칸(2번)은 이 칸들과 달리 스스로 상자를 조립하므로
+   * (`CountryTour`) 이 스크림을 갖지 않고, 지구본이 그대로 선명하다.
+   *
+   * **마지막 칸(6번)도 같은 스크림을 갖는다**(2026-09-10 두 번째 요청 — "배경과 overlay
+   * 형식을 3~5번 칸과 일관되게"). 그 칸의 지구본은 무대 밖(16%)이라 이미 흐리지만, `StickySection`
+   * 을 쓰지 않아 그 컴포넌트의 스크림을 물려받지 못하므로 `EntryScene`이 직접 얹는다.
+   */
+  it("★ 3~6번 칸에 스크림이 있다 — 1·2번 칸은 지구본이 그대로 보여야 한다", async () => {
+    const { container } = renderPage();
+
+    await screen.findByText(COUNTRY_SECTION.lead);
+
+    for (const id of ["landing-flow", "landing-judgement", "landing-ranking", "landing-entry"]) {
+      const scrim = container.querySelector(`#${id} > .landing-globe-scrim`);
+      expect(scrim, id).not.toBeNull();
+      // 장식이다 — 보조 기술에는 없는 것으로 다룬다.
+      expect(scrim).toHaveAttribute("aria-hidden");
     }
 
-    // 마지막 칸은 하늘이 걷힌 뒤라 `void` 위의 `ink`다 — 밤의 사다리를 가져오면 흰 글자가 흰 바닥에 앉는다.
-    const entry = container.querySelector("#landing-entry-title");
-    expect(entry!.className).toContain("text-ink");
-    expect(entry!.className).not.toContain("text-night-ink");
+    for (const id of ["landing-hero", "landing-country"]) {
+      expect(container.querySelector(`#${id} .landing-globe-scrim`), id).toBeNull();
+    }
+  });
+
+  it("★ 스크림이 DOM에서 콘텐츠보다 먼저 온다 — 나중 형제가 위에 그려진다", async () => {
+    /*
+     * ⚠️ **`position` 없이는 이 순서만으로 부족하다.** 스크림은 `absolute`이고 콘텐츠 상자가
+     * `position` 없는 보통 흐름이면, 같은 쌓임 문맥에서 포지션드 요소가 보통 흐름 뒤에 그려져
+     * DOM 순서와 무관하게 스크림이 위로 올라온다. 그래서 콘텐츠 상자도 `relative`여야 한다
+     * (`StickySection`·`EntryScene` 주석) — 이 값이 없으면 텍스트가 스크림에 덮인다.
+     */
+    const { container } = renderPage();
+
+    await screen.findByText(COUNTRY_SECTION.lead);
+
+    for (const id of ["landing-flow", "landing-judgement", "landing-ranking", "landing-entry"]) {
+      const section = container.querySelector(`#${id}`);
+      const [scrim, frame] = [...(section?.children ?? [])];
+      expect(scrim?.className, id).toContain("landing-globe-scrim");
+      expect(scrim?.className, id).toContain("absolute");
+      expect(frame?.className, id).toContain("relative");
+      expect(frame?.className, id).toContain(LANDING_FRAME);
+    }
+  });
+});
+
+describe("랜딩 — 랭킹 칸 제목·설명은 정해진 자리에서 줄이 바뀐다 (2026-09-10 오너 요청)", () => {
+  it("★ 제목과 설명 둘 다 두 줄이다 — 값의 `\\n`을 `whitespace-pre-line`이 그대로 그린다", async () => {
+    /*
+     * 이 칸의 제목이 랜딩에서 처음으로 줄바꿈을 쓰는 제목이다(그전까지는 `lead`만 그랬다) —
+     * `SectionHead`의 `<h2>`에도 `whitespace-pre-line`을 붙였는지를 이 테스트가 잡는다.
+     */
+    const { container } = renderPage();
+
+    await screen.findByText(/랭킹으로 투자 실력을 확인해보세요/);
+
+    const title = container.querySelector("#landing-ranking-title");
+    expect(title?.textContent).toBe(RANKING_SECTION.title);
+    expect(title?.className).toContain("whitespace-pre-line");
+    expect(RANKING_SECTION.title).toContain("\n");
+
+    const lead = within(container.querySelector("#landing-ranking") as HTMLElement).getByText(
+      (_, el) => el?.tagName === "P" && el.textContent === RANKING_SECTION.lead,
+    );
+    expect(lead.className).toContain("whitespace-pre-line");
+    expect(RANKING_SECTION.lead).toContain("\n");
   });
 });

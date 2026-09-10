@@ -24,7 +24,15 @@
  * <p>⚠️ <b>`label`은 짧아야 한다.</b> 인디케이터는 위치를 알리는 표시이고 그 칸을 요약하는
  * 자리가 아니다. 그리고 <b>가장 긴 라벨이 칸의 오른쪽에 비워야 하는 폭을 정한다</b> —
  * 이름표가 화면 오른쪽에서 왼쪽으로 뻗으므로, 길어지면 칸의 내용을 덮는다
- * (`StickySection`의 `lg:pr-40`이 그 폭이다). 여섯 글자를 넘기지 않는다.
+ * (`StickySection`의 `lg:pr-40`이 그 폭이다). <b>공백을 뺀 글자가 여섯을 넘지 않는다</b> —
+ * 한글 한 글자가 `text-sm`에서 14px인데 공백은 그 4분의 1이라, 글자 수를 셀 때 공백은
+ * 폭에 거의 들지 않는다(`투자 습관 교정`: 여섯 글자 + 공백 둘, 2026-09-10 오너 요청).
+ * `LandingIndicator.test.tsx`가 그 수를 단언한다.
+ *
+ * <p>그 라벨을 헤드리스 Chrome에서 실측하면(2026-09-10) 글자 상자가 101.6px, 점까지 포함한
+ * 행이 뷰포트 오른쪽 끝에서 145.6px이다 — 비워 둔 160px 안에 든다. 칸 내용과의 간격은
+ * 1024에서 14.4px, 1280에서 46.9px, 1440에서 126.9px이다. <b>이보다 긴 라벨은 1024에서 내용을
+ * 덮는다</b> — 일곱 글자면 14px이 더 필요해 남는 여유가 없다.
  */
 export interface LandingPage {
   readonly id: string;
@@ -44,7 +52,7 @@ export const LANDING_PAGES: readonly LandingPage[] = [
   { id: "landing-hero", label: "시작" },
   { id: COUNTRY_PAGE_ID, label: "나라" },
   { id: "landing-flow", label: "뉴스와 종목" },
-  { id: "landing-judgement", label: "확인 항목" },
+  { id: "landing-judgement", label: "투자 습관 교정" },
   { id: "landing-ranking", label: "랭킹" },
   { id: "landing-entry", label: "들어가기" },
 ] as const;

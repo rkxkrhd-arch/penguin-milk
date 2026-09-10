@@ -152,8 +152,11 @@ afterEach(() => {
   vi.useRealTimers();
   useGlobeStore.setState({ renderReady: false });
   usePaintGates.setState({ painted: NONE_PAINTED });
-  document.documentElement.style.overflow = "";
-  document.documentElement.style.paddingRight = "";
+  const root = document.documentElement;
+  root.style.overflow = "";
+  root.style.paddingRight = "";
+  root.style.removeProperty("scrollbar-width");
+  root.removeAttribute("data-hide-scrollbar");
 });
 
 describe("LandingLoader — 첫 페인트 (010 FR-020 ①)", () => {
@@ -239,6 +242,40 @@ describe("LandingLoader — 준비되기 전 (010 FR-020 ②)", () => {
 
     expect(document.documentElement.style.overflow).toBe("hidden");
   });
+
+  it("★ 스크롤 막대는 잠그기 전, 첫 렌더부터 이미 감춰져 있다", () => {
+    /*
+     * 순서가 중요하다 — 감추는 것을 잠그는 동안이 아니라 **마운트하는 순간**부터 해 두어야
+     * `gutter`(막대 자리를 메우는 여백)를 잴 때 이미 막대가 없어 0으로 나온다. 나중에
+     * 감추면(걷힌 뒤에) 그사이 잠그던 동안 만들어 둔 여백을 지우는 순간 폭이 넓어진다
+     * (2026-09-10 오너가 본 증상 — 사이드바처럼 있다가 사라지는 여백).
+     */
+    render(<LandingLoader />);
+
+    const root = document.documentElement;
+    expect(root.style.getPropertyValue("scrollbar-width")).toBe("none");
+    expect(root.getAttribute("data-hide-scrollbar")).toBe("true");
+  });
+
+  it("★ 막대가 이미 감춰진 폭에서는 잠글 때 여백을 만들지 않는다", () => {
+    /*
+     * `gutter`는 `window.innerWidth − clientWidth`다. jsdom은 레이아웃을 안 돌려
+     * `clientWidth`가 늘 0이므로 실제 막대가 있는 것처럼 계산되는데, 이 화면에서는 그 전에
+     * 이미 막대를 감춰 뒀으므로 **둘이 같아야 정확한 값**이다 — 그 상태를 흉내 낸다.
+     * `clientWidth`가 실제와 같으면 `gutter`가 0이 되어 여백 자체를 만들지 않는다.
+     */
+    const root = document.documentElement;
+    const restore = Object.getOwnPropertyDescriptor(root, "clientWidth");
+    Object.defineProperty(root, "clientWidth", { configurable: true, value: window.innerWidth });
+
+    try {
+      render(<LandingLoader />);
+      expect(root.style.overflow).toBe("hidden");
+      expect(root.style.paddingRight).toBe("");
+    } finally {
+      if (restore) Object.defineProperty(root, "clientWidth", restore);
+    }
+  });
 });
 
 describe("LandingLoader — 준비되면 걷힌다 (010 FR-020 ③)", () => {
@@ -287,6 +324,11 @@ describe("LandingLoader — 준비되면 걷힌다 (010 FR-020 ③)", () => {
     expect(loaderPresent()).toBe(false);
     // 세지 않으므로 문서를 잠그지도 않는다.
     expect(document.documentElement.style.overflow).toBe("");
+    /*
+     * 그래도 스크롤 막대는 감춘다 — 기다릴 것이 없다고 해서 이 화면이 랜딩이 아닌 것은
+     * 아니다. 감추는 이펙트는 `locked`와 무관하게 마운트하는 순간 무조건 돈다.
+     */
+    expect(document.documentElement.getAttribute("data-hide-scrollbar")).toBe("true");
 
     // 시간이 흘러도 되살아나지 않는다.
     settleUntilGone(__LOADER_TIMING.LOADER_MAX_MS + 600);
@@ -303,6 +345,20 @@ describe("LandingLoader — 준비되면 걷힌다 (010 FR-020 ③)", () => {
     expect(document.documentElement.style.paddingRight).toBe("");
   });
 
+  it("★ 걷힌 뒤에도 막대는 계속 감춰져 있다 — 잠금 해제가 이 감추기를 건드리지 않는다", () => {
+    render(<LandingLoader />);
+
+    everythingPainted();
+    settleUntilGone();
+
+    const root = document.documentElement;
+    expect(root.style.overflow).toBe("");
+    // 잠그는 동안 만든 여백이 있었다면 이 시점에 남아 있으면 안 된다 — 폭이 넓어져 보인다.
+    expect(root.style.paddingRight).toBe("");
+    expect(root.style.getPropertyValue("scrollbar-width")).toBe("none");
+    expect(root.getAttribute("data-hide-scrollbar")).toBe("true");
+  });
+
   it("떠나면서도 잠금을 되돌린다 — 세는 중에 화면을 옮기는 경우다", () => {
     const { unmount } = render(<LandingLoader />);
     advance(200);
@@ -311,6 +367,20 @@ describe("LandingLoader — 준비되면 걷힌다 (010 FR-020 ③)", () => {
     unmount();
 
     expect(document.documentElement.style.overflow).toBe("");
+  });
+
+  it("★ 랜딩을 떠나면 막대 감추기도 되돌린다 — 남기면 다른 22개 화면의 막대가 사라진 채로 굳는다", () => {
+    const { unmount } = render(<LandingLoader />);
+
+    everythingPainted();
+    settleUntilGone();
+    expect(document.documentElement.getAttribute("data-hide-scrollbar")).toBe("true");
+
+    unmount();
+
+    const root = document.documentElement;
+    expect(root.getAttribute("data-hide-scrollbar")).toBeNull();
+    expect(root.style.getPropertyValue("scrollbar-width")).toBe("");
   });
 });
 

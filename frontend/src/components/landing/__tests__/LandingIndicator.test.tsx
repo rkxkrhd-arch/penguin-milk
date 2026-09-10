@@ -11,7 +11,8 @@ import { LANDING_PAGES } from "../landingPages";
  * 바뀌면 이 테스트가 먼저 빨개진다.
  *
  * ⚠️ **이름이 없으면 링크가 아니다.** 점은 `aria-hidden`이므로 이름은 옆의 이름표가 만든다.
- * 그 이름표를 지우면 스크린리더에 "링크"만 열 개 읽힌다.
+ * 그 이름표를 지우면 스크린리더에 "링크"만 여섯 개 읽힌다. 이름표는 눈에서만 숨기고
+ * (`opacity-0`) 접근성 트리에는 남겨야 한다 — `hidden`으로 바꾸면 이름이 함께 사라진다.
  */
 
 describe("LandingIndicator", () => {
@@ -46,6 +47,23 @@ describe("LandingIndicator", () => {
      */
     for (const page of LANDING_PAGES) {
       expect(page.label.length).toBeLessThanOrEqual(6);
+    }
+  });
+
+  it("★ 이름표는 늘 떠 있지 않는다 — 지금 칸도 호버·포커스에서만 보인다 (2026-09-10 오너 요청 ㉓)", () => {
+    /*
+     * 종전에는 지금 칸의 이름표만 `opacity-100`으로 상시 노출했다. 지구본 위에 상자 하나가
+     * 계속 얹혀 있었고, 어디쯤 왔는지는 점의 크기·색과 `aria-current`가 이미 알린다(FR-017).
+     * 첫 칸이 현재인 상태에서 도는 반복문이므로 그 분기가 돌아오면 여기가 빨개진다.
+     */
+    render(<LandingIndicator />);
+
+    for (const page of LANDING_PAGES) {
+      const label = screen.getByText(page.label);
+      expect(label.className).toContain("opacity-0");
+      expect(label.className).toContain("group-hover:opacity-100");
+      // 눈에서만 숨긴다 — `hidden`이면 링크의 접근 가능한 이름까지 사라진다.
+      expect(label.className.split(/\s+/)).not.toContain("hidden");
     }
   });
 

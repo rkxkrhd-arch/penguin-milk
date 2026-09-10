@@ -124,6 +124,11 @@ finish() {
         echo "    docker exec ${PROJECT}-scheduler-1 /opt/scheduler/pipeline-daily.sh ${DATE}"
         echo "    배포가 컨테이너를 재생성하면 docker exec로 붙은 이 체인도 함께 끊긴다 —"
         echo "    그 경우 종료코드가 137(SIGKILL)이나 0이 아닌 값으로 남는다."
+        if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+            echo "    종료코드 ${rc}는 단계 상한 초과다. Spark 단계라면 YARN이 자원을 안 준 것을"
+            echo "    의심한다 — 노드 상태부터 본다(UNHEALTHY면 디스크가 90%를 넘은 것이다):"
+            echo "    curl -s http://\$(hostname -I | awk '{print \$1}'):8088/ws/v1/cluster/nodes"
+        fi
     fi
     push_metrics "$rc" "$elapsed"
 }
@@ -207,15 +212,32 @@ print('%s — 패키지 %s · 파일 %d개' % (zp, ','.join(pkgs), n))"         
     PY_FILES="--py-files ${SPARK_COMMON_ZIP}"
 fi
 
+# **Spark 단계 상한.** `spark-submit`은 YARN이 자원을 안 주면 `ACCEPTED`에서 **영원히
+# 기다린다.** 실패가 아니라 대기라 `set -e`가 잡지 못하고, 체인은 끝나지도 죽지도 않은 채
+# 매달려 있는다. 2026-09-10 새벽 배치가 그렇게 3시간 46분을 서 있다가 배포에 끊겼고,
+# 그 사이 뉴스가 통째로 안 만들어졌다(S15P21E103-213).
+#
+# 자원이 없는 이유는 그날마다 다르다 — 그날은 pm 노드 디스크가 90%를 넘어 NodeManager가
+# UNHEALTHY로 빠지고 클러스터가 1 vcore로 줄어 있었다. 원인을 이 스크립트가 알 수는 없고,
+# 알 필요도 없다. **여기서 필요한 것은 무한 대기를 유한하게 만드는 것 하나다.**
+#
+# 20분은 실측(235초·476초)의 2.5배이고 SC-001의 1시간 게이트 안에 두 단계를 다 넣어도
+# 여유가 남는 값이다. `-k 60`은 SIGTERM 뒤 60초를 더 주는 것인데, 그 시간이 필요한 이유는
+# **spark-submit의 종료 훅이 YARN 앱을 대신 죽여 주기 때문이다** — 곧바로 SIGKILL하면
+# 훅이 못 돌아 앱이 자원을 쥔 채 고아로 남는다.
+SPARK_STEP_TIMEOUT="${PIPELINE_SPARK_STEP_TIMEOUT:-1200}"
+
 # ② 뉴스 ETL — Kafka 누적분 → 소스별 필터·URL 정규화 중복 제거 → Parquet (007 FR-003·FR-005)
 #    컨테이너 안 경로는 /opt/spark-jobs다(compose의 ./jobs 마운트 지점).
 # shellcheck disable=SC2086  # SPARK_NET은 여러 인자다 — 일부러 나눠 넘긴다
-run spark-client /opt/spark/bin/spark-submit --master yarn $SPARK_JARS $SPARK_NET $SPARK_PY $PY_FILES \
+run spark-client timeout -k 60 "$SPARK_STEP_TIMEOUT" \
+    /opt/spark/bin/spark-submit --master yarn $SPARK_JARS $SPARK_NET $SPARK_PY $PY_FILES \
     /opt/spark-jobs/etl_news.py --date "$DATE"
 
 # ③ 재무 정규화 — 업종 평균·지표 (FR-012)
 # shellcheck disable=SC2086  # SPARK_NET은 여러 인자다 — 일부러 나눠 넘긴다
-run spark-client /opt/spark/bin/spark-submit --master yarn $SPARK_JARS $SPARK_NET $SPARK_PY $PY_FILES \
+run spark-client timeout -k 60 "$SPARK_STEP_TIMEOUT" \
+    /opt/spark/bin/spark-submit --master yarn $SPARK_JARS $SPARK_NET $SPARK_PY $PY_FILES \
     /opt/spark-jobs/financial_normalize.py
 
 # ④ 토픽 생성 — 국가별 순차. 키워드 → 군집 → 업종 매핑.

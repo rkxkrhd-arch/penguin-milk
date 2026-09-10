@@ -68,22 +68,29 @@ export function useReveal<T extends HTMLElement = HTMLElement>(options?: { thres
 /**
  * 이 요소가 **지금** 화면에 있는가 (010 FR-003).
  *
- * 배경 지구본의 진하기가 이 값을 따라간다 — 히어로와 국가 절을 지나면 흐린 배경으로
- * 물러나고, 위로 되돌아오면 다시 무대로 온다. `useReveal`과 달리 **되돌아간다**: 이쪽이
- * 다루는 것은 내용이 아니라 배경의 상태다.
+ * 배경 지구본의 진하기가 이 값을 따라간다 — 다섯째 칸을 지나 마지막 칸으로 가면 흐린
+ * 배경으로 물러나고, 위로 되돌아오면 다시 무대로 온다. `useReveal`과 달리 **되돌아간다**:
+ * 이쪽이 다루는 것은 내용이 아니라 배경의 상태다.
  *
  * `initial`은 관찰 결과가 오기 전의 값이다. 첫 화면에 있는 것이 확실한 영역은 참으로 두어야
  * 한다 — 거짓으로 두면 첫 프레임에 배경(16%)으로 그려졌다가 다음 프레임에 무대(100%)로
  * 올라가면서 지구본이 한 번 밝아지는 것이 보인다.
+ *
+ * `rootMargin`은 뷰포트를 잘라 내는 값이다(`IntersectionObserver`의 것 그대로). **관찰 대상이
+ * 뷰포트보다 훨씬 클 때** 비율(`threshold`)은 기준이 되지 못한다 — 500svh짜리 상자는 한 화면에
+ * 최대 20%만 들어오고, 칸이 뷰포트보다 길어지면 그보다도 작아진다. 그때는 뷰포트의 어느 부분에
+ * 걸쳐 있는가로 묻는다(`LandingGlobeStage`).
  */
 export function useOnScreen<T extends HTMLElement = HTMLElement>(options?: {
   threshold?: number;
+  rootMargin?: string;
   initial?: boolean;
 }) {
   const ref = useRef<T | null>(null);
   const [onScreen, setOnScreen] = useState(options?.initial ?? false);
 
   const threshold = options?.threshold ?? 0.15;
+  const rootMargin = options?.rootMargin;
 
   useEffect(() => {
     const el = ref.current;
@@ -91,13 +98,22 @@ export function useOnScreen<T extends HTMLElement = HTMLElement>(options?: {
 
     const observer = new IntersectionObserver(
       (entries) => {
-        for (const entry of entries) setOnScreen(entry.isIntersecting);
+        /*
+         * ⚠️ `isIntersecting`만 보지 않고 비율도 함께 본다. 브라우저에 따라 `isIntersecting`이
+         * "문턱을 넘었는가"(Chromium)일 때도 있고 "모서리라도 닿았는가"(스펙 문면)일 때도 있다 —
+         * 뒤쪽 해석에서는 스냅되어 멈춘 칸의 경계에 대상이 정확히 맞닿아 있을 때 참으로 남아,
+         * `LandingGlobeStage`의 무대가 마지막 칸에서도 꺼지지 않는다. 비율을 문턱과 직접 비교하면
+         * 어느 쪽 해석이든 같은 답이 나온다.
+         */
+        for (const entry of entries) {
+          setOnScreen(entry.isIntersecting && entry.intersectionRatio >= threshold);
+        }
       },
-      { threshold },
+      { threshold, rootMargin },
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [threshold]);
+  }, [threshold, rootMargin]);
 
   return { ref, onScreen };
 }

@@ -87,6 +87,12 @@ export function StickySection({
  * `text-2xl`, 본문 `text-sm`)는 정보 밀도가 높은 화면을 위한 것이고, 랜딩은 한 칸에 한 가지만
  * 말하는 화면이라 같은 크기로 두면 뷰포트 안에서 글자가 작아 보인다. 랜딩용 단계는 그 문서에
  * 따로 적어 두었다(010 FR-018).
+ *
+ * <p>⚠️ <b>밤의 사다리를 쓴다</b>(`night-ink`·`night-ink-dim` · 2026-09-10 오너 요청 ㉑). 이것을
+ * 쓰는 세 칸(흐름·판단·랭킹)의 하늘이 검정 100%가 되었고 이 글자는 <b>표면 없이</b> 그 위에
+ * 놓인다 — `ink`는 거기서 1.1:1이다. 마지막 칸(`EntryScene`)은 하늘이 `void`라 이 컴포넌트를
+ * 쓰지 않고 자기 제목을 `ink`로 둔다. <b>두 사다리는 표면이 다르고 섞이지 않는다</b>
+ * (`globals.css`의 `night` 토큰 문단).
  */
 export function SectionHead({
   id,
@@ -99,10 +105,13 @@ export function SectionHead({
 }) {
   return (
     <>
-      <h2 id={`${id}-title`} className="text-2xl font-bold leading-snug text-ink sm:text-3xl">
+      <h2
+        id={`${id}-title`}
+        className="text-2xl font-bold leading-snug text-night-ink sm:text-3xl"
+      >
         {title}
       </h2>
-      <p className="text-base leading-relaxed text-ink-dim sm:text-lg">{lead}</p>
+      <p className="text-base leading-relaxed text-night-ink-dim sm:text-lg">{lead}</p>
     </>
   );
 }

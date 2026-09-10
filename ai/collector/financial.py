@@ -327,6 +327,28 @@ def extract_edgar_facts(
     return list(out.values())
 
 
+def _report_failures(source: str, tried: list[str], failed: list[str]) -> None:
+    """종목별 실패를 한 줄로 남기되, **전부 실패면 예외로 세운다** (S15P21E103-221).
+
+    한 종목의 HTTP 오류가 루프 전체를 끊던 것을 고치면서 반대쪽 함정이 생긴다 —
+    원천이 통째로 죽은 날에도 "0행 적재"로 조용히 성공하는 것이다. 이 프로젝트에서
+    조용한 0은 반복해서 사고를 냈다(`fetch_ecos_series`가 같은 이유로 예외를 세운다).
+
+    부분 실패는 넘어간다. 24종목 중 하나가 500을 주는 것과 원천이 죽은 것은 다르다.
+    """
+    if not tried:
+        return
+    if len(failed) == len(tried):
+        raise RuntimeError(
+            f"{source} {len(tried)}종목 전부 실패 — 원천 장애나 인증 문제를 의심하라"
+        )
+    if failed:
+        log.warning(
+            "%s %d/%d 종목 실패 — %s (나머지는 적재했다)",
+            source, len(failed), len(tried), ", ".join(failed),
+        )
+
+
 def collect_edgar(
     cur,
     companies: list[tuple[int, str]],
@@ -345,14 +367,23 @@ def collect_edgar(
     # ponytail: 최근 3년만 수집 — 2차 10년 백필 때 파라미터화
     min_end = date.today() - timedelta(days=3 * 365)
     n = 0
+    tried: list[str] = []
+    failed: list[str] = []
     for company_id, ticker in companies:
         if ticker not in cik:
             continue
+        tried.append(ticker)
         time.sleep(sleep_s)
-        rows = extract_edgar_facts(
-            _get_json(SEC_FACTS_URL.format(cik=cik[ticker]), ua), candidate_tags, min_end
-        )
+        try:
+            rows = extract_edgar_facts(
+                _get_json(SEC_FACTS_URL.format(cik=cik[ticker]), ua), candidate_tags, min_end
+            )
+        except (OSError, ValueError) as e:  # HTTPError·URLError·timeout·JSON 파손
+            failed.append(ticker)
+            log.warning("EDGAR %s 실패 — %s (건너뛴다)", ticker, e)
+            continue
         n += insert_facts(cur, company_id, rows)
+    _report_failures("EDGAR", tried, failed)
     return n
 
 
@@ -437,17 +468,29 @@ def collect_dart(
     """
     candidate_names = {t for (_, s), lst in tags.items() if s == "dart" for t in lst}
     n = 0
+    tried: list[str] = []
+    failed: list[str] = []
     for company_id, corp_code in companies:
+        tried.append(corp_code)
         time.sleep(sleep_s)
-        payload = _get_json(
-            DART_FNLTT_URL.format(key=api_key, corp=corp_code, year=year, reprt=reprt_code), ""
-        )
-        rows = extract_dart_facts(payload, candidate_names, year, reprt_code)
-        if "istc_totqy" in candidate_names:
-            time.sleep(sleep_s)
-            sh = _get_json(
-                DART_SHARES_URL.format(key=api_key, corp=corp_code, year=year, reprt=reprt_code), ""
+        try:
+            payload = _get_json(
+                DART_FNLTT_URL.format(key=api_key, corp=corp_code, year=year, reprt=reprt_code), ""
             )
+            rows = extract_dart_facts(payload, candidate_names, year, reprt_code)
+            sh = {}
+            if "istc_totqy" in candidate_names:
+                time.sleep(sleep_s)
+                sh = _get_json(
+                    DART_SHARES_URL.format(
+                        key=api_key, corp=corp_code, year=year, reprt=reprt_code
+                    ), "",
+                )
+        except (OSError, ValueError) as e:  # HTTPError·URLError·timeout·JSON 파손
+            failed.append(corp_code)
+            log.warning("DART %s 실패 — %s (건너뛴다)", corp_code, e)
+            continue
+        if "istc_totqy" in candidate_names:
             for item in sh.get("list", []) if sh.get("status") == "000" else []:
                 value = _dart_amount(item.get("istc_totqy"))
                 disclosed = _rcept_date(item.get("rcept_no") or "")
@@ -462,6 +505,7 @@ def collect_dart(
                     )
                     break
         n += insert_facts(cur, company_id, rows)
+    _report_failures("DART", tried, failed)
     return n
 
 

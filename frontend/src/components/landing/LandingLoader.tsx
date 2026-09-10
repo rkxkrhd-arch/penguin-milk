@@ -5,22 +5,31 @@ import { useGlobeStore } from "@/lib/globe/store";
 import { LOADER } from "./copy";
 import { countUpSpring } from "./countUpSpring";
 import { prefersReducedMotion } from "./motion";
+import { onFirstPaintDone, trackFontsPainted } from "./paintGates";
 
 /**
- * 랜딩의 가림막 — 지구본이 그려질 준비를 마칠 때까지 (010 FR-020, 2026-09-09 오너 요청 ⑲).
+ * 랜딩의 가림막 — 첫 화면의 층이 전부 그려질 때까지 (010 FR-020, 2026-09-09 오너 요청 ⑳ ·
+ * 2026-09-10 오너 요청 ㉒).
  *
- * <p>검정 위에 <b>0에서 100까지 올라가는 숫자 하나</b>가 화면 가운데에 있고, 지구본이 준비되면
- * 걷힌다. 숫자는 React Bits `TextAnimations/CountUp`의 스프링으로 움직인다(`countUpSpring`).
+ * <p>검정 위에 <b>0에서 100까지 올라가는 숫자 하나</b>가 화면 가운데에 있고, 그 숫자는 <b>펭귄의
+ * 벌린 부리 안</b>에 있다. 첫 화면이 준비되면 걷힌다. 숫자는 React Bits
+ * `TextAnimations/CountUp`의 스프링으로 움직인다(`countUpSpring`).
  *
- * <h2>무엇을 기다리나 — `renderReady` 하나다</h2>
- * <p>기다리는 것은 <b>지형이 실린 프레임이 한 장 나왔는가</b>이고, 그 판단은 엔진이 한다
- * (`lib/globe/engine.ts`의 `step` → `markRenderReady`). 지형은 첫 페인트를 막지 않으려고
- * idle까지 기다렸다가 105KB를 받아 디코드하므로(`lib/globe/geo.ts`), 그 전에 랜딩을 열면
+ * <h2>무엇을 기다리나 — 첫 화면의 층 셋이다</h2>
+ * <p>2026-09-09까지는 지구본 하나였다 — <b>지형이 실린 프레임이 한 장 나왔는가</b>이고, 그 판단은
+ * 엔진이 한다(`lib/globe/engine.ts`의 `step` → `markRenderReady`). 지형은 첫 페인트를 막지
+ * 않으려고 idle까지 기다렸다가 105KB를 받아 디코드하므로(`lib/globe/geo.ts`), 그 전에 랜딩을 열면
  * <b>대륙 없는 구체</b>가 첫 칸 아래에서 올라온다.
  *
- * <p>⚠️ <b>이 컴포넌트가 지형을 직접 들여다보지 않는다.</b> 프로미스와 rAF 루프를 화면이
- * 다시 읽으면 `geo.ts`의 캐시 정책이 랜딩으로 새어 나오고, 두 곳이 각자 "준비됐다"를 판정하게
- * 된다. 스토어의 불리언 하나가 그 경계다.
+ * <p>그런데 첫 칸에는 늦게 오는 층이 둘 더 있고(오너 요청 ㉒ — *"다른 요소들도 페인팅에 오래
+ * 걸린다면 그것들도 모두 기다리게"*), 걷힌 뒤에 그것이 뒤늦게 나타나면 가림막이 가리려던 일이
+ * 그대로 일어난다. <b>오로라</b>(`ogl`을 받아 셰이더를 컴파일한 뒤 첫 프레임)와 <b>글꼴</b>
+ * (`font-display: swap`이라 늦게 오면 워드마크가 눈앞에서 바뀐다)이다. 목록은 `paintGates.ts`의
+ * `PAINT_LAYERS`이고, <b>층이 스스로 알리고 가림막은 목록을 셀 뿐이다</b> — 지구본과 같은 구조다.
+ *
+ * <p>⚠️ <b>이 컴포넌트가 지형도 셰이더도 글꼴도 직접 들여다보지 않는다.</b> 프로미스와 rAF 루프를
+ * 화면이 다시 읽으면 그 층의 캐시 정책이 랜딩으로 새어 나오고, 두 곳이 각자 "준비됐다"를 판정하게
+ * 된다. 스토어의 불리언이 그 경계다(`onFirstPaintDone`).
  *
  * <h2>왜 서버 렌더된 HTML에 보이는 상태로 들어가나</h2>
  * <p><b>가림막이 첫 페인트에 없으면 가릴 것을 이미 보여 준 뒤다.</b> 마운트한 뒤에 켜면
@@ -58,6 +67,27 @@ import { prefersReducedMotion } from "./motion";
  * <p>그래서 마감은 <b>남은 거리에 비례하는 선형</b>이다(`FINISH_RATE_PER_MS`). 스프링이 이미
  * 느려져 있는 자리에서 일정 속도로 갈아타므로 <b>속도가 올라가는 것으로 읽힌다</b> — 끝났다는
  * 신호가 된다. 숫자가 선형으로 지나가는 것이 읽기에도 가장 편하다.
+ *
+ * <h2>펭귄 — 숫자의 상자가 기준점이다</h2>
+ * <p>오너 요청 ㉒은 *"숫자가 펭귄 이미지 부리 사이에 딱 들어오게"*다. 그래서 펭귄을 화면에 놓고
+ * 숫자를 맞추는 것이 아니라 <b>숫자를 화면 가운데에 두고 펭귄을 숫자에 맞춘다.</b> 숫자의 상자
+ * 한가운데에 부리 안쪽({@link BEAK_GAP})이 오도록 사진을 `translate`로 밀고, 사진의 키는 숫자의
+ * `em`으로 준다({@link PENGUIN_HEIGHT_EM}). 그러면 숫자 사다리(`text-5xl sm:text-6xl`)가 어느
+ * 폭에서 어떻게 바뀌어도 숫자는 부리 안에 남고, 숫자가 커지면 펭귄도 같이 커진다.
+ *
+ * <p><b>좌표는 사진에서 실측했다</b>(원본 1692×2528). 윗부리 끝 (975, 364) · 아랫부리 끝
+ * (1292, 742) · 입꼬리 (880, 800)이 이루는 쐐기의 내접원 반지름이 128px(키의 5.1%)이고, 그 안에
+ * 세 자리 `100`(폭 1.75em · 대문자 높이 0.72em)이 양쪽으로 0.13em씩 남기고 들어가는 자리가
+ * 부리 안쪽 (66.5%, 25.5%)이다. 사진의 키 14em은 그 여유가 나오는 가장 작은 정수다 — 12em에서는
+ * `1`이 윗부리에 닿는다.
+ *
+ * <p><b>사진은 장식이다.</b> `alt=""`·`aria-hidden`이고 클릭도 가져가지 않는다. 아래쪽은 마스크로
+ * 사라져 몸통이 잘린 자리가 보이지 않는다. 사진 자체는 가림막이 기다리는 층이 아니다 — 가림막은
+ * 자기 뒤를 기다리는 것이지 자기를 기다리지 않는다.
+ *
+ * <p>⚠️ <b>사진을 자바스크립트로 보이게 하지 않는다.</b> 가림막이 덮고 있는 시간이 곧
+ * 하이드레이션을 기다리는 시간이라, `onLoad`로 여는 순간 <b>그 시간 내내 숫자만 있는 검은
+ * 화면</b>이 된다(아래 `<img>` 주석의 실측).
  *
  * <h2>동작 줄이기</h2>
  * <p><b>가림막 자체는 남는다</b>(010 FR-007). 이것은 연출이 아니라 문이고, 끄면 준비되지 않은
@@ -120,12 +150,46 @@ const LEAVE_MS = 420;
  * 건수가 `—`가 되는 것과 같은 성격이다(010 FR-008).
  *
  * 6초는 느린 회선에서 정상적으로 성공하는 최악값(idle 2초 + 105KB + 디코드) 위에 잡았다.
- * 넘겨서 문을 열어도 잃는 것은 없다 — 지구본은 그 뒤에 저절로 채워진다.
+ * 넘겨서 문을 열어도 잃는 것은 없다 — 지구본은 그 뒤에 저절로 채워진다. 오로라·글꼴도 같다 —
+ * 알리지 않는 층이 있어도 이 한도가 문을 연다.
  */
 const LOADER_MAX_MS = 6_000;
 
 /** 테스트가 두 곳의 값을 대조하는 데 쓴다. */
 export const __LOADER_TIMING = { LEAVE_MS, LOADER_MAX_MS, COUNT_CEILING, COUNT_TO } as const;
+
+/**
+ * 펭귄의 키 — **숫자 글자 크기의 배수(em)**다 (위 "펭귄" 문단).
+ *
+ * ⚠️ **아래 JSX의 `h-[14em]`과 같은 값이어야 한다.** Tailwind 유틸의 길이는 리터럴이어야
+ * 해서 상수를 넣을 수 없다 — `LEAVE_MS`와 같은 사정이고, 테스트가 어긋남을 잡는다.
+ */
+const PENGUIN_HEIGHT_EM = 14;
+
+/**
+ * 벌린 부리 안쪽 — 사진의 폭·높이에 대한 백분율. **이 점이 숫자의 중심에 온다.**
+ *
+ * ⚠️ **아래 JSX의 `-translate-x-[66.5%] -translate-y-[25.5%]`와 같은 값이어야 한다**(위와
+ * 같은 이유). 사진을 바꾸면 이 값을 다시 잰다 — 위 문단의 실측 절차대로.
+ */
+const BEAK_GAP = { x: 66.5, y: 25.5 } as const;
+
+/**
+ * 사진. 키 14em의 최대값(`text-6xl` 60px × 14 = 840px)에 맞춰 1x·2x 두 장이다 — 2528px
+ * 원본을 그대로 실으면 2.8MB이고, 가림막은 첫 페인트에 있어야 하는 것이라 그 무게가 곧
+ * 가리려던 지연이 된다. WebP 1x 38KB · 2x 90KB. 투명 픽셀의 색은 0으로 지웠다(원본에는
+ * 배경 제거 도구의 바둑판이 남아 있었다).
+ */
+const PENGUIN_SRC = "/landing/loader-penguin-1x.webp";
+const PENGUIN_SRC_2X = "/landing/loader-penguin-2x.webp";
+
+/** 테스트가 JSX의 리터럴과 대조하는 데 쓴다. */
+export const __LOADER_PENGUIN = {
+  HEIGHT_EM: PENGUIN_HEIGHT_EM,
+  BEAK_GAP,
+  SRC: PENGUIN_SRC,
+  SRC_2X: PENGUIN_SRC_2X,
+} as const;
 
 type Phase = "counting" | "leaving" | "gone";
 
@@ -137,6 +201,12 @@ export function LandingLoader() {
    * 이미 준비된 상태이므로(`leaveStage`가 `renderReady`를 비우지 않는다) **기다릴 것이
    * 없는데 1초짜리 검은 화면을 보여 주게 된다.** 가림막은 첫 방문의 지연을 가리는 것이고
    * 화면 전환 연출이 아니다.
+   *
+   * ⚠️ **가릴지 말지는 지구본 하나로 정한다 — 오로라·글꼴은 여기 넣지 않는다.** 지구본은
+   * 세션에 한 번 그려지고 캔버스가 화면을 떠나지 않으므로 "아직 안 그려졌다"가 곧 "첫
+   * 방문이다"이다. 오로라는 랜딩을 떠나면 내려가고 되돌아오면 `ogl`을 다시 받아 오므로, 그것을
+   * 조건에 넣으면 `/news`에서 돌아올 때마다 가림막이 선다. 일단 가리기로 했으면 그때는 층
+   * 셋을 다 기다린다(아래 effect의 `onFirstPaintDone`).
    *
    * **서버 렌더와 어긋나지 않는다.** 엔진은 `Providers`의 effect에서 뜨므로 첫 렌더에서는
    * 서버와 클라이언트 양쪽 다 거짓이다 — 참이 되는 경우는 **클라이언트 내부 이동뿐**이고
@@ -219,22 +289,17 @@ export function LandingLoader() {
     else frame = requestAnimationFrame(tick);
 
     /*
-     * **스토어를 구독한다 — rAF 루프에서 폴링하지 않는다.** 폴링하면 동작 줄이기에서도
-     * 루프를 돌려야 하고(그때는 그릴 것이 없다), `renderReady`가 참이 되는 프레임과 마감이
-     * 시작되는 프레임이 한 프레임 어긋난다.
-     *
-     * ⚠️ **구독 전에 현재 값을 한 번 본다.** 위 `needsGate`를 잡은 렌더와 이 effect가 도는
-     * 사이에 참이 될 수 있다 — 엔진이 뜨는 것도 effect이고, 그 사이에 지형이 캐시에서
-     * 곧바로 왔다면 구독 콜백은 영영 오지 않는다.
+     * **글꼴 층은 여기서 지켜보기 시작한다.** 오로라와 지구본은 자기 컴포넌트·엔진이
+     * 알리지만 글꼴에는 주인이 될 컴포넌트가 없다 — 이 시점이면 히어로의 글자가 이미 문서에
+     * 있어 필요한 subset 요청이 나가 있으므로, `document.fonts.ready`는 그 뒤에 풀린다.
      */
-    let unsubscribe = () => {};
-    if (useGlobeStore.getState().renderReady) {
-      finish();
-    } else {
-      unsubscribe = useGlobeStore.subscribe((s) => {
-        if (s.renderReady) finish();
-      });
-    }
+    trackFontsPainted();
+
+    /*
+     * **스토어를 구독한다 — rAF 루프에서 폴링하지 않는다.** 층 셋(지구본·오로라·글꼴)이 전부
+     * 그려지는 순간 한 번 불리고, 이미 그려져 있으면 곧바로 불린다(`paintGates.ts`).
+     */
+    const unsubscribe = onFirstPaintDone(finish);
 
     const ceiling = window.setTimeout(finish, LOADER_MAX_MS);
 
@@ -286,8 +351,11 @@ export function LandingLoader() {
       `z-50`은 **전체화면 층**이다(`screens.md §3` · `AGENTS.md §7`). 임의로 고른 값이 아니라
       그 표에 있는 마지막 칸이고, 다이얼로그(40)·컷인(45)보다 위여야 하는 것이 맞다 —
       준비되지 않은 화면 위에 다이얼로그가 뜨면 그 다이얼로그가 가리키는 것이 없다.
+
+      `overflow-hidden`은 펭귄 때문이다 — 몸통이 뷰포트 아래로 이어지는데, 그것이 상자 밖으로
+      새어 나가면 검정 밖에서 몸통 한 조각이 보인다.
     */
-    <div data-landing-loader className="animate-loader-bail fixed inset-0 z-50">
+    <div data-landing-loader className="animate-loader-bail fixed inset-0 z-50 overflow-hidden">
       {/*
         ⚠️ **스크립트를 끈 브라우저에서는 첫 페인트에 사라진다**(010 SC-001).
 
@@ -321,21 +389,63 @@ export function LandingLoader() {
         <span className="sr-only">{LOADER.status}</span>
 
         {/*
+          **이 상자가 펭귄의 기준점이다** (위 "펭귄" 문단). 크기 단계를 숫자가 아니라 여기
+          두는 이유가 그것이다 — 안의 사진이 `em`으로 키를 받고, 안의 숫자가 그 크기를
+          물려받는다. 상자의 크기는 숫자 한 줄(`line-height` 1)이므로 상자의 가운데가 곧
+          숫자의 가운데다.
+
           **랜딩의 "큰 숫자" 단계 그대로다**(`AGENTS.md §2`의 랜딩 사다리 ·
           `text-5xl sm:text-6xl` + `num`). 새 단계를 만들지 않는다 — 이 화면에서 가장 큰
           글자는 히어로의 워드마크(`text-8xl`)여야 하고, 가림막의 숫자가 그것을 넘으면
           걷히는 순간 글자가 작아지는 것으로 보인다.
-
-          `num`이 `tabular-nums`를 품고 있다 — 빼면 자릿수가 바뀔 때 숫자가 좌우로 흔들린다.
-          색은 **밤의 사다리**다(`text-night-ink`, 이 검정 위에서 17.6:1).
         */}
-        <span
-          ref={countRef}
-          aria-hidden
-          className="num text-5xl font-bold text-night-ink sm:text-6xl"
-        >
-          0
-        </span>
+        <div className="relative text-5xl sm:text-6xl">
+          {/*
+            펭귄. `left-1/2 top-1/2`로 사진의 왼쪽 위 모서리를 상자의 가운데에 두고,
+            `translate`로 사진 자신의 폭·높이 백분율만큼 되돌려 **부리 안쪽이 그 가운데에
+            오게** 한다 — 백분율 `translate`는 요소 자신의 크기 기준이라 사진이 커져도 같은
+            점을 가리킨다. `max-w-none`이 없으면 전역 리셋의 `max-width: 100%`가 상자(숫자
+            폭) 기준으로 사진을 찌그러뜨린다.
+
+            `fetchPriority="high"` — 서버 렌더된 HTML에 있으므로 프리로드 스캐너가 발견하고,
+            첫 페인트에 있어야 하는 것이라 우선순위를 올린다.
+
+            ⚠️ **불투명도를 자바스크립트로 열지 않는다.** 한때 `opacity-0`으로 두고 `onLoad`가
+            `data-ready`를 붙이면 옅어지며 들어오게 했는데, **그 표시는 하이드레이션 뒤에야
+            붙는다** — 그런데 가림막이 덮고 있는 시간이 바로 그 하이드레이션을 기다리는
+            시간이다. 실측에서 1.5초까지 **숫자만 있는 검은 화면**이었고 펭귄은 그 뒤에
+            튀어나왔다(2026-09-10 헤드리스 측정). 가림막을 서버 렌더된 HTML에 넣은 이유와
+            정면으로 어긋난다. 그림이 없는 `<img>`는 어차피 아무것도 그리지 않으므로
+            (`alt`이 비어 있다) 가림막이 따로 가릴 것이 없다.
+
+            마스크는 몸통이 잘린 자리를 감춘다 — 사진은 가슴께에서 끝나는 반신인데 그
+            직선이 보이면 사진을 붙인 것으로 읽힌다.
+
+            `next/image`를 쓰지 않는다 — 이 프로젝트에 소비처가 없고(`AGENTS.md §0`), 프로덕션
+            standalone 이미지에 `sharp`가 없어 최적화 경로가 서지 않으며, 크기가 px가 아니라
+            `em`이라 `width`·`height`로 줄 값이 없다. 최적화는 빌드 전에 손으로 했다(위 상수 주석).
+          */}
+          {/* eslint-disable-next-line @next/next/no-img-element -- 위 문단 */}
+          <img
+            src={PENGUIN_SRC}
+            srcSet={`${PENGUIN_SRC} 1x, ${PENGUIN_SRC_2X} 2x`}
+            alt=""
+            aria-hidden
+            draggable={false}
+            fetchPriority="high"
+            className="pointer-events-none absolute top-1/2 left-1/2 h-[14em] max-w-none -translate-x-[66.5%] -translate-y-[25.5%] select-none [mask-image:linear-gradient(to_bottom,black_70%,transparent_100%)]"
+          />
+
+          {/*
+            `num`이 `tabular-nums`를 품고 있다 — 빼면 자릿수가 바뀔 때 숫자가 좌우로
+            흔들린다. 색은 **밤의 사다리**다(`text-night-ink`, 이 검정 위에서 17.6:1).
+            `relative`는 쌓임을 위해서다 — 자리를 갖지 않은 요소는 `absolute`인 사진보다
+            먼저 그려져 부리 뒤로 들어간다.
+          */}
+          <span ref={countRef} aria-hidden className="num relative font-bold text-night-ink">
+            0
+          </span>
+        </div>
       </div>
     </div>
   );

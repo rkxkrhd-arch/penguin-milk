@@ -103,6 +103,7 @@ def params_hash() -> str:
         f"{config.SIGMA_WINDOW}|{config.MIN_CLUSTER_SIZE}|{config.MERGE_SIM_THRESHOLD}|"
         f"{config.TOP_KEYWORDS}|{config.CONTAM_DF_THRESHOLD}|{config.CONTAM_MIN_ARTICLES}|"
         f"{config.AMBIENT_DF_THRESHOLD}|{config.AMBIENT_MIN_ARTICLES}|"
+        f"{config.MACRO_ASOF_MAX_LAG_DAYS}|"
         f"{config.RANDOM_SEED}|{config.EMBED_MODEL_ID}"
     )
     return hashlib.sha256(snapshot.encode()).hexdigest()[:16]
@@ -116,6 +117,7 @@ def run_partition(
     blacklist: set[str],
     occurred_on: date,
     encoder=None,
+    macro_asof: date | None = None,
 ) -> tuple[list[dict], dict[tuple[str, str], int], dict[tuple[str, str], str]]:
     """파티션 하나의 (토픽 목록, 키워드별 문서 수, 별칭). 저장·IO 없는 순수 계산 —
     테스트와 백필이 이걸 공유한다."""
@@ -166,7 +168,10 @@ def run_partition(
     reps = top_keywords(cluster_tokens)
 
     # ④ 업종 매핑 — 직접·간접 (직접이 우선, 오매핑이 원리적으로 불가능한 경로)
-    sigma = {v: mapping.sigma_asof(macro_rows, v, occurred_on) for v in moves}
+    # σ의 기준일은 **변동을 가져온 날**이다. `occurred_on`을 쓰면 그 변동 자체가 자기
+    # σ 창 안에 들어가 정규화가 어긋난다(`moves_asof`가 그날 값이 아닐 수 있게 됐다).
+    sigma_ref = macro_asof or occurred_on
+    sigma = {v: mapping.sigma_asof(macro_rows, v, sigma_ref) for v in moves}
     hash_now = params_hash()
     topics = []
     for (cluster_id, member_keys), rep in zip(groups, reps, strict=True):
@@ -247,16 +252,20 @@ def process_partition(
 
     macro_rows = _load_macro_rows(config.PG_DSN, macro_csv)
     occurred_on = date.fromisoformat(date_str)
-    moves = {
-        r["variable"]: float(r["change_pct"])
-        for r in macro_rows
-        if str(r["obs_date"]) == date_str
-    }
+    # 그날 값이 아니라 **그날까지 확정된 가장 최근 값**이다 — 이유는 `moves_asof`에 있다.
+    # 백필처럼 그날 값이 있으면 그대로 그날 값이 나오므로 과거 재현은 바뀌지 않는다.
+    moves, macro_asof = mapping.moves_asof(macro_rows, occurred_on)
+    if not moves:
+        LOG.info("매크로 없음: %s 기준 %d일 안에 확정 관측이 없어 간접 매핑을 건너뛴다",
+                 date_str, config.MACRO_ASOF_MAX_LAG_DAYS)
+    elif macro_asof != occurred_on:
+        LOG.info("매크로 %s 기준 (%s 값은 아직 없다) — 변동 %s",
+                 macro_asof, date_str, {k: round(v, 3) for k, v in moves.items()})
 
     dicts = load_dictionaries(dictionaries_dir)
     blacklist = _load_blacklist()
     topics, doc_counts, aliases = run_partition(
-        articles, macro_rows, moves, dicts, blacklist, occurred_on, encoder
+        articles, macro_rows, moves, dicts, blacklist, occurred_on, encoder, macro_asof
     )
 
     # **PG를 먼저, Parquet(+`_SUCCESS`)을 나중에.** `_SUCCESS`가 파티션 완료의 유일한

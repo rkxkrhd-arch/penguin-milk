@@ -23,6 +23,16 @@ DIRECT_MIN_RATIO = _env("DIRECT_MIN_RATIO", 0.3)      # 직접 매핑: 군집 �
 INDIRECT_MIN_CONF = _env("INDIRECT_MIN_CONF", 0.4)    # 간접 매핑: 확신 임계
 CONF_K = _env("CONF_K", 2.0)  # 2σ 정규화 — conf = |민감도| × min(|Δ|/(k·σ), 1)
 SIGMA_WINDOW = _env("SIGMA_WINDOW", 20)               # σ 롤링 윈도우 (영업일)
+# 간접 매핑이 쓸 매크로 관측의 최대 지연 (S15P21E103-219).
+#
+# 05:30 배치 시점에 **어떤 원천도 그날 값을 갖고 있지 않다** — oil·gold는 미국 ETF
+# 일봉이라 미국장(22:30 KST 개장) 종가가 다음 날 나오고, rate(ECOS 국고채)는 다음
+# 영업일 반영이며, fx(수출입은행 고시)는 그날 11시경이다. 그래서 `obs_date == 그날`을
+# 요구하던 예전 조건은 일일 배치에서 매일 거짓이었고 간접 매핑이 조용히 0건이었다.
+#
+# 5일은 3일 연휴에 원천 장애 하루가 겹쳐도 넘어가는 값이다. 이보다 오래된 변동을
+# 붙이는 것은 "매크로가 안 움직였다"보다 나쁜 거짓이라 그때는 아예 안 붙인다.
+MACRO_ASOF_MAX_LAG_DAYS = _env("MACRO_ASOF_MAX_LAG_DAYS", 5)
 
 # --- 군집화 (FR-007 · FR-008) ---
 #

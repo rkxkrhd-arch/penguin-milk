@@ -10,7 +10,7 @@
 import re
 import statistics
 from collections.abc import Callable
-from datetime import date
+from datetime import date, timedelta
 from functools import lru_cache
 
 from common import config
@@ -265,6 +265,40 @@ def macro_gate_open(lowered_text: str, terms: set[str]) -> bool:
     수집 유입까지 결정하게 되면서 오탐 비용이 커졌다(`batch/relevance.py`).
     """
     return any(_text_matcher(term.lower())(lowered_text) for term in terms)
+
+
+def moves_asof(rows: list[dict], target: date) -> tuple[dict[str, float], date | None]:
+    """그 날짜 기준 **가장 최근 확정된** 매크로 변동. 반환: ({변수: change_pct}, 기준일).
+
+    예전에는 `obs_date == 그날`을 정확히 요구했다. 그 조건은 백필에서만 참이고 **일일
+    배치에서는 매일 거짓이다** — 05:30에 원천 넷 중 어느 것도 그날 값을 갖고 있지 않다
+    (S15P21E103-219).
+
+        oil · gold   미국 ETF(USO·GLD) 일봉 — 미국장이 22:30 KST 개장이라 그날 종가는 다음 날
+        rate         ECOS 국고채 — 다음 영업일 반영
+        fx           수출입은행 고시 — 그날 11:00경
+
+    그래서 `moves`가 매일 빈 딕셔너리였고 **간접 매핑(FR-010)이 조용히 0건이었다.** 오류도
+    로그도 없다 — 매크로가 안 움직인 날과 구별되지 않기 때문이다.
+
+    **미래 정보는 여전히 쓰지 않는다**(헌법 VI). `obs_date <= target`만 보므로 백필처럼
+    그날 값이 있는 경우에는 예전과 똑같이 그날 값을 쓴다 — 과거 재현이 바뀌지 않는다.
+
+    너무 오래된 값은 쓰지 않는다. 연휴·원천 장애로 며칠 비면 그 사이의 뉴스에 옛 변동을
+    붙이는 것이 되고, 그것은 "매크로가 안 움직였다"보다 나쁜 거짓이다.
+    """
+    cutoff = target - timedelta(days=config.MACRO_ASOF_MAX_LAG_DAYS)
+    usable = [
+        r for r in rows
+        if r.get("change_pct") is not None and cutoff <= r["obs_date"] <= target
+    ]
+    if not usable:
+        return {}, None
+    asof = max(r["obs_date"] for r in usable)
+    return (
+        {r["variable"]: float(r["change_pct"]) for r in usable if r["obs_date"] == asof},
+        asof,
+    )
 
 
 def sigma_asof(rows: list[dict], variable: str, target: date) -> float:

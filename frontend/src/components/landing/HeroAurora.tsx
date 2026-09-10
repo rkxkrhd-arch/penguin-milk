@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import type { OGLRenderingContext } from "ogl";
 import { channels } from "@/lib/globe/palette";
 import { prefersReducedMotion } from "./motion";
+import { usePaintGates } from "./paintGates";
 
 /**
  * 첫 칸의 밤하늘과 그 위를 흐르는 오로라 (010 FR-003a·FR-014 · `screens.md §2-8`).
@@ -228,32 +229,57 @@ export function HeroAurora() {
   useEffect(() => {
     const host = hostRef.current;
     /*
+     * **가림막에 "더 그릴 것이 없다"를 알린다**(010 FR-020 · `paintGates.ts`). 첫 프레임을
+     * 그렸을 때만이 아니라 **그릴 수 없음을 알았을 때도** 부른다 — 그러지 않으면 WebGL2가
+     * 없는 환경에서 가림막이 오지 않을 오로라를 6초 동안 기다린다.
+     */
+    const painted = () => usePaintGates.getState().markPainted("aurora");
+    /*
      * **여기서 jsdom이 걸러진다.** 캔버스로 컨텍스트를 만들어 보는 검사가 더 정확하지만,
      * jsdom은 `getContext()`를 부르는 것만으로 "Not implemented"를 콘솔에 쏟는다 — 랜딩
      * 테스트 한 파일에서 서른 줄이었다. 생성자 자체가 없는지를 먼저 본다.
      */
-    if (!host || typeof WebGL2RenderingContext === "undefined") return;
+    if (!host || typeof WebGL2RenderingContext === "undefined") {
+      painted();
+      return;
+    }
 
     /*
      * 비동기로 받아 오는 사이에 컴포넌트가 사라질 수 있다. `disposed`가 그때를 잡고,
      * `stop`은 이미 시작한 루프를 세운다 — 둘 중 어느 쪽이 먼저일지는 정해져 있지 않다.
+     *
+     * ⚠️ **사라진 뒤에는 알리지 않는다.** 개발 모드의 Strict Mode가 effect를 두 번 돌리는데,
+     * 첫 번째 실행의 프로미스가 풀리며 알려 버리면 두 번째 실행이 아직 그리기 전에 가림막이
+     * 걷힌다. 알리는 것은 **살아 있는 실행**의 몫이다.
      */
     let disposed = false;
     let stop: (() => void) | null = null;
 
-    void import("ogl").then(({ Renderer, Program, Mesh, Triangle }) => {
-      if (disposed) return;
-      /*
-       * **컨텍스트 생성은 실패할 수 있다.** GPU가 차단 목록에 있거나 살아 있는 컨텍스트가
-       * 이미 상한이면 브라우저가 내주지 않는다. 배경 장식 하나 때문에 첫 화면이 통째로
-       * 죽는 것이 최악이므로, 실패하면 오로라만 없는 상태로 남는다.
-       */
-      try {
-        stop = start(host, { Renderer, Program, Mesh, Triangle });
-      } catch {
-        stop = null;
-      }
-    });
+    void import("ogl").then(
+      ({ Renderer, Program, Mesh, Triangle }) => {
+        if (disposed) return;
+        /*
+         * **컨텍스트 생성은 실패할 수 있다.** GPU가 차단 목록에 있거나 살아 있는 컨텍스트가
+         * 이미 상한이면 브라우저가 내주지 않는다. 배경 장식 하나 때문에 첫 화면이 통째로
+         * 죽는 것이 최악이므로, 실패하면 오로라만 없는 상태로 남는다.
+         */
+        try {
+          stop = start(host, { Renderer, Program, Mesh, Triangle });
+        } catch {
+          stop = null;
+        }
+        /*
+         * `start`가 돌아왔으면 첫 프레임은 이미 그려져 있다(`resize()`가 한 장 그린다).
+         * WebGL1로 물러나 `null`이 왔거나 위에서 실패했어도 마찬가지로 알린다 — 그 환경에서
+         * 오로라는 더 오지 않는다.
+         */
+        painted();
+      },
+      () => {
+        // 청크가 오지 않으면(배포 직후 404·확장의 차단) 오로라만 없다. 가림막이 기다릴 것도 없다.
+        if (!disposed) painted();
+      },
+    );
 
     return () => {
       disposed = true;

@@ -35,8 +35,14 @@ export function TopicCard({ card }: { card: Card }) {
         키워드 칩과 같은 이유로 `relative z-10`이다 — 업종 뱃지가 링크(S6)가 되면서 늘어난
         제목 링크(`after:inset-0`) 아래에 깔리면 눌러도 레포트로만 간다. 제목 링크가 DOM에서
         뒤라 그냥 두면 배지 줄 위를 덮는다.
+
+        **줄 자체는 클릭을 통과시킨다**(`pointer-events-none`, S15P21E103-211). z-10으로 올린
+        것은 이 줄 전체라, 방향·영향 배지와 배지 사이 여백을 눌러도 레포트로 가지 않았다 —
+        누를 수 있는 것은 업종 배지 하나인데 줄 전체가 클릭을 먹었다. 그래서 줄은 통과시키고
+        링크인 업종 배지만 `pointer-events-auto`로 되살린다(`IndustryBadge`). 새 배지에만
+        `none`을 주는 것은 소용없다 — 부모가 받는다(-184 코드리뷰).
       */}
-      <div className="relative z-10 flex flex-wrap items-center gap-1.5">
+      <div className="pointer-events-none relative z-10 flex flex-wrap items-center gap-1.5">
         <IndustryBadge industry={card.industry} />
         <DirectionBadge direction={card.direction} />
         <ImpactBadge impact={card.impact} />
@@ -66,9 +72,13 @@ export function TopicCard({ card }: { card: Card }) {
         <p className="line-clamp-2 text-sm leading-relaxed text-ink-dim">{card.summaryFirstLine}</p>
       )}
 
-      {/* z-10으로 늘어난 제목 링크 위에 올린다 — 칩은 자기 목적지(006 검색)로 가야 한다. */}
+      {/*
+        z-10으로 늘어난 제목 링크 위에 올린다 — 칩은 자기 목적지(006 검색)로 가야 한다.
+        배지 줄과 같은 이유로 줄은 통과시키고 칩만 받는다(`KeywordChip`) — 칩 사이 여백을
+        누른 사용자는 카드를 누른 것이다.
+      */}
       {card.keywords.length > 0 && (
-        <div className="relative z-10 flex flex-wrap gap-1">
+        <div className="pointer-events-none relative z-10 flex flex-wrap gap-1">
           {card.keywords.slice(0, 5).map((k) => (
             <KeywordChip key={k.id} term={k.term} />
           ))}

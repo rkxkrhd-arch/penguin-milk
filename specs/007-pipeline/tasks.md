@@ -181,8 +181,11 @@
 - [x] T050 [P] [US5] 품질 지표 `ai/quality/metrics.py` — data-model.md §4 13종 계산(커버리지 직접/간접/없음 국가별·업종명 잔존율·제목-키워드 겹침률·매체별 제외 수) (FR-030)
 - [x] T051 [US5] 배치 훅 연결 — `ai/batch/run.py`·`ai/report/run.py` 종료 시 T049·T050 실행, Grafana(008)에서 보이는지 확인 (US5 시나리오 1·6)
 - [x] T052 [US5] 주간 검수 런북 — Cushion `runbook/pipeline-review.md` 신설(`doc_put`): 샘플 20건 추출 방법·오매핑 판정 기준·사전/민감도 맵 수정 절차·검수 기록 양식 (SC-004, US5 시나리오 5)
-- [ ] T053 [US5] US5 통합 검증 — quickstart US5 5개 시나리오 전부 (SC-008, FR-013·019·028) — **로컬 리허설 4/5 통과, 나머지 pm**(`tests/test_us5_local.py`, integration 5건: 블랙리스트·재현성·프롬프트 버전·QA 위반 방출은 로컬 PG로 통과, Grafana 표시·report-generate 사용량 방출은 pm. 캐시 FR-019는 지표 삭제로 해당 없음)
-  <br>**2026-09-09 pm 확인 — 나머지 두 항목이 둘 다 막혀 있었다.** pushgateway의 `report-generate` 그룹에 `push_time_seconds`만 있고 지표가 없었고(값 없이 라벨만 밀던 호출), `ai-batch` 그룹에는 `country="de"` 하나뿐이었다 — 그룹 키가 job뿐이라 5개국이 서로를 덮었다. 둘 다 고쳤다(S15P21E103-210). **Grafana 표시 확인은 배포 후 새벽 배치 한 번을 더 기다린다** — 지금 pushgateway에 kr·us·cn·jp 값 자체가 없어서 패널이 비어 있는지 지표가 없는지 가릴 수 없다.
+- [x] T053 [US5] US5 통합 검증 ✅ 2026-09-10 — quickstart US5 5개 시나리오 전부(SC-008, FR-013·019·028). 로컬 리허설로 넷(블랙리스트·재현성·프롬프트 버전·QA 위반 방출), pm 실환경으로 나머지를 닫았다. 캐시 FR-019는 지표 삭제로 해당 없음.
+  <br>**2026-09-09 pm 확인 — 나머지 두 항목이 둘 다 막혀 있었다.** pushgateway의 `report-generate` 그룹에 `push_time_seconds`만 있고 지표가 없었고(값 없이 라벨만 밀던 호출), `ai-batch` 그룹에는 `country="de"` 하나뿐이었다 — 그룹 키가 job뿐이라 5개국이 서로를 덮었다. 둘 다 고쳤다(S15P21E103-210).
+  <br>**2026-09-10 확인 — 둘 다 열렸다.** Prometheus에 5개국이 계열로 남는다: `pipeline_qa_violations` 6계열(cn·de·jp·kr·us) · `pipeline_cluster_noise_ratio` 6계열 · `pipeline_industry_coverage_ratio` 7계열. Grafana `data-quality.json`·`pipeline.json`이 그 이름들을 참조하므로 패널이 값을 그린다.
+  <br>**report-generate 사용량도 처음으로 나온다** — `pipeline_llm_credits` kr 11 · us 7(09-10) · cn 5(09-09), `pipeline_llm_evidence_pass_ratio` kr 0.909 · us 1.0 · cn 1.0. 이 통과율 지표는 선언만 되고 아무도 내지 않던 것이었다(SC-003의 지표다).
+  <br>**kr 09-10의 0.909는 파티션 하나의 값이다**(11건 중 1건이 근거 ID 검증 실패). SC-003은 누적으로 재고 그 값은 95.0%다 — 파티션 단위 값을 게이트로 읽지 않는다.
 - [x] T072 [US5] **로컬 PG 관통 검증** ✅ 2026-09-03 — Docker로 `postgres:16.15`(pm과 동일 버전)를 띄우고 001 `schema.sql`(24테이블)·48종목을 적재한 뒤 **실 GDELT 하루치로 관통**했다. Kafka·Spark만 우회하고(ETL과 같은 스키마·파티션 경로의 Parquet을 직접 생성) 게이트·임베딩·군집·매핑·PG적재·LLM은 전부 실제 코드다. `collector-batch` 실 매크로(ECOS·KIS·수출입은행) → `ai-batch` 5개국 → `report-generate` GMS 실호출 45토픽. 결과: `topic` 66행/51군집 · `topic_article` 456 · `topic_company` 97(NVDA 18 · CVX·XOM 11) · `keyword` 385 · `topic_keyword` 528. **여기서 결함 6건이 나왔다** — 상세는 커밋 메시지. `pytest -m integration` 8건도 처음 돌았다(확장 유무 두 조건 모두).
 
 ---

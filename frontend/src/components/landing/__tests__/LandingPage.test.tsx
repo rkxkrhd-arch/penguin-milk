@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -1073,12 +1075,81 @@ describe("랜딩 — 나라를 고르는 칸 (010 FR-002c·004)", () => {
 });
 
 describe("랜딩 — 예시임을 숨기지 않는다 (010 FR-009)", () => {
-  it("★ 모의 투자 장면과 랭킹 장면에 `예시` 표시가 있다", async () => {
+  it("★ 판단 칸의 두 카드에 `예시` 표시가 있다", async () => {
     renderPage();
 
-    // 주문 확인 · 하루 뒤 · 랭킹 셋이다. 하나라도 사라지면 지어낸 숫자가 실제로 읽힌다.
+    /*
+     * 주문 확인과 하루 뒤 둘이다. 하나라도 사라지면 지어낸 숫자가 실제 값으로 읽힌다.
+     *
+     * ⚠️ **랭킹 카드의 배지는 2026-09-11 오너 요청 ㉗으로 뗐다** — 그 칸의 닉네임과 수익률도
+     * 지어낸 값이므로 `FR-009`가 요구하던 자리인데, 오너가 뗄 것을 지시했다. 판단 칸의 둘은
+     * 그대로이므로 랜딩에서 "예시"라는 말이 사라진 것은 아니다. 아래 랭킹 테스트가 그 칸에
+     * 배지가 **없다는 것**을 따로 단언한다 — 되살아나면 둘 중 하나가 걸린다.
+     */
     const badges = await screen.findAllByText(DEMO_BADGE);
-    expect(badges.length).toBeGreaterThanOrEqual(3);
+    expect(badges).toHaveLength(2);
+  });
+});
+
+describe("랜딩 — 랭킹 표 (2026-09-11 오너 요청 ㉗)", () => {
+  it("★ 표의 행은 밝아지기만 하고 움직이지 않는다 — 옮기면 스크롤 막대가 생겼다 사라진다", async () => {
+    const { container } = renderPage();
+
+    await screen.findByText(/랭킹으로 투자 실력을 확인해보세요/);
+
+    /*
+     * 세 줄은 여전히 차례로 나타난다(`data-reveal` + `--reveal-delay`). 옮기지 않는 것은
+     * `landing.css`의 `tr` 규칙이 한다 — jsdom에는 레이아웃이 없어 막대를 잴 수 없으므로
+     * **그 규칙이 파일에 있는지**를 본다(`LandingLoader.test`가 가림막의 시간을 대조하는 방식).
+     *
+     * 실측(1440×900): 규칙이 없으면 행이 16px 내려가 세로 막대가 서고, 그 막대가 폭을 15px
+     * 먹어 가로 막대까지 생기며 카드 높이가 321 → 336 → 321로 뛴다.
+     */
+    const rows = container.querySelectorAll("#landing-ranking tbody tr[data-reveal]");
+    expect(rows).toHaveLength(3);
+
+    const css = readFileSync(resolve(process.cwd(), "src/app/landing.css"), "utf8");
+    expect(css).toMatch(/\[data-reveal-ready\] tr\[data-reveal="pending"\] \{\s*transform: none;/);
+  });
+
+  it("★ 넘침 상자는 그대로 둔다 — 좁은 폭에서 표만 스크롤해야 문서가 넘치지 않는다", async () => {
+    const { container } = renderPage();
+
+    await screen.findByText(/랭킹으로 투자 실력을 확인해보세요/);
+
+    // 위 규칙은 상자를 없애는 것이 아니라 **행을 옮기지 않는 것**으로 푼다(FR-015).
+    const box = container.querySelector("#landing-ranking .overflow-x-auto");
+    expect(box).not.toBeNull();
+    expect(box?.querySelector("table")?.className).toContain("min-w-[26rem]");
+  });
+
+  it("★ 첫 열과 끝 열이 안쪽으로 들여쓴다 — 내 줄의 배경 가장자리에 값이 붙지 않는다", async () => {
+    const { container } = renderPage();
+
+    await screen.findByText(/랭킹으로 투자 실력을 확인해보세요/);
+
+    // 배경이 표의 좌우 끝까지 차는 줄이 있으므로(`bg-neon-blue/10`) 값이 그 가장자리에 붙는다.
+    const table = container.querySelector("#landing-ranking table") as HTMLElement;
+    const me = table.querySelector("tbody tr.bg-neon-blue\\/10") as HTMLElement;
+    expect(me).not.toBeNull();
+    expect(me.children[0].className).toContain("pl-3");
+    expect(me.children[3].className).toContain("pr-3");
+
+    // 헤더도 같이 들여쓴다 — 한쪽만 주면 열이 어긋난다.
+    const heads = table.querySelectorAll("thead th");
+    expect(heads[0].className).toContain("pl-3");
+    expect(heads[3].className).toContain("pr-3");
+  });
+
+  it("★ 랭킹 카드에 `예시` 배지가 없다 (오너 요청 ㉗)", async () => {
+    const { container } = renderPage();
+
+    await screen.findByText(/랭킹으로 투자 실력을 확인해보세요/);
+
+    const ranking = container.querySelector("#landing-ranking") as HTMLElement;
+    expect(within(ranking).queryByText(DEMO_BADGE)).toBeNull();
+    // 제목은 그대로다 — 배지만 뗐다.
+    expect(ranking.textContent).toContain(RANKING_SECTION.tableHeading);
   });
 });
 

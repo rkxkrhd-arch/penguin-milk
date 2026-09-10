@@ -29,6 +29,15 @@ import { revealStagger } from "./useSequence";
  * <p><b>세 줄은 차례로 나타난다</b> — 차례는 CSS가 만든다(`revealStagger`). 2026-09-10까지는
  * `useSequence`로 타이머를 돌려 줄마다 `data-reveal`을 따로 바꿨는데, 여기서 단계를 따라
  * 바뀌는 것은 보이는지 여부뿐이라 리렌더 세 번이 하는 일이 전환 지연 하나와 같았다.
+ *
+ * <p>⚠️ <b>그 줄들은 밝아지기만 하고 움직이지는 않는다</b>(2026-09-11 · `landing.css`의 `tr`
+ * 규칙). 표가 넘침 상자 안에 있어 행을 옮기면 스크롤 막대가 생겼다 사라지고 카드 높이가 함께
+ * 뛴다. 규칙이 CSS에 있는 이유는 이 함정이 <b>표의 행이라는 사실</b>에서 오기 때문이다.
+ *
+ * <p><b>`예시` 배지를 떼었다</b>(2026-09-11 오너 요청 ㉗). ⚠️ <b>`FR-009`가 이 카드에 그 표시를
+ * 요구하던 자리다</b> — 닉네임과 수익률이 지어낸 값인데 그것을 알리는 표시가 이 칸에서
+ * 없어졌다. 오너가 뗄 것을 지시했고, 판단 칸의 배지 둘은 그대로이므로 랜딩에서 <b>예시라는 말이
+ * 사라진 것은 아니다.</b> 되살릴 때는 `CardHead`의 `demo`를 다시 켜면 된다.
  */
 export function RankingScene() {
   const { ref, shown } = useReveal<HTMLDivElement>({ threshold: 0.2 });
@@ -47,7 +56,7 @@ export function RankingScene() {
       {/* 관찰 대상은 평범한 `div`다 — `Surface`는 `ref`를 전달하는 계약을 갖고 있지 않다. */}
       <div ref={ref}>
         <Surface radius="lg" pad="lg" className="flex flex-col gap-3">
-          <CardHead demo>{RANKING_SECTION.tableHeading}</CardHead>
+          <CardHead>{RANKING_SECTION.tableHeading}</CardHead>
 
           {/*
             진짜 표를 쓴다 — 행과 열이 있는 데이터이므로 `div`로 흉내내면 스크린리더가 열 제목을
@@ -58,7 +67,13 @@ export function RankingScene() {
             <table className="w-full min-w-[26rem] text-base">
               <thead>
                 <tr className="text-sm text-ink-faint">
-                  <th scope="col" className="py-1 text-left font-normal">
+                  {/*
+                    ⚠️ **첫 열과 끝 열은 안쪽으로 들여쓴다**(2026-09-11 오너 요청 ㉗). 내 줄은
+                    배경으로 알리는데(`bg-neon-blue/10`) 그 배경이 표의 좌우 끝까지 차므로,
+                    여백이 없으면 **순위와 확인율이 그 배경의 가장자리에 붙는다.** 값은 세로로
+                    이미 `py-3`(12px)을 갖고 있어 가로도 같은 값으로 맞춘다.
+                  */}
+                  <th scope="col" className="py-1 pl-3 text-left font-normal">
                     {RANKING_SECTION.columns.rank}
                   </th>
                   <th scope="col" className="py-1 text-left font-normal">
@@ -67,7 +82,7 @@ export function RankingScene() {
                   <th scope="col" className="py-1 text-right font-normal">
                     {RANKING_SECTION.columns.asset}
                   </th>
-                  <th scope="col" className="py-1 text-right font-normal">
+                  <th scope="col" className="py-1 pr-3 text-right font-normal">
                     {RANKING_SECTION.columns.sawRate}
                   </th>
                 </tr>
@@ -83,7 +98,7 @@ export function RankingScene() {
                       (row.me === true ? " bg-neon-blue/10" : "")
                     }
                   >
-                    <td className="num py-3 text-ink-dim">{row.rank}</td>
+                    <td className="num py-3 pl-3 text-ink-dim">{row.rank}</td>
                     <td className="py-3 text-ink">{row.nickname}</td>
                     <td className="num py-3 text-right text-ink">
                       <span className="block font-bold">{formatKrw(row.assetKrw)}</span>
@@ -92,7 +107,7 @@ export function RankingScene() {
                       </span>
                     </td>
                     {/* 확인율은 방향이 없는 값이라 의미색을 쓰지 않는다(`lib/tone`). */}
-                    <td className="num py-3 text-right text-ink-dim">
+                    <td className="num py-3 pr-3 text-right text-ink-dim">
                       {formatPct(row.sawRatePct, 0)}
                     </td>
                   </tr>

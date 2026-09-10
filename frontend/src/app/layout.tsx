@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 // 자체 호스팅 + dynamic subset — 필요한 unicode-range 청크만 내려받는다.
 import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
+import { Analytics } from "@/components/shell/Analytics";
+import { ConsentBanner } from "@/components/shell/ConsentBanner";
 import { LoginDialog } from "@/components/shell/LoginDialog";
 import { ShellFrame } from "@/components/shell/ShellFrame";
 import { TutorialOverlay } from "@/components/shell/TutorialOverlay";
@@ -76,6 +78,16 @@ export default function RootLayout({
               003 주문 패널·004 랭킹·포트폴리오가 쏘는 이벤트가 여기로 모인다. */}
           <LoginDialog />
         </Providers>
+
+        {/*
+          방문 기록 수집 — 묻는 쪽(`ConsentBanner`)과 실제로 붙는 태그(`Analytics`)가 나뉘어
+          있고, 둘이 `lib/analytics`의 같은 값을 본다. **동의하기 전에는 태그가 문서에 없다.**
+
+          `Providers` 밖이다: 쿼리 캐시도 세션도 보지 않으므로 계측이 앱 트리에 얹혀 갈
+          이유가 없다. 배너는 `#dialog-root`(z-40)로 포털하므로 여기 순서와 무관하다.
+        */}
+        <ConsentBanner />
+        <Analytics />
       </body>
     </html>
   );

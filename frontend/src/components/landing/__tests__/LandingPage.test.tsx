@@ -236,7 +236,7 @@ describe("랜딩 — 나가는 길 (010 FR-011)", () => {
   it("주 CTA가 뉴스 화면을 가리킨다", async () => {
     renderPage();
 
-    const links = await screen.findAllByRole("link", { name: /뉴스 지구본 열기/ });
+    const links = await screen.findAllByRole("link", { name: HERO.primaryCta });
     for (const link of links) expect(link).toHaveAttribute("href", "/news");
   });
 
@@ -284,6 +284,31 @@ describe("랜딩 — 들어가는 길은 마지막 칸이 갖는다 (010 FR-011a
 
     expect(entry?.querySelectorAll('a[href="/news"]')).toHaveLength(1);
     expect(entry?.querySelectorAll('a[href^="/oauth2/authorization/google"]')).toHaveLength(1);
+  });
+
+  it("★ 제목이 문장의 토막이라 읽히는 이름은 설명까지다 — 훑는 사람이 토막만 듣지 않는다", async () => {
+    const { container } = renderPage();
+
+    await screen.findByText(ENTRY_SECTION.title);
+
+    /*
+     * ⚠️ **보이는 글자와 읽히는 이름이 다른 유일한 자리다**(요청 ㉚ · `SectionHead`의
+     * `titleLabel`). 제목이 `~에서`로 끝나 설명으로 이어지므로, 눈으로는 한 문장이지만 제목만
+     * 훑으면 토막까지만 들린다. 두 값을 합쳐 한 문자열로 만드는 되돌림(크기·색이 함께 무너진다)과
+     * `aria-label`을 지우는 되돌림을 둘 다 이 단언이 잡는다.
+     */
+    const full = `${ENTRY_SECTION.title} ${ENTRY_SECTION.lead}`;
+    const title = container.querySelector("#landing-entry-title");
+    expect(title).not.toBeNull();
+    expect(title).toHaveAccessibleName(full);
+    // 보이는 글자는 제목만이다 — 설명이 제목 안으로 들어오면 걸린다.
+    expect(title?.textContent).toBe(ENTRY_SECTION.title);
+
+    /*
+     * 칸의 이름은 `aria-labelledby`로 그 제목을 가리키므로(`LandingSection`) 같은 문장이
+     * 된다 — 속성 하나가 제목과 칸을 함께 고친다.
+     */
+    expect(container.querySelector("#landing-entry")).toHaveAccessibleName(full);
   });
 
   it("★ 칸 목록의 마지막이 그 칸이다 — 인디케이터의 끝과 화면의 끝이 같아야 한다", () => {
@@ -409,7 +434,13 @@ describe("랜딩 — 첫 화면 (010 FR-002b·016)", () => {
     expect(hero).not.toBeNull();
 
     // 걷어낸 셋. 되돌아오면 걸린다.
-    expect(hero?.textContent).not.toContain("펭귄밀크");
+    /*
+     * `펭귄밀크`는 **링크를 뺀 글자**에서 본다 — 1차 CTA가 요청 ㉗부터 `펭귄밀크 둘러보기`라 그
+     * 낱말을 품는다. 걷어낸 브랜드 줄은 `<p>`였으므로, 링크 밖에서 그 낱말이 나오면 되돌아온 것이다.
+     */
+    const heroSansLinks = hero?.cloneNode(true) as HTMLElement;
+    heroSansLinks.querySelectorAll("a").forEach((a) => a.remove());
+    expect(heroSansLinks.textContent).not.toContain("펭귄밀크");
     expect(hero?.textContent).not.toContain("5개국");
     expect(hero?.textContent).not.toMatch(/오늘의 뉴스가/);
 
@@ -593,27 +624,34 @@ describe("랜딩 — CTA 둘의 순서와 부리색 (2026-09-09 오너 요청 �
      * 가리키므로 **채움이 유일한 신호다.** 채움을 잃으면 이 화면은 무엇을 눌러야 하는지
      * 말하지 않는다.
      */
-    const primary = await screen.findAllByRole("link", { name: /뉴스 지구본 열기/ });
+    const primary = await screen.findAllByRole("link", { name: HERO.primaryCta });
     for (const link of primary) {
       expect(link.className).toContain("bg-beak");
       expect(link.className).toContain("font-semibold");
     }
   });
 
-  it("★ 부리색 버튼은 테두리가 경계를 만든다 — 밝은 채움이라 면 대비가 1.87:1이다", () => {
+  it("★ 부리색 버튼은 채움이 경계를 만든다 — 테두리가 없다 (2026-09-11 요청 ㉚)", () => {
     /*
-     * ⚠️ **테두리를 지우면 마지막 칸에서 버튼 입지가 배경에 녹는다.** 밝은 주황 위에서 4.5:1을
-     * 넘는 글자는 `ink`뿐인데, `ink`가 통과하는 밝기와 면이 `void`와 3:1로 갈리는 밝기는
-     * 겹치지 않는다 — 그래서 경계를 테두리에 맡겼다(`Button`의 `beak` 주석).
+     * 요청 ㉚ 전까지 이 버튼은 테두리(`border-beak-edge`)로 경계를 만들었다. 그것이 필요했던
+     * 이유는 **마지막 칸이 `void`(대낮)였기 때문**이고, 밝은 면 대 `void`는 1.87:1이라 경계가
+     * 사라진다. 2026-09-10 요청 ㉓으로 두 자리가 다 밤이 되면서 **면 대 밤이 9.80:1**이 되어
+     * 걷어낸 테두리(3.96:1)보다 오히려 높다.
      *
-     * 면 대비로 풀려고 하면 휘도가 갇혀 업종색 `asset-auto`(#c2410c)와 1.08:1인 탄 주황만
-     * 남는다. **이 단언이 그 되돌림을 막는다.**
+     * ⚠️ **그러므로 이 단언은 "테두리가 없다"가 아니라 "밤 위에서만 이렇게 둔다"를 지킨다.**
+     * 이 버튼을 밝은 표면에 세우려면 테두리를 되살려야 한다 — 아래 색 단언이 그 조건을
+     * 함께 붙잡는다(`Button`의 `beak` 주석에 계산이 있다).
      */
     const cls = buttonClass({ variant: "beak", size: "xl", shape: "pill" });
     expect(cls).toContain("bg-beak");
-    expect(cls).toContain("border-beak-edge");
+    expect(cls.split(/\s+/).some((c) => c.startsWith("border"))).toBe(false);
+
+    /*
+     * 글자는 `ink`다. 흰 글자는 이 채움 위에서 2.03:1이고, 면 대비로 경계를 만들려고 채움을
+     * 어둡게 하면 휘도가 갇혀 업종색 `asset-auto`(#c2410c)와 1.08:1인 탄 주황만 남는다 —
+     * 부리색 버튼이 업종 막대와 같은 색이 된다. **이 두 단언이 그 되돌림을 막는다.**
+     */
     expect(cls).toContain("text-ink");
-    // 흰 글자는 이 채움 위에서 2.03:1이다 — 되돌리면 걸린다.
     expect(cls).not.toContain("text-white");
   });
 });
@@ -622,7 +660,7 @@ describe("랜딩 — CTA의 치수는 버튼이 갖는다 (010 FR-018)", () => {
   it("★ 두 CTA가 `xl` 한 단계를 그대로 쓴다 — 글자 크기만 덮어쓰면 여백이 따라오지 않는다", async () => {
     const { container } = renderPage();
 
-    const primary = await screen.findAllByRole("link", { name: /뉴스 지구본 열기/ });
+    const primary = await screen.findAllByRole("link", { name: HERO.primaryCta });
     for (const link of primary) {
       // 1차는 채움이라 두 표면에서 같다. 2026-09-09 요청 ⑱로 부리색 변형이 되었다.
       expect(link.className).toBe(buttonClass({ variant: "beak", size: "xl", shape: "pill" }));
@@ -651,7 +689,7 @@ describe("랜딩 — CTA의 치수는 버튼이 갖는다 (010 FR-018)", () => {
   it("★ 누를 수 있다는 것을 화면이 말한다 — hover와 press가 붙는다", async () => {
     renderPage();
 
-    const [primary] = await screen.findAllByRole("link", { name: /뉴스 지구본 열기/ });
+    const [primary] = await screen.findAllByRole("link", { name: HERO.primaryCta });
     // 2026-09-09까지 `transition-colors`만 있고 정작 바뀌는 색이 없었다.
     expect(primary.className).toContain("hover:brightness-95");
     expect(primary.className).toContain("active:scale-[0.98]");
@@ -1082,30 +1120,31 @@ describe("랜딩 — 예시임을 숨기지 않는다 (010 FR-009)", () => {
   });
 });
 
-describe("랜딩 — 지구본 무대의 범위 (010 FR-003 · 2026-09-10 오너 요청 ㉑)", () => {
-  it("★ 마지막 칸을 뺀 다섯 칸이 무대 안에 있다 — 셋째 칸부터 흐려지면 밝은 하늘 위에 흰 막이 낀다", async () => {
+describe("랜딩 — 지구본 무대의 범위 (010 FR-003 · 2026-09-11 요청 ㉘)", () => {
+  it("★ 여섯 칸 전부가 무대 안에 있다 — 검정 하늘 위의 16% 지구본은 사라진 것으로 읽힌다", async () => {
     const { container } = renderPage();
 
     await screen.findByText(WORDMARK);
 
     /*
-     * ⚠️ **무대의 범위는 상자가 무엇을 감싸는가로 정해진다**(`LandingGlobeStage`). 2026-09-09까지
-     * 히어로·나라 두 칸만 감쌌고, 셋째 칸부터 16%로 흐려진 지구본이 **지구본과 내용 사이에 낀
-     * 흰 막**으로 읽혔다. 칸 하나를 상자 밖으로 옮기면 그 칸에서만 조용히 흐려진다 — 그래서
-     * 목록의 마지막을 뺀 전부가 안에 있는지를 목록 기준으로 본다.
+     * ⚠️ **칸 하나를 상자 밖으로 옮기면 그 칸에서만 조용히 흐려진다**(흐림 5px·16%). 그것이
+     * 실제로 두 번 사고를 냈다: 2026-09-09에는 셋째 칸부터 물러나 **지구본과 내용 사이에 낀
+     * 흰 막**으로 읽혔고(밝은 하늘), 요청 ㉘에서는 마지막 칸의 지구본이 **배경보다 뒤에 있는
+     * 것처럼** 읽혔다(검정 하늘 + 40% 스크림). 그래서 목록 전부가 안에 있는지를 목록 기준으로
+     * 본다 — 칸을 더할 때도 이 단언이 그 칸을 함께 요구한다.
      */
     const stage = container.querySelector("[data-globe-stage]");
     expect(stage).not.toBeNull();
-    for (const page of LANDING_PAGES.slice(0, -1)) {
-      expect(stage!.querySelector(`#${page.id}`)).not.toBeNull();
+    for (const page of LANDING_PAGES) {
+      expect(stage!.querySelector(`#${page.id}`), page.id).not.toBeNull();
     }
 
     /*
-     * 마지막 칸만 무대 밖이다 — 지구본이 거기서 16%로 흐려진 배경이 된다. 2026-09-10 요청 ㉓
-     * 이후에도 이 범위는 그대로다: 바뀐 것은 그 칸의 하늘 색이지 무대 여부가 아니다.
+     * ⚠️ **상자 안에 있는 것만으로는 무대가 켜지지 않는다.** 요청 ㉘로 관찰자를 걷고 조건
+     * 없는 선언으로 바꿨으므로(`LandingGlobeStage`), 선언을 지우면 위의 단언은 그대로 통과하고
+     * 화면만 흐려진다. 스토어의 값을 함께 본다.
      */
-    expect(stage!.querySelector("#landing-entry")).toBeNull();
-    expect(container.querySelector("#landing-entry")).not.toBeNull();
+    await waitFor(() => expect(useGlobeStore.getState().placement).toBe("stage"));
   });
 
   it("★ 밤 위의 칸 제목은 밤의 사다리다 — 여섯 칸 전부다", async () => {

@@ -29,7 +29,13 @@ import { directionLabel, directionTone, impactLabel } from "@/lib/topicMeta";
  * 곳에서만 만든다). S1 업종별 토픽 행이 쓰던 것과 같은 함수다.
  */
 export function IndustryBadge({ industry }: { industry: string }) {
-  return <BadgeLink href={screenerHref(industry)}>{industryLabel(industry)}</BadgeLink>;
+  // `pointer-events-auto` — 토픽 카드의 배지 줄이 클릭을 통과시키므로(`TopicCard`, -211) 링크인
+  // 이 배지만 다시 받는다. 다른 자리(레포트 헤더)에서는 부모가 통과시키지 않아 아무 효과가 없다.
+  return (
+    <BadgeLink href={screenerHref(industry)} className="pointer-events-auto">
+      {industryLabel(industry)}
+    </BadgeLink>
+  );
 }
 
 /** 방향 — **의미색**. 호재 emerald · 악재 pink · 혼조는 판단 불가라 중립. */

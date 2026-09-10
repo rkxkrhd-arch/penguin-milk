@@ -66,7 +66,8 @@ export function JudgementScene() {
             title={JUDGEMENT_SECTION.title}
             lead={JUDGEMENT_SECTION.lead}
           />
-          <p className="text-sm text-ink-faint">{JUDGEMENT_SECTION.note}</p>
+          {/* 표면 없이 검정 하늘 위에 놓이는 글자라 밤의 사다리다(`SectionHead`와 같은 이유). */}
+          <p className="text-sm text-night-ink-faint">{JUDGEMENT_SECTION.note}</p>
         </>
       }
     >

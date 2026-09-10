@@ -153,6 +153,26 @@ describe("ShellFrame — 랜딩 (010 FR-016)", () => {
     expect(night.className).not.toContain("fixed");
   });
 
+  it("★ 밤하늘이 문서 전체를 덮는다 — `칸 수 × 100svh`로 적으면 칸이 길어지는 화면에서 하늘이 모자란다", () => {
+    const { container } = renderShell();
+
+    const night = container.querySelector<HTMLElement>("[data-landing-sky]")!;
+
+    /*
+     * ⚠️ **높이를 스스로 적지 않는다**(2026-09-10). 2026-09-09까지 `LANDING_PAGES.length × 100svh`를
+     * 인라인 `style`로 적었는데, 세로가 짧거나 폭이 좁아 어느 칸이 뷰포트보다 길어지면 문서가
+     * 그보다 길어져 **맨 아래 칸의 하늘이 사라지고** 새벽의 자리도 어긋났다. 셋째~다섯째 칸이
+     * 밤 위의 흰 글자가 된 뒤로는 그 어긋남이 글자가 사라지는 것으로 나타난다.
+     */
+    expect(night.className).toContain("inset-0");
+    expect(night.style.height).toBe("");
+
+    // `inset-0`이 문서를 덮으려면 조상이 자리를 가져야 한다 — 없으면 뷰포트 한 장에 그친다.
+    expect(night.parentElement?.className).toContain("relative");
+    // 그 조상이 층을 만들면 안의 z-50 가림막이 다이얼로그(40) 아래로 들어간다(`screens.md §3`).
+    expect(night.parentElement?.className).not.toMatch(/\bz-/);
+  });
+
   it("★ 가림막이 `main` 밖에 선다 — 안에 두면 z-50이 쌓임 문맥에 갇힌다 (010 FR-020)", () => {
     const { container } = renderShell();
 

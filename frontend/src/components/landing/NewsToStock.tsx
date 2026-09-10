@@ -27,8 +27,13 @@ const HEADLINE_LIMIT = 4;
  * <p><b>조회가 실패하거나 오늘 것이 없으면 카드만 빠진다</b>(FR-008 · 001 FR-029). 재시도
  * 상자를 세우지 않는다 — 소개 화면에서 오류 상자는 서비스가 고장 난 것으로 읽힌다.
  *
- * <p>이 절부터 지구본은 흐린 배경으로 물러난다 — 이 컴포넌트가 `LandingGlobeStage` 밖에 있는
- * 것이 그 처리 전부다(FR-003).
+ * <p><b>이 절에서도 지구본은 무대에 있다</b>(FR-003 · 2026-09-10 오너 요청 ㉑) — 이 컴포넌트가
+ * `LandingGlobeStage` 안에 있는 것이 그 처리 전부다. 2026-09-09까지는 이 절부터 흐린 배경으로
+ * 물러났는데, 밝은 하늘 위의 16% 지구본이 <b>지구본과 내용 사이에 낀 흰 막</b>으로 읽혔다.
+ *
+ * <p>그래서 <b>왼쪽의 맨몸 글자는 밤의 사다리다</b>(`SectionHead`·업종 제목·`IndustryBars`). 하늘이
+ * 검정 100%라 `ink`는 1.1:1이다. 오른쪽은 전부 `glass` 표면 위라(`TodayHeadlineCard`의
+ * `InsightCard`·흐름 세 단계의 `Surface`) 그 안의 `ink`는 그대로다.
  */
 export function NewsToStock() {
   const headlines = useNewsHeadlines(HEADLINE_LIMIT);
@@ -54,7 +59,9 @@ export function NewsToStock() {
 
           {industries.length > 0 && (
             <div className="flex flex-col gap-2">
-              <p className="text-sm font-semibold text-ink-dim">{FLOW_SECTION.industryHeading}</p>
+              <p className="text-sm font-semibold text-night-ink-dim">
+                {FLOW_SECTION.industryHeading}
+              </p>
               <IndustryBars industries={industries} />
             </div>
           )}

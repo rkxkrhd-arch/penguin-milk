@@ -861,3 +861,50 @@ describe("랜딩 — 예시임을 숨기지 않는다 (010 FR-009)", () => {
     expect(badges.length).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe("랜딩 — 지구본 무대의 범위 (010 FR-003 · 2026-09-10 오너 요청 ㉑)", () => {
+  it("★ 마지막 칸을 뺀 다섯 칸이 무대 안에 있다 — 셋째 칸부터 흐려지면 밝은 하늘 위에 흰 막이 낀다", async () => {
+    const { container } = renderPage();
+
+    await screen.findByText(WORDMARK);
+
+    /*
+     * ⚠️ **무대의 범위는 상자가 무엇을 감싸는가로 정해진다**(`LandingGlobeStage`). 2026-09-09까지
+     * 히어로·나라 두 칸만 감쌌고, 셋째 칸부터 16%로 흐려진 지구본이 **지구본과 내용 사이에 낀
+     * 흰 막**으로 읽혔다. 칸 하나를 상자 밖으로 옮기면 그 칸에서만 조용히 흐려진다 — 그래서
+     * 목록의 마지막을 뺀 전부가 안에 있는지를 목록 기준으로 본다.
+     */
+    const stage = container.querySelector("[data-globe-stage]");
+    expect(stage).not.toBeNull();
+    for (const page of LANDING_PAGES.slice(0, -1)) {
+      expect(stage!.querySelector(`#${page.id}`)).not.toBeNull();
+    }
+
+    // 마지막 칸만 밖이다 — 그 칸의 하늘이 `void`이고 흐린 지구본이 거기서만 배경이 된다.
+    expect(stage!.querySelector("#landing-entry")).toBeNull();
+    expect(container.querySelector("#landing-entry")).not.toBeNull();
+  });
+
+  it("★ 밤 위의 칸 제목은 밤의 사다리다 — 마지막 칸만 `ink`다", async () => {
+    const { container } = renderPage();
+
+    await screen.findByText(WORDMARK);
+
+    /*
+     * 셋째~다섯째 칸의 하늘이 검정 100%가 되었으므로(`landing-sky`) 표면 없는 제목·리드는
+     * `night-ink`여야 한다 — `ink`는 거기서 1.1:1이다. 되돌리기 쉬운 자리라 단언한다(첫 화면의
+     * 같은 단언과 이유가 같다).
+     */
+    for (const id of ["landing-flow", "landing-judgement", "landing-ranking"]) {
+      const title = container.querySelector(`#${id}-title`);
+      expect(title, id).not.toBeNull();
+      expect(title!.className).toContain("text-night-ink");
+      expect(title!.className).not.toContain("text-ink");
+    }
+
+    // 마지막 칸은 하늘이 걷힌 뒤라 `void` 위의 `ink`다 — 밤의 사다리를 가져오면 흰 글자가 흰 바닥에 앉는다.
+    const entry = container.querySelector("#landing-entry-title");
+    expect(entry!.className).toContain("text-ink");
+    expect(entry!.className).not.toContain("text-night-ink");
+  });
+});

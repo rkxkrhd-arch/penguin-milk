@@ -40,9 +40,12 @@ export const metadata: Metadata = {
  * **서버 컴포넌트다.** 이 파일이 하는 일은 칸을 순서대로 놓는 것뿐이고, 조회하거나 관찰자를
  * 다는 칸만 자기 파일에서 클라이언트로 내려간다(`AGENTS.md §8`).
  *
- * **히어로와 나라 칸만 지구본을 무대로 올린다**(FR-003). 그 판단은 `LandingGlobeStage`가
- * 자기 상자를 관찰해서 하고, 흐름 칸부터는 그 상자 밖이라 지구본이 저절로 흐린 배경으로
- * 돌아간다. 칸마다 켜고 끄면 칸 사이를 지날 때 배경이 한 번 흐려졌다 다시 진해진다.
+ * **마지막 칸을 뺀 다섯 칸이 지구본을 무대로 올린다**(FR-003 · 2026-09-10 오너 요청 ㉑).
+ * 그 판단은 `LandingGlobeStage`가 자기 상자를 관찰해서 하고, 들어가는 길 칸은 그 상자 밖이라
+ * 지구본이 저절로 흐린 배경으로 돌아간다. 칸마다 켜고 끄면 칸 사이를 지날 때 배경이 한 번
+ * 흐려졌다 다시 진해진다. 2026-09-09까지는 히어로와 나라 칸 둘만 무대였다 — 셋째 칸부터
+ * 흐림 5px·16%로 물러나는 것이 밝은 하늘 위에서는 **지구본과 내용 사이에 흰 막이 낀 것**으로
+ * 읽혔고, 그 막은 마지막 칸에만 있으면 된다는 것이 요청의 내용이다.
  *
  * **첫 칸에서는 그 지구본이 화면 아래에 잠겨 있다**(FR-003a · `HeroGlobeSink`). 첫 화면의
  * 주어는 소개 문구이고, 지구본은 아래에서 다음 칸을 예고하는 그림이다. 나라 칸으로 넘어가면
@@ -61,11 +64,11 @@ export default function LandingPage() {
         <HeroGlobeSink />
         <LandingHero />
         <CountryTour />
+        <NewsToStock />
+        <JudgementScene />
+        <RankingScene />
       </LandingGlobeStage>
 
-      <NewsToStock />
-      <JudgementScene />
-      <RankingScene />
       <EntryScene />
     </LandingRoot>
   );

@@ -27,24 +27,24 @@ function renderTooltip(topicCount: number | null) {
 /**
  * ★ **`0`과 `null`은 다른 말이다** (`screens.md §2-2`).
  *
- * `0`은 *"오늘 그 나라 뉴스가 없다"*이고 `null`은 *"조회에 실패해서 모른다"*다.
+ * `0`은 *"오늘 그 나라에 토픽이 없다"*이고 `null`은 *"조회에 실패해서 모른다"*다.
  * 모르는 값에 숫자를 쓰면 사용자가 "없다"로 읽는다 — 이 서비스에서 그건 거짓말이다.
  */
 describe("CountryTooltip — 모르는 값에 숫자를 쓰지 않는다 (FR-004)", () => {
   it("건수가 있으면 그대로 쓴다", () => {
     renderTooltip(3);
     expect(root()).toHaveTextContent("대한민국");
-    expect(root()).toHaveTextContent("뉴스 3건");
+    expect(root()).toHaveTextContent("토픽 3건");
   });
 
-  it("★ 0건은 `뉴스 0건`이다 — 뉴스가 없다는 뜻이다", () => {
+  it("★ 0건은 `토픽 0건`이다 — 토픽이 없다는 뜻이다", () => {
     renderTooltip(0);
-    expect(root()).toHaveTextContent("뉴스 0건");
+    expect(root()).toHaveTextContent("토픽 0건");
   });
 
-  it("★ 조회 실패는 `뉴스 —`다 — 0으로 쓰지 않는다", () => {
+  it("★ 조회 실패는 `토픽 —`다 — 0으로 쓰지 않는다", () => {
     renderTooltip(null);
-    expect(root()).toHaveTextContent("뉴스 —");
+    expect(root()).toHaveTextContent("토픽 —");
     expect(root()).not.toHaveTextContent("0건");
   });
 });

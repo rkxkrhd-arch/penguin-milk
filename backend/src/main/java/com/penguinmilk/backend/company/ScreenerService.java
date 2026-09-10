@@ -68,7 +68,7 @@ public class ScreenerService {
             Set.of("semiconductor", "auto", "oil", "finance", "telecom", "renewable");
     private static final Set<String> MARKETS = Set.of("KR", "US");
 
-    /** 카드 칩 `뉴스 N건`의 구간 — 계약 {@code CompanyCard.newsCount} 설명이 "최근 30일". */
+    /** 카드 칩 `토픽 N건`의 구간 — 계약 {@code CompanyCard.newsCount} 설명이 "최근 30일". */
     static final int NEWS_WINDOW_DAYS = 30;
 
     /**

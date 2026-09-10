@@ -193,6 +193,49 @@ describe("뉴스 페이지 — 나라를 고른 뒤 (005 FR-031)", () => {
 });
 
 /**
+ * 오늘 요약 줄의 건수 (`TodaySummaryRow` · 005 FR-022 · `S15P21E103-215`).
+ *
+ * <p>⚠️ **이 줄이 세는 규칙은 지구본과 같아야 한다.** 예전에는 `industries[].count`를 더했는데
+ * 그것은 <b>접지 않은</b> 원래 토픽 수이고, 나라별 `topicCount`는 <b>업종당 1건으로 접은</b>
+ * 수다. 둘을 섞으면 이 줄이 나라별 합의 두세 배를 말하게 되어, 지구본에서 나라를 하나씩 눌러
+ * 더한 사용자에게는 숫자가 새어 나간 것으로 보인다.
+ *
+ * <p>목 데이터가 <b>일부러 두 값을 갈라 둔다</b> — 나라별 합은 1이고 업종별 합은 4다.
+ * 같은 값으로 두면 어느 쪽을 더하든 통과해서 이 테스트가 아무것도 막지 못한다.
+ */
+describe("뉴스 페이지 — 오늘 요약 줄의 건수 (005 FR-022)", () => {
+  beforeEach(() => {
+    routes.map.set("/api/news/globe", {
+      ...GLOBE, // 나라별 합 = 0+1+0+0+0 = 1
+      industries: [{ industry: "semiconductor", count: 4, countries: ["us", "kr"] }],
+    });
+  });
+
+  it("★ 나라별 토픽 수를 더한다 — 업종별 건수를 더하지 않는다", async () => {
+    renderPage();
+
+    const row = await screen.findByText(/오늘 토픽/);
+
+    // `1건`이어야 한다. 업종별 합인 `4건`이면 지구본을 눌러 더한 값과 어긋난다.
+    expect(row).toHaveTextContent("오늘 토픽 1건");
+    expect(row).not.toHaveTextContent("오늘 토픽 4건");
+  });
+
+  /**
+   * 짝이 되는 조항이다 — 업종 카드가 머리에 총계를 이면 이 줄과 다른 값이 나란히 선다
+   * (FR-023). 막대 옆의 건수는 남으므로 업종별 규모는 그대로 읽힌다.
+   */
+  it("★ 관심도 높은 업종 카드는 머리에 총계를 두지 않는다 (FR-023)", async () => {
+    renderPage();
+
+    await screen.findByText("관심도 높은 업종");
+
+    expect(screen.getByText("오늘")).toBeInTheDocument();
+    expect(screen.queryByText("오늘 4건")).toBeNull();
+  });
+});
+
+/**
  * 오늘의 헤드라인 (`TodayHeadlineCard` · 005 FR-037).
  *
  * ⚠️ **행마다 국가가 보이는지를 단언한다.** 이 목록은 국가를 넘나드는데 배지가 빠지면 읽는

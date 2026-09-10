@@ -13,7 +13,7 @@ import org.springframework.data.repository.query.Param;
  *
  * <h2>전부 배치다</h2>
  *
- * 종목마다 부르면 48종목 × 4종(거래량·뉴스 수·재무·업종 평균) = <b>190여 번의 왕복</b>이 된다.
+ * 종목마다 부르면 48종목 × 4종(거래량·토픽 수·재무·업종 평균) = <b>190여 번의 왕복</b>이 된다.
  * 스크리너는 탭을 누를 때마다 다시 조회되는 화면이고(FR-001~003) SC-006이 전환을 1초 안에
  * 요구한다. 그래서 목록 전체의 식별자를 한 번에 넘긴다.
  *
@@ -67,10 +67,10 @@ public interface ScreenerStatsRepository extends Repository<DailyPrice, DailyPri
     }
 
     /**
-     * <b>최근 N일 관련 토픽 수</b> — 카드의 {@code 뉴스 N건} 칩 (FR-004).
+     * <b>최근 N일 관련 토픽 수</b> — 카드의 {@code 토픽 N건} 칩 (FR-004).
      *
      * <p>관련 = <b>직접 ∪ 업종</b>이다(FR-017). {@code CompanyTopicService}가 상세 화면에서 쓰는
-     * 정의와 같아야 한다 — 카드에 `뉴스 2건`이라고 쓰고 상세에 3건이 나오면 사용자는 어느 쪽이
+     * 정의와 같아야 한다 — 카드에 `토픽 2건`이라고 쓰고 상세에 3건이 나오면 사용자는 어느 쪽이
      * 맞는지 알 수 없다.
      *
      * <p>{@code count(distinct topic_id)}인 이유: 어떤 토픽이 이 종목의 업종이면서 동시에

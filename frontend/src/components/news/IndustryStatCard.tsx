@@ -31,11 +31,17 @@ export function IndustryStatCard({ industries }: { industries: Industry[] }) {
   // 바 길이는 **최다 업종 대비 비율**이다. 전체 합 대비로 하면 업종이 고를 때
   // 모든 바가 짧아져 차이가 안 보인다.
   const max = Math.max(...industries.map((i) => i.count));
-  const total = industries.reduce((sum, i) => sum + i.count, 0);
 
   return (
     <InsightCard>
-      <InsightCardHeader title="관심도 높은 업종" hint={`오늘 ${total}건`} />
+      {/*
+        ⚠️ **머리에 총계를 두지 않는다**(FR-023 · `S15P21E103-215`). 아래 막대는 접지 않은
+        업종별 토픽 수라, 그 합은 요약 줄(`TodaySummaryRow`)이 말하는 나라별 합과 다르다.
+        둘을 한 화면에 나란히 두면 `N건`이라고 적힌 숫자 둘이 서로 다른 값을 말하게 된다.
+        행의 건수는 그대로 남으므로 업종별 규모를 읽는 데에는 잃는 것이 없다 — FR-023과
+        NW-08이 요구한 것도 행의 건수였다. `hint`는 아래 `OverlapCard`와 같은 `오늘`이다.
+      */}
+      <InsightCardHeader title="관심도 높은 업종" hint="오늘" />
 
       <ul
         className="flex flex-col gap-2"

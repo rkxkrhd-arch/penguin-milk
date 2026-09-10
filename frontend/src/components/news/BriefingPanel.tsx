@@ -56,7 +56,7 @@ export function BriefingPanel({
         <h2 className="font-display text-lg font-bold text-ink">{country.name}</h2>
         <span className="num ml-auto text-xs text-ink-faint">
           {/* 건수는 실제로 그려지는 카드 수다 — 지구본 툴팁과 같아야 한다(SC-007). */}
-          뉴스 {items.length}건 · {topics.data?.date ?? "—"}
+          토픽 {items.length}건 · {topics.data?.date ?? "—"}
         </span>
         <button
           type="button"

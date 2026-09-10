@@ -21,7 +21,7 @@ type Overlap = NewsOverlaps["items"][number];
  * <p><b>제목은 거래량 쪽만 말하고, 뉴스 쪽은 바로 위 카드가 맡는다.</b> 판정은 뉴스와 거래량
  * 둘 다인데(FR-024) 제목이 반만 말하는 것이 의도다 — 제목까지 둘을 다 짊어지면 300px 열에서
  * 두 줄이 된다. 대신 위의 `관심도 높은 업종`과 짝이 되어 <b>`관심은 여기에 · 돈은 여기로`</b>를
- * 말하고, 이 카드 안에서도 행의 `뉴스 N건`이 나머지 절반을 글자로 말한다.
+ * 말하고, 이 카드 안에서도 행의 `토픽 N건`이 나머지 절반을 글자로 말한다.
  * <b>덜 말하는 것이지 틀리게 말하는 것이 아니다</b>: 여기 오르는 종목은 전부 실제로 거래가 활발하다.
  *
  * 판정은 002 겹침 캡션과 **같은 계산**이다(SC-010). 화면은 서버가 준 값을 그리기만 한다 —
@@ -42,7 +42,7 @@ export function OverlapCard({ items }: { items: Overlap[] }) {
               </span>
               <span className="num ml-auto shrink-0 text-xs text-ink-dim">
                 {/* 배수는 소수 1자리 **버림**이다 — `formatMultiple`이 그 이유를 갖는다. */}
-                거래량 {formatMultiple(item.volumeRatio)} · 뉴스 {item.topicCount}건
+                거래량 {formatMultiple(item.volumeRatio)} · 토픽 {item.topicCount}건
               </span>
             </LinkRow>
           </li>

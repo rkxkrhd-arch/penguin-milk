@@ -58,6 +58,19 @@ LISTEN  [fd7a:115c:a1e0::6801:2dd5]:8443 tailscaled
 검사하기 때문에 루프백 공개도 함께 유지해야 합니다. 얻는 것이 주소의 겉모습뿐이라
 하지 않았습니다.
 
+## `GRAFANA_ROOT_URL`에도 포트를 넣습니다
+
+`.env`의 `GRAFANA_ROOT_URL`은 위 접속 주소와 **같은 문자열**이어야 합니다. 이 값은
+`docker-compose.yml`을 거쳐 Grafana의 `GF_SERVER_ROOT_URL`로 들어가고, Grafana가
+공유 링크나 알림에 넣을 자기 주소를 스스로 판단할 때 씁니다. 포트를 빼고
+`https://penguinmilk-pm.tail5efabd.ts.net/`만 넣으면 Grafana의 `appUrl`도 포트 없이
+잡혀, 그 값으로 만든 링크를 그대로 열면 Grafana에 닿지 않습니다(2026-09-08 구축 당시
+그렇게 되어 있었습니다). 반드시 `:8443`까지 넣습니다:
+
+```
+GRAFANA_ROOT_URL=https://penguinmilk-pm.tail5efabd.ts.net:8443/
+```
+
 ## 재부팅과 지속성
 
 `tailscaled.service`는 설치할 때 자동으로 enable됩니다. 노드 참가 상태와 serve 설정은

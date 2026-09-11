@@ -11,7 +11,7 @@ import { NewsToStock } from "@/components/landing/NewsToStock";
 import { RankingScene } from "@/components/landing/RankingScene";
 
 export const metadata: Metadata = {
-  title: "펭귄밀크 — 뉴스에서 종목까지",
+  title: "펭귄밀크 · 뉴스로 배우는 모의투자",
   description:
     "5개국의 오늘 뉴스를 업종과 종목으로 이어 보고, 시드 ₩10,000,000으로 실제 시세에 모의 투자합니다.",
 };

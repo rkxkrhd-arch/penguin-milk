@@ -10,6 +10,55 @@
 // 이겨서 `abortPrevious: true`가 배포까지 끊고 있었다. `deploy-pm.sh`에는 트랩도 post도
 // 없으므로 그 중단은 blue-green 전환만 끝난 상태나 상주 서비스 일부가 뜨지 않은 상태를
 // 남긴다. 계약은 `specs/008-platform/contracts/ci-pipeline.md`에 있다.
+
+// Mattermost 알림 — 부가 기능이라 실패해도 이 빌드의 결과에 영향을 주면 안 된다.
+// 이 파일은 pm 배포 전용이라 Environment는 항상 'pm'이다. 배칭 창 대기·이미 처리한
+// 커밋 SKIP은 `currentBuild.result`를 NOT_BUILT로 못박으므로 success/failure 조건
+// 자체가 걸리지 않는다 — 그 경로는 실제 배포가 아니라 알림도 가면 안 된다.
+def notifyMattermostCD(String result) {
+    try {
+        // '배포 대상 판정'이 검증해 둔 실제 배포 대상 SHA다 — CD 잡 체크아웃 시점의
+        // GIT_COMMIT(대상이 정해지기 전 값)을 다시 계산하지 않는다.
+        def shortSha = env.TARGET_SHA ? env.TARGET_SHA.take(8) : ''
+
+        def lines = []
+        lines << (result == 'SUCCESS' ? '🚀 **[Penguin Milk] 배포 성공**' : '🔥 **[Penguin Milk] 배포 실패**')
+        lines << ''
+        lines << 'Environment: pm'
+        lines << "Build: #${env.BUILD_NUMBER}"
+        if (shortSha) { lines << "Commit: `${shortSha}`" }
+        lines << ''
+        lines << (result == 'SUCCESS' ? '배포가 정상적으로 완료되었습니다.' : '배포 중 오류가 발생했습니다.')
+        lines << ''
+        lines << "[Jenkins 확인](${env.BUILD_URL})"
+
+        // groovy.json 대신 String.replace로 직접 이스케이프한다 — CPS 샌드박스 승인 없이 돌아가야 한다.
+        def escaped = lines.join('\n')
+            .replace('\\', '\\\\')
+            .replace('"', '\\"')
+            .replace('\n', '\\n')
+        def payload = '{"text":"' + escaped + '"}'
+
+        writeFile file: 'mattermost-payload.json', text: payload
+        withCredentials([string(credentialsId: 'mattermost-webhook-url', variable: 'MATTERMOST_WEBHOOK_URL')]) {
+            def curlStatus = sh(
+                script: '''
+                    curl -sS --fail --connect-timeout 5 --max-time 10 \
+                        -H "Content-Type: application/json" \
+                        -d @mattermost-payload.json \
+                        "$MATTERMOST_WEBHOOK_URL" >/dev/null
+                ''',
+                returnStatus: true
+            )
+            if (curlStatus != 0) {
+                echo "WARNING: Mattermost notification failed (curl exit ${curlStatus})"
+            }
+        }
+    } catch (Exception e) {
+        echo "WARNING: Mattermost notification failed: ${e.message}"
+    }
+}
+
 pipeline {
     // CI와 같은 built-in 노드다. executor는 하나뿐이므로 배포가 도는 동안 CI는 큐에서
     // 기다린다. 종전에는 그 반대였다 — CI가 배포를 죽였다. 기다리는 쪽을 바꾼 것이
@@ -199,6 +248,12 @@ pipeline {
                 }
             }
             steps {
+                script {
+                    // 이 스테이지가 실제로 돌았다는 표시다 — post의 success 알림이
+                    // "core에 안 닿는 변경이라 배포할 것이 없다"는 빈 사이클과
+                    // 진짜 배포 성공을 구분하는 데 쓴다.
+                    env.DEPLOY_ATTEMPTED = 'true'
+                }
                 // `deploy-pm.sh`는 한 줄도 고치지 않았다. 종전 CI 스테이지가 넘기던 것과
                 // 같은 환경 변수를 받고, `GIT_COMMIT`만 CI 빌드의 커밋이 아니라 배칭으로
                 // 고른 대상 커밋을 넘긴다.
@@ -245,6 +300,12 @@ pipeline {
         }
         success {
             script {
+                // 실제로 pm 배포를 시도했을 때만 알린다 — core에 안 닿는 변경이라
+                // `pm 배포` 스테이지 자체가 스킵된 "빈 사이클"은 배포 결과가 아니다.
+                if (env.DEPLOY_ATTEMPTED == 'true') {
+                    notifyMattermostCD('SUCCESS')
+                }
+
                 // 이 사이클이 도는 동안 새 CI 성공이 들어왔으면 **지금부터** 다음 5분 창을
                 // 연다. 배포가 끝난 시점을 기준으로 삼는 것이 요구사항이고, 창을 닫아 둔
                 // 상태이므로 `open-window`가 새 창을 만든다.
@@ -266,6 +327,9 @@ pipeline {
             }
         }
         failure {
+            script {
+                notifyMattermostCD('FAILURE')
+            }
             echo '''pm 배포가 실패했다.
 
 이 커밋은 처리 완료로 적히지 않았다. 다음 배포 요청이 같은 커밋(또는 그보다 새로운

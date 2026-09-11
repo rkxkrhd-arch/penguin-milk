@@ -69,3 +69,14 @@ Prometheus가 push마다 새 시계열로 세어 끝없이 쌓인다 — 2026-09
 | QA 위반(FR-029) | `pipeline_qa_violations`(`{check=schema\|null\|dup\|range}`) | 0 |
 
 오매핑 건수·주 20건 검수(SC-004)는 사람 검수 기록 — 메트릭이 아니라 검수 문서(운영 런북, tasks에서).
+
+**아직 방출하지 않는 지표 네 개.** 2026-09-11 기준으로 아래 넷은 `ai/common/metrics.py`에 이름만
+있고 레포 어디에도 `emit` 지점이 없다. Prometheus 계열이 0개이므로 **대시보드에 올리지 않는다**
+(S15P21E103-227에서 `data-quality.json`에서 걷어냈다). 방출을 구현하기 전에 이 표를 먼저 고친다.
+
+| 지표 | 상태 |
+| --- | --- |
+| `pipeline_mapping_confidence` | `quality/metrics.py`의 `mapping_confidence_buckets`가 값을 이미 계산하지만 `batch/run.py`가 로그로만 남긴다. 값의 모양이 0~1 비율이 아니라 다섯 구간(`0.0-0.3`…`0.9-1.0`)의 **건수**라, 방출하려면 `{bucket}` 라벨과 건수용 패널이 함께 필요하다 — 이 표의 `(histogram, {impact})`도 실제 구현과 어긋난다 |
+| `pipeline_keyword_blacklist_hit_ratio` | 계산하는 코드가 없다 |
+| `pipeline_cluster_doc_count` | 계산하는 코드가 없다 |
+| `pipeline_title_keyword_overlap_ratio` | 계산하는 코드가 없다 |

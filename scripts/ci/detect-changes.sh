@@ -45,14 +45,102 @@ data=false
 platform=false
 observability=false
 
+# 프론트엔드 하위 판정 (S15P21E103-229). `frontend/` 접두사 하나로만 갈랐을 때는
+# favicon 한 개를 바꾼 커밋도 vitest 76파일을 전부 돌렸다 — dev #96이 파일 두 개로
+# 474초를 썼고, 그중 단언을 실제로 실행한 시간은 49.65초였다. 세 갈래로 나눈다:
+#   fe_static  정적 자산만 바뀌었다     → build만 한다
+#   fe_code    src 아래 소스가 바뀌었다 → 임포트 그래프로 고른 테스트만 돌린다
+#   fe_full    의존성·설정·공용 진입점  → 전체를 돌린다
+# 한 커밋에서 셋이 동시에 켜질 수 있고, 그때는 넓은 쪽이 이긴다(full > related > none).
+fe_static=false
+fe_code=false
+fe_full=false
+# `fe_code`로 잡힌 경로를 줄 단위로 모은다. 아래에서 삭제된 파일을 걸러 낸 뒤
+# `vitest related`의 인자 목록으로 넘긴다.
+fe_related=''
+
 while IFS= read -r path; do
   [ -n "$path" ] || continue
   case "$path" in
     backend/*|seed/*)
       backend=true
       ;;
+    # ⚠️ 아래 다섯 분기는 **순서가 규칙의 일부다.** `case`의 `*`는 `/`도 삼키므로
+    # `frontend/*`를 위로 올리면 그 아래 전부를 가로챈다. 좁은 것부터 적는다.
+    #
+    # 문서는 런타임에 들어가지 않으므로 **어떤 플래그도 켜지 않는다.**
+    # `frontend/AGENTS.md`는 29KB이고 자주 고쳐지는데, 종전에는 그 한 줄이
+    # build·vitest·eslint·core 기동검사를 전부 끌고 갔다(최근 11건 중 5건에 포함).
+    frontend/*.md)
+      ;;
+    # 정적 자산. `pnpm build`만 남기고 테스트와 기동검사를 뺀다 — 이 둘은 자산에
+    # 대해 아무것도 보장하지 못한다. `frontend/Dockerfile`이 그 사실을 적어 두었다:
+    # standalone이 `public/`을 빼먹으면 자산이 404인데 "빌드도 헬스체크도 통과한다".
+    # build를 남기는 이유는 `src/app/favicon.ico`가 App Router 규약 파일이라
+    # `next build`가 처리하기 때문이다.
+    frontend/public/*|frontend/src/app/favicon.ico|frontend/src/app/icon.*|frontend/src/app/apple-icon.*|frontend/src/app/opengraph-image.*|frontend/src/app/twitter-image.*)
+      frontend=true
+      fe_static=true
+      ;;
+    # 전체 테스트를 부르는 파일들. 임포트 그래프로는 영향 범위를 잡을 수 없거나,
+    # 잡아도 믿을 수 없는 것들이다.
+    #   의존성·빌드·해석 설정 → 그래프 자체가 바뀐다
+    #   테스트 설정           → 무엇이 테스트인지가 바뀐다
+    #   src/api/client.ts     → 쿠키·CSRF·401 처리의 유일한 통로다. eslint.config.mjs가
+    #                           다른 HTTP 라이브러리를 금지하며 이 파일을 지정한다
+    #   src/api/schema.d.ts   → openapi 계약 생성물이다. 바뀌었다면 API가 바뀐 것이다
+    #   src/lib/fx.ts         → 헌법 III 환율 단일 통과. 원칙 IX가 NF-01 실패를
+    #                           머지 차단으로 정한다
+    #   src/lib/{session,auth,queryClient}.ts → 인증과 서버 상태 캐시의 뿌리다
+    # 아래 여섯 묶음은 전체 테스트를 부른다. 임포트 그래프로 영향 범위를 잡을 수
+    # 없거나, 잡아도 믿을 수 없는 것들이다. 한 줄에 이어 쓰지 않고 묶음마다
+    # 분기를 두는 이유는 두 가지다: `case`의 패턴 목록은 `|` 뒤에 줄바꿈을
+    # 허용하지 않고, 백슬래시 이어쓰기는 CRLF 체크아웃에서 깨진다.
+    # 의존성. 그래프 자체가 바뀌므로 임포트 추적이 의미를 잃는다.
+    frontend/package.json|frontend/pnpm-lock.yaml|frontend/pnpm-workspace.yaml)
+      frontend=true
+      fe_full=true
+      ;;
+    # 빌드와 모듈 해석 설정. `@/*` 별칭과 번들 대상이 여기서 정해진다.
+    frontend/tsconfig.json|frontend/next.config.ts|frontend/next-env.d.ts|frontend/postcss.config.mjs)
+      frontend=true
+      fe_full=true
+      ;;
+    # lint와 테스트 설정. 무엇이 테스트이고 무엇이 위반인지가 바뀐다.
+    frontend/eslint.config.mjs|frontend/vitest.config.mts|frontend/vitest.setup.ts)
+      frontend=true
+      fe_full=true
+      ;;
+    # 런타임 이미지. standalone 산출물의 구성이 바뀐다.
+    frontend/Dockerfile|frontend/.dockerignore)
+      frontend=true
+      fe_full=true
+      ;;
+    # API 공용 진입점. `client.ts`는 쿠키·CSRF·401 처리의 유일한 통로이고
+    # (`eslint.config.mjs`가 다른 HTTP 라이브러리를 금지하며 지정한다),
+    # `schema.d.ts`는 openapi 계약 생성물이라 바뀌었다면 API가 바뀐 것이다.
+    frontend/src/api/client.ts|frontend/src/api/schema.d.ts)
+      frontend=true
+      fe_full=true
+      ;;
+    # 돈·인증·서버 상태 캐시의 뿌리. `fx.ts`는 헌법 III의 환율 단일 통과에
+    # 닿으며, 원칙 IX가 NF-01 실패를 머지 차단으로 정한다.
+    frontend/src/lib/fx.ts|frontend/src/lib/session.ts|frontend/src/lib/auth.ts|frontend/src/lib/queryClient.ts)
+      frontend=true
+      fe_full=true
+      ;;
+    # 평범한 소스. 여기만 `vitest related`로 고른다.
+    frontend/src/*)
+      frontend=true
+      fe_code=true
+      fe_related="${fe_related}${path}
+"
+      ;;
+    # src 밖에 남은 나머지(예: `frontend/.gitignore`). 무엇인지 모르는 파일은
+    # 그래프로 추적할 수 없으므로 전체를 돌리는 쪽으로 기운다.
     frontend/*)
       frontend=true
+      fe_full=true
       ;;
     ai/*)
       ai=true
@@ -148,6 +236,58 @@ if [ "$backend" = true ] || [ "$frontend" = true ] || [ "$platform" = true ]; th
   core=true
 fi
 
+# 프론트엔드 테스트 범위 (S15P21E103-229). `Jenkinsfile`의 test 스테이지가 이 값으로
+# 갈린다 — `none`은 vitest와 eslint를 건너뛰고, `related`는 고른 것만, `full`은 전부 돈다.
+#
+# **삭제된 파일은 목록에서 뺀다.** 없는 경로를 `vitest related`에 넘기면 그 인자가
+# 아무것도 고르지 못하는데, `related` 하위 명령은 `passWithNoTests`를 기본으로 켜므로
+# 0개가 선택되어도 초록으로 끝난다. 조용히 넘어가는 경로를 만들지 않는다.
+fe_related_file="${FRONTEND_RELATED_OUT:-.ci-frontend-related}"
+: > "$fe_related_file"
+fe_related_count=0
+if [ "$fe_code" = true ]; then
+  while IFS= read -r fe_path; do
+    [ -n "$fe_path" ] || continue
+    [ -f "$fe_path" ] || continue
+    # `Jenkinsfile`이 `dir('frontend')` 안에서 vitest를 돌리므로 그 기준으로 적는다.
+    printf '%s\n' "${fe_path#frontend/}" >> "$fe_related_file"
+    fe_related_count=$((fe_related_count + 1))
+  done <<INNER
+$fe_related
+INNER
+fi
+
+frontend_test_scope=none
+if [ "$fe_full" = true ]; then
+  frontend_test_scope=full
+elif [ "$fe_code" = true ]; then
+  if [ "$fe_related_count" -gt 0 ]; then
+    frontend_test_scope=related
+  else
+    # src 변경이 전부 삭제였다. 무엇이 깨졌는지 그래프로 알 수 없으므로 전체를 돈다.
+    frontend_test_scope=full
+  fi
+fi
+
+# platform 확장으로 frontend가 켜진 경우에는 바뀐 파일이 프론트엔드 밖에 있어
+# 임포트 그래프로 고를 수 없다. compose·nginx·배포 계약은 core 전체에 영향을 준다.
+if [ "$platform" = true ]; then
+  frontend_test_scope=full
+fi
+
+# 기준 커밋을 못 찾아 전체를 검사하는 경로다. 위 `git ls-files` 분기와 짝을 맞춘다 —
+# 이 스크립트는 판정할 수 없을 때 항상 넓은 쪽으로 기운다.
+if [ -z "$base" ]; then
+  frontend_test_scope=full
+fi
+
+if [ "$frontend_test_scope" != related ]; then
+  : > "$fe_related_file"
+  fe_related_count=0
+fi
+
+echo "프론트엔드 테스트 범위: $frontend_test_scope (관련 파일 ${fe_related_count}개)" >&2
+
 cat <<EOF
 BACKEND_CHANGED=$backend
 FRONTEND_CHANGED=$frontend
@@ -157,4 +297,6 @@ PLATFORM_CHANGED=$platform
 OBSERVABILITY_CHANGED=$observability
 APP_CHANGED=$app
 CORE_CHANGED=$core
+FRONTEND_TEST_SCOPE=$frontend_test_scope
+FRONTEND_RELATED_COUNT=$fe_related_count
 EOF

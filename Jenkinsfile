@@ -10,6 +10,66 @@
 //
 // main→pma 배포는 여기 그대로 둔다. 그쪽은 수동 승인(`input`)이 앞에 있어 연속 머지에
 // 휩쓸리지 않고, 이번 변경의 대상도 아니다.
+
+// Mattermost 알림 — 부가 기능이라 실패해도 이 빌드의 결과에 영향을 주면 안 된다.
+// main의 pma 배포 스테이지(`deploy`)에 진입했으면 배포 메시지로, 아니면 CI 메시지로
+// 보낸다. pm 배포 결과는 별도 파이프라인인 Jenkinsfile.deploy가 알린다.
+def notifyMattermost() {
+    def result = currentBuild.currentResult
+    try {
+        def isDeploy = (env.DEPLOY_STAGE_ENTERED == 'true')
+        // detect changes가 이미 계산해 둔 검증 커밋을 그대로 쓴다 — 새로 계산하지 않는다.
+        def shortSha = env.CI_SHA ? env.CI_SHA.take(8) : (env.GIT_COMMIT ? env.GIT_COMMIT.take(8) : '')
+        def branch = env.BRANCH_NAME ?: ''
+
+        def lines = []
+        if (isDeploy) {
+            lines << (result == 'SUCCESS' ? '🚀 **[Penguin Milk] 배포 성공**' : '🔥 **[Penguin Milk] 배포 실패**')
+            lines << ''
+            lines << 'Environment: pma'
+            lines << "Build: #${env.BUILD_NUMBER}"
+            if (shortSha) { lines << "Commit: `${shortSha}`" }
+            lines << ''
+            lines << (result == 'SUCCESS' ? '배포가 정상적으로 완료되었습니다.' : '배포 중 오류가 발생했습니다.')
+        } else {
+            lines << (result == 'SUCCESS' ? '✅ **[Penguin Milk] CI 성공**' : '❌ **[Penguin Milk] CI 실패**')
+            lines << ''
+            lines << "Build: #${env.BUILD_NUMBER}"
+            if (branch) { lines << "Branch: ${branch}" }
+            if (shortSha) { lines << "Commit: `${shortSha}`" }
+            lines << ''
+            lines << (result == 'SUCCESS' ? '빌드·테스트 검증이 완료되었습니다.' : 'CI 검증 중 오류가 발생했습니다.')
+        }
+        lines << ''
+        lines << "[Jenkins 확인](${env.BUILD_URL})"
+
+        // groovy.json 대신 String.replace로 직접 이스케이프한다 — CPS 샌드박스 승인 없이 돌아가야 한다.
+        def escaped = lines.join('\n')
+            .replace('\\', '\\\\')
+            .replace('"', '\\"')
+            .replace('\n', '\\n')
+        def payload = '{"text":"' + escaped + '"}'
+
+        writeFile file: 'mattermost-payload.json', text: payload
+        withCredentials([string(credentialsId: 'mattermost-webhook-url', variable: 'MATTERMOST_WEBHOOK_URL')]) {
+            def curlStatus = sh(
+                script: '''
+                    curl -sS --fail --connect-timeout 5 --max-time 10 \
+                        -H "Content-Type: application/json" \
+                        -d @mattermost-payload.json \
+                        "$MATTERMOST_WEBHOOK_URL" >/dev/null
+                ''',
+                returnStatus: true
+            )
+            if (curlStatus != 0) {
+                echo "WARNING: Mattermost notification failed (curl exit ${curlStatus})"
+            }
+        }
+    } catch (Exception e) {
+        echo "WARNING: Mattermost notification failed: ${e.message}"
+    }
+}
+
 pipeline {
     // 검증한 checkout과 빌드 산출물을 같은 workspace에서 사용한다.
     // stage별 agent는 연속 빌드 경계에서 workspace가 @2로 갈라질 수 있다.
@@ -341,6 +401,9 @@ pipeline {
                 PMA_DEPLOY_ROOT = '/home/ubuntu/penguinmilk-deploy'
             }
             steps {
+                script {
+                    env.DEPLOY_STAGE_ENTERED = 'true'
+                }
                 withCredentials([
                     string(credentialsId: 'server-b-host', variable: 'PMA_HOST'),
                     string(credentialsId: 'server-b-ssh-user', variable: 'PMA_USER'),
@@ -375,6 +438,8 @@ pipeline {
     post {
         success {
             script {
+                notifyMattermost()
+
                 // dev만이다. main은 pma 배포 스테이지가 따로 있고 pm과 무관하다.
                 if (env.BRANCH_NAME == 'dev') {
                     try {
@@ -420,6 +485,11 @@ CI 결과는 SUCCESS로 둔다 — 코드 검증은 끝났고 배포 예약만 �
 다음 dev 머지가 이 커밋까지 함께 배포한다.'''
                     }
                 }
+            }
+        }
+        failure {
+            script {
+                notifyMattermost()
             }
         }
     }

@@ -83,7 +83,17 @@ export const HERO = {
    * 뜻은 이어지지만, 셋 중 하나를 고칠 때는 나머지 둘의 문맥도 함께 본다.
    */
   primaryCta: "펭귄밀크 둘러보기",
-  secondaryCta: "구글로 시작하기",
+  /**
+   * 보조 CTA — 구글 로그인으로 나간다. 2026-09-11 요청 ㉜으로 `구글로 시작하기`에서 바꿨다.
+   *
+   * ⚠️ **`Google`을 원문 그대로 적는다.** 왼쪽에 구글의 G 마크가 함께 서므로 마크와 글자가
+   * 같은 이름을 말해야 한다 — `구글`로 적으면 마크는 영문, 글자는 한글이 되어 둘이 어긋난다.
+   *
+   * ⚠️ 뉴스·랭킹 화면의 같은 버튼은 `Google로 계속하기`다(`shell/GoogleLoginButton`의
+   * `GOOGLE_LOGIN_LABEL` · `screens.md S11`). **그쪽은 보던 자리로 되돌아오고**(`useLoginHref`)
+   * 이쪽은 앱 안으로 들어간다(`/news` · FR-011·013) — 하는 일이 달라서 말도 다르다.
+   */
+  secondaryCta: "Google로 시작하기",
   scrollHint: "아래로 내려서 살펴보세요",
 } as const;
 

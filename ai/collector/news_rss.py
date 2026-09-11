@@ -266,11 +266,13 @@ def poll_once(
         except Exception:
             LOG.exception(f"RSS 피드 실패, 다음 주기 재시도: {name}")
     seen = sum(reasons.values())
+    # 발행 건수는 라벨이 아니라 사유별 건수에서 나온다 —
+    # `sum(pipeline_ingest_gate_articles{reason=~"direct|macro"})`가 발행 건수다.
     metrics.emit(
         "collector-rss",
         {metrics.INGEST_RELEVANCE_RATIO: total / seen if seen else 0.0},
-        {"source": "rss", "published": str(total),
-         **{k: str(v) for k, v in reasons.items()}},
+        {"source": "rss"},
+        by_reason={metrics.INGEST_GATE_ARTICLES: dict(reasons)},
     )
     LOG.info(f"수집 거름 — 관측 {seen} · 발행 {total} · 분해 {dict(reasons)}")
     return total

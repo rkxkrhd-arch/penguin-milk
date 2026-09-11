@@ -288,10 +288,13 @@ def poll_once(
     metrics.emit(
         "collector-gdelt",
         {metrics.INGEST_RELEVANCE_RATIO: published / seen if seen else 0.0},
-        {"source": "gdelt", **{k: str(v) for k, v in reasons.items()},
-         "files": str(len(new_files))},
+        {"source": "gdelt"},
+        by_reason={metrics.INGEST_GATE_ARTICLES: dict(reasons)},
     )
-    LOG.info(f"수집 거름 — 관측 {seen} · 발행 {published} · 분해 {dict(reasons)}")
+    LOG.info(
+        f"수집 거름 — 파일 {len(new_files)} · 관측 {seen} · 발행 {published} · "
+        f"분해 {dict(reasons)}"
+    )
     return published
 
 

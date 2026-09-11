@@ -10,7 +10,7 @@ import { TutorialOverlay } from "@/components/shell/TutorialOverlay";
 import { Providers } from "./providers";
 
 export const metadata: Metadata = {
-  title: "펭귄밀크",
+  title: "펭귄밀크 · 뉴스로 배우는 모의투자",
   description: "뉴스가 어느 업종·종목으로 이어지는지 모의 투자로 확인합니다.",
 };
 

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 /**
  * 버튼 — 1차(`primary`·`beak`) · 위험(`danger`) ·
- * 보조(`outline`·`outlineStrong`·`outline-night`).
+ * 보조(`outline`·`outlineStrong`·`outline-night`) · 제공자(`google`).
  *
  * <p>보조가 둘인 것은 <b>글자색이 자리에 매여 있기 때문이다</b> — 표면 위에서는 2급,
  * 표면 없이 지구본 위에 설 때는 1급이다. 근거는 `VARIANT`의 `outlineStrong`에 있다.
@@ -100,7 +100,12 @@ const VARIANT = {
   outlineStrong: "border border-glass-border text-ink",
 
   /**
-   * 밤 표면 위의 보조 — 랜딩 첫 칸의 CTA 하나뿐이다 (2026-09-09 오너 요청).
+   * 밤 표면 위의 보조 — 랜딩 첫 칸의 CTA 하나뿐이었다 (2026-09-09 오너 요청).
+   *
+   * <p>⚠️ <b>2026-09-11 요청 ㉜부터 쓰는 곳이 없다.</b> 그 자리가 `google`로 갔다. `ghost`를
+   * 뺐던 근거(`AGENTS.md §10` ① · 쓰는 자리가 없다)가 이 변형에도 그대로 걸리지만, <b>오너가
+   * 이번 티켓의 범위 밖으로 두기로 정했다</b>(2026-09-11). 따로 걷어 내는 작업으로 남긴다.
+   * 밤 표면 위에 채움 없는 보조 버튼이 다시 필요해지면 그때 이 값이 답이다.
    *
    * <p><b>`outline`을 그대로 쓸 수 없어서 생겼다.</b> 그 변형의 테두리 `glass-border`는
    * `rgb(31 74 143 / 0.16)`이라 검정 위에서 <b>보이지 않고</b>, 글자 `ink-dim`은 <b>1.4:1</b>이다.
@@ -111,6 +116,54 @@ const VARIANT = {
    * 대비를 올리는 방향이었는데(위 문단), 검정 위에서는 반대로 버튼이 배경에 녹는다.
    */
   "outline-night": "border border-night-border text-night-ink-dim hover:bg-white/10 hover:text-night-ink",
+
+  /**
+   * 구글 로그인 — 랜딩의 `Google로 시작하기` 하나뿐이다 (010 FR-011 · 2026-09-11 요청 ㉜).
+   *
+   * <p><b>`outline-night`을 대신해서 생겼다.</b> 그 변형은 테두리와 2급 글자만으로 서 있어서
+   * <b>꺼져 있는 버튼처럼 읽혔고</b>, 옆에 채움을 가진 `beak`가 나란히 서면서 그 차이가 더
+   * 커졌다. 소셜 로그인 버튼은 <b>제공자를 알아보게 하는 것이 일</b>이므로 구글이 자기 화면에서
+   * 쓰는 모습(흰 면 · 어두운 글자 · 왼쪽 G 마크)을 그대로 가져왔다.
+   *
+   * <h2>두 표면을 한 벌로 선다 — 면과 윤곽선이 일을 나눠 맡는다 ★</h2>
+   * <p>`beak`가 부딪혔던 "양립 불가"(`globals.css`의 토큰 주석)가 여기서는 <b>일어나지 않는다.</b>
+   * 흰 면은 밝은 쪽 끝이라 글자를 고를 여유가 넓다:
+   *
+   * <ul>
+   *   <li><b>밤 위에서는 면이 경계를 만든다</b> — 흰 면 대 밤 <b>19.87:1</b>. 윤곽선이 없어도
+   *       1.4.11의 3:1을 한참 넘는다.</li>
+   *   <li><b>밝은 표면에서는 면이 사라진다</b> — 흰 면 대 `void`는 <b>1.08:1</b>이다. 그래서
+   *       윤곽선이 경계를 넘겨받는다: `ink-faint`는 `void` 위 <b>4.63:1</b> · 밤 위 3.96:1 ·
+   *       흰 면 대 5.02:1로 <b>세 방향 모두 3:1을 넘는다.</b></li>
+   *   <li>글자 `ink`는 흰 면 위 <b>14.00:1</b>, hover 면(`void-2`) 위 12.66:1이다.</li>
+   * </ul>
+   *
+   * <p>⚠️ <b>윤곽선을 걷지 않는다.</b> `beak`는 요청 ㉛에서 걷었지만 그쪽은 <b>면이 밤과
+   * 9.80:1</b>이라 걷을 수 있었던 것이고, 이쪽 면은 밝은 표면과 1.08:1이다. 걷는 순간 밝은
+   * 화면에서 버튼의 윤곽이 사라진다 — `LandingPage.test`가 이 조건을 단언한다.
+   *
+   * <h2>★ `border`가 아니라 `inset-ring`인 이유 — 높이가 2px 어긋난다</h2>
+   * <p>이 버튼은 랜딩에서 <b>`beak`와 나란히 서고</b>, `beak`는 요청 ㉛ 이후 테두리가 없다.
+   * 높이는 두 버튼 모두 `xl` 한 단계가 정하는데(`text-base` 24px + `py-3.5` 28px = 52px),
+   * <b>`border`는 거기에 위아래 1px씩을 더한다</b> — `box-sizing: border-box`라도 높이가
+   * `auto`이면 테두리가 바깥으로 자란다. 그러면 알약 두 개의 높이가 <b>54px과 52px</b>로
+   * 갈린다.
+   *
+   * <p>`inset-ring`은 그림자라서 <b>자리를 차지하지 않는다.</b> 같은 굵기의 선을 안쪽에 그리고
+   * 높이는 52px 그대로다. <b>`outline-*`으로 풀지 않는다</b> — 작성자 스타일의 `outline`이
+   * 브라우저 기본 포커스 링을 이겨서 <b>키보드로 어디 있는지 보이지 않게 된다.</b> 이 버튼은
+   * `outline-none`을 두지 않아 기본 포커스 링을 그대로 쓰고 있다.
+   *
+   * <p><b>무대 지구본 위에서는 이 버튼이 지금까지 중 가장 낫다.</b> 버튼 상자 안 가장 밝은
+   * 지점(실측 휘도 0.304 · `LandingCta`의 표)에서 흰 면은 <b>2.97:1</b>로 3:1에 조금 못 미치지만
+   * 글자 `ink`는 <b>4.72:1</b>로 AA를 넘는다. 같은 자리에서 `beak`의 면은 1.49:1, `outline-night`의
+   * 글자는 1.75:1이었다. <b>그래도 고칠 자리는 여전히 지구본 스크림의 농도다</b> — 이 버튼 하나로
+   * 풀 문제가 아니다.
+   *
+   * <p><b>hover는 `brightness-95`가 아니라 채움이다</b>(`void-2`). 밝기 필터는 <b>자식까지
+   * 물들여</b> 왼쪽 G 마크의 원색을 함께 어둡게 만든다 — 제공자 마크는 건드리지 않는다.
+   */
+  google: "bg-white text-ink inset-ring inset-ring-ink-faint hover:bg-void-2",
 } as const;
 
 const SIZE = {
@@ -150,9 +203,13 @@ export function buttonClass({
 } = {}): string {
   // 채움 변형은 굵게 — `beak`도 채움이고 그 화면의 1급이다(2026-09-09).
   const weight =
-    variant === "primary" || variant === "danger" || variant === "beak" ? "font-semibold" : "";
+    variant === "primary" || variant === "danger" || variant === "beak" || variant === "google"
+      ? "font-semibold"
+      : "";
   // 밤 위의 보조 버튼은 어둡게 하는 hover가 배경에 녹는다 — 자기 hover를 변형이 갖는다.
-  const hover = variant === "outline-night" ? "" : "hover:brightness-95";
+  // `google`도 자기 hover를 갖는다 — 밝기 필터는 자식까지 물들여 G 마크의 원색을 바꾼다.
+  const hover =
+    variant === "outline-night" || variant === "google" ? "" : "hover:brightness-95";
   return [
     "inline-flex items-center justify-center gap-1.5 disabled:opacity-50",
     /*

@@ -247,7 +247,7 @@ describe("랜딩 — 나가는 길 (010 FR-011)", () => {
 
     // `useLoginHref()`를 쓰면 지금 경로(`/`)가 실려 로그인을 마친 사람이 여기로 돌아온다.
     // 앱에 들어오려고 누른 버튼이므로 도착지를 `/news`로 못박았다(010 FR-011·013).
-    const links = await screen.findAllByRole("link", { name: /구글로 시작하기/ });
+    const links = await screen.findAllByRole("link", { name: /Google로 시작하기/ });
     expect(links.length).toBeGreaterThan(0);
     for (const link of links) {
       expect(link).toHaveAttribute(
@@ -656,6 +656,52 @@ describe("랜딩 — CTA 둘의 순서와 부리색 (2026-09-09 오너 요청 �
     expect(cls).toContain("text-ink");
     expect(cls).not.toContain("text-white");
   });
+
+  it("★ 구글 버튼은 면과 윤곽선을 함께 갖는다 — 면만으로는 밝은 표면에서 사라진다 (요청 ㉜)", () => {
+    /*
+     * `beak`와 반대로 이쪽은 **테두리를 걷을 수 없다.** 흰 면 대 밤은 19.87:1이지만 흰 면 대
+     * `void`는 **1.08:1**이라, 테두리를 걷는 순간 밝은 표면에서 버튼의 윤곽이 사라진다.
+     * `ink-faint` 테두리가 `void` 위 4.63:1 · 밤 위 3.96:1로 두 방향 모두 1.4.11의 3:1을 넘는다.
+     */
+    const cls = buttonClass({ variant: "google", size: "xl", shape: "pill" });
+    expect(cls).toContain("bg-white");
+    expect(cls).toContain("inset-ring-ink-faint");
+
+    /*
+     * ⚠️ **`border`로 바꾸면 옆의 `beak`와 높이가 2px 갈린다.** 테두리는 높이가 `auto`일 때
+     * 바깥으로 자라는데 `beak`는 요청 ㉛ 이후 테두리가 없다(54px 대 52px). 그림자로 그리는
+     * `inset-ring`은 자리를 차지하지 않는다.
+     */
+    expect(cls.split(/\s+/).some((c) => c.startsWith("border"))).toBe(false);
+
+    // 글자는 `ink`다 — 흰 면 위 14.00:1. 2급(`ink-dim`)으로 내리면 꺼져 보이던 자리로 돌아간다.
+    expect(cls).toContain("text-ink ");
+    expect(cls).toContain("font-semibold");
+
+    /*
+     * ⚠️ **밝기 필터를 쓰지 않는다.** `brightness-95`는 자식까지 물들여 G 마크의 상표색을
+     * 함께 어둡게 만든다 — hover는 면을 갈아 끼우는 방식이어야 한다.
+     */
+    expect(cls).not.toContain("brightness");
+    expect(cls).toContain("hover:bg-void-2");
+  });
+
+  it("★ G 마크가 글자가 아니라 그림이다 — 상표는 흉내 낼 수 없다 (요청 ㉜)", async () => {
+    const { container } = renderPage();
+
+    await screen.findAllByRole("link", { name: /Google로 시작하기/ });
+
+    for (const id of ["#landing-hero", "#landing-entry"]) {
+      const link = container.querySelector<HTMLElement>(`${id} a[href*="oauth2"]`);
+      const mark = link?.querySelector("svg");
+      expect(mark).not.toBeNull();
+      // 마크는 읽히지 않는다 — 이름은 옆의 글자가 갖는다(`AGENTS.md §6`).
+      expect(mark).toHaveAttribute("aria-hidden");
+      // 네 색이 모두 살아 있어야 구글 로그인으로 읽힌다. `currentColor`로 바꾸면 한 색이 된다.
+      const fills = [...(mark?.querySelectorAll("path") ?? [])].map((el) => el.getAttribute("fill"));
+      expect(fills).toEqual(expect.arrayContaining(["#EA4335", "#4285F4", "#FBBC05", "#34A853"]));
+    }
+  });
 });
 
 describe("랜딩 — CTA의 치수는 버튼이 갖는다 (010 FR-018)", () => {
@@ -668,24 +714,20 @@ describe("랜딩 — CTA의 치수는 버튼이 갖는다 (010 FR-018)", () => {
       expect(link.className).toBe(buttonClass({ variant: "beak", size: "xl", shape: "pill" }));
     }
 
-    await screen.findAllByRole("link", { name: /구글로 시작하기/ });
+    await screen.findAllByRole("link", { name: /Google로 시작하기/ });
 
     /*
      * ⚠️ **보조는 두 칸이 같은 변형을 쓴다**(2026-09-10 요청 ㉓ — 그전에는 칸마다 달랐다).
-     * `outline`의 테두리(`glass-border`)는 검정 위에서 보이지 않으므로, 이제 밤인 두 칸
-     * (히어로·마지막 칸) 모두 `outline-night`을 쓴다.
+     * 2026-09-11 요청 ㉜으로 그 변형이 `outline-night`에서 `google`로 바뀌었다 — 테두리와
+     * 2급 글자만으로 선 버튼이 꺼져 있는 것처럼 읽혔다.
      *
      * 색까지 변형이 정한 그대로다 — 덧붙인 클래스가 있으면 이 단언이 걸린다(`LandingCta`).
      */
     const inHero = container.querySelector<HTMLElement>('#landing-hero a[href*="oauth2"]');
-    expect(inHero?.className).toBe(
-      buttonClass({ variant: "outline-night", size: "xl", shape: "pill" }),
-    );
+    expect(inHero?.className).toBe(buttonClass({ variant: "google", size: "xl", shape: "pill" }));
 
     const inEntry = container.querySelector<HTMLElement>('#landing-entry a[href*="oauth2"]');
-    expect(inEntry?.className).toBe(
-      buttonClass({ variant: "outline-night", size: "xl", shape: "pill" }),
-    );
+    expect(inEntry?.className).toBe(buttonClass({ variant: "google", size: "xl", shape: "pill" }));
   });
 
   it("★ 누를 수 있다는 것을 화면이 말한다 — hover와 press가 붙는다", async () => {

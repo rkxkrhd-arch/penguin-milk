@@ -110,10 +110,15 @@ pipeline {
                     env.OBSERVABILITY_CHANGED = readChangeFlag('OBSERVABILITY_CHANGED')
                     env.APP_CHANGED = readChangeFlag('APP_CHANGED')
                     env.CORE_CHANGED = readChangeFlag('CORE_CHANGED')
+                    // 프론트엔드 테스트 범위 — none·related·full 중 하나다(S15P21E103-229).
+                    env.FRONTEND_TEST_SCOPE = readChangeFlag('FRONTEND_TEST_SCOPE')
+                    env.FRONTEND_RELATED_COUNT = readChangeFlag('FRONTEND_RELATED_COUNT')
 
                     echo "backend=${env.BACKEND_CHANGED}, frontend=${env.FRONTEND_CHANGED}, " +
                          "ai=${env.AI_CHANGED}, data=${env.DATA_CHANGED}, platform=${env.PLATFORM_CHANGED}, " +
                          "observability=${env.OBSERVABILITY_CHANGED}, core=${env.CORE_CHANGED}"
+                    echo "frontend test scope=${env.FRONTEND_TEST_SCOPE} " +
+                         "(related ${env.FRONTEND_RELATED_COUNT}개)"
                 }
             }
         }
@@ -235,21 +240,30 @@ pipeline {
                     }
 
                     if (env.FRONTEND_CHANGED == 'true') {
-                        dir('frontend') {
-                            sh '''
-                                if node -e "const p=require('./package.json'); process.exit(p.scripts?.test ? 0 : 1)"; then
-                                    pnpm test
-                                else
-                                    echo "frontend test 스크립트 없음 — US3 컴포넌트 테스트(T058)에서 추가 예정"
-                                fi
-
-                                if node -e "const p=require('./package.json'); process.exit(p.scripts?.lint ? 0 : 1)"; then
-                                    pnpm lint
-                                else
-                                    echo "frontend lint 스크립트 없음 — US3(T058)에서 추가 예정"
-                                fi
-                            '''
+                        // 무엇을 돌릴지는 `detect-changes.sh`가 정하고 실행은
+                        // `run-frontend-tests.sh`가 맡는다(S15P21E103-229). 종전에는
+                        // `frontend/` 아래 무엇이 바뀌든 vitest 76파일을 전부 돌려서,
+                        // favicon과 layout.tsx만 바뀐 dev #96이 474초를 썼다.
+                        //
+                        // **main에서는 범위를 보지 않고 전부 돌린다.** dev로 들어온 머지는
+                        // 각자 선택 검증을 통과했지만, 그 조각들이 합쳐진 상태를 전체로
+                        // 확인한 적은 없다. main은 pma 배포 직전이고 dev→main 머지는
+                        // 빈도가 낮으므로, 그 확인을 여기서 한 번 한다.
+                        //
+                        // 플래그가 비어 있으면 full로 떨어진다. 이 파일과
+                        // `detect-changes.sh`의 버전이 어긋나는 순간(예: 오래된 브랜치)에도
+                        // 검증이 조용히 생략되지 않아야 한다.
+                        def scope = 'full'
+                        if (env.BRANCH_NAME != 'main' && env.FRONTEND_TEST_SCOPE) {
+                            scope = env.FRONTEND_TEST_SCOPE
                         }
+                        // 셸 인자로 넘기기 전에 아는 값인지 확인한다. 플래그 파일이
+                        // 망가졌을 때 그 내용이 그대로 명령줄에 들어가지 않게 한다.
+                        if (!(scope in ['none', 'related', 'full'])) {
+                            error("알 수 없는 frontend 검증 범위: ${scope}")
+                        }
+                        echo "frontend 검증 범위: ${scope} (브랜치 ${env.BRANCH_NAME})"
+                        sh "sh scripts/ci/run-frontend-tests.sh ${scope}"
                     } else {
                         echo 'frontend 변경 없음 — test/lint 생략'
                     }

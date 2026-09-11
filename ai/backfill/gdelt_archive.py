@@ -197,12 +197,12 @@ def run_archive(
         "skipped": skipped,
         "gate": dict(reasons),
     }
+    # 파일·발행·스킵 건수는 라벨이 아니라 아래 로그 줄과 반환하는 `summary`에 있다.
     metrics.emit(
         "backfill-gdelt-archive",
         {metrics.INGEST_RELEVANCE_RATIO: published / seen if seen else 0.0},
-        {"source": "gdelt-archive", "files": str(files_done),
-         "published": str(published), "skipped": str(len(skipped)),
-         **{k: str(v) for k, v in reasons.items()}},
+        {"source": "gdelt-archive"},
+        by_reason={metrics.INGEST_GATE_ARTICLES: dict(reasons)},
     )
     LOG.info(
         f"아카이브 수집 완료 — 파일 {files_done} · 발행 {published}건 · "

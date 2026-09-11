@@ -46,6 +46,11 @@
 
 배치 라벨은 공통 `{country, date}`. 이름은 도메인 `토픽`과 Kafka를 구분(헌법 VIII).
 
+**라벨에는 값의 종류만 둔다.** 건수처럼 실행마다 달라지는 숫자를 라벨 값으로 실으면
+Prometheus가 push마다 새 시계열로 세어 끝없이 쌓인다 — 2026-09-10에
+`pipeline_ingest_relevance_ratio`가 7일에 1,030개까지 늘어 있었다(S15P21E103-222).
+건수는 값 자리에 두고, 분해가 필요하면 `reason`처럼 값의 집합이 닫힌 라벨을 쓴다.
+
 | 지표 | 메트릭 | 목표 |
 | --- | --- | --- |
 | 노이즈 비율 | `pipeline_cluster_noise_ratio` | ≤ 0.30 |
@@ -53,7 +58,8 @@
 | 블랙리스트 히트율 | `pipeline_keyword_blacklist_hit_ratio` | 하락 추세 |
 | 근거 ID 검증 통과율 | `pipeline_llm_evidence_pass_ratio` | ≥ 0.95 |
 | 매핑 확신 분포 | `pipeline_mapping_confidence`(histogram, `{impact}`) | — |
-| 수집 관련성 통과율 | `pipeline_ingest_relevance_ratio`(`{source}`, 분해 라벨 `direct\|macro\|none\|theme`) | ★ 실측 후 |
+| 수집 관련성 통과율 | `pipeline_ingest_relevance_ratio`(`{source}`) | ★ 실측 후 |
+| 게이트 판정별 기사 수 | `pipeline_ingest_gate_articles`(`{source, reason=direct\|macro\|none\|nocountry\|theme}`) | 관찰 |
 | 업종 커버리지 (a) | `pipeline_industry_coverage_ratio`(`{path=direct\|indirect\|none}`) | ≈ 1.0 (게이트 후 불변식) |
 | 업종 커버리지 (b) | `pipeline_country_industry_cell_ratio` | ★ 실측 후 |
 | 업종명 잔존율 | `pipeline_industry_term_retention_ratio` | 관찰 |

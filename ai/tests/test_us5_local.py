@@ -167,9 +167,9 @@ def emitted(monkeypatch):
     calls: list[tuple[str, dict, dict]] = []
     original = metrics.emit
 
-    def record(job, values, labels=None):
+    def record(job, values, labels=None, by_reason=None):
         calls.append((job, values, labels or {}))
-        return original(job, values, labels)
+        return original(job, values, labels, by_reason)
 
     monkeypatch.setattr(metrics, "emit", record)
     return calls

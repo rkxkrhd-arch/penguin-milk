@@ -100,7 +100,8 @@ def params_hash() -> str:
     """이 실행의 임계·모델 스냅샷 해시(contracts/parquet-layout.md — 실행 조건 비교용)."""
     snapshot = (
         f"{config.DIRECT_MIN_RATIO}|{config.INDIRECT_MIN_CONF}|{config.CONF_K}|"
-        f"{config.SIGMA_WINDOW}|{config.MIN_CLUSTER_SIZE}|{config.MERGE_SIM_THRESHOLD}|"
+        f"{config.SIGMA_WINDOW}|{config.MIN_CLUSTER_SIZE}|{config.CLUSTER_SELECTION_METHOD}|"
+        f"{config.MERGE_SIM_THRESHOLD}|"
         f"{config.TOP_KEYWORDS}|{config.CONTAM_DF_THRESHOLD}|{config.CONTAM_MIN_ARTICLES}|"
         f"{config.AMBIENT_DF_THRESHOLD}|{config.AMBIENT_MIN_ARTICLES}|"
         f"{config.MACRO_ASOF_MAX_LAG_DAYS}|"

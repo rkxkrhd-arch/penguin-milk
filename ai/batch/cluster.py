@@ -82,7 +82,11 @@ def cluster_partition(
 
     matrix = normalize(np.asarray(embeddings, dtype="float32"))
     # copy=True — 입력 행렬을 제자리에서 고치지 않는다(sklearn 1.10 기본값 변경 예고)
-    labels = HDBSCAN(min_cluster_size=config.MIN_CLUSTER_SIZE, copy=True).fit_predict(matrix)
+    labels = HDBSCAN(
+        min_cluster_size=config.MIN_CLUSTER_SIZE,
+        cluster_selection_method=config.CLUSTER_SELECTION_METHOD,
+        copy=True,
+    ).fit_predict(matrix)
 
     groups: dict[int, list[int]] = {}
     for idx, label in enumerate(labels):

@@ -10,6 +10,7 @@ import { Surface } from "@/components/ui/Surface";
 import { invalidateAfterTrade } from "@/lib/queryKeys";
 import { useRequireLogin } from "@/lib/useRequireLogin";
 import { useOrderPanel } from "@/lib/trade";
+import { useQuote } from "@/lib/quotes/useQuote";
 import type { components } from "@/api/schema";
 
 import { TradeConfirmDialog } from "./TradeConfirmDialog";
@@ -61,6 +62,15 @@ export function OrderPanel({
   const { data: panel, error } = useOrderPanel(companyId);
   const panelError = error instanceof ApiError ? error : null;
 
+  /*
+   * 현재가만 시세 스토어에서 읽는다(`lib/quotes/quoteStore.ts`). 이 패널의 폴링은 60초이고
+   * 그것은 **개폐 전환을 따라가려고** 둔 주기라(FR-004 · SC-003) 시세에는 너무 느리다.
+   * 같은 화면의 헤더도 같은 스토어를 보므로 두 현재가가 갈리지 않는다.
+   *
+   * ⚠️ 훅은 조건 없이 부른다 — 아래 `if (!panel)`보다 위에 있어야 한다.
+   */
+  const live = useQuote(companyId);
+
   // 체결 뒤에는 이 패널만이 아니라 헤더 총자산·주문내역·랭킹·포트폴리오가 함께 낡는다.
   // 키를 손으로 나열하지 않고 한 곳(invalidateAfterTrade)에 모아 둔다 — 한 줄 빠지면
   // 헤더에 옛날 잔고가 남고, 그건 diff에 안 보인다 (AGENTS.md §4).
@@ -78,15 +88,25 @@ export function OrderPanel({
   }
 
   const loggedIn = panel.cashKrw !== null;
-  const us = panel.quote?.currency === "USD";
+  // 스토어가 비어 있으면 패널 응답이 들고 온 값을 쓴다 — 캐시 적중으로 그린 렌더가 그 자리다.
+  const quote = live.quote ?? panel.quote;
+  const us = quote?.currency === "USD";
   const fxRate = panel.fx?.rate ?? 1;
   const holding = panel.holdingQty ?? 0;
   const maxBuyQty = panel.maxBuyQty ?? 0;
   const limit = side === "buy" ? maxBuyQty : holding;
 
-  const amountLocal = (panel.quote?.price ?? 0) * qty;
+  const amountLocal = (quote?.price ?? 0) * qty;
   const amountKrw = us ? amountLocal * fxRate : amountLocal;
 
+  /*
+   * **매매 가능 여부와 최대 수량은 서버 응답 그대로 둔다.**
+   *
+   * `maxBuyQty`는 서버가 자기 시세로 계산한 값이라 스토어의 더 최신 가격과 미세하게 어긋날 수
+   * 있다. 그래도 화면에서 다시 계산하지 않는다 — 그러면 서버와 다른 판정 기준이 하나 더 생기고,
+   * 최종 판정은 어차피 `POST /api/orders`가 서버에서 다시 한다(FR-010).
+   * 위의 예상 금액은 어림값이고, 확정 금액은 `OrderPreview`가 통째로 다시 받아 온다.
+   */
   const tradable = panel.market.open && panel.quote !== null && (!us || panel.fx !== null);
   const canSubmit = tradable && qty >= 1 && (!loggedIn || limit >= qty);
 
@@ -155,9 +175,7 @@ export function OrderPanel({
           label="최대매수"
           value={loggedIn ? (maxBuyQty > 0 ? `${maxBuyQty}주` : "잔고가 부족합니다") : "—"}
         />
-        {panel.quote && (
-          <AmountRow label="현재가" value={price(panel.quote.price, panel.quote.currency)} />
-        )}
+        {quote && <AmountRow label="현재가" value={price(quote.price, quote.currency)} />}
       </dl>
 
       <Button

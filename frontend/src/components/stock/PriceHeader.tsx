@@ -5,6 +5,9 @@ import { DualCurrency } from "@/components/shell/DualCurrency";
 import { BadgeLink } from "@/components/ui/Badge";
 import { FxRateLabel } from "@/components/shell/FxRateLabel";
 import { useCompanyDetail } from "@/lib/stocks";
+import { useQuote } from "@/lib/quotes/useQuote";
+import type { Quote } from "@/lib/quotes/merge";
+import { StaleQuoteBadge } from "@/components/shell/StaleQuoteBadge";
 import { formatSignedPct } from "@/lib/format";
 import { industryLabel } from "@/lib/industry";
 import { screenerHref } from "@/lib/routes";
@@ -64,7 +67,28 @@ export function PriceHeader({ companyId }: { companyId: number }) {
 }
 
 function HeaderBody({ detail }: { detail: NonNullable<ReturnType<typeof useCompanyDetail>["data"]> }) {
-  const { company, quote, priceKrw, week52, fx } = detail;
+  const { company, week52, fx } = detail;
+
+  /*
+   * 현재가의 소유자는 시세 스토어 하나다(`lib/quotes/quoteStore.ts`). 이 헤더는 폴링이 없어서
+   * 예전에는 화면을 연 시점의 값에 그대로 멈춰 있었고, 60초마다 갱신되는 주문 패널과 같은
+   * 화면에서 최대 1분까지 벌어졌다.
+   *
+   * 스토어가 아직 비어 있으면 상세 응답이 들고 온 값을 쓴다 — 첫 프레임과 쿼리 캐시 적중이
+   * 그 자리다(`useQuote`의 `quote` 주석).
+   */
+  const live = useQuote(company.id);
+  const quote = live.quote ?? detail.quote;
+
+  /*
+   * **원화는 서버가 준 값을 그대로 쓰는 것이 기본이다.** 서버의 환산과 화면의 환산이 갈리면
+   * 같은 금액이 원 단위로 어긋난다(AGENTS.md §4).
+   *
+   * 다만 현재가가 서버 응답보다 새 값으로 바뀌었다면 `detail.priceKrw`는 **그보다 이전 시각의
+   * 환산값**이다. 그대로 두면 이 헤더 안에서 달러 줄과 원화 줄이 서로 다른 시각을 가리킨다.
+   * 그때만 다시 환산한다 — 쓰는 환율은 서버가 같은 응답에 실어 준 `fx`다.
+   */
+  const priceKrw = quote.asOf === detail.quote.asOf ? detail.priceKrw : krwOf(quote, fx);
 
   return (
     <>
@@ -91,6 +115,7 @@ function HeaderBody({ detail }: { detail: NonNullable<ReturnType<typeof useCompa
       <div className="mt-3 flex flex-wrap items-end gap-x-4 gap-y-1">
         <DualCurrency krw={priceKrw} usd={company.currency === "USD" ? quote.price : null} />
         <ChangePct changePct={quote.changePct} />
+        {live.stale && <StaleQuoteBadge />}
       </div>
 
       {/*
@@ -125,6 +150,23 @@ function HeaderBody({ detail }: { detail: NonNullable<ReturnType<typeof useCompa
       )}
     </>
   );
+}
+
+/**
+ * 현재가를 원화로 환산한다 — **서버의 `priceKrw`를 못 쓰는 경우에만 부른다**(위 주석).
+ *
+ * 돌려주는 `null`은 "환율 성공값이 한 번도 없다"는 뜻이고(001 FR-019·020), 그 자리는
+ * `DualCurrency`가 `FxUnavailable`로 대신 채운다. 계약의 `priceKrw`가 `null`을 주는 조건과
+ * 같은 조건이어야 서버가 준 값과 여기서 만든 값이 같은 규칙을 따른다.
+ */
+function krwOf(
+  quote: Quote,
+  fx: NonNullable<ReturnType<typeof useCompanyDetail>["data"]>["fx"],
+): number | null {
+  // 국내 종목은 종목 통화가 곧 원화다. 계약이 `fx: null`을 주는 쪽이기도 하다.
+  if (quote.currency === "KRW") return quote.price;
+  if (fx === null || fx === undefined) return null;
+  return quote.price * fx.rate;
 }
 
 /**

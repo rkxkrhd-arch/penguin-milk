@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
+import { ingestQuote } from "./quotes/quoteStore";
 import { qk } from "./queryKeys";
 
 export type OrderPanelData = components["schemas"]["OrderPanel"];
@@ -38,7 +39,16 @@ export type PreviewOrder = { side: Side; qty: number; attempt: number };
 export function useOrderPanel(companyId: number) {
   return useQuery<OrderPanelData>({
     queryKey: qk.companyOrderPanel(companyId),
-    queryFn: () => api.get<OrderPanelData>(`/api/companies/${companyId}/order-panel`),
+    /*
+     * 응답의 현재가를 시세 스토어에도 넣는다 — 상세 응답과 같은 이유다(`lib/stocks.ts`).
+     * 이 패널이 60초마다 들고 오는 값과 5초 폴링이 들고 오는 값이 섞여도, `mergeQuote`가
+     * `asOf`로 가려내므로 60초짜리 낡은 값이 최신 값을 덮지 않는다.
+     */
+    queryFn: async () => {
+      const panel = await api.get<OrderPanelData>(`/api/companies/${companyId}/order-panel`);
+      if (panel.quote) ingestQuote(panel.quote);
+      return panel;
+    },
     refetchInterval: ORDER_PANEL_POLL_MS,
   });
 }

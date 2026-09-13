@@ -390,6 +390,7 @@ import한다. **구글 폰트 `@import`를 되살리지 않는다** — 렌더�
 | `useAuth()` | `authenticated` · `nicknameConfirmed` · `user` |
 | `useWallet(enabled)` | 지갑. **`enabled`는 필수 인자다** |
 | `useFx()` | `{ fx, stale, unavailable }` — **헌법 III의 프론트 단일 통과 지점** |
+| `useQuote(companyId)` | `{ quote, stale }` — **실시간 현재가의 단일 통과 지점**. 소유자는 쿼리 캐시가 아니라 `lib/quotes`의 Zustand 스토어다 |
 
 **환율을 화면이 따로 계산하지 않는다.** 두 갈래가 생기면 지갑과 랭킹의 같은 금액이 원 단위로
 어긋난다(NF-01).

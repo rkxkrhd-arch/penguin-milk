@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { use } from "react";
+import { use, useEffect } from "react";
 import { ApiError } from "@/api/client";
 import { AffectedStockChip } from "@/components/news/AffectedStockChip";
 import { ArticleGroup } from "@/components/news/ArticleGroup";
@@ -12,6 +12,7 @@ import { SUMMARY_PENDING_MESSAGE, SummaryPendingBadge } from "@/components/shell
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useTopicReport } from "@/lib/news";
+import { markScreenReady, SCREEN_ENTRY } from "@/lib/perf";
 
 /**
  * 토픽 레포트 — S3 (T058~T060 · FR-012~017).
@@ -31,6 +32,19 @@ export default function TopicReportPage({
   const { topicId } = use(params);
   const parsed = Number(topicId);
   const report = useTopicReport(Number.isFinite(parsed) ? parsed : null);
+
+  /*
+   * 레포트를 그린 순간을 잰다(S15P21E103-226).
+   *
+   * ⚠️ **아래 조기 반환보다 위에 있어야 한다.** 404·503·조회 중 셋이 각각 `return`하므로,
+   * 이 훅이 그 아래에 있으면 렌더마다 훅 수가 달라져 React가 깨진다.
+   *
+   * 없는 토픽(404)에서는 기록하지 않는다 — 그 화면은 데이터를 그리는 화면이 아니다.
+   */
+  const drawn = report.data !== undefined;
+  useEffect(() => {
+    if (drawn) markScreenReady(SCREEN_ENTRY.topic);
+  }, [drawn]);
 
   /*
    * **404와 503을 다르게 그린다** (T060 · 001 FR-029).

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import { AreaState } from "@/components/shell/AreaState";
 import { CompanyCard } from "@/components/stock/CompanyCard";
 import {
@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Surface } from "@/components/ui/Surface";
 import { formatSignedPct } from "@/lib/format";
 import { INDUSTRY_LABEL, industryOrNull, type Industry } from "@/lib/industry";
+import { markScreenReady, SCREEN_ENTRY } from "@/lib/perf";
 import { screenerHref } from "@/lib/routes";
 import { useScreener } from "@/lib/stocks";
 
@@ -134,6 +135,12 @@ function Screener() {
 
   // `market`을 보내지 않는다 — 두 시장이 한 목록에 온다(위 "시장 탭을 걷었다").
   const { data, isPending, error, refetch } = useScreener({ industry, sort });
+
+  // 목록을 실제로 그린 순간을 잰다(S15P21E103-226) — `ScreenerSkeleton`이 물러나는 조건과 같다.
+  const drawn = data !== undefined;
+  useEffect(() => {
+    if (drawn) markScreenReady(SCREEN_ENTRY.screener);
+  }, [drawn]);
 
   return (
     <>

@@ -4,6 +4,8 @@
  * - **`shell:ready`** — 화면 진입 → 내비가 인증·기준환율을 반영 (001 SC-009 ①)
  * - **`asset:ready`** — 화면 진입 → 지갑 요약 카드가 금액 표시, p95 1초 (001 SC-009 ② · 001 SC-009)
  * - **`panel:ready`** — 국가 클릭 → 브리핑 패널 표시 p95 1초 (005 SC-001 · T079)
+ * - **`news:ready`·`screener:ready`·`detail:ready`·`topic:ready`** — 화면 진입 → 그 화면이
+ *   데이터를 처음 그린 순간. **예산이 아니라 전후 비교용이다** (S15P21E103-226)
  *
  * **예산이 둘로 나뉜 이유**(001 SC-009): 001 SC-009는 원래 "헤더 자산·기준환율"을 한 덩어리로
  * 재고 있었는데, 009가 헤더를 좌측 내비로 옮기면서 내비가 지갑을 부르지 않게 되었다.
@@ -58,6 +60,39 @@ export function markShellReady(): void {
  */
 export function markAssetReady(): void {
   measureOnce(ASSET_ENTRY, "예산 1000ms · SC-009");
+}
+
+/**
+ * 화면마다 **빈 스켈레톤이 물러난 시각** (S15P21E103-226).
+ *
+ * 공개 데이터를 서버에서 미리 조회하는 것이 값을 하는지 판정하려면 지금 수치를 먼저 알아야
+ * 하는데, **그것을 재는 수단이 없었다.** `shell:ready`는 셸을, `asset:ready`는 지갑을 보고,
+ * FCP·LCP는 무엇이 그려졌는지를 말하지 않는다 — 뉴스 화면은 지구본이 먼저 칠해지므로 카드가
+ * 전부 비어 있어도 LCP는 빠르게 찍힌다.
+ *
+ * **예산이 아니다.** 통과·실패를 가르는 값이 없고, 같은 조건에서 잰 전후 두 수치를 견주는
+ * 데만 쓴다. 그래서 `note`에 예산 대신 무엇을 재는 값인지를 적는다.
+ */
+const SCREEN_NOTE = "빈 스켈레톤 시간 · S15P21E103-226";
+
+export const SCREEN_ENTRY = {
+  news: "news:ready",
+  screener: "screener:ready",
+  detail: "detail:ready",
+  topic: "topic:ready",
+} as const;
+
+export type ScreenEntry = (typeof SCREEN_ENTRY)[keyof typeof SCREEN_ENTRY];
+
+/**
+ * 화면이 데이터를 처음 그린 순간 한 번 호출한다.
+ *
+ * ⚠️ **기준점이 navigationStart라 그 주소를 직접 열었을 때만 뜻이 있다**(`measureOnce`).
+ * `/news`에서 링크를 눌러 `/stocks`로 가면 `screener:ready`는 **뉴스를 연 시각부터** 잰 값이
+ * 된다. 재는 절차가 매번 주소를 직접 여는 것은 그래서다.
+ */
+export function markScreenReady(entry: ScreenEntry): void {
+  measureOnce(entry, SCREEN_NOTE);
 }
 
 /**

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { CountryCode } from "@/api/news";
 import { AreaState } from "@/components/shell/AreaState";
 import { BriefingPanel } from "@/components/news/BriefingPanel";
@@ -17,7 +17,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Surface } from "@/components/ui/Surface";
 import { getEngine } from "@/lib/globe/engine";
 import { useGlobeStore } from "@/lib/globe/store";
-import { markPanelClick } from "@/lib/perf";
+import { markPanelClick, markScreenReady, SCREEN_ENTRY } from "@/lib/perf";
 import {
   useNewsGlobe,
   useNewsHeadlines,
@@ -82,6 +82,18 @@ export default function NewsPage() {
     industries.length > 0 ||
     overlapItems.length > 0 ||
     keywords.length > 0;
+
+  /*
+   * 스켈레톤이 물러난 순간을 잰다(S15P21E103-226). **네 조회가 다 끝난 순간이 아니라 첫 카드가
+   * 그려진 순간이다** — 바로 아래 `IndicatorSkeleton`이 자리를 내주는 조건이 이 값이고,
+   * 사용자가 "빈 화면이 끝났다"고 느끼는 시점도 거기다.
+   *
+   * 오늘 토픽이 하나도 없으면 넷 다 비어 영영 참이 되지 않는다. 그때는 기록하지 않는 것이
+   * 맞다 — 그릴 것이 없어서 안 그린 시간을 느린 것으로 셀 수는 없다.
+   */
+  useEffect(() => {
+    if (hasIndicators) markScreenReady(SCREEN_ENTRY.news);
+  }, [hasIndicators]);
 
   /*
    * **네 조회가 도착하기 전에도 지표 열의 자리를 지킨다**(`AGENTS.md §3` — 로딩은

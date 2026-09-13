@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { DelayedBadge } from "@/components/shell/DelayedBadge";
 import { DualCurrency } from "@/components/shell/DualCurrency";
 import { BadgeLink } from "@/components/ui/Badge";
@@ -10,6 +11,7 @@ import type { Quote } from "@/lib/quotes/merge";
 import { StaleQuoteBadge } from "@/components/shell/StaleQuoteBadge";
 import { formatSignedPct } from "@/lib/format";
 import { industryLabel } from "@/lib/industry";
+import { markScreenReady, SCREEN_ENTRY } from "@/lib/perf";
 import { screenerHref } from "@/lib/routes";
 import { pctTone } from "@/lib/tone";
 import { AreaState } from "@/components/shell/AreaState";
@@ -43,6 +45,18 @@ import { Skeleton } from "@/components/ui/Skeleton";
  */
 export function PriceHeader({ companyId }: { companyId: number }) {
   const { data, isPending, error, refetch } = useCompanyDetail(companyId);
+
+  /*
+   * 상세 화면이 값을 처음 그린 순간을 잰다(S15P21E103-226).
+   *
+   * **차트나 지표가 아니라 이 헤더다** — 상세는 네 영역이 각각 조회하는데, 화면 맨 위에서
+   * 가장 먼저 스켈레톤이 물러나는 곳이 여기다. 현재가는 `useQuote`가 이어받지만 첫 값은
+   * 이 응답이 들고 온다(`useQuote`의 `quote` 주석).
+   */
+  const drawn = data !== undefined;
+  useEffect(() => {
+    if (drawn) markScreenReady(SCREEN_ENTRY.detail);
+  }, [drawn]);
 
   return (
     <section aria-label="현재가">

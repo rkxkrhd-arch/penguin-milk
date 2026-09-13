@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { components } from "@/api/schema";
 import { useOrderPanel } from "@/lib/trade";
+import { useQuote } from "@/lib/quotes/useQuote";
 import { DialogShell } from "@/components/shell/DialogShell";
 import { DualCurrency } from "@/components/shell/DualCurrency";
 import { Button } from "@/components/ui/Button";
@@ -20,7 +21,7 @@ type Side = components["schemas"]["Side"];
  *
  * <p>바에는 <b>현재가와 매도/매수</b>만 둔다. 수량·비용·확인은 시트 안의
  * {@link OrderPanel}이 그대로 맡는다 — 같은 패널이 데스크톱 우측 열에도 서 있고,
- * 둘은 `useOrderPanel`의 같은 쿼리 키를 공유하므로 현재가가 갈리지 않는다.
+ * 둘은 현재가를 같은 시세 스토어에서 읽으므로 갈리지 않는다(`lib/quotes/quoteStore.ts`).
  *
  * <p>`lg:` 이상에서는 렌더하지 않는다. 그 폭에서는 `StockDetailShell`의 우측 열이 패널을 직접 세운다.
  */
@@ -28,8 +29,15 @@ export function MobileOrderBar({ companyId }: { companyId: number }) {
   const [side, setSide] = useState<Side | null>(null);
   const { data: panel } = useOrderPanel(companyId);
 
-  const us = panel?.quote?.currency === "USD";
-  const priceLocal = panel?.quote?.price ?? 0;
+  /*
+   * 현재가는 시세 스토어에서 읽는다 — 시트 안의 `OrderPanel`과 헤더도 같은 스토어를 보므로
+   * 셋이 언제나 같은 값을 그린다. 스토어가 비어 있으면 패널 응답의 값으로 떨어진다.
+   */
+  const live = useQuote(companyId);
+  const quote = live.quote ?? panel?.quote;
+
+  const us = quote?.currency === "USD";
+  const priceLocal = quote?.price ?? 0;
   const priceKrw = us ? priceLocal * (panel?.fx?.rate ?? 1) : priceLocal;
 
   return (
@@ -52,7 +60,7 @@ export function MobileOrderBar({ companyId }: { companyId: number }) {
       >
         <div className="min-w-0 grow">
           <p className="text-xs text-ink-faint">현재가</p>
-          {panel?.quote ? (
+          {quote ? (
             <DualCurrency krw={priceKrw} usd={us ? priceLocal : null} variant="inline" />
           ) : (
             <p className="text-sm text-ink-faint">—</p>

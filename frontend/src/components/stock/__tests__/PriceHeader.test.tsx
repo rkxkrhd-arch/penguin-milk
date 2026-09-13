@@ -151,3 +151,96 @@ describe("PriceHeader", () => {
     expect(screen.queryByText("semiconductor")).toBeNull();
   });
 });
+
+/**
+ * 실시간 시세 정합성 (S15P21E103 · `lib/quotes/`).
+ *
+ * <p>이 헤더에는 폴링이 없어서 예전에는 **화면을 연 시점의 값에 멈춰 있었다.** 같은 화면의
+ * 주문 패널은 60초마다 갱신되므로 두 현재가가 최대 1분까지 벌어졌다. 이제 현재가의 소유자는
+ * 시세 스토어 하나이고, 헤더는 거기에서 읽는다.
+ */
+describe("PriceHeader — 실시간 시세", () => {
+  /** 폴링이 새 값을 들고 오면 달러와 원화가 **함께** 간다. 한쪽만 가면 두 줄이 다른 시각이다. */
+  it("상세 응답보다 새로운 시세가 오면 그 값으로 바뀐다", async () => {
+    routes.map.set("/api/companies/5", usStock());
+    routes.map.set("/api/quotes/5", {
+      companyId: 5,
+      price: 210,
+      currency: "USD",
+      asOf: "2026-09-02T07:00:05Z",
+      delayedMinutes: 15,
+      changePct: 4.47,
+      prevClose: 201.0109,
+    });
+
+    renderHeader(5);
+
+    // 210 × 1,384.2 = 290,682. 서버가 준 `priceKrw`(284,916)는 옛 가격의 환산값이다.
+    expect(await screen.findByText("₩290,682")).toBeInTheDocument();
+    expect(screen.getByText("$210.00")).toBeInTheDocument();
+    expect(screen.getByText("+4.47%")).toBeInTheDocument();
+    expect(screen.queryByText("₩284,916")).toBeNull();
+  });
+
+  /**
+   * ★ 순서 역전. 폴링 응답이 상세 응답보다 먼저 출발했어도 늦게 도착할 수 있다.
+   * 그때 덮어쓰면 현재가가 뒤로 갔다가 다시 앞으로 간다.
+   */
+  it("상세 응답보다 오래된 시세가 오면 무시한다", async () => {
+    routes.map.set("/api/companies/5", usStock());
+    routes.map.set("/api/quotes/5", {
+      companyId: 5,
+      price: 100,
+      currency: "USD",
+      asOf: "2026-09-02T06:00:00Z",
+      delayedMinutes: 15,
+      changePct: -50,
+      prevClose: 201.0109,
+    });
+
+    renderHeader(5);
+
+    expect(await screen.findByText("₩284,916")).toBeInTheDocument();
+    // 100달러짜리 값이 어떤 형태로도 새어 나오면 안 된다.
+    expect(screen.queryByText("$100.00")).toBeNull();
+    expect(screen.queryByText("-50.00%")).toBeNull();
+  });
+
+  /**
+   * 국내 종목은 종목 통화가 곧 원화다. 여기서 환율을 곱하면 원화가 1,384배가 된다 —
+   * 화면이 직접 환산하는 자리를 새로 만들 때 가장 먼저 깨지는 곳이다.
+   */
+  it("국내 종목은 새 시세가 와도 환율을 곱하지 않는다", async () => {
+    routes.map.set("/api/companies/1", krStock());
+    routes.map.set("/api/quotes/1", {
+      companyId: 1,
+      price: 42_000,
+      currency: "KRW",
+      asOf: "2026-09-02T07:00:05Z",
+      delayedMinutes: 0,
+      changePct: 0.05,
+      prevClose: 41_978.44,
+    });
+
+    renderHeader(1);
+
+    expect(await screen.findByText("₩42,000")).toBeInTheDocument();
+  });
+
+  /**
+   * 시세를 한 번도 못 받은 상태에서 지연 표시를 띄우지 않는다.
+   *
+   * <p>그때 보이는 숫자는 방금 받은 상세 응답의 값이라 낡지 않았다. 실시간 갱신을 시작하지도
+   * 못한 화면이 "지연되고 있다"고 말하면, 그 배지는 곧 아무도 안 보는 상시 경고가 된다
+   * (2026-09-04에 좌측 레일의 환율 경고를 내린 것과 같은 이유다).
+   */
+  it("시세 조회가 계속 실패해도 도착한 값이 없으면 지연 배지를 띄우지 않는다", async () => {
+    routes.map.set("/api/companies/5", usStock());
+    // `/api/quotes/5`를 등록하지 않는다 → 목이 던진다
+
+    renderHeader(5);
+
+    expect(await screen.findByText("₩284,916")).toBeInTheDocument();
+    expect(screen.queryByText("시세 정보가 지연되고 있습니다")).toBeNull();
+  });
+});

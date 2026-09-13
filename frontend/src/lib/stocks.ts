@@ -12,6 +12,7 @@ import {
   type Screener,
   type ScreenerQuery,
 } from "@/api/stocks";
+import { ingestQuote } from "./quotes/quoteStore";
 import { qk } from "./queryKeys";
 
 /**
@@ -48,7 +49,23 @@ export function useScreener(query: ScreenerQuery = {}) {
 export function useCompanyDetail(companyId: number) {
   return useQuery<CompanyDetail>({
     queryKey: qk.companyDetail(companyId),
-    queryFn: () => stocksApi.detail(companyId),
+    /*
+     * 응답이 들고 온 현재가를 시세 스토어에도 넣는다 — **REST 응답도 폴링·소켓과 같은 병합
+     * 규칙을 지나게 하려는 것이다**(`lib/quotes/merge.ts`). 이 호출이 늦게 도착해서 이미
+     * 반영된 더 최신 값을 덮어쓰는 일이 여기서 막힌다.
+     *
+     * `useEffect`로 응답을 감시하지 않는다(AGENTS.md §0) — 값이 도착하는 자리가 여기다.
+     */
+    queryFn: async () => {
+      const detail = await stocksApi.detail(companyId);
+      /*
+       * 계약은 `quote`를 필수로 두었지만 없는 경우를 막아 둔다. 여기서 터지면 `queryFn`이
+       * 통째로 실패해 **헤더가 오류 카드로 바뀐다** — 시세 하나 때문에 종목명·52주·업종까지
+       * 사라지는 것은 FR-028이 말한 "영역별 실패"와 정반대다.
+       */
+      if (detail.quote) ingestQuote(detail.quote);
+      return detail;
+    },
   });
 }
 

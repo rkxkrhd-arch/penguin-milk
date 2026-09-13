@@ -30,6 +30,14 @@ export const qk = {
   companyTopics: (id: number, period: string) => ["company", id, "topics", period] as const,
   companyMetrics: (id: number) => ["company", id, "metrics"] as const,
   companyOrderPanel: (id: number) => ["company", id, "orderPanel"] as const,
+  /**
+   * ⚠️ **지금은 쓰이지 않는다.** 실시간 현재가의 소유자는 쿼리 캐시가 아니라 Zustand
+   * 스토어다(`lib/quotes/quoteStore.ts` · AGENTS.md §4 — 푸시로 오는 것은 Zustand).
+   * 그래서 `invalidateAfterTrade`의 `qk.company(id)`도 현재가에는 닿지 않는데, **닿을 필요가
+   * 없다** — 체결은 시장가를 바꾸지 않는다. 바뀌는 것은 잔고·보유수량이고 그건 주문 패널
+   * 응답이 들고 온다. 키를 지우지 않고 남겨 두는 이유는 이 이름공간이 무효화 단위의
+   * 뼈대이기 때문이다(위 `company` 주석).
+   */
   companyQuote: (id: number) => ["company", id, "quote"] as const,
   /**
    * 확인 다이얼로그가 열려 있는 동안의 견적(003 FR-008).

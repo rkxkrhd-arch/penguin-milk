@@ -27,8 +27,38 @@
 | 경로 | 왜 |
 | --- | --- |
 | `GET /api/companies/{companyId}/order-panel` | `x-fr: 003 FR-001·003·004`. **003 소유.** 002는 영역만 확보하고 호출하지 않는다(FR-025) |
-| `GET /api/quotes/{companyId}` | 001 공유 계약 ③. 002는 `CompanyDetail.quote`로 받는다 |
+| `GET /api/quotes/{companyId}` | 001 공유 계약 ③. **002가 구현하지는 않지만 2026-09-13부터 프론트가 호출한다** — 아래 §3 |
 | `GET /api/fx/usdkrw` | 001 공유 계약 ②. 002는 `CompanyDetail.fx`로 받는다 — **직접 호출 금지**(헌법 III) |
+
+### 2026-09-13 — 프론트의 `/api/quotes/{companyId}` 호출 허용
+
+**바뀐 것**: 위 표는 원래 *"002는 `CompanyDetail.quote`로 받는다"*였고, `StockDetailShell.test.tsx`가
+`/api/quotes`가 한 번도 불리지 않는 것을 단언했다. 그 단언을 **"시세는 `useQuote()` 하나만 지난다"**로
+바꿨다. 백엔드 쪽 소유는 그대로다 — 002는 이 경로를 여전히 구현하지 않는다.
+
+**왜**: 상세 응답이 시세의 유일한 출처이던 구조에서는 **헤더에 폴링이 없어 화면을 연 시점의 값에
+멈춰 있었다.** 같은 화면의 주문 패널은 60초마다 갱신되므로(003 `ORDER_PANEL_POLL_MS`) 한 화면 안에서
+두 현재가가 최대 1분까지 벌어졌다. 파이프라인은 5초 마이크로배치로 값을 갱신하는데(008 FR-008)
+화면이 그것을 전혀 받지 못하고 있었다.
+
+**금지가 지키려던 것은 호출 횟수가 아니라 출처가 여럿이 되지 않는 것이다.** 그래서 환율과 같은
+형태로 완화했다 — 환율도 *"직접 호출 금지(헌법 III)"*였다가 `useFx()` 하나만 지나는 것으로 바뀌었고,
+같은 테스트가 `/api/fx/usdkrw`가 정확히 한 번 불리는 것을 지금도 단언한다. 시세는 `useQuote()`
+하나만 지나고, 종목당 구독은 한 벌이다(`frontend/src/lib/quotes/`).
+
+**헌법 III은 걸리지 않는다.** 그 조항은 USD→KRW 환산 경로만 다루고 시세 조회를 언급하지 않는다.
+환율은 여전히 `useFx()` 하나만 통과한다.
+
+**잠근 곳**:
+
+| 규칙 | 테스트 |
+| --- | --- |
+| 시세 병합은 `asOf` 기준이고 오래된 값이 최신 값을 덮지 않는다 | `lib/quotes/__tests__/merge.test.ts` |
+| 같은 종목을 여럿이 구독해도 전송 계층은 하나다 | `lib/quotes/__tests__/quoteStore.test.ts` |
+| 탭·네트워크가 돌아오면 주기를 기다리지 않고 스냅샷을 받는다 | `lib/quotes/__tests__/transport.test.ts` |
+| 한 화면의 현재가는 헤더와 주문 바가 같다 | `components/stock/__tests__/StockDetailShell.test.tsx` |
+
+---
 
 ### 검증
 

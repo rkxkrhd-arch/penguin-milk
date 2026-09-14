@@ -27,13 +27,21 @@ import { directionLabel, directionTone, impactLabel } from "@/lib/topicMeta";
  *
  * <p>주소를 만드는 것은 `lib/routes`의 `screenerHref` 하나다(AGENTS.md §10 — 목적지는 한
  * 곳에서만 만든다). S1 업종별 토픽 행이 쓰던 것과 같은 함수다.
+ *
+ * <p><b>줄 전체가 링크인 자리에서는 `link={false}`다</b>(`TodayHeadlineCard` · 2026-09-11).
+ * `ui/Row`의 `LinkRow` 안에 링크를 또 두면 앵커 중첩이라 HTML 파서가 갈라 놓아 서버 렌더와
+ * 클라이언트 렌더의 트리가 어긋난다(`AGENTS.md §8`). 모양·색·말은 같고 `<Link>`가 `<span>`이
+ * 될 뿐이라, 업종 배지가 두 벌이 되지 않게 여기서 가른다.
  */
-export function IndustryBadge({ industry }: { industry: string }) {
+export function IndustryBadge({ industry, link = true }: { industry: string; link?: boolean }) {
+  const label = industryLabel(industry);
+  if (!link) return <Badge>{label}</Badge>;
+
   // `pointer-events-auto` — 토픽 카드의 배지 줄이 클릭을 통과시키므로(`TopicCard`, -211) 링크인
   // 이 배지만 다시 받는다. 다른 자리(레포트 헤더)에서는 부모가 통과시키지 않아 아무 효과가 없다.
   return (
     <BadgeLink href={screenerHref(industry)} className="pointer-events-auto">
-      {industryLabel(industry)}
+      {label}
     </BadgeLink>
   );
 }

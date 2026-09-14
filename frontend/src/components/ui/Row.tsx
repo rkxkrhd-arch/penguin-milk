@@ -56,12 +56,9 @@ export function DataRow({
 const ALIGN = {
   center: "flex items-center gap-2",
   baseline: "flex items-baseline gap-2",
-  /**
-   * 행 안에 <b>여러 줄짜리 칸</b>이 있을 때 (뉴스 헤드라인 — 배지 + 두 줄 제목).
-   * `center`면 배지가 제목 두 줄의 한가운데로 내려가고, `baseline`이면 배지의 글자 기준선이
-   * 제목 <b>첫 줄</b>에 맞춰지느라 배지 상자가 위로 삐져나온다.
-   */
-  start: "flex items-start gap-2",
+  // `start`(items-start)는 헤드라인 행이 "왼쪽 배지 + 두 줄 제목"이었을 때 하나 있었다. 그 행이
+  // 세 줄 세로 구성이 되면서(2026-09-11) 소비처가 없어져 걷어 냈다 — 쓰이지 않는 단계를 남기지
+  // 않는다(AGENTS.md §10).
 } as const;
 
 /**

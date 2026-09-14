@@ -33,20 +33,52 @@ def test_estimate_counts_every_country_day_pair():
     est = _estimate(days=10)
     assert est.days == 10
     assert est.partitions == 50
-    assert est.topics == sum(guards.TOPICS_PER_PARTITION[c] for c in COUNTRIES) * 10
-    assert est.credits == est.topics  # 토픽당 1
+    assert est.topics == sum(guards.TOPIC_ROWS_PER_PARTITION[c] for c in COUNTRIES) * 10
+    requests = sum(guards.LLM_REQUESTS_PER_PARTITION[c] for c in COUNTRIES) * 10
+    assert est.llm_requests == int(requests * guards.LLM_RETRY_FACTOR)
+    assert est.credits == est.llm_requests  # 요청당 1
 
 
 def test_estimate_uses_per_country_rates_not_one_average():
-    """미국이 5국 토픽의 대부분이다. 평균 하나로 뭉개면 구간 추정이 크게 틀린다."""
+    """미국이 5국 토픽의 절반을 넘는다. 평균 하나로 뭉개면 구간 추정이 크게 틀린다.
+
+    2026-07-15 백필 하루 실측으로 us 188 · jp 19라 아홉 배 넘게 벌어진다. 새벽 체인에서
+    쟀을 때(us 102 · jp 2)보다 좁아졌는데, 아카이브가 번역 스트림까지 받아 비영어권이
+    함께 커졌기 때문이다. 그래도 평균 하나로는 못 쓴다.
+    """
     us = _estimate(countries=["us"])
     jp = _estimate(countries=["jp"])
-    assert us.topics > jp.topics * 10
+    assert us.topics > jp.topics * 5
+    # 평균으로 뭉개면 미국만 받는 구간을 절반 아래로 낮잡는다
+    average = guards.DEFAULT_TOPIC_ROWS_PER_PARTITION
+    assert average < us.topics / 2
 
 
 def test_unknown_country_falls_back_to_the_average():
     est = _estimate(countries=["xx"])
-    assert est.topics == guards.DEFAULT_TOPICS_PER_PARTITION
+    assert est.topics == guards.DEFAULT_TOPIC_ROWS_PER_PARTITION
+    assert est.llm_requests == int(
+        guards.DEFAULT_LLM_REQUESTS_PER_PARTITION * guards.LLM_RETRY_FACTOR
+    )
+
+
+def test_credits_count_llm_requests_not_topic_rows():
+    """한 군집이 여러 업종에 걸리면 행은 늘어도 크레딧은 그대로다.
+
+    `report.run`이 `cluster_id` 하나에 한 번 부르고 그 결과를 같은 군집의 행 전부에
+    붙인다. 행 수로 세면 2026-07-15 기준 52퍼센트를 더 잡아 SC-009의 20퍼센트 기준을
+    스스로 어긴다.
+    """
+    est = _estimate(days=1, countries=["us"])
+    assert est.topics == 188          # 토픽 행
+    assert est.llm_requests == 125    # 라벨 군집 109 × 재시도 1.15
+    assert est.credits == 125         # 요청당 1
+    assert est.credits < est.topics
+
+
+def test_retry_factor_is_above_one_and_measured():
+    """근거 ID 검증에 걸린 군집을 다시 부르는 몫이다. 1 미만이면 가드가 낮잡는다."""
+    assert guards.LLM_RETRY_FACTOR >= 218 / 194  # 2026-07-15 실측
 
 
 def test_estimate_includes_replication_and_temp_space():
@@ -239,7 +271,7 @@ def test_mock_run_skips_the_guards(monkeypatch, tmp_path):
 def test_successful_run_records_expected_actual_and_deviation(monkeypatch, tmp_path):
     summary, calls = _run(monkeypatch, tmp_path, budget_credits=10_000)
     assert len(calls) == 2
-    expected_topics = guards.TOPICS_PER_PARTITION["kr"] * 2
+    expected_topics = guards.TOPIC_ROWS_PER_PARTITION["kr"] * 2
     assert summary["expected_topics"] == expected_topics
     assert summary["topics"] == 2  # 대역이 파티션마다 1건
     assert summary["credit_deviation"] == pytest.approx(

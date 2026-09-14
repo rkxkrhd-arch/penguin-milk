@@ -5,9 +5,13 @@
 예상 소모를 계산해 상한을 넘으면 시작하지 않기를, FR-007은 산출물 예상 용량과 현재
 여유를 비교해 임계 미만이면 시작하지 않기를 요구한다.
 
-<p><b>추정의 근거는 운영 실측이다.</b> 아래 상수는 2026-09-14 새벽 체인 한 바퀴에서
-직접 잰 값이고, 출처를 각 상수에 적어 두었다. 실측이 바뀌면 상수만 고치면 되고,
-`estimate_backfill`의 산식은 그대로다.
+<p><b>추정의 근거는 운영 실측이다.</b> 아래 상수는 2026-09-14에 2026-07-15 하루치를
+백필로 관통시키며 잰 값이고, 출처를 각 상수에 적어 두었다. 실측이 바뀌면 상수만 고치면
+되고, `estimate_backfill`의 산식은 그대로다.
+
+<p><b>새벽 체인이 아니라 백필을 재야 한다.</b> 처음 판은 새벽 체인 한 바퀴에서 뽑았는데
+그 값이 백필을 2.5배 낮잡았다. 새벽 체인은 그날 실시간 수집분만 보고, 백필 아카이브는
+GDELT 15분 격자 전체를 번역 스트림까지 받는다.
 
 <p>SC-009는 "실행마다 예상 소모와 실제 소모를 기록해 둘의 차이가 20퍼센트 이내"를
 요구한다. 그래서 실행이 끝나면 {@link record_run}이 한 줄짜리 JSON으로 남긴다 —
@@ -21,23 +25,45 @@ import subprocess
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 
-# ── 운영 실측값 (2026-09-14 새벽 체인 · 파티션 2026-09-14) ─────────────────────
+# ── 운영 실측값 (2026-09-14 1일치 백필 E2E · 파티션 2026-07-15) ────────────────
 #
-# 국가×날짜 하나가 만드는 토픽 수. 미국이 압도적이라 평균 하나로 뭉개면 구간 추정이
-# 크게 틀린다 — 5국 합 132토픽 중 102가 미국이다.
-TOPICS_PER_PARTITION = {"kr": 22, "us": 102, "cn": 3, "jp": 2, "de": 3}
-DEFAULT_TOPICS_PER_PARTITION = 26  # 모르는 국가는 5국 평균으로 본다
+# **새벽 체인이 아니라 백필 하루를 쟀다.** 처음 판은 새벽 체인(2026-09-14)에서 뽑았는데
+# 그 값이 백필을 크게 낮잡았다. 새벽 체인은 그날 실시간 수집분만 보지만, 백필 아카이브는
+# GDELT 15분 격자 전체를 번역 스트림까지 받는다. 그래서 비영어권이 특히 벌어진다 —
+# `cn` 3 → 62, `jp` 2 → 19, `de` 3 → 25다(전부 토픽 행 기준).
+#
+# **크레딧과 저장량의 단위가 다르다.** `report.run`은 `cluster_id` 하나에 한 번 부르고
+# 그 결과를 같은 군집을 가진 토픽 행 전부에 붙인다. 한 군집이 여러 업종에 걸리면 행은
+# 늘어나도 크레딧은 그대로다. 2026-07-15에 토픽 행 331개가 군집 276개였고 그중 업종
+# 라벨이 있어 제목 대상이 된 군집이 194개였다. 행 수로 크레딧을 세면 52퍼센트를 더
+# 잡아 SC-009의 20퍼센트 기준을 스스로 어긴다.
 
-# HDFS 바이트 (논리 크기). `hdfs dfs -du -s /warehouse/raw/news/country=*/date=2026-09-14`
-RAW_BYTES_PER_PARTITION = {"kr": 185_596, "us": 375_408, "cn": 21_749, "jp": 19_059, "de": 22_167}
-TOPICS_BYTES_PER_PARTITION = {"kr": 11_300, "us": 44_187, "cn": 6_341, "jp": 5_742, "de": 5_423}
-DEFAULT_RAW_BYTES = 125_000
-DEFAULT_TOPICS_BYTES = 14_600
+# 저장량 산정용 — 국가×날짜 하나가 만드는 `topic` 행 수.
+TOPIC_ROWS_PER_PARTITION = {"kr": 37, "us": 188, "cn": 62, "jp": 19, "de": 25}
+DEFAULT_TOPIC_ROWS_PER_PARTITION = 66  # 모르는 국가는 5국 평균으로 본다
+
+# 크레딧 산정용 — 국가×날짜 하나가 부르는 LLM 요청 수(= 업종 라벨이 있는 군집 수).
+LLM_REQUESTS_PER_PARTITION = {"kr": 23, "us": 109, "cn": 34, "jp": 10, "de": 18}
+DEFAULT_LLM_REQUESTS_PER_PARTITION = 39
+
+# 근거 ID 검증에 걸린 군집은 다음 실행이 다시 부른다. 2026-07-15에 194개를 붙이는 데
+# 218번을 썼다(1.124). 가드는 보수적이어야 하므로 올려 잡는다.
+LLM_RETRY_FACTOR = 1.15
+
+# HDFS 바이트 (논리 크기). `hdfs dfs -du -s /warehouse/{raw/news,topics}/country=*/date=2026-07-15`
+RAW_BYTES_PER_PARTITION = {"kr": 80_302, "us": 568_773, "cn": 139_044, "jp": 40_960, "de": 74_641}
+TOPICS_BYTES_PER_PARTITION = {"kr": 14_075, "us": 70_227, "cn": 23_901, "jp": 9_255, "de": 14_381}
+DEFAULT_RAW_BYTES = 180_744
+DEFAULT_TOPICS_BYTES = 26_368
 # `hdfs dfs -du -s -h /warehouse/raw`가 논리 19.0M · 실제 38.1M로 찍혔다 — 복제 2.
 HDFS_REPLICATION = 2
 
 # PostgreSQL 증가량. topic 2,560kB/4,377행 · topic_article 13MB/26,825행(토픽당 6.13건)
-# · topic_keyword 4,632kB/34,677행을 합쳐 토픽 하나당 약 7.9kB로 잡는다.
+# · topic_keyword 4,632kB/34,677행을 합쳐 토픽 행 하나당 약 7.9kB로 잡는다.
+#
+# 1일치 E2E에서는 331행에 데이터베이스가 63MB → 65MB였다(행당 약 6.3kB). 낮추지 않는다 —
+# `pg_size_pretty`가 MB 단위로 반올림한 값이라 이 비교로는 상수를 내릴 만큼 정밀하지 않고,
+# 가드는 높게 잡아도 시작을 막을 뿐이지만 낮게 잡으면 디스크가 찬 뒤에 안다.
 PG_BYTES_PER_TOPIC = 7_900
 
 # 예상량의 이 배수만큼 여유가 없으면 시작하지 않는다. 2026-09-10에 도커 이미지가 쌓여
@@ -89,6 +115,7 @@ class Estimate:
     days: int
     partitions: int
     topics: int
+    llm_requests: int
     credits: int
     credits_per_topic: int
     model: str
@@ -96,12 +123,24 @@ class Estimate:
     pg_bytes: int
     local_bytes: int
 
+    @property
+    def row_credits(self) -> int:
+        """토픽 **행** 수로 센 크레딧.
+
+        `backfill.run`은 파티션이 만든 토픽 행을 세므로 예상도 같은 단위여야 오차가
+        뜻을 가진다. `backfill.chain`은 `report.run`의 요청 수를 세므로 `credits`를 쓴다.
+        같은 실행을 두 단위로 재면 2026-07-15 기준 331 대 218로 갈린다.
+        """
+        return self.topics * self.credits_per_topic
+
     def lines(self) -> list[str]:
         """사람이 읽는 계산 근거. 로그와 보고서에 그대로 쓴다."""
         return [
             f"구간 {self.days}일 × 국가 = 파티션 {self.partitions}개",
-            f"→ 예상 토픽 {self.topics:,}건 (국가별 실측 토픽/일)",
-            f"→ 예상 크레딧 {self.credits:,} ({self.model} · 토픽당 {self.credits_per_topic})",
+            f"→ 예상 토픽 행 {self.topics:,}건 (국가별 실측 토픽 행/일)",
+            f"→ 예상 제목 요청 {self.llm_requests:,}건 "
+            f"(업종 라벨 군집 × 재시도 {LLM_RETRY_FACTOR})",
+            f"→ 예상 크레딧 {self.credits:,} ({self.model} · 요청당 {self.credits_per_topic})",
             f"→ 예상 HDFS {self.hdfs_bytes / 2**30:.2f}GiB (복제 {HDFS_REPLICATION} 포함)",
             f"→ 예상 PostgreSQL {self.pg_bytes / 2**20:.0f}MiB · "
             f"로컬 임시 {self.local_bytes / 2**30:.2f}GiB",
@@ -116,7 +155,12 @@ def estimate_backfill(
     if days < 1:
         raise ValueError(f"구간이 거꾸로다: {from_date} ~ {to_date}")
     topics = sum(
-        TOPICS_PER_PARTITION.get(c, DEFAULT_TOPICS_PER_PARTITION) * days for c in countries
+        TOPIC_ROWS_PER_PARTITION.get(c, DEFAULT_TOPIC_ROWS_PER_PARTITION) * days
+        for c in countries
+    )
+    llm_requests = sum(
+        LLM_REQUESTS_PER_PARTITION.get(c, DEFAULT_LLM_REQUESTS_PER_PARTITION) * days
+        for c in countries
     )
     raw = sum(RAW_BYTES_PER_PARTITION.get(c, DEFAULT_RAW_BYTES) * days for c in countries)
     topic_files = sum(
@@ -127,7 +171,8 @@ def estimate_backfill(
         days=days,
         partitions=days * len(countries),
         topics=topics,
-        credits=topics * credits_per_topic,
+        llm_requests=int(llm_requests * LLM_RETRY_FACTOR),
+        credits=int(llm_requests * LLM_RETRY_FACTOR) * credits_per_topic,
         credits_per_topic=credits_per_topic,
         model=model,
         hdfs_bytes=hdfs_bytes,

@@ -1,11 +1,10 @@
 import type { NewsHeadlines } from "@/api/news";
 import { Sparkline } from "./Sparkline";
-import { DirectionBadge } from "./badges";
+import { DirectionBadge, IndustryBadge } from "./badges";
 import { InsightCard, InsightCardHeader } from "./InsightCardHeader";
 import { CountryBadge } from "@/components/ui/Badge";
 import { LinkRow } from "@/components/ui/Row";
 import { formatSignedPct } from "@/lib/format";
-import { industryLabel } from "@/lib/industry";
 import { topicHref } from "@/lib/routes";
 import { pctTone } from "@/lib/tone";
 
@@ -30,6 +29,24 @@ type Headline = NewsHeadlines["items"][number];
  *
  * <p><b>행 모양은 브리핑 패널의 `TopicCard`와 같은 계약을 쓴다</b>(`Headline` = `TopicCard` +
  * 국가 + 기사 수). 배지·등락률·스파크라인 규칙이 두 벌이 되지 않는다.
+ *
+ * <h2>행은 세 줄이다 (2026-09-11 오너 요청 · S15P21E103-230)</h2>
+ * <b>배지 줄 · 제목 줄 · 숫자 줄</b>이 위에서 아래로 온다. 그전에는 방향 배지가 왼쪽에 서고 그
+ * 옆에 두 줄 제목과 메타 한 줄(국가·업종·기사 수·등락률·스파크라인 다섯 가지)이 붙었는데, 좌측
+ * 열이 300px이라 메타 줄이 접히고 제목은 한 줄이었다 두 줄이었다 해서 <b>행마다 높이와 모양이
+ * 달랐다.</b> 세 줄로 나누면 세 행이 같은 자리에 같은 것을 두므로 표처럼 읽힌다.
+ *
+ * <ol>
+ * <li><b>1행 — 국가 · 업종 · 방향 배지.</b> 읽는 순서다 — 어느 나라의, 어느 업종의, 좋은
+ *   소식인가. 업종은 여기서도 배지지만 <b>링크가 아니다</b>(`IndustryBadge`의 `link={false}`) —
+ *   줄 전체가 링크라 안에 링크를 또 두면 앵커 중첩이다(`ui/Row` · `AGENTS.md §8`).</li>
+ * <li><b>2행 — 제목 한 줄.</b> 넘치면 말줄임표(`truncate`)다. 두 줄로 접던 것을 한 줄로 막은
+ *   이유는 위와 같다 — 행 높이가 제목 길이를 따라가면 배지 줄과 숫자 줄의 자리가 행마다
+ *   어긋난다. 전문은 누르면 열리는 레포트에 있고, 링크의 접근 가능한 이름에는 잘리지 않은
+ *   제목이 그대로 들어간다(자르는 것은 CSS다).</li>
+ * <li><b>3행 — 기사 수 · 등락률 · 스파크라인, 오른쪽 정렬.</b> 숫자를 오른쪽 끝에 모으면 세 행의
+ *   숫자가 세로로 한 열이 되어 서로 비교가 된다.</li>
+ * </ol>
  */
 export function TodayHeadlineCard({ items }: { items: Headline[] }) {
   return (
@@ -42,26 +59,30 @@ export function TodayHeadlineCard({ items }: { items: Headline[] }) {
           const change = item.changePct;
           return (
             <li key={item.id}>
-              <LinkRow href={topicHref(item.id)} align="start">
-                <DirectionBadge direction={item.direction} />
-
+              <LinkRow href={topicHref(item.id)}>
                 <span className="flex min-w-0 flex-1 flex-col gap-1">
                   {/*
-                    두 줄에서 자른다. 좌측 열은 300px이라 긴 제목은 넉 줄이 되는데, 그러면
-                    카드 넷이 세로로 밀려 지구본이 화면에서 사라진다. 폴백 제목(대표 키워드
-                    나열)도 같은 크기로 둔다 — 작게 만들면 "덜 중요한 토픽"으로 읽히는데
+                    1행 — 배지 셋. 국가 배지가 이 카드에 필수다 — 국가를 넘나드는 목록이라 어느
+                    나라 뉴스인지가 행에 없으면 읽는 사람이 전부 국내로 읽는다. 이름은 서버가 준
+                    값을 그대로 쓴다(주인은 백엔드 `company/Countries`). 업종 배지는 링크가 아니다
+                    — 줄 전체가 링크다(위 docblock).
+                  */}
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <CountryBadge code={item.country.code} name={item.country.name} />
+                    <IndustryBadge industry={item.industry} link={false} />
+                    <DirectionBadge direction={item.direction} />
+                  </span>
+
+                  {/*
+                    2행 — 제목 한 줄. `truncate`가 서려면 이 칸까지 `min-w-0`이 이어져야 한다 —
+                    바깥 칸이 그것을 갖고, 이 span은 flex 자식이라 블록으로 선다. 폴백 제목(대표
+                    키워드 나열)도 같은 크기로 둔다 — 작게 만들면 "덜 중요한 토픽"으로 읽히는데
                     사실은 배치가 제목을 못 만든 것뿐이다(`TopicCard`와 같은 판단).
                   */}
-                  <span className="line-clamp-2 text-sm leading-snug text-ink">{item.title}</span>
+                  <span className="truncate text-sm leading-snug text-ink">{item.title}</span>
 
-                  <span className="flex flex-wrap items-center gap-1.5 text-xs text-ink-dim">
-                    {/*
-                      국가 배지가 이 카드에 필수다 — 국가를 넘나드는 목록이라 어느 나라
-                      뉴스인지가 행에 없으면 읽는 사람이 전부 국내로 읽는다.
-                      이름은 서버가 준 값을 그대로 쓴다(주인은 백엔드 `company/Countries`).
-                    */}
-                    <CountryBadge code={item.country.code} name={item.country.name} />
-                    <span>{industryLabel(item.industry)}</span>
+                  {/* 3행 — 숫자들. 오른쪽에 모아 세 행의 숫자가 세로로 한 열이 되게 한다. */}
+                  <span className="flex items-center justify-end gap-1.5 text-xs text-ink-dim">
                     {/*
                       기사 수가 이 카드의 정렬 근거다. 보이지 않으면 왜 이 셋이 뽑혔는지
                       알 수 없고, 순서가 자의적으로 보인다.
@@ -70,6 +91,8 @@ export function TodayHeadlineCard({ items }: { items: Headline[] }) {
                     {/*
                       `changePct`가 null이면 **그 요소만 생략한다**(FR-010 · `screens.md §7`).
                       0이나 `—`로 채우지 않는다 — 표본이 없는 것과 안 움직인 것은 다르다.
+                      스파크라인은 장식이고 정확한 값은 이 숫자가 말하므로(`Sparkline`) 그래프
+                      옆에 남는다.
                     */}
                     {change !== null && change !== undefined && (
                       <span className={`num ${pctTone(change)}`}>{formatSignedPct(change)}</span>

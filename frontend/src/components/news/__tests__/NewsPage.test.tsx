@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -288,6 +288,49 @@ describe("뉴스 페이지 — 오늘의 헤드라인 (FR-037)", () => {
 
     const link = await screen.findByRole("link", { name: /AI 칩 수요 급증/ });
     expect(link).toHaveAttribute("href", "/topics/7");
+  });
+
+  /**
+   * 행은 세 줄이다(2026-09-11 오너 요청) — 배지 줄 · 제목 한 줄 · 숫자 줄. 렌더 결과만 보면
+   * 다섯 가지가 다 있으니 통과라, 순서를 옛 모양으로 되돌려도 아무도 모른다. DOM 순서를
+   * 그대로 읽어 단언한다(`CompanyCard.test`와 같은 방식).
+   */
+  it("★ 행은 국가 · 업종 · 방향 배지 → 제목 → 기사 수 순으로 선다", async () => {
+    renderPage();
+
+    const row = within(await screen.findByRole("link", { name: /AI 칩 수요 급증/ }));
+    const inOrder = [
+      row.getByText("미국"),
+      row.getByText("반도체"),
+      row.getByText("호재"),
+      row.getByText("AI 칩 수요 급증"),
+      row.getByText("기사 12건"),
+    ];
+    for (let i = 1; i < inOrder.length; i += 1) {
+      expect(
+        inOrder[i - 1].compareDocumentPosition(inOrder[i]) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+  });
+
+  it("★ 제목은 한 줄이다 — 넘치면 말줄임표로 자른다", async () => {
+    renderPage();
+
+    const title = await screen.findByText("AI 칩 수요 급증");
+    // jsdom은 레이아웃을 하지 않으므로 잘림 자체는 못 본다. 한 줄로 막는 클래스가 그 자리에
+    // 있는지와, 두 줄로 접던 클래스가 되돌아오지 않았는지를 본다.
+    expect(title).toHaveClass("truncate");
+    expect(title).not.toHaveClass("line-clamp-2");
+  });
+
+  it("★ 줄 안에 링크가 하나뿐이다 — 업종 배지는 여기서 스크리너로 가지 않는다", async () => {
+    renderPage();
+
+    const link = await screen.findByRole("link", { name: /AI 칩 수요 급증/ });
+    // 줄 전체가 링크라 안에 `<a>`가 또 있으면 앵커 중첩이다(AGENTS.md §8) — 하이드레이션이
+    // 깨지고, 업종 배지를 누른 사람은 레포트와 스크리너 어디로 가는지 알 수 없게 된다.
+    expect(within(link).getByText("반도체")).toBeInTheDocument();
+    expect(within(link).queryAllByRole("link")).toHaveLength(0);
   });
 
   it("★ 지구본 응답을 기다리지 않는다 — 국가를 먼저 고를 필요가 없다", async () => {

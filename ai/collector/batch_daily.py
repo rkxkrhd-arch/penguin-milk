@@ -154,6 +154,19 @@ KIS_MACRO_SYMBOLS = {
     "gold": "GLD",   # SPDR Gold Shares — 금 현물 추종
 }
 
+# 벤치마크 지수(009 FR-004). **매핑 변수와 실패 경계가 다르다.**
+#
+# 매핑 변수 넷은 하나라도 비면 그날 간접 매핑이 통째로 어긋나므로 예외로 세운다. 벤치마크는
+# 채점에만 쓰이고 매핑에 들어가지 않는데(`sensitivity.csv`에 없다), 새벽 체인이 `set -eu`
+# 아래에서 이 명령을 부르므로 예외를 세우면 **그 뒤의 뉴스 ETL·군집·제목이 통째로 안 돈다.**
+# 무게가 다르다 — 벤치마크가 빈 날은 경고만 남기고 넘어가고, 빠진 날짜는 결손으로 세어
+# 남긴다. 값을 보간하거나 앞날 값으로 채우지 않는다(스펙 Edge Cases의 벤치마크 구멍, FR-044).
+#
+# **비어 있는 것이 지금의 상태다.** 원천을 아직 정하지 않았다(T008). ETF 프록시는 절대가에
+# 분배금이 끼므로, `change_pct`만 쓰는 매핑 변수와 달리 누적 수익률로 채점하는 벤치마크에는
+# 그 차이가 그대로 들어온다. 정하고 나면 이 표에 한 줄을 더하면 된다.
+KIS_BENCHMARK_SYMBOLS: dict[str, str] = {}
+
 # 과거 거래일 달력 유도의 안전장치 (009 FR-001, plan §Phase 0 R1).
 #
 # 유도는 "그날 거래한 종목이 없으면 휴장일"이다. 그러므로 **KIS 응답이 비면 평일이 전부
@@ -513,16 +526,40 @@ def fetch_ecos_series(
 
 def fetch_fx_series(auth_key: str, start: date, end: date) -> list[tuple[date, float]]:
     """수출입은행 고시 소급 — 날짜별 fetch_rate 호출(fx_koreaexim 재사용).
-    비영업일은 빈 배열 → None → 그 날짜 스킵(행 없음). 주말은 호출 자체를 생략."""
+    비영업일은 빈 배열 → None → 그 날짜 스킵(행 없음). 주말은 호출 자체를 생략.
+
+    <p><b>날짜 하나의 실패로 그날 매크로 전체를 버리지 않는다.</b> 이 함수는 550일 창의
+    영업일 약 390개를 새벽마다 전부 부른다. 예전 판은 예외를 그대로 올려보냈는데, 그러면
+    390번 중 한 번의 네트워크 딸꾹질이 `real_macro_rows` 밖으로 나가 rate·oil·gold·fx가
+    함께 버려지고, `set -eu` 아래의 새벽 체인이 첫 단계에서 끝나 **그날 뉴스가 통째로
+    안 만들어진다.** 2026-09-10에 2026-04-22를 받다가 연결 리셋과
+    `SSL: CERTIFICATE_VERIFY_FAILED`가 잇따라 그렇게 됐다(체인 종료코드 1).
+
+    <p>같은 파일의 `real_daily_prices`가 이미 종목마다 이 모양이다. 실패한 날짜는 건너뛰고
+    목록으로 모아 마지막에 한 줄로 남긴다 — 조용히 넘어가면 구멍이 생긴 것을 아무도 모른다.
+    빠진 날짜는 다음 실행이 같은 창을 다시 부르며 채운다.
+    """
     points = []
+    failed: list[str] = []
     for offset in range((end - start).days + 1):
         search_date = start + timedelta(days=offset)
         if search_date.weekday() >= 5:
             continue
-        rate = fetch_rate(auth_key, search_date.strftime("%Y%m%d"))
+        try:
+            rate = fetch_rate(auth_key, search_date.strftime("%Y%m%d"))
+        except Exception:
+            log.exception("환율 실패 %s - 건너뛴다", search_date)
+            failed.append(search_date.isoformat())
+            continue
+        finally:
+            time_mod.sleep(FX_CALL_SLEEP)
         if rate is not None:
             points.append((search_date, float(rate)))
-        time_mod.sleep(FX_CALL_SLEEP)
+    if failed:
+        log.warning(
+            "환율 %d일 실패 - 이번 실행에서 빠진다. 다음 실행이 같은 창을 다시 부른다: %s",
+            len(failed), ", ".join(failed[:20]) + (" 외" if len(failed) > 20 else ""),
+        )
     return points
 
 
@@ -543,9 +580,11 @@ def with_change_pct(series: dict[str, list[tuple[date, float]]]) -> list[dict]:
     return rows
 
 
-def real_macro_rows(end: date, days: int) -> list[dict]:
-    """4변수를 각자의 원천에서 받아 macro_daily 행으로. 원천이 셋이다:
+def real_macro_rows(end: date, days: int, benchmark_symbols: dict | None = None) -> list[dict]:
+    """매핑 변수 넷을 각자의 원천에서 받아 macro_daily 행으로. 원천이 셋이다:
     ECOS(rate) · KIS 해외 ETF(oil·gold) · 수출입은행(fx).
+
+    벤치마크는 `benchmark_symbols`로 따로 받는다 — 실패했을 때 하는 일이 다르다.
     """
     ecos_key = os.environ.get("ECOS_API_KEY")
     if not ecos_key:
@@ -575,6 +614,17 @@ def real_macro_rows(end: date, days: int) -> list[dict]:
             raise RuntimeError(
                 f"KIS {variable}({symbol}) {start}~{end} 0건 — 티커·거래소 코드를 확인하라"
             )
+        series[variable] = points
+
+    for variable, symbol in (benchmark_symbols or {}).items():
+        points = fetch_overseas_daily(client, symbol, start, end)
+        if not points:
+            # 세우지 않는다 — 이 명령은 새벽 체인의 첫 단계다. 여기서 죽으면 그날 뉴스가 없다.
+            log.warning(
+                "KIS %s(%s) %s~%s 0건 — 벤치마크라 체인을 세우지 않는다. 결손으로 남긴다",
+                variable, symbol, start, end,
+            )
+            continue
         series[variable] = points
 
     series["fx"] = fetch_fx_series(exim_key, start, end)
@@ -1077,7 +1127,7 @@ def main() -> None:
             rows = (
                 mock_macro_rows(today, args.days)
                 if args.mock
-                else real_macro_rows(today, args.days)
+                else real_macro_rows(today, args.days, KIS_BENCHMARK_SYMBOLS)
             )
             cur.executemany(UPSERT_MACRO, rows)
             log.info("macro_daily upsert %d행", len(rows))

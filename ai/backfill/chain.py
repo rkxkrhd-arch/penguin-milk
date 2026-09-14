@@ -56,6 +56,14 @@ HDFS_BIN = os.environ.get("HDFS_BIN", "/opt/hadoop/bin/hdfs")
 # 아카이브로 받은 구간을 그 안에 ETL로 넘기지 못하면 받은 것이 사라진다.
 CHUNK_DAYS = 7
 
+# 아카이브를 청크 시작일보다 **하루 먼저** 받는다.
+#
+# `etl_news.py`는 기사의 게시 시각을 거래일에 귀속시킨 뒤(`attribute_trading_day`)
+# `--date`와 같은 날짜만 파티션에 쓴다. 장 마감 뒤에 나온 기사는 **다음 거래일**로 간다.
+# 그래서 D의 파티션을 채우려면 D-1 마감 뒤 기사가 Kafka에 있어야 한다. 하루를 더 받지
+# 않으면 청크 첫날이 오전치만 담긴 채 `_SUCCESS`가 붙고, 그 뒤로는 끝난 날로 보인다.
+ARCHIVE_LEAD_DAYS = 1
+
 # 단계별 상한. ETL은 새벽 체인과 같은 값을 쓴다(`PIPELINE_SPARK_STEP_TIMEOUT` 1200).
 # YARN이 자원을 안 주면 `spark-submit`은 실패가 아니라 **영원히 기다린다**.
 TIMEOUTS = {"archive": 7200, "etl": 1200, "batch": 900, "report": 1800}
@@ -231,6 +239,7 @@ def run_chain(
     used_credits: int = 0,
     runner=run_command,
     skip_archive: bool = False,
+    archive_lead_days: int = ARCHIVE_LEAD_DAYS,
     wait_window: bool = True,
     clock=datetime.now,
     sleeper=time.sleep,
@@ -276,16 +285,19 @@ def run_chain(
                 raise StageFailed("새벽 체인 시간대라 시작하지 않는다(--no-wait)")
 
             if not skip_archive:
+                archive_from = (
+                    date.fromisoformat(group[0]) - timedelta(days=archive_lead_days)
+                ).isoformat()
                 code, out = runner(
                     docker_exec(
                         "collector-news-gdelt",
-                        ["python", "-m", "backfill.gdelt_archive", "--from", group[0],
+                        ["python", "-m", "backfill.gdelt_archive", "--from", archive_from,
                          "--to", group[-1], "--state-file", "/state/gdelt_archive_offset.txt"],
                     ),
                     TIMEOUTS["archive"],
                 )
                 if code != 0:
-                    raise StageFailed(f"{group[0]}~{group[-1]} 아카이브 실패({code}) — "
+                    raise StageFailed(f"{archive_from}~{group[-1]} 아카이브 실패({code}) — "
                                       f"{out.strip()[-400:]}")
 
             for day in group:
@@ -367,6 +379,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--used-credits", type=int, default=0)
     ap.add_argument("--skip-archive", action="store_true",
                     help="아카이브를 건너뛴다 — 이미 Kafka에 넣은 구간을 다시 돌릴 때")
+    ap.add_argument("--archive-lead-days", type=int, default=ARCHIVE_LEAD_DAYS,
+                    help="청크 시작일보다 며칠 먼저 아카이브를 받을지 (마감 뒤 기사 귀속)")
     ap.add_argument("--no-wait", action="store_true",
                     help="새벽 체인 시간대면 기다리지 않고 시작하지 않는다")
     args = ap.parse_args(argv)
@@ -383,6 +397,7 @@ def main(argv: list[str] | None = None) -> int:
         args.budget_credits,
         args.used_credits,
         skip_archive=args.skip_archive,
+        archive_lead_days=args.archive_lead_days,
         wait_window=not args.no_wait,
     )
     print(json.dumps(summary, ensure_ascii=False, indent=1))

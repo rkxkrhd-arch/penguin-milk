@@ -101,7 +101,7 @@ def test_stage_order_is_archive_then_etl_then_batch_then_report(tmp_path):
     runner = FakeRunner()
     _chain(tmp_path, runner)
     assert runner.labels()[:5] == [
-        "archive:2026-06-10~2026-06-11",
+        "archive:2026-06-09~2026-06-11",
         "etl:2026-06-10", "batch:kr:2026-06-10", "batch:us:2026-06-10",
         "report:2026-06-10",
     ]
@@ -112,9 +112,9 @@ def test_chunks_never_exceed_kafka_retention(tmp_path):
     _chain(tmp_path, runner, from_date=date(2026, 6, 1), to_date=date(2026, 6, 20), chunk_days=7)
     archives = [line for line in runner.labels() if line.startswith("archive:")]
     assert archives == [
-        "archive:2026-06-01~2026-06-07",
-        "archive:2026-06-08~2026-06-14",
-        "archive:2026-06-15~2026-06-20",
+        "archive:2026-05-31~2026-06-07",
+        "archive:2026-06-07~2026-06-14",
+        "archive:2026-06-14~2026-06-20",
     ]
 
 
@@ -245,3 +245,19 @@ def test_ledger_is_written_even_when_a_stage_fails(tmp_path):
         _chain(tmp_path, runner)
     ledger = [json.loads(x) for x in open(tmp_path / "credit-ledger.jsonl", encoding="utf-8")]
     assert ledger[-1]["actual"]["credits"] == 40
+
+
+def test_archive_reaches_back_one_day_for_after_close_articles(tmp_path):
+    """`etl_news.py`는 마감 뒤 기사를 다음 거래일로 귀속한다.
+
+    D의 파티션을 채우려면 D-1 마감 뒤 기사가 Kafka에 있어야 한다. 하루를 더 받지 않으면
+    청크 첫날이 오전치만 담긴 채 `_SUCCESS`가 붙고, 그 뒤로는 끝난 날로 보인다.
+    """
+    runner = FakeRunner()
+    _chain(tmp_path, runner, from_date=date(2026, 6, 10), to_date=date(2026, 6, 10))
+    assert runner.labels()[0] == "archive:2026-06-09~2026-06-10"
+
+    runner = FakeRunner()
+    _chain(tmp_path, runner, from_date=date(2026, 6, 10), to_date=date(2026, 6, 10),
+           archive_lead_days=0, state_dir=str(tmp_path / "other"))
+    assert runner.labels()[0] == "archive:2026-06-10~2026-06-10"

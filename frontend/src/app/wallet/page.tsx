@@ -1,18 +1,22 @@
-import { RequireAuth } from "@/components/shell/RequireAuth";
-import { WalletCard } from "@/features/wallet/WalletCard";
+import { redirect } from "next/navigation";
 
 /**
- * 지갑 — API는 001 US1(T044)의 `GET /api/wallet`, 화면은 003 T057의 `WalletCard`.
- * 001 US3가 이 화면에 더 얹을 것이 생기면 이 자리에 나란히 두면 된다.
+ * 지갑은 포트폴리오로 합쳐졌다 (S15P21E103-237) — 이 주소는 그 자리로 보낸다.
  *
- * <p><b>가드가 없었다.</b> 비로그인으로 URL을 직접 열면 `useWallet`이 401을 받고
- * `client.ts`가 `auth:required`를 쏘는데 그것을 듣는 곳이 없어서(001 T066 미구현) 아무 일도
- * 일어나지 않았다 — 빈 카드만 남았다. `RequireAuth`가 그 자리를 메운다(FR-007, T067).
+ * <p>내 지갑(S10)과 내 포트폴리오(S9)가 총 평가자산·자산 구성·보유 종목을 각각 보여 주고
+ * 있었다. 같은 것을 두 화면이 다르게 담으면 사용자는 어느 쪽이 맞는지 판단해야 한다.
+ * 그래서 `/portfolio/me`가 그 둘을 한 화면으로 답한다.
+ *
+ * <p><b>라우트를 지우지 않고 보낸다.</b> 계정 메뉴와 뉴스 화면의 링크는 새 주소로 고쳤지만,
+ * 북마크와 이미 공유된 주소가 404를 만나면 안 된다.
+ *
+ * <p><b>가드를 두지 않는다.</b> 비로그인·닉네임 미확정 판정은 목적지인 `/portfolio/[userId]`의
+ * `RequireAuth`가 한다 — 여기서 한 번 더 하면 같은 판정이 두 곳에 생기고, 보내는 쪽과 받는
+ * 쪽이 서로 다른 곳으로 되돌릴 수 있다.
+ *
+ * <p>`replace`가 아니라 `redirect`다. 뒤로가기로 이 주소에 다시 서면 또 보내면 되고, 그
+ * 편이 히스토리에 빈 칸을 남기지 않는다.
  */
 export default function WalletPage() {
-  return (
-    <RequireAuth>
-      <WalletCard />
-    </RequireAuth>
-  );
+  redirect("/portfolio/me");
 }

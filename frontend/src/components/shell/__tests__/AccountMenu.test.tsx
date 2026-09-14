@@ -125,6 +125,39 @@ describe("AccountMenu — 프로필 (001 FR-005)", () => {
     expect(trigger.querySelector("svg")).not.toBeNull();
     expect(trigger.textContent).toBe("");
   });
+
+  it("지갑 항목이 내 포트폴리오로 간다 — 두 화면이 하나로 합쳐졌다", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountMenu nickname="펭귄왕" />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "계정 메뉴" }));
+
+    expect(screen.getByRole("menuitem", { name: "내 지갑" })).toHaveAttribute(
+      "href",
+      "/portfolio/me",
+    );
+  });
+
+  /**
+   * ⚠️ 001 FR-003이 "내비 항목은 <b>비활성으로 두되</b> 없애지 않는다"고 정했고 레일은 그렇게
+   * 하는데, 이 메뉴만 빠져 있었다. 눌리기는 하고 누르면 `RequireAuth`가 닉네임 화면으로
+   * 되돌려서, 사용자는 왜 튕겼는지 모른 채 두 번 이동했다.
+   */
+  it("★ 닉네임이 없으면 지갑 항목이 잠기고 이유가 이름에 붙는다 (001 FR-003)", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountMenu />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "계정 메뉴" }));
+
+    expect(screen.queryByRole("menuitem", { name: "내 지갑" })).toBeNull();
+    const locked = screen.getByRole("menuitem", { name: /내 지갑 · 닉네임을 정한 뒤에/ });
+    expect(locked).toHaveAttribute("aria-disabled", "true");
+    expect(locked.tagName).not.toBe("A");
+  });
 });
 
 describe("AccountMenu", () => {

@@ -10,9 +10,17 @@ import { WithdrawDialog } from "./WithdrawDialog";
 import { TOUR_LABEL } from "@/lib/tutorial/steps";
 import { useTourStore } from "@/lib/tutorial/store";
 import { RAIL_ICON_SLOT, RAIL_ROW } from "@/lib/sidenav";
+import { LOCKED_HINT } from "./navItems";
 
 /** 트리거의 이름. 아이콘만일 때는 `aria-label`이, 펼쳤을 때는 `sr-only`가 같은 말을 쓴다. */
 const ACCOUNT_LABEL = "계정 메뉴";
+
+/**
+ * 지갑 항목의 이름. 지갑이 포트폴리오로 합쳐진 뒤에도 **이 말을 그대로 둔다**
+ * (S15P21E103-237) — 사용자가 찾는 것은 "내 돈"이고, `내 포트폴리오`로 바꾸면 랭킹에서 남을
+ * 눌러 보던 그 화면과 같은 말이 되어 무엇이 열릴지 흐려진다.
+ */
+const WALLET_LABEL = "내 지갑";
 
 /**
  * 내비 하단 계정 메뉴 — 지갑 · 로그아웃 · 탈퇴 (T073, 001 FR-008·009 · 001 FR-012).
@@ -171,15 +179,39 @@ export function AccountMenu({
             <Compass aria-hidden className="size-4" />
             {TOUR_LABEL.entry}
           </button>
-          <Link
-            href="/wallet"
-            role="menuitem"
-            onClick={() => setOpen(false)}
-            className="flex items-center gap-2 px-3 py-2 text-left text-sm text-ink-dim hover:bg-glass-border hover:text-ink"
-          >
-            <Wallet aria-hidden className="size-4" />
-            내 지갑
-          </Link>
+          {/*
+            **닉네임을 확정하지 않았으면 잠근다**(001 FR-003 — 내비 항목은 비활성으로 두되
+            없애지 않는다). 레일은 `requiresNickname`으로 이미 그렇게 하는데 이 메뉴만
+            빠져 있었다: 눌리기는 하고 누르면 `RequireAuth`가 닉네임 화면으로 되돌려서,
+            사용자는 왜 튕겼는지 모른 채 두 번 이동했다.
+
+            잠긴 이유는 **이름에 붙여 둔다** — 레일의 잠긴 항목과 같은 방식이고 같은 상수를
+            쓴다. `title` 속성에 두면 마우스 사용자에게만 보인다(`SideNav` 참고).
+
+            목적지가 `/portfolio/me`인 것은 지갑이 포트폴리오로 합쳐졌기 때문이다
+            (S15P21E103-237).
+          */}
+          {hasNickname ? (
+            <Link
+              href="/portfolio/me"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2 px-3 py-2 text-left text-sm text-ink-dim hover:bg-glass-border hover:text-ink"
+            >
+              <Wallet aria-hidden className="size-4" />
+              {WALLET_LABEL}
+            </Link>
+          ) : (
+            <span
+              role="menuitem"
+              aria-disabled="true"
+              className="flex cursor-not-allowed items-center gap-2 px-3 py-2 text-left text-sm
+                         text-ink-faint opacity-50"
+            >
+              <Wallet aria-hidden className="size-4" />
+              {`${WALLET_LABEL} · ${LOCKED_HINT}`}
+            </span>
+          )}
           <button
             type="button"
             role="menuitem"

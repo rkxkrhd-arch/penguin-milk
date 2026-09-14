@@ -13,6 +13,21 @@ export function loginHref(pathname: string, search: string): string {
   return `/oauth2/authorization/google?returnTo=${encodeURIComponent(`${pathname}${search}`)}`;
 }
 
+/**
+ * 닉네임 확정 화면 (001 FR-003·024).
+ *
+ * <p>**구글 인증을 마쳤지만 닉네임이 없는 사람이 가는 곳이다.** 서버는 로그인 직후
+ * (`OAuth2SuccessHandler`), 화면은 보호 라우트(`RequireAuth`)와 로그인이 필요한 동작
+ * (`useRequireLogin`)에서 같은 자리로 보낸다. 세 곳이 각자 문자열을 적고 있으면 한 곳만
+ * 경로를 고쳐도 나머지가 조용히 404로 간다.
+ */
+export const NICKNAME_PATH = "/onboarding/nickname";
+
+/** 닉네임을 확정한 뒤 하던 자리로 돌아오게 한다(001 FR-007). */
+export function nicknameHref(returnTo: string): string {
+  return `${NICKNAME_PATH}?returnTo=${encodeURIComponent(returnTo)}`;
+}
+
 const NO_SUBSCRIBE = () => () => {};
 
 /**

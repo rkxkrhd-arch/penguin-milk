@@ -17,6 +17,8 @@ const routes = vi.hoisted(() => ({
   map: new Map<string, unknown>(),
   called: [] as string[],
   replaced: [] as string[],
+  /** 주소의 `userId`. 본인 화면(`me`)과 타인 화면(`7`)을 한 파일에서 오간다. */
+  userId: "7",
 }));
 
 vi.mock("@/api/client", () => ({
@@ -37,7 +39,7 @@ vi.mock("@/api/client", () => ({
 }));
 
 vi.mock("next/navigation", () => ({
-  useParams: () => ({ userId: "7" }),
+  useParams: () => ({ userId: routes.userId }),
   useRouter: () => ({ replace: routes.replaced.push.bind(routes.replaced), push: () => {} }),
   usePathname: () => "/portfolio/7",
   useSearchParams: () => new URLSearchParams(),
@@ -91,7 +93,52 @@ beforeEach(() => {
   routes.map.clear();
   routes.called.length = 0;
   routes.replaced.length = 0;
+  routes.userId = "7";
 });
+
+/** 지갑 응답 — 본인 화면에만 붙는 값들이 여기서 온다(수량·평단·환율 효과·현금 금액). */
+function wallet(over: Record<string, unknown> = {}) {
+  return {
+    totalAssetKrw: 6_754_520,
+    cashKrw: 4_500_000,
+    stockKrw: 2_254_520,
+    pnlKrw: -3_245_480,
+    pnlPct: -32.45,
+    priceEffectKrw: -3_245_480,
+    fxEffectKrw: 12_000,
+    cashRatioPct: 66.62,
+    fx: { rate: 1384.2, asOf: "2026-09-01T02:00:00Z", stale: false },
+    asOf: "2026-09-01T02:00:00Z",
+    positions: [
+      {
+        company: holding().company,
+        qty: 20,
+        avgPriceLocal: 70_356,
+        avgFxRate: 1,
+        priceLocal: 71_200,
+        valueKrw: 1_424_000,
+        pnlKrw: 8_440,
+        pnlPct: 0.28,
+        priceEffectKrw: 8_440,
+        fxEffectKrw: 0,
+        weightPct: 21.04,
+      },
+    ],
+    ...over,
+  };
+}
+
+/** 본인으로 들어온 상태를 만든다 — 주소는 `me`, 응답은 `isMe: true`. */
+function asMine(over: Record<string, unknown> = {}) {
+  routes.userId = "me";
+  routes.map.set("/api/auth/me", {
+    authenticated: true,
+    nicknameConfirmed: true,
+    user: { id: 7, nickname: "penguin1" },
+  });
+  routes.map.set("/api/users/me/portfolio", portfolio({ isMe: true, ...over }));
+  routes.map.set("/api/wallet", wallet());
+}
 
 describe("PortfolioPage", () => {
   it("비로그인은 포트폴리오를 부르지 않고 뉴스 화면으로 보낸다 (001 RequireAuth · FR-007)", async () => {
@@ -202,6 +249,77 @@ describe("PortfolioPage", () => {
     // 제목과 토픽 날짜만 있다 — 매수/매도·주·체결가가 없다.
     expect(text).toContain("중국 정부 수입 급등");
     expect(text).not.toMatch(/매수|매도|주\b|₩/);
+  });
+
+  /**
+   * 지갑이 이 화면으로 들어왔다 (FR-028 · S15P21E103-237).
+   *
+   * <p>여기서 지키는 것은 <b>본인에게만 붙는 값이 타인에게 새지 않는다</b>는 것이다. 수량·평단·
+   * 환율 효과·현금 금액은 지갑 응답에만 있고 타인 계약에는 필드 자체가 없다 — 두 소스를 한
+   * 배열로 합치면 `HoldingsSection`의 선택 필드가 그 사실을 가려 준다.
+   */
+  it("내 화면에는 수량·손익·환율 효과·현금 금액이 붙는다", async () => {
+    asMine();
+
+    renderWithClient(<PortfolioPage />);
+
+    await screen.findByText("삼성전자");
+    expect(screen.getByText("20주")).toBeInTheDocument();
+    expect(screen.getByText("손익")).toBeInTheDocument();
+    expect(screen.getByText("손익 중 환율 효과")).toBeInTheDocument();
+    expect(screen.getByText(/현금 ₩4,500,000/)).toBeInTheDocument();
+  });
+
+  it("★ 남의 화면에는 그 값이 하나도 없다 — 평단이 역산된다 (FR-015)", async () => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: true,
+      user: { id: 2, nickname: "penguin2" },
+    });
+    routes.map.set("/api/users/7/portfolio", portfolio());
+    // 지갑을 일부러 준비해 둔다 — 부르지 않는 것이 화면의 몫이다.
+    routes.map.set("/api/wallet", wallet());
+
+    renderWithClient(<PortfolioPage />);
+
+    await screen.findByText("삼성전자");
+    expect(screen.queryByText(/주$/)).toBeNull();
+    expect(screen.queryByText("손익")).toBeNull();
+    expect(screen.queryByText("손익 중 환율 효과")).toBeNull();
+    expect(routes.called).not.toContain("/api/wallet");
+  });
+
+  /**
+   * ⚠️ 지갑을 포트폴리오 응답 뒤에 부르면 `auth/me → portfolio → wallet` 3단이 된다.
+   * 본인 여부를 주소와 내 id로 먼저 판정하기 때문에 그럴 필요가 없다.
+   */
+  it("내 화면은 지갑과 포트폴리오를 나란히 부른다 — 응답을 기다렸다 부르지 않는다", async () => {
+    asMine();
+
+    renderWithClient(<PortfolioPage />);
+
+    await waitFor(() => expect(routes.called).toContain("/api/wallet"));
+    // 포트폴리오 응답이 오기 전에 이미 나가 있었다면 두 요청의 순서가 붙어 있다.
+    const wallets = routes.called.indexOf("/api/wallet");
+    const portfolios = routes.called.indexOf("/api/users/me/portfolio");
+    expect(Math.abs(wallets - portfolios)).toBeLessThanOrEqual(1);
+  });
+
+  it("나가는 길이 본인과 타인에서 다르다", async () => {
+    asMine();
+    const mine = renderWithClient(<PortfolioPage />);
+    expect(await screen.findByRole("link", { name: "뒤로" })).toBeInTheDocument();
+    mine.unmount();
+
+    routes.userId = "7";
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: true,
+      user: { id: 2, nickname: "penguin2" },
+    });
+    routes.map.set("/api/users/7/portfolio", portfolio());
+    renderWithClient(<PortfolioPage />);
+    expect(await screen.findByRole("link", { name: "랭킹으로" })).toBeInTheDocument();
   });
 
   it("연 뉴스가 없으면 — 가 아니라 문구를 쓴다 (수가 아니라 목록 자리다)", async () => {

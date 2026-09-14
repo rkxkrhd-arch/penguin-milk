@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AUTH_REQUIRED_EVENT, type AuthRequiredDetail } from "@/api/client";
 import { buttonClass } from "@/components/ui/Button";
+import { nicknameHref } from "@/lib/loginHref";
 import { DialogShell } from "./DialogShell";
 
 /**
@@ -53,6 +55,13 @@ function LoginDialogInner() {
   const pathname = usePathname();
   const search = useSearchParams().toString();
   const [returnTo, setReturnTo] = useState<string | null>(null);
+  /*
+   * **구글 인증은 끝났고 닉네임만 남은 사람**인가 (S15P21E103-237).
+   *
+   * 그 사람에게 `구글로 로그인`을 내밀면 인증을 다시 돌고 제자리로 온다. 막는 판정은
+   * `useRequireLogin`이 그대로 하고, 여기서는 남은 단계에 맞는 말을 고른다.
+   */
+  const [needsNickname, setNeedsNickname] = useState(false);
 
   /*
    * 사용자가 닫은 적이 있나. **상태가 아니라 ref인 이유**는 이 값이 화면에 나타나지 않기
@@ -77,6 +86,7 @@ function LoginDialogInner() {
 
       // 보호 라우트에서 튕겨 온 경우 그 라우트를 실어 보낸다(RequireAuth). 없으면 지금 화면이다.
       setReturnTo(detail?.returnTo ?? here);
+      setNeedsNickname(detail?.needsNickname === true);
     };
     window.addEventListener(AUTH_REQUIRED_EVENT, open);
     return () => window.removeEventListener(AUTH_REQUIRED_EVENT, open);
@@ -88,6 +98,34 @@ function LoginDialogInner() {
   }, []);
 
   if (returnTo === null) return null;
+
+  /*
+   * 닉네임만 남은 사람에게는 **남은 단계**를 내민다. 계정은 이미 있으므로 인증을 다시 돌릴
+   * 이유가 없고, 확정하는 순간 지갑과 시드가 생긴다(001 FR-024). 여기는 앱 안의 화면이라
+   * `Link`로 간다 — 구글로 나가는 위쪽과 달리 하드 내비게이션이 아니다.
+   */
+  if (needsNickname) {
+    return (
+      <DialogShell title="닉네임을 정해 주세요" onDismiss={close}>
+        <p className="text-sm text-ink-dim">
+          닉네임을 정하면 시드 1,000만원이 든 지갑이 만들어지고, 그때부터 매매와 랭킹을 쓸 수
+          있어요.
+        </p>
+
+        <Link href={nicknameHref(returnTo)} onClick={close} className={buttonClass()}>
+          닉네임 정하러 가기
+        </Link>
+
+        <button
+          type="button"
+          onClick={close}
+          className="text-center text-sm text-ink-faint hover:text-ink-dim"
+        >
+          둘러보기 계속
+        </button>
+      </DialogShell>
+    );
+  }
 
   return (
     <DialogShell title="로그인이 필요해요" onDismiss={close}>

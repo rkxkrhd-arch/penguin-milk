@@ -12,6 +12,8 @@
   실모드 원천이 셋이다 — rate = 한국은행 ECOS(국고채 3년 일별),
   oil·gold = KIS 해외 ETF 일봉(USO·GLD, T065), fx = 수출입은행(fx_koreaexim 재사용).
   전부 **일별**이어야 한다: ADR-0002의 σ₂₀ 대비 정규화가 일간 변동 분포를 전제한다.
+- fx_rate: `--only fx_rate --from --to`는 **과거 환율 고시를 수출입은행에서 소급한다** (009 FR-003).
+  Kafka를 거치지 않고 스트림 잡과 같은 INSERT로 직접 넣는다. 고시가 없는 날은 행을 만들지 않는다.
 - 멱등: daily_price·macro_daily는 자연키 upsert (ON CONFLICT DO UPDATE) — 재실행 안전 (FR-027).
   market_calendar만 **기존 행 보존**(DO NOTHING)이다 — INSERT_CALENDAR_IF_ABSENT 주석 참고.
 
@@ -37,6 +39,7 @@ from decimal import Decimal
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
+from collector import fx_koreaexim
 from collector.fx_koreaexim import fetch_rate
 from collector.price_kis import (
     KisClient,
@@ -58,6 +61,27 @@ MOCK_MACRO_BASE = {"rate": 3.5, "oil": 78.0, "fx": 1390.0, "gold": 2650.0}
 
 ECOS_API_URL = "https://ecos.bok.or.kr/api/StatisticSearch"
 FX_CALL_SLEEP = 0.1  # 수출입은행 일 1,000회 한도 — 550콜이면 여유지만 호출 간 예의
+
+# 과거 환율 소급 (009 FR-003) ────────────────────────────────────────────────────
+#
+# **스트림 잡(`jobs/stream_realtime.py`)과 글자 하나까지 같은 문장이다.** 두 경로가 같은 표에
+# 같은 규칙으로 넣어야 소급 행과 실시간 행이 구별되지 않는다. 스트림 잡은 Spark 이미지에서
+# 따로 돌아 모듈을 공유할 수 없으므로 문장을 복사해 두고, 둘이 갈라지면
+# `test_fx_backfill.test_insert_sql_matches_stream_job`이 실패한다.
+INSERT_FX_RATE = (
+    "INSERT INTO fx_rate (as_of, rate, source) "
+    "VALUES (to_timestamp(%s), %s, %s) ON CONFLICT (as_of) DO NOTHING"
+)
+# 고시 시각 — 실시간 경로(`fx_koreaexim.ANNOUNCE_HOUR`)와 같은 11:00 KST. 같은 날이 두 행이
+# 되지 않으려면 소급 행도 이 시각이어야 한다(운영 실시간 행이 전부 02:00 UTC).
+FX_SOURCE = "koreaexim"
+# 하루 백필 상한. 일 한도 1,000회 중 새벽 체인 매크로가 약 390회를 쓴다(2026-09-14 로그 역산).
+FX_BACKFILL_MAX_CALLS = 500
+# 거래일인데 고시가 없는 날이 이만큼 이어지면 멈춘다. 한 해에 이런 날은 거의 없으므로, 연달아
+# 온다면 휴일이 아니라 한도 마감이나 원천 장애를 빈 배열로 받고 있는 것이다.
+FX_MAX_CONSECUTIVE_EMPTY = 5
+# 이만큼 조회할 때마다 커밋한다. 중간에 죽어도 받은 날은 남는다.
+FX_COMMIT_EVERY = 100
 
 # 일봉 백필의 종목 간 간격. 같은 앱키를 현재가 수집기가 함께 쓴다 — 백필이 초당 한도를
 # 다 먹으면 현재가가 밀리고, 사이트 전체 시세가 멈춘 것처럼 보인다.
@@ -225,12 +249,12 @@ def resolve_calendar_range(
     """
     if from_date is None and to_date is None:
         return None
-    if only == {"daily_price"}:
+    if only in ({"daily_price"}, {"fx_rate"}):
         return None
     if only != {"calendar"}:
         raise SystemExit(
-            "--from/--to는 --only calendar(과거 달력 유도, 009 FR-001) 또는 "
-            "--only daily_price(일봉 소급, 009 FR-002) 하나와만 쓴다"
+            "--from/--to는 --only calendar(과거 달력 유도, 009 FR-001) · "
+            "daily_price(일봉 소급, FR-002) · fx_rate(환율 소급, FR-003) 중 하나와만 쓴다"
         )
     if from_date is None or to_date is None:
         raise SystemExit("--from과 --to는 함께 준다 (과거 달력 유도 구간)")
@@ -675,6 +699,241 @@ def _warn_short_history(rows: list[dict], succeeded: list[int]) -> None:
         )
 
 
+# ── 과거 환율 소급 (009 FR-003) ──────────────────────────────────────────────────
+
+
+def resolve_fx_range(
+    from_date: date | None, to_date: date | None, only: set[str], mock: bool, today: date
+) -> tuple[date, date] | None:
+    """`--only fx_rate`의 구간. fx_rate가 아니면 None. 수출입은행을 부르기 전에 거절한다.
+
+    - 구간 없이 fx_rate만 주면 거절 — 오늘 고시는 실시간 데몬의 일이고 이 경로는 소급 전용이다
+    - 다른 대상과 섞으면 거절(달력 해석기가 이미 거르지만 구간이 없을 때도 막는다)
+    - `--mock`이면 거절 — 목 환율을 운영 표에 넣을 이유가 없다
+    - `--to`가 오늘 이후면 거절 — 오늘 11:00 고시는 데몬이 넣는다. 겹치면 경합이 생긴다
+    """
+    if "fx_rate" not in only:
+        return None
+    if only != {"fx_rate"}:
+        raise SystemExit("fx_rate는 다른 --only 대상과 섞지 않는다 (009 FR-003)")
+    if from_date is None or to_date is None:
+        raise SystemExit("--only fx_rate는 --from과 --to를 함께 준다 (과거 환율 소급 전용)")
+    if mock:
+        raise SystemExit("--mock으로는 환율을 소급하지 않는다")
+    if to_date < from_date:
+        raise SystemExit(f"--to({to_date})가 --from({from_date})보다 앞이다")
+    if to_date >= today:
+        raise SystemExit(
+            f"--to({to_date})는 오늘({today})보다 앞이어야 한다 — 오늘 고시는 실시간 데몬 몫이다"
+        )
+    return from_date, to_date
+
+
+def fx_as_of_epoch(day: date) -> int:
+    """그날 11:00 KST 고시 시각의 epoch 초. `INSERT_FX_RATE`의 `to_timestamp(%s)`에 넣는다."""
+    announced = datetime.combine(day, time(fx_koreaexim.ANNOUNCE_HOUR, 0), tzinfo=fx_koreaexim.KST)
+    return int(announced.timestamp())
+
+
+def plan_fx_dates(
+    start: date,
+    end: date,
+    existing: set[date],
+    no_announcement: set[date],
+    kr_trading: dict[date, bool],
+) -> list[date]:
+    """부를 날짜 목록 — 평일만, **최근 날짜부터**.
+
+    - 이미 `fx_rate`에 행이 있는 날은 부르지 않는다(seed 행 포함). 재개의 기준은 DB다
+    - 고시 없음 기록에 있는 날은 **달력도 휴장일일 때만** 건너뛴다. 기록 파일이 틀려도 거래일을
+      영영 안 부르는 일이 없게 한다
+    - 최근부터 부르는 이유: 하루 상한에 걸려 멈춰도 과거 모의투자가 먼저 쓸 구간부터 채워진다
+    """
+    days = []
+    day = end
+    while day >= start:
+        if (
+            day.weekday() < 5
+            and day not in existing
+            and not (day in no_announcement and kr_trading.get(day) is False)
+        ):
+            days.append(day)
+        day -= timedelta(days=1)
+    return days
+
+
+class FxCollected(NamedTuple):
+    rows: list[tuple[int, str, str]]
+    no_announcement: list[date]
+    suspicious_empty: list[date]
+    calls: int
+    stop: str | None
+
+
+def collect_fx_rates(
+    days: list[date],
+    lookup,
+    kr_trading: dict[date, bool],
+    max_calls: int,
+    flush,
+    max_consecutive_empty: int = FX_MAX_CONSECUTIVE_EMPTY,
+    commit_every: int = FX_COMMIT_EVERY,
+) -> FxCollected:
+    """날짜마다 고시를 받아 행과 고시 없음을 모은다. 네트워크·DB는 `lookup`·`flush`로 받는다.
+
+    응답 처리
+    - 고시값 → 행 `(epoch, rate, 'koreaexim')`
+    - 빈 배열 + KR 휴장일 → 고시 없음(정상). 기록해 두면 다음 실행이 다시 부르지 않는다
+    - 빈 배열 + KR 거래일(또는 달력에 없는 날) → 의심. 행도 기록도 남기지 않아 다음 실행이 다시
+      부른다. **연속 `max_consecutive_empty`번이면 멈춘다** — 사이에 낀 휴일은 연속을 끊지 않는다
+    - 오류(RESULT≠1·빈 본문·HTTP 4xx·연결 실패) → 그 자리에서 멈춘다
+
+    `flush(rows, no_announcement)`는 `commit_every`번 조회마다와 끝에서 부른다. 멈춘 경우에도
+    그때까지 받은 것은 flush한다.
+    """
+    rows: list[tuple[int, str, str]] = []
+    no_announcement: list[date] = []
+    suspicious: list[date] = []
+    pending_rows: list[tuple[int, str, str]] = []
+    pending_no: list[date] = []
+    calls = 0
+    streak = 0
+    stop = None
+
+    for day in days:
+        if calls >= max_calls:
+            stop = f"하루 상한 {max_calls}회 도달"
+            break
+        result = lookup(day)
+        calls += 1
+        if result.status == fx_koreaexim.FX_RATE:
+            row = (fx_as_of_epoch(day), result.rate, FX_SOURCE)
+            rows.append(row)
+            pending_rows.append(row)
+            streak = 0
+        elif result.status == fx_koreaexim.FX_EMPTY:
+            if kr_trading.get(day) is False:
+                no_announcement.append(day)
+                pending_no.append(day)
+            else:
+                suspicious.append(day)
+                streak += 1
+                if streak >= max_consecutive_empty:
+                    stop = f"거래일 빈 응답 {streak}회 연속 (마지막 {day})"
+                    break
+        else:
+            stop = f"수출입은행 오류 {day}: {result.detail}"
+            break
+        if calls % commit_every == 0:
+            flush(pending_rows, pending_no)
+            pending_rows, pending_no = [], []
+        time_mod.sleep(FX_CALL_SLEEP)
+
+    flush(pending_rows, pending_no)
+    return FxCollected(rows, no_announcement, suspicious, calls, stop)
+
+
+def read_no_announcement(path: str | None) -> set[date]:
+    """고시 없음 기록 파일 → 날짜 집합. 파일이 없거나 줄이 깨졌어도 **데이터는 안전하다**.
+
+    이 파일은 호출을 줄이는 용도뿐이다. 잃어버리면 휴일을 다시 부를 뿐이고, 틀린 날짜가 들어
+    있어도 `plan_fx_dates`가 달력 휴장일일 때만 건너뛰므로 거래일을 놓치지 않는다.
+    """
+    if not path or not os.path.exists(path):
+        return set()
+    days = set()
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            text = line.strip()
+            if not text:
+                continue
+            try:
+                days.add(date.fromisoformat(text))
+            except ValueError:
+                log.warning("고시 없음 기록의 깨진 줄을 무시한다: %r", text)
+    return days
+
+
+def append_no_announcement(path: str | None, days: list[date]) -> None:
+    """고시 없음 날짜를 추가만 한다. DB 커밋 뒤에 부른다 — 순서가 뒤집혀도 잃는 것은 호출뿐이다."""
+    if not path or not days:
+        return
+    with open(path, "a", encoding="utf-8") as f:
+        for day in days:
+            f.write(f"{day.isoformat()}\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def _load_fx_backfill(
+    conn, cur, start: date, end: date, max_calls: int, state_file: str | None
+) -> None:
+    """과거 환율 소급 (009 FR-003). 끝나면 요약을 로그로 남기고, 오류로 멈췄으면 종료 코드 1."""
+    auth_key = os.environ.get("KOREAEXIM_API_KEY")
+    if not auth_key:
+        raise SystemExit("KOREAEXIM_API_KEY 없음 — 과거 환율 소급 원천이다")
+
+    cur.execute(
+        "SELECT DISTINCT (as_of AT TIME ZONE 'Asia/Seoul')::date FROM fx_rate "
+        "WHERE (as_of AT TIME ZONE 'Asia/Seoul')::date BETWEEN %s AND %s",
+        (start, end),
+    )
+    existing = {row[0] for row in cur.fetchall()}
+    cur.execute(
+        "SELECT cal_date, is_trading_day FROM market_calendar "
+        "WHERE market = 'KR' AND cal_date BETWEEN %s AND %s",
+        (start, end),
+    )
+    kr_trading = dict(cur.fetchall())
+    no_announcement = read_no_announcement(state_file)
+    days = plan_fx_dates(start, end, existing, no_announcement, kr_trading)
+    cur.execute("SELECT count(*) FROM fx_rate")
+    before = cur.fetchone()[0]
+    conn.commit()
+    log.info(
+        "fx_rate 소급 시작 — %s ~ %s · 기존 %d일 · 고시 없음 기록 %d일 · 부를 날 %d · 상한 %d",
+        start, end, len(existing), len(no_announcement), len(days), max_calls,
+    )
+
+    def flush(rows, no_days):
+        if rows:
+            cur.executemany(INSERT_FX_RATE, rows)
+        conn.commit()
+        append_no_announcement(state_file, no_days)
+
+    collected = collect_fx_rates(
+        days, lambda day: fx_koreaexim.lookup_rate(auth_key, day.strftime("%Y%m%d")),
+        kr_trading, max_calls, flush,
+    )
+    cur.execute("SELECT count(*) FROM fx_rate")
+    after = cur.fetchone()[0]
+    conn.commit()
+    remaining = len(days) - collected.calls
+    log.info(
+        "fx_rate 소급 끝 — 호출 %d · 고시 %d · 새 행 %d · 고시 없음 %d · "
+        "거래일 빈 응답 %d · 남은 날 %d",
+        collected.calls, len(collected.rows), after - before, len(collected.no_announcement),
+        len(collected.suspicious_empty), remaining,
+    )
+    if collected.suspicious_empty:
+        log.warning(
+            "거래일인데 고시가 없던 날(다음 실행이 다시 부른다): %s",
+            ", ".join(d.isoformat() for d in collected.suspicious_empty[:20]),
+        )
+    if collected.rows:
+        newest = max(r[0] for r in collected.rows)
+        oldest = min(r[0] for r in collected.rows)
+        log.info(
+            "받은 고시 구간 %s ~ %s",
+            datetime.fromtimestamp(oldest, fx_koreaexim.KST).date(),
+            datetime.fromtimestamp(newest, fx_koreaexim.KST).date(),
+        )
+    if collected.stop and not collected.stop.startswith("하루 상한"):
+        raise SystemExit(f"fx_rate 소급 중단 — {collected.stop} (받은 것까지 커밋했다)")
+    if collected.stop:
+        log.info("%s — 남은 %d일은 다음 실행이 이어서 받는다", collected.stop, remaining)
+
+
 COUNT_CALENDAR_RANGE = (
     "SELECT market, count(*) FROM market_calendar WHERE cal_date BETWEEN %s AND %s GROUP BY market"
 )
@@ -727,15 +986,19 @@ def _load_derived_calendar(cur, start: date, end: date) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="배치 수집 — 캘린더·일봉·매크로")
     parser.add_argument("--only", default="calendar,daily_price,macro",
-                        help="쉼표 구분: calendar,daily_price,macro")
+                        help="쉼표 구분: calendar,daily_price,macro · 환율 소급은 fx_rate 단독")
     parser.add_argument("--mock", action="store_true", help="목 데이터 생성 (원천 API 미계약)")
     parser.add_argument("--days", type=int, default=550, help="일봉·매크로 소급 일수 (약 1.5년)")
     parser.add_argument("--from", dest="from_date", default=None, metavar="YYYY-MM-DD",
                         help="구간 시작일. --only calendar(과거 달력 유도, 009 FR-001) 또는 "
                              "--only daily_price(일봉 소급, 009 FR-002) 하나와만 쓴다")
     parser.add_argument("--to", dest="to_date", default=None, metavar="YYYY-MM-DD",
-                        help="구간 종료일. calendar는 필수이고 오늘보다 앞이어야 한다. "
+                        help="구간 종료일. calendar·fx_rate는 필수이고 오늘보다 앞이어야 한다. "
                              "daily_price는 생략하면 오늘")
+    parser.add_argument("--max-calls", type=int, default=FX_BACKFILL_MAX_CALLS,
+                        help="fx_rate 소급의 수출입은행 호출 상한 (기본 500, 009 FR-003)")
+    parser.add_argument("--no-announcement-file", default=None, metavar="PATH",
+                        help="fx_rate 소급의 고시 없음 기록 파일. 없어도 데이터는 안전하다")
     parser.add_argument(
         "--probe", default=None, metavar="CODE",
         help="종목 하나의 일봉 최근 10행만 찍고 종료 — DB를 건드리지 않는다. "
@@ -751,6 +1014,7 @@ def main() -> None:
     # 구간 인자의 뜻은 --only가 정한다. 달력 해석기가 조합 전체를 먼저 거르고(섞음·매크로
     # 거절), `--only daily_price`일 때만 일봉 창에 구간을 넘긴다. 둘 다 KIS를 부르기 전이다.
     calendar_range = resolve_calendar_range(from_date, to_date, only, args.mock, today)
+    fx_range = resolve_fx_range(from_date, to_date, only, args.mock, today)
     daily_range = (from_date, to_date) if only == {"daily_price"} else (None, None)
     window = resolve_daily_window(*daily_range, args.days, today)
 
@@ -770,6 +1034,11 @@ def main() -> None:
         raise SystemExit("PG_DSN 없음")
 
     with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
+        if fx_range is not None:
+            _load_fx_backfill(
+                conn, cur, *fx_range, args.max_calls, args.no_announcement_file
+            )
+            return
         if "calendar" in only and calendar_range is not None:
             _load_derived_calendar(cur, *calendar_range)
         elif "calendar" in only:

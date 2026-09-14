@@ -18,6 +18,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from common import kafka
@@ -58,12 +60,11 @@ _opener = urllib.request.build_opener(
 )
 
 
-def fetch_rate(auth_key: str, search_date: str) -> str | None:
-    """그 날짜의 USD 매매기준율. 비영업일·고시 전이면 None.
+def _fetch_body(auth_key: str, search_date: str) -> bytes:
+    """AP01 응답 본문을 그대로 받는다. 연결 오류는 여기서 재시도한다.
 
-    연결 오류는 여기서 재시도한다 — 호출자가 데몬(`collect_once`)이든 소급 수집
-    (`batch_daily.fetch_fx_series`)이든 같은 보호를 받게 하려는 것이다. 4xx는
-    재시도하지 않는다: 인증키·파라미터 문제라 기다려도 낫지 않는다.
+    호출자가 데몬(`collect_once`)이든 소급 수집(`batch_daily`)이든 같은 보호를 받게 하려는
+    것이다. 4xx는 재시도하지 않는다: 인증키·파라미터 문제라 기다려도 낫지 않는다.
     """
     query = urllib.parse.urlencode({"authkey": auth_key, "searchdate": search_date, "data": "AP01"})
     request = urllib.request.Request(
@@ -74,8 +75,7 @@ def fetch_rate(auth_key: str, search_date: str) -> str | None:
     for attempt in range(1, CONNECT_RETRY_COUNT + 1):
         try:
             with _opener.open(request, timeout=10) as response:
-                body = response.read()
-            break
+                return response.read()
         except urllib.error.HTTPError as e:
             if 400 <= e.code < 500:
                 raise  # 인증·요청 오류 — 재시도해도 같다
@@ -89,10 +89,84 @@ def fetch_rate(auth_key: str, search_date: str) -> str | None:
             attempt, CONNECT_RETRY_COUNT, search_date, last_err,
         )
         time.sleep(CONNECT_RETRY_BACKOFF_SECONDS * attempt)
+    raise last_err
 
+
+def fetch_rate(auth_key: str, search_date: str) -> str | None:
+    """그 날짜의 USD 매매기준율. 비영업일·고시 전이면 None.
+
+    실시간 데몬과 매크로 수집이 쓰는 경로다. 과거 환율 소급(009 FR-003)은 휴일과 오류를
+    구분해야 해서 `lookup_rate`를 쓴다 — 이 함수의 동작은 바꾸지 않는다.
+    """
+    body = _fetch_body(auth_key, search_date)
     if not body:  # 쿠키 미인식 등으로 빈 응답 — 고시 재시도 루프가 처리
         return None
     return parse_usd_rate(json.loads(body))
+
+
+# ── 과거 환율 소급용 조회 (009 FR-003) ──────────────────────────────────────────
+#
+# `fetch_rate`는 "값 없음"을 전부 None 하나로 돌려준다. 실시간 데몬에는 그걸로 충분하다 —
+# 없으면 기다렸다 다시 부르면 된다. 소급은 다르다. 휴일이라 고시가 없는 날과, 인증키가
+# 만료됐거나 일일 한도가 끝나서 값이 안 오는 날을 같게 보면 **오류가 난 날을 휴일로
+# 기록하고 다시는 부르지 않는다.** 그래서 응답을 셋으로 나눈다.
+#
+# RESULT 코드: 1이 성공이라는 것만 실측으로 확인했다(2026-09-14). 2·3·4의 뜻(데이터 코드
+# 오류·인증 오류·일일 한도 마감으로 알려져 있다)은 공식 명세 원문을 확인하지 못했으므로
+# 코드별로 다르게 처리하지 않는다. **1이 아니면 전부 오류로 보고 멈춘다.**
+
+FX_RATE = "rate"          # 고시값이 있다
+FX_EMPTY = "empty"        # 빈 배열 — 그날 고시가 없다(휴일이면 정상, 거래일이면 의심)
+FX_ERROR = "error"        # 그 밖의 모든 것 — 소급을 멈춘다
+
+
+class FxLookup(NamedTuple):
+    status: str
+    rate: str | None = None
+    detail: str = ""
+
+
+def classify_ap01_body(body: bytes) -> FxLookup:
+    """AP01 응답 본문 → 고시값 / 고시 없음 / 오류.
+
+    - `[]` → 고시 없음. 2026-09-14 실측: 2025-03-03(삼일절 대체공휴일)이 빈 배열이다
+    - 빈 본문 → 오류. 세션 쿠키를 못 받았을 때 이렇게 온다(2026-09-02 실측). 휴일과 섞이면 안 된다
+    - 배열의 어느 행이든 `result`가 1이 아니면 오류(코드를 detail에 남긴다)
+    - USD 행이 없거나 매매기준율이 비었거나 양수가 아니면 오류
+    """
+    if not body:
+        return FxLookup(FX_ERROR, detail="빈 본문 (세션 쿠키 미인식 의심)")
+    try:
+        rows = json.loads(body)
+    except ValueError:
+        return FxLookup(FX_ERROR, detail=f"JSON 아님: {body[:80]!r}")
+    if not isinstance(rows, list):
+        return FxLookup(FX_ERROR, detail=f"배열이 아닌 응답: {str(rows)[:80]}")
+    if not rows:
+        return FxLookup(FX_EMPTY)
+    codes = {str(row.get("result")) for row in rows if isinstance(row, dict)}
+    if codes != {"1"}:
+        return FxLookup(FX_ERROR, detail=f"RESULT {sorted(codes)}")
+    rate = parse_usd_rate(rows)
+    if rate is None:
+        return FxLookup(FX_ERROR, detail="USD 매매기준율 없음")
+    try:
+        if Decimal(rate) <= 0:
+            return FxLookup(FX_ERROR, detail=f"양수가 아닌 환율 {rate}")
+    except InvalidOperation:
+        return FxLookup(FX_ERROR, detail=f"숫자가 아닌 환율 {rate!r}")
+    return FxLookup(FX_RATE, rate=rate)
+
+
+def lookup_rate(auth_key: str, search_date: str) -> FxLookup:
+    """과거 환율 소급용 조회. 연결 재시도가 끝나도 실패하거나 4xx면 오류로 돌려준다."""
+    try:
+        body = _fetch_body(auth_key, search_date)
+    except urllib.error.HTTPError as e:
+        return FxLookup(FX_ERROR, detail=f"HTTP {e.code}")
+    except OSError as e:
+        return FxLookup(FX_ERROR, detail=f"연결 실패 {e}")
+    return classify_ap01_body(body)
 
 
 def publish(producer, message: dict) -> None:

@@ -4,6 +4,8 @@
 
 - market_calendar: 오늘부터 1년, KR·US. open/close는 현지 개장 시간을 zoneinfo로 만든
   aware datetime — 서머타임은 TIMESTAMPTZ가 흡수한다(001 스키마 주석).
+  `--only calendar --from --to`는 **과거 구간을 KIS 일봉에서 유도한다** (009 FR-001·plan R1)
+  — 그날 거래한 종목이 하나라도 있으면 거래일, 없으면 휴장일. 기존 행은 건드리지 않는다.
 - daily_price: 종목별 일봉 (기본 550일 ≈ 1.5년). 기본은 KIS 실데이터, --mock = 시드 고정 랜덤워크.
 - macro_daily: 금리·유가·환율·금값 4변수, change_pct = 직전 관측일 대비 %(첫날 NULL).
   실모드 원천이 셋이다 — rate = 한국은행 ECOS(국고채 3년 일별),
@@ -117,6 +119,23 @@ KIS_MACRO_SYMBOLS = {
     "gold": "GLD",   # SPDR Gold Shares — 금 현물 추종
 }
 
+# 과거 거래일 달력 유도의 안전장치 (009 FR-001, plan §Phase 0 R1).
+#
+# 유도는 "그날 거래한 종목이 없으면 휴장일"이다. 그러므로 **KIS 응답이 비면 평일이 전부
+# 휴장일이 된다.** 적재가 DO NOTHING이라 한 번 잘못 들어간 휴장일은 다음 실행이 고치지 못한다
+# — 잘못 넣지 않는 것이 유일한 방어다. 그래서 적재 전에 세 가지를 확인하고 하나라도 어긋나면
+# 한 행도 넣지 않는다.
+#
+# 연간 평일 휴장일 상한은 2016-08 ~ 2026-09 실측(KR 연 13~19 · US 연 9~11)에 여유를 둔 값이다.
+# 이것을 넘으면 휴장일이 늘어난 것이 아니라 데이터가 빠진 것이다.
+MAX_WEEKDAY_CLOSURES_PER_YEAR = {"KR": 25, "US": 15}
+# 구간 양 끝에서 첫·마지막 거래일까지 허용하는 거리. 추석 연휴(최장 5일)와 주말이 겹쳐도
+# 들어가고, 상장 전이나 원천 결손으로 앞뒤가 비는 것은 걸리는 값이다.
+DERIVE_EDGE_TOLERANCE_DAYS = 10
+# 시장별로 이 비율 이상의 종목을 받아야 유도한다. 한 종목의 거래정지는 합집합이 덮지만
+# 절반이 실패했다면 그날의 판정을 믿을 근거가 없다.
+DERIVE_MIN_TICKER_SHARE = 0.5
+
 # 캘린더는 **없는 날짜만 넣고 있는 행은 건드리지 않는다** (S15P21E103-233).
 #
 # 예전에는 DO UPDATE였다. `calendar_rows`는 평일을 전부 거래일로 만들고 새벽 체인이 매일
@@ -149,20 +168,135 @@ ON CONFLICT (variable, obs_date) DO UPDATE SET
 """
 
 
+def _calendar_row(market: str, cal_date: date, trading: bool) -> dict:
+    """캘린더 한 행. 거래일이면 현지 개장·마감 시각, 아니면 둘 다 NULL.
+
+    001 schema의 CHECK `is_trading_day = (open_at IS NOT NULL AND close_at IS NOT NULL)`을
+    만족하는 모양은 이것 하나뿐이다 — 일일 생성과 과거 유도가 같은 함수로 행을 만든다.
+    """
+    tz, open_t, close_t = MARKET_HOURS[market]
+    return {
+        "market": market,
+        "cal_date": cal_date,
+        "is_trading_day": trading,
+        "open_at": datetime.combine(cal_date, open_t, tz) if trading else None,
+        "close_at": datetime.combine(cal_date, close_t, tz) if trading else None,
+    }
+
+
 def calendar_rows(start: date, days: int = 365) -> list[dict]:
     """KR·US 캘린더. 주말만 비거래일 — 공휴일 목록은 실데이터 원천 확정 시 반영."""
     rows = []
     for offset in range(days):
         cal_date = start + timedelta(days=offset)
         trading = cal_date.weekday() < 5
-        for market, (tz, open_t, close_t) in MARKET_HOURS.items():
-            rows.append({
-                "market": market,
-                "cal_date": cal_date,
-                "is_trading_day": trading,
-                "open_at": datetime.combine(cal_date, open_t, tz) if trading else None,
-                "close_at": datetime.combine(cal_date, close_t, tz) if trading else None,
-            })
+        for market in MARKET_HOURS:
+            rows.append(_calendar_row(market, cal_date, trading))
+    return rows
+
+
+def resolve_calendar_range(
+    from_date: date | None, to_date: date | None, only: set[str], mock: bool, today: date
+) -> tuple[date, date] | None:
+    """`--from/--to`를 과거 달력 유도 구간으로 해석한다. 둘 다 없으면 None(일일 동작).
+
+    <p><b>KIS를 부르기 전에 거절할 것은 여기서 거절한다.</b> 1,000콜 넘게 받은 뒤에 인자가
+    틀렸다고 알려 주면 그 시간과 앱키 한도를 버린다.
+
+    - 둘 중 하나만 주면 거절 — 구간의 한쪽을 기본값에 맡기면 무엇을 의도했는지 읽히지 않는다
+    - `--only calendar`가 아니면 거절 — 이 인자는 달력 유도에만 뜻이 있다. 일봉·매크로와 섞으면
+      조용히 무시되거나 다른 구간을 받게 된다
+    - `--mock`과 함께면 거절 — 목 일봉에서 휴장일을 유도하면 주말만 쉬는 달력이 나온다
+    - **`--to`가 오늘 이후면 거절** — 아직 거래되지 않은 날의 휴장 여부는 과거 데이터에 없다.
+      미래 구간은 휴장일 파일(tasks T004)이 맡는다
+    """
+    if from_date is None and to_date is None:
+        return None
+    if from_date is None or to_date is None:
+        raise SystemExit("--from과 --to는 함께 준다 (과거 달력 유도 구간)")
+    if only != {"calendar"}:
+        raise SystemExit("--from/--to는 --only calendar에서만 쓴다 (과거 달력 유도, 009 FR-001)")
+    if mock:
+        raise SystemExit("--mock으로는 휴장일을 유도할 수 없다 — 목 일봉은 주말만 쉰다")
+    if to_date < from_date:
+        raise SystemExit(f"--to({to_date})가 --from({from_date})보다 앞이다")
+    if to_date >= today:
+        raise SystemExit(
+            f"--to({to_date})는 오늘({today})보다 앞이어야 한다 — 거래되지 않은 날은 "
+            "유도할 수 없다. 미래 휴장일은 휴장일 파일이 맡는다 (009 tasks T004)"
+        )
+    return from_date, to_date
+
+
+def observed_trading_days(
+    price_rows: list[dict], company_market: dict[int, str]
+) -> dict[str, set[date]]:
+    """KIS 일봉 행 → 시장별로 **한 종목이라도 거래한 날**의 집합.
+
+    <p><b>교집합이 아니라 합집합이다.</b> 한 종목의 거래정지가 그날을 휴장일로 만들면 안 된다
+    — 005930은 2018-04-30·05-02·05-03에 액면분할로 거래가 멈췄지만 KRX는 열려 있었다.
+    `price_rows`는 `real_daily_prices`가 거래량 0인 행을 이미 걸러 낸 것이다.
+    """
+    days: dict[str, set[date]] = {market: set() for market in MARKET_HOURS}
+    for row in price_rows:
+        days[company_market[row["company_id"]]].add(row["trade_date"])
+    return days
+
+
+def check_derived_calendar(
+    start: date,
+    end: date,
+    trading_days: dict[str, set[date]],
+    succeeded: dict[str, int],
+    universe: dict[str, int],
+) -> None:
+    """유도 결과를 적재해도 되는지 판정한다. 어긋나면 SystemExit — 한 행도 넣지 않는다.
+
+    적재가 DO NOTHING이라 **잘못 들어간 휴장일은 다음 실행이 고치지 못한다.** 그래서 이 판정이
+    유도의 유일한 방어다(상수 주석 참고).
+    """
+    for market in MARKET_HOURS:
+        total = universe.get(market, 0)
+        got = succeeded.get(market, 0)
+        if total == 0 or got / total < DERIVE_MIN_TICKER_SHARE:
+            raise SystemExit(
+                f"{market} 종목 {got}/{total}만 받았다 — 절반 미만이면 휴장일을 판정할 수 없다"
+            )
+        days = trading_days.get(market) or set()
+        if not days:
+            raise SystemExit(f"{market} {start}~{end}에 거래일이 하나도 없다 — KIS 응답을 확인하라")
+        head = (min(days) - start).days
+        tail = (end - max(days)).days
+        if head > DERIVE_EDGE_TOLERANCE_DAYS or tail > DERIVE_EDGE_TOLERANCE_DAYS:
+            raise SystemExit(
+                f"{market} 구간 끝이 비어 있다 — 첫 거래일 {min(days)}(+{head}일), "
+                f"마지막 거래일 {max(days)}(-{tail}일). 원천 데이터가 구간을 덮지 않는다"
+            )
+        closures: dict[int, int] = {}
+        day = start
+        while day <= end:
+            if day.weekday() < 5 and day not in days:
+                closures[day.year] = closures.get(day.year, 0) + 1
+            day += timedelta(days=1)
+        limit = MAX_WEEKDAY_CLOSURES_PER_YEAR[market]
+        over = {year: n for year, n in closures.items() if n > limit}
+        if over:
+            raise SystemExit(
+                f"{market} 평일 휴장일이 연 {limit}일을 넘는다 {over} — 휴장일이 늘어난 것이 "
+                "아니라 데이터가 빠진 것이다"
+            )
+
+
+def derived_calendar_rows(
+    start: date, end: date, trading_days: dict[str, set[date]]
+) -> list[dict]:
+    """구간의 모든 날짜 × KR·US. 관측된 거래일이면 거래일, 아니면 휴장일(주말 포함)."""
+    rows = []
+    day = start
+    while day <= end:
+        for market in MARKET_HOURS:
+            rows.append(_calendar_row(market, day, day in trading_days[market]))
+        day += timedelta(days=1)
     return rows
 
 
@@ -454,12 +588,65 @@ def _warn_short_history(rows: list[dict], succeeded: list[int]) -> None:
         )
 
 
+COUNT_CALENDAR_RANGE = (
+    "SELECT market, count(*) FROM market_calendar WHERE cal_date BETWEEN %s AND %s GROUP BY market"
+)
+
+
+def _load_derived_calendar(cur, start: date, end: date) -> None:
+    """KIS 일봉에서 과거 거래일 달력을 유도해 **없는 날짜만** 넣는다 (009 FR-001).
+
+    <p><b>일봉을 적재하지 않는다.</b> 조회만 하고 거래일 판정에 쓴 뒤 버린다. 일봉 소급
+    적재는 FR-002이고 여기서 섞지 않는다 — `real_daily_prices`를 부르는 것은 같은 조회·필터
+    (거래량 0 제외)를 쓰기 위해서다.
+    """
+    cur.execute("SELECT id, market, code FROM company ORDER BY id")
+    companies = cur.fetchall()
+    company_market = {company_id: market for company_id, market, _ in companies}
+    universe = {m: sum(1 for _, market, _ in companies if market == m) for m in MARKET_HOURS}
+
+    log.info("과거 달력 유도 시작 — %s ~ %s, 종목 %s", start, end, universe)
+    price_rows, succeeded_ids, failed = real_daily_prices(
+        make_client(), companies, end, (end - start).days
+    )
+    succeeded = {market: 0 for market in MARKET_HOURS}
+    for company_id in succeeded_ids:
+        succeeded[company_market[company_id]] += 1
+    if failed:
+        log.warning("일봉 실패 종목 %d개 (합집합에서 빠진다): %s", len(failed), ", ".join(failed))
+
+    trading_days = observed_trading_days(price_rows, company_market)
+    check_derived_calendar(start, end, trading_days, succeeded, universe)
+
+    rows = derived_calendar_rows(start, end, trading_days)
+    cur.execute(COUNT_CALENDAR_RANGE, (start, end))
+    before = dict(cur.fetchall())
+    cur.executemany(INSERT_CALENDAR_IF_ABSENT, rows)
+    cur.execute(COUNT_CALENDAR_RANGE, (start, end))
+    after = dict(cur.fetchall())
+    for market in MARKET_HOURS:
+        closed = sum(
+            1 for r in rows
+            if r["market"] == market and not r["is_trading_day"] and r["cal_date"].weekday() < 5
+        )
+        log.info(
+            "market_calendar %s 유도 - 구간 %d일 · 거래일 %d · 평일 휴장 %d · "
+            "기존 행 %d(보존) · 새로 넣은 행 %d",
+            market, (end - start).days + 1, len(trading_days[market]), closed,
+            before.get(market, 0), after.get(market, 0) - before.get(market, 0),
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="배치 수집 — 캘린더·일봉·매크로")
     parser.add_argument("--only", default="calendar,daily_price,macro",
                         help="쉼표 구분: calendar,daily_price,macro")
     parser.add_argument("--mock", action="store_true", help="목 데이터 생성 (원천 API 미계약)")
     parser.add_argument("--days", type=int, default=550, help="일봉·매크로 소급 일수 (약 1.5년)")
+    parser.add_argument("--from", dest="from_date", default=None, metavar="YYYY-MM-DD",
+                        help="과거 달력 유도 시작일 (--only calendar, 009 FR-001)")
+    parser.add_argument("--to", dest="to_date", default=None, metavar="YYYY-MM-DD",
+                        help="과거 달력 유도 종료일 — 오늘보다 앞이어야 한다")
     parser.add_argument(
         "--probe", default=None, metavar="CODE",
         help="종목 하나의 일봉 최근 10행만 찍고 종료 — DB를 건드리지 않는다. "
@@ -470,6 +657,11 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO)
     today = date.today()
+    calendar_range = resolve_calendar_range(
+        date.fromisoformat(args.from_date) if args.from_date else None,
+        date.fromisoformat(args.to_date) if args.to_date else None,
+        only, args.mock, today,
+    )
 
     # --probe는 DB도 PG_DSN도 필요 없다. 키만 있으면 응답을 볼 수 있어야 한다.
     if args.probe:
@@ -487,7 +679,9 @@ def main() -> None:
         raise SystemExit("PG_DSN 없음")
 
     with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
-        if "calendar" in only:
+        if "calendar" in only and calendar_range is not None:
+            _load_derived_calendar(cur, *calendar_range)
+        elif "calendar" in only:
             rows = calendar_rows(today)
             cur.executemany(INSERT_CALENDAR_IF_ABSENT, rows)
             log.info("market_calendar 없는 날짜만 삽입 %d행 시도 (기존 행·휴장일 보존)", len(rows))

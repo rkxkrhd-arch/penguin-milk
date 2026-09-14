@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
-import { useGlobeStore } from "@/lib/globe/store";
 
 /**
  * 랜딩이 켜는 표시 셋 — 문서에 둘, 지구본 스토어에 하나 (010 FR-002·006·017).
@@ -30,17 +29,8 @@ import { useGlobeStore } from "@/lib/globe/store";
  *
  * <p>속성을 DOM에 직접 적는다 — 상태로 두면 그 한 프레임이 리렌더 한 번이 된다.
  *
- * <h2>③ `halo: "thin"` — 지구본 후광을 얇게</h2>
- * <p>랜딩의 하늘은 검정이다(`LandingSky`). 밝은 배경에 녹으라고 잡은 기본 고리(지름의 18%)는
- * 그 위에서 회청색 빛무리가 되어 구가 아니라 발광체로 읽혔다(2026-09-10 오너 요청). 값은
- * `lib/globe/light.ts`의 `HALO`가 갖고, 여기서는 어느 쪽인지만 선언한다.
- *
- * <p><b>여기가 주인이다 — `LandingGlobeStage`가 아니다.</b> 2026-09-11 요청 ㉙부터 그 상자도 여섯 칸
- * 전부를 감싸므로 범위는 같아졌지만, 후광을 이 파일이 갖는 이유는 범위가 아니라 <b>되돌리는
- * 주체</b>다: 무대는 `leaveStage()`가 되돌리고 그 액션은 <b>후광을 건드리지 않는다</b>
- * (`store.ts`). 무대를 잠깐 내리는 변경이 와도 후광이 함께 굵어지지 않아야 한다.
- * <b>되돌리는 겹은 이 하나뿐이다</b> — 남기면 랜딩을 한 번 지난 뒤로 22개 화면의 후광이 얇은
- * 채로 굳는다.
+ * <p>⚠️ <b>후광은 더 이상 여기서 선언하지 않는다</b>(2026-09-14). 랜딩과 앱이 같은 고리를 쓰게
+ * 되었으므로(`lib/globe/light.ts`의 `HALO_OUTER`) 켜고 끌 것이 없다.
  */
 export function LandingRoot({
   className = "",
@@ -61,13 +51,6 @@ export function LandingRoot({
     root.setAttribute("data-landing-snap", "true");
     return () => root.removeAttribute("data-landing-snap");
   }, []);
-
-  const setHalo = useGlobeStore((s) => s.setHalo);
-  useEffect(() => {
-    setHalo("thin");
-    // 떠날 때 반드시 되돌린다 — `leaveStage`는 이 값을 건드리지 않으므로 이 겹이 유일하다.
-    return () => setHalo("normal");
-  }, [setHalo]);
 
   return (
     <div ref={ref} className={className}>

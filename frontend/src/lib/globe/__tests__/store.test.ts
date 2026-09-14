@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { useGlobeStore } from "../store";
 
 /**
@@ -163,44 +163,6 @@ describe("globeSunken — 첫 칸에서만 잠긴다 (010 FR-003a)", () => {
     const s = useGlobeStore.getState();
     expect(s.spotlightCountry).toBe("kr");
     expect(s.focusLonLat).toEqual([127, 37]);
-  });
-});
-
-/**
- * 랜딩이 후광을 얇게 선언한다 (2026-09-10 오너 요청 · `light.ts`의 `HALO`).
- *
- * ⚠️ **여기서 지키는 것은 "`leaveStage`가 이 값을 건드리지 않는다"다.** 그 액션은 랜딩 안에서
- * 불린다(나라 칸 → 흐름 칸) — 거기서 되돌리면 랜딩 후반 네 칸의 후광이 다시 넓어진다. 되돌리는
- * 몫은 화면의 뿌리(`LandingRoot`)가 갖고, 그것은 `LandingPage.test`가 본다.
- */
-describe("halo — 랜딩이 후광을 얇게 선언한다", () => {
-  beforeEach(() => {
-    // `leaveStage`가 이 값을 비우지 않으므로 직접 되돌린다(`renderReady`와 같다).
-    useGlobeStore.getState().setHalo("normal");
-  });
-  afterEach(() => {
-    useGlobeStore.getState().setHalo("normal");
-  });
-
-  it("기본값은 밝은 배경의 고리다 — 22개 화면은 그대로다", () => {
-    expect(useGlobeStore.getState().halo).toBe("normal");
-  });
-
-  it("어느 쪽인지만 든다 — 고리의 비율과 진하기는 스토어에 없다", () => {
-    useGlobeStore.getState().setHalo("thin");
-
-    expect(useGlobeStore.getState().halo).toBe("thin");
-    expect(useGlobeStore.getState()).not.toHaveProperty("haloOuter");
-  });
-
-  it("★ leaveStage가 되돌리지 않는다 — 나라 칸을 지나도 랜딩은 네 칸 더 남는다", () => {
-    useGlobeStore.getState().enterStage();
-    useGlobeStore.getState().setHalo("thin");
-
-    useGlobeStore.getState().leaveStage();
-
-    // 여기서 비우면 흐름 칸부터 후광이 다시 넓어지고, 되돌아 올라와도 아무도 다시 얇게 하지 않는다.
-    expect(useGlobeStore.getState().halo).toBe("thin");
   });
 });
 

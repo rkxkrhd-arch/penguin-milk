@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { LandingLoader } from "@/components/landing/LandingLoader";
-import { LandingSky } from "@/components/landing/LandingSky";
+import { AppBackground } from "./AppBackground";
 import { MobileTabBar } from "./MobileTabBar";
 import { SideNav } from "./SideNav";
 import { hidesGlobalNav } from "./navItems";
@@ -38,7 +38,7 @@ export function ShellFrame({ children }: { children: ReactNode }) {
 
   return (
     /*
-      **`relative`는 랜딩의 하늘을 위한 것이다**(2026-09-10). `LandingSky`가 `absolute inset-0`으로
+      **`relative`는 배경 층을 위한 것이다**(2026-09-10). `AppBackground`가 `absolute inset-0`으로
       이 상자를 덮어 **문서 전체 높이**를 얻는다 — 흐름 안에 있는 자식이 콘텐츠 영역 하나라
       이 상자의 높이가 곧 문서의 높이다. 그전에는 하늘이 `칸 수 × 100svh`를 스스로 적었는데,
       칸이 뷰포트보다 길어지는 화면에서 문서가 그보다 길어져 맨 아래 칸의 하늘이 사라졌다.
@@ -68,18 +68,20 @@ export function ShellFrame({ children }: { children: ReactNode }) {
         있어서 별로야"*). 두 슬롯을 **형제로 두고 순서로 가른다** — 하늘이 먼저, 지구본이
         다음이다. z를 새로 만들지 않는 것이 요점이다(`screens.md §3`의 표에 배경은 0 하나뿐이다).
 
-        **그린 것은 랜딩이 갖는다**(`LandingSky`). 셸은 자리만 정한다 — 곡선도 별도 랜딩의
-        사정이고, 셸이 알아야 할 것은 "그 층이 지구본보다 먼저 오고, 문서 전체를 덮는다"뿐이다.
-        문서 전체를 덮게 하는 것이 바깥 상자의 `relative`다(위 주석).
+        **그린 것은 `AppBackground`가 갖는다.** 셸이 아는 것은 "그 층이 지구본보다 먼저 오고,
+        문서 전체를 덮는다"와 **어느 변종인가** 둘이다. 문서 전체를 덮게 하는 것이 바깥 상자의
+        `relative`다(위 주석).
 
-        **랜딩 밖에서는 렌더하지 않는다.** 다른 22개 화면은 `void` 위의 밝은 화면이다.
+        **모든 화면이 같은 바닥을 쓴다**(2026-09-14). 2026-09-11에 바닥이 전부 밤이 되었으므로
+        랜딩만 하늘을 까는 구분이 사라졌다. 랜딩에만 남는 것은 노을빛 구름 한 겹이고, 그것은
+        경로가 아니라 **변종**이 정한다 — 셸이 이미 `bare`로 랜딩을 알고 있다.
       */}
-      {bare && <LandingSky />}
+      <AppBackground variant={bare ? "landing" : "app"} />
 
       {/*
         랜딩의 가림막 — 지구본이 그려질 준비를 마칠 때까지 (010 FR-020 · `LandingLoader`).
 
-        ⚠️ **여기 있는 이유는 `LandingSky`와 정반대다.** 하늘은 지구본 **뒤로** 가야 해서
+        ⚠️ **여기 있는 이유는 `AppBackground`와 정반대다.** 하늘은 지구본 **뒤로** 가야 해서
         배경 슬롯 앞에 놓였고, 가림막은 **모든 것 위로** 가야 한다(전체화면 z-50 ·
         `screens.md §3`). 그런데 랜딩 트리 안에 두면 `main`이 `z-20`으로 쌓임 문맥을 만들어
         **그 안의 `z-50`이 밖으로 나오지 못한다** — 다이얼로그(40)와 툴팁(40) 아래로 들어간다.

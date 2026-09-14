@@ -17,8 +17,8 @@ export function LoginIconLink({ href }: { href: string }) {
     <a
       href={href}
       aria-label="로그인"
-      className="flex size-9 items-center justify-center rounded-full bg-neon-blue text-white
-                 transition-colors hover:bg-neon-blue/90"
+      className="flex size-9 items-center justify-center rounded-full bg-neon-blue text-on-accent
+                 transition-colors hover:brightness-95"
     >
       <LogIn aria-hidden className="size-[18px]" />
     </a>

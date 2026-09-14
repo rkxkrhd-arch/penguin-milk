@@ -53,9 +53,11 @@ export function DialogShell({
 
   if (!root) return null;
 
+  // 스크림은 `void` 60%다(`screens.md §2-8` 표의 다크 값, -224). 라이트 때는 `ink` 20%였다 —
+  // `ink`가 밝은 글자색이 된 지금 그 값은 화면을 어둡게 하는 것이 아니라 밝히는 안개가 된다.
   return createPortal(
     <div
-      className="fixed inset-0 flex items-end justify-center bg-ink/20 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="fixed inset-0 flex items-end justify-center bg-void/60 backdrop-blur-[2px] sm:items-center sm:p-4"
       onClick={onDismiss}
     >
       <div

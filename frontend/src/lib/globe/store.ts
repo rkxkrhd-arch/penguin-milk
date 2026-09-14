@@ -45,32 +45,9 @@ export type GlobePlacement = "backdrop" | "stage";
  */
 export type GlobeDensity = "normal" | "dense";
 
-/**
- * 대기 후광의 폭 (`screens.md §2-8` ③ · 2026-09-10 오너 요청).
- *
- * - `normal` — `r`에서 `1.18r`까지. **밝은 배경(`void`) 위의 값**이다 — 밝은 쪽 경계를 배경에
- *   녹이는 층이라 22개 화면에서는 거의 드러나지 않는다
- * - `thin` — **랜딩(S12)이 선언한다.** 그 화면의 하늘은 검정이라(`landing-sky`) 같은 고리가
- *   구체보다 한 뼘 넓은 빛무리로 드러나고, 구가 아니라 발광체로 읽힌다. 구로 보이게 하는 데
- *   필요한 만큼만 남긴다
- *
- * 고리의 실제 비율과 진하기는 `lib/globe/light.ts`의 `HALO`가 갖는다 — 스토어는 어느 쪽인지만
- * 든다. `density`와 같은 형태다: 화면이 선언하고 떠날 때 되돌린다.
- */
-export type GlobeHalo = "normal" | "thin";
-
 interface GlobeState {
   placement: GlobePlacement;
   density: GlobeDensity;
-  /**
-   * 대기 후광의 폭. 랜딩이 `thin`으로 두고 떠날 때 `normal`로 되돌린다(`LandingRoot`).
-   *
-   * ⚠️ **`leaveStage`가 이 값을 비우지 않는다.** 그 액션은 랜딩 **안에서** 불린다 — 나라
-   * 칸을 지나 흐름 칸으로 넘어갈 때(`LandingGlobeStage`)이고, 그 뒤로도 랜딩 네 칸이
-   * 남는다. 거기서 되돌리면 랜딩 후반의 후광이 다시 넓어진다. 이 값의 주인은 무대가 아니라
-   * **화면**이므로 화면의 뿌리가 켜고 끈다.
-   */
-  halo: GlobeHalo;
   /** 클릭으로 고른 나라. 브리핑 패널(US2)이 이 값을 본다. */
   selectedCountry: CountryCode | null;
   /**
@@ -139,8 +116,6 @@ interface GlobeState {
   /** 뉴스 페이지가 마운트되며 부른다. 캔버스를 옮기지는 않는다 — 진하기와 조작만 바뀐다. */
   enterStage(): void;
   setDensity(density: GlobeDensity): void;
-  /** 랜딩이 마운트하며 `thin`으로, 떠나며 `normal`로 되돌린다. */
-  setHalo(halo: GlobeHalo): void;
   leaveStage(): void;
   setGrabbing(grabbing: boolean): void;
 
@@ -165,7 +140,6 @@ interface GlobeState {
 export const useGlobeStore = create<GlobeState>((set) => ({
   placement: "backdrop",
   density: "normal",
-  halo: "normal",
   selectedCountry: null,
   spotlightCountry: null,
   hoveredCountry: null,
@@ -181,19 +155,12 @@ export const useGlobeStore = create<GlobeState>((set) => ({
   /** 정보 밀도가 높은 화면이 마운트하며 부른다. 떠날 때 `normal`로 되돌린다. */
   setDensity: (density) => set({ density }),
 
-  /** 랜딩이 마운트하며 부른다. 떠날 때 `normal`로 되돌린다(`LandingRoot`). */
-  setHalo: (halo) => set({ halo }),
-
   /**
    * 무대를 떠난다. **선택·호버를 함께 비운다** — 다시 들어왔을 때 이전 나라가 골라진 채
    * 패널만 없는 상태로 남으면, 클릭해도 같은 나라라 아무 일도 안 일어난 것처럼 보인다.
    * `grabbing`도 함께 내린다 — 드래그 중에 화면을 옮기면 참으로 굳는다.
    * `globeSunken`도 비운다 — 남기면 랜딩을 한 번 지난 뒤로 모든 화면의 지구본이 아래에
    * 잠긴 채로 남는다.
-   *
-   * ⚠️ **`halo`는 건드리지 않는다.** 이 액션은 랜딩 안에서도 불리고(나라 칸 → 흐름 칸) 그 뒤로
-   * 랜딩 네 칸이 남는다 — 여기서 되돌리면 랜딩 후반의 후광이 다시 넓어진다. 그 값은 화면의
-   * 뿌리(`LandingRoot`)가 켜고 끈다(위 `halo` 주석).
    */
   leaveStage: () =>
     set({

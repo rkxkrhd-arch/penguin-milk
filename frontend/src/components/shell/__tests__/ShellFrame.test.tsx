@@ -79,10 +79,34 @@ describe("ShellFrame — 앱 화면", () => {
     expect(screen.getByText("화면 내용")).toBeInTheDocument();
   });
 
-  it("★ 밤하늘을 그리지 않는다 — 그 층은 첫 칸의 것이고 나머지 화면은 밝다", () => {
+  /*
+   * ★ **앱 화면도 같은 밤하늘을 쓴다** (2026-09-14). 2026-09-11에 바닥이 전부 밤이 되면서
+   * "랜딩만 하늘을 깐다"는 구분이 사라졌다(오너: *"랜딩 배경을 그대로 가져오되 메인에서는
+   * 오로라만 없애라"*). 나뉘는 것은 **노을빛 구름 한 겹**뿐이다.
+   */
+  it("★ 앱 화면도 밤하늘과 별을 갖는다 — 랜딩에서 들어와도 바닥이 바뀌지 않는다", () => {
     const { container } = renderShell();
 
-    expect(container.querySelector("[data-landing-sky]")).toBeNull();
+    const sky = container.querySelector("[data-app-background]");
+    expect(sky?.getAttribute("data-app-background")).toBe("app");
+    expect(sky?.querySelector(".app-sky")).not.toBeNull();
+    expect(sky?.querySelector(".app-stars")).not.toBeNull();
+  });
+
+  it("★ 앱 화면에는 노을빛 구름이 없다 — 색 있는 빛 위에서 맨몸 2·3급 글자가 미달한다", () => {
+    // 구름이 가장 진한 자리에서 `ink-dim` 4.05:1 · `ink-faint` 2.92:1이다(`AppBackground` 주석).
+    const { container } = renderShell();
+
+    expect(container.querySelector(".landing-glow")).toBeNull();
+  });
+
+  it("★ 랜딩에는 노을빛 구름이 있다 — 첫인상을 위한 장식이고 그 화면의 맨몸 글자는 1급뿐이다", () => {
+    pathname.current = "/";
+
+    const { container } = renderShell();
+
+    expect(container.querySelector("[data-app-background]")?.getAttribute("data-app-background")).toBe("landing");
+    expect(container.querySelector(".landing-glow")).not.toBeNull();
   });
 
   it("★ 가림막을 그리지 않는다 — 앱 화면의 지구본은 흐린 배경이라 늦게 와도 티가 없다", () => {
@@ -129,7 +153,7 @@ describe("ShellFrame — 랜딩 (010 FR-016)", () => {
   it("★ 밤하늘이 지구본 슬롯보다 **먼저** 온다 — 순서가 뒤집히면 지구본이 검정에 덮인다", () => {
     const { container } = renderShell();
 
-    const night = container.querySelector("[data-landing-sky]");
+    const night = container.querySelector("[data-app-background]");
     const globe = document.getElementById("globe-backdrop");
     expect(night).not.toBeNull();
     expect(globe).not.toBeNull();
@@ -147,7 +171,7 @@ describe("ShellFrame — 랜딩 (010 FR-016)", () => {
   it("★ 밤하늘은 스크롤과 함께 올라간다 — `fixed`면 여섯 칸 내내 따라다닌다", () => {
     const { container } = renderShell();
 
-    const night = container.querySelector("[data-landing-sky]")!;
+    const night = container.querySelector("[data-app-background]")!;
     // 지구본은 화면에 붙어 있고(`fixed`) 밤은 첫 칸의 것이다.
     expect(night.className).toContain("absolute");
     expect(night.className).not.toContain("fixed");
@@ -156,7 +180,7 @@ describe("ShellFrame — 랜딩 (010 FR-016)", () => {
   it("★ 밤하늘이 문서 전체를 덮는다 — `칸 수 × 100svh`로 적으면 칸이 길어지는 화면에서 하늘이 모자란다", () => {
     const { container } = renderShell();
 
-    const night = container.querySelector<HTMLElement>("[data-landing-sky]")!;
+    const night = container.querySelector<HTMLElement>("[data-app-background]")!;
 
     /*
      * ⚠️ **높이를 스스로 적지 않는다**(2026-09-10). 2026-09-09까지 `LANDING_PAGES.length × 100svh`를

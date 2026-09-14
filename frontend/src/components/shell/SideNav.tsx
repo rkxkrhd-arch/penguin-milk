@@ -199,7 +199,7 @@ function NavLink({
           aria-current={active ? "page" : undefined}
           className={
             "flex size-10 items-center justify-center rounded-2xl transition-colors " +
-            (active ? "bg-neon-blue text-white" : "text-ink-dim hover:bg-void-2 hover:text-ink")
+            (active ? "bg-neon-blue text-on-accent" : "text-ink-dim hover:bg-void-2 hover:text-ink")
           }
         >
           <Icon aria-hidden className="size-[18px]" />

@@ -51,10 +51,18 @@ class FakeRunner:
             return f"report:{cmd[-1]}"
         if "backfill.gdelt_archive" in cmd:
             return f"archive:{cmd[cmd.index('--from') + 1]}~{cmd[cmd.index('--to') + 1]}"
+        if "printenv" in cmd:
+            return f"env:{cmd[-1]}"
+        if "zipfile.ZipFile" in " ".join(cmd):
+            return "zip"
         return " ".join(cmd)
 
+    NOISE = ("env:", "zip")
+
     def labels(self) -> list[str]:
-        return [self.label(c) for c in self.calls if not c[0].endswith("hdfs")]
+        """단계 순서를 보는 목록. 환경 조회와 zip 생성은 단계가 아니라 준비다."""
+        out = [self.label(c) for c in self.calls if not c[0].endswith("hdfs")]
+        return [line for line in out if not line.startswith(self.NOISE)]
 
 
 def _chain(tmp_path, runner, **kw):
@@ -73,18 +81,79 @@ def _chain(tmp_path, runner, **kw):
 # ── 명령 구성 ───────────────────────────────────────────────────────────────────
 
 
-def test_etl_command_matches_the_nightly_chain(monkeypatch):
-    monkeypatch.setenv("SPARK_JARS", "--jars /x/kafka.jar")
-    monkeypatch.setenv("SPARK_PY", "--conf spark.jars.ivy=/tmp/.ivy")
-    monkeypatch.setenv("SPARK_DRIVER_HOST", "172.26.6.120")
-    cmd = chain.spark_submit("2026-06-10")
+def test_etl_command_carries_the_jars_the_nightly_chain_uses(monkeypatch):
+    """인자를 환경 변수에서 받지 않는다 — `pipeline-daily.sh`의 그 변수들은 쉘 지역 변수다.
+
+    2026-09-14 1일치 E2E에서 `SPARK_JARS`·`PY_FILES`가 호스트에 없어 인자 없이 제출됐고,
+    ETL이 33초 만에 죽었다. 이제 값을 직접 만들고, scheduler 컨테이너에서 주소를 읽는다.
+    """
+    monkeypatch.delenv("SPARK_DRIVER_HOST", raising=False)
+    monkeypatch.delenv("SPARK_EXECUTOR_PYTHON", raising=False)
+    env = {"SPARK_DRIVER_HOST": "172.26.6.120", "SPARK_EXECUTOR_PYTHON": "/usr/bin/python3.10"}
+
+    def runner(cmd, timeout):
+        if "printenv" in cmd:
+            return 0, env.get(cmd[-1], "")
+        return 0, ""
+
+    cmd = chain.spark_submit("2026-06-10", runner)
     assert cmd[:3] == ["docker", "exec", f"{chain.PROJECT}-spark-client-1"]
     assert cmd[3:6] == ["timeout", "-k", "60"]
     joined = " ".join(cmd)
     assert "/opt/spark/bin/spark-submit --master yarn" in joined
-    assert "--jars /x/kafka.jar" in joined and "spark.jars.ivy=/tmp/.ivy" in joined
+    assert "org.postgresql:postgresql:42.7.4" in joined          # ClassNotFoundException 방지
+    assert "spark-sql-kafka-0-10_2.12:3.5.7" in joined           # Failed to find data source: kafka
+    assert "--conf spark.jars.ivy=/opt/ivy" in joined            # 매일 다시 받지 않는다
+    assert "--py-files /opt/ivy/ai-common.zip" in joined         # executor의 ModuleNotFoundError
+    assert "spark.pyspark.python=/usr/bin/python3.10" in joined  # PYTHON_VERSION_MISMATCH
     assert "spark.driver.host=172.26.6.120" in joined and "spark.driver.port=7078" in joined
     assert joined.endswith("/opt/spark-jobs/etl_news.py --date 2026-06-10")
+
+
+def test_driver_conf_is_omitted_when_the_scheduler_has_no_address(monkeypatch):
+    """주소가 없으면 아무것도 붙이지 않는다 — `local[*]`로 도는 pma에는 필요 없다."""
+    monkeypatch.delenv("SPARK_DRIVER_HOST", raising=False)
+    monkeypatch.delenv("SPARK_EXECUTOR_PYTHON", raising=False)
+    joined = " ".join(chain.spark_submit("2026-06-10", lambda cmd, t: (0, "")))
+    assert "spark.driver.host" not in joined
+    assert "spark.pyspark.python" not in joined
+    assert "spark-sql-kafka-0-10" in joined  # 커넥터는 주소와 무관하게 항상 붙는다
+
+
+def test_spark_defaults_match_the_nightly_script():
+    """`pipeline-daily.sh`가 버전을 올리면 이 테스트가 먼저 실패한다.
+
+    두 곳이 같은 값을 따로 적고 있다. 어긋나면 새벽 뉴스와 백필 뉴스가 다른 커넥터로
+    만들어지므로, 드리프트를 여기에서 잡는다.
+    """
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    script = (root / "infra" / "scheduler" / "pipeline-daily.sh").read_text(encoding="utf-8")
+    assert f"SPARK_JDBC_VERSION:-{chain.SPARK_DEFAULTS['SPARK_JDBC_VERSION']}" in script
+    assert f"SPARK_SCALA_VERSION:-{chain.SPARK_DEFAULTS['SPARK_SCALA_VERSION']}" in script
+    assert f"SPARK_VERSION:-{chain.SPARK_DEFAULTS['SPARK_VERSION']}" in script
+    assert f"spark.jars.ivy={chain.SPARK_DEFAULTS['SPARK_IVY_DIR']}" in script
+    assert f"SPARK_COMMON_ZIP:-{chain.SPARK_DEFAULTS['SPARK_COMMON_ZIP']}" in script
+    assert f"SPARK_PY_PACKAGES:-{chain.SPARK_DEFAULTS['SPARK_PY_PACKAGES']}" in script
+
+
+def test_common_zip_is_built_before_the_etl_is_submitted(tmp_path):
+    """zip이 없거나 낡은 채로 제출하면 executor가 `ModuleNotFoundError`로 죽는다."""
+    runner = FakeRunner()
+    _chain(tmp_path, runner)
+    order = [runner.label(c) for c in runner.calls if not c[0].endswith("hdfs")]
+    assert order.index("zip") < order.index("etl:2026-06-10")
+    zip_cmd = next(c for c in runner.calls if runner.label(c) == "zip")
+    assert zip_cmd[2] == f"{chain.PROJECT}-spark-client-1"
+    assert zip_cmd[-2:] == ["/opt/ivy/ai-common.zip", "common collector"]
+
+
+def test_etl_does_not_start_when_the_zip_build_fails(tmp_path):
+    runner = FakeRunner(fail_on="zip")
+    with pytest.raises(chain.StageFailed, match="common zip"):
+        _chain(tmp_path, runner)
+    assert "etl:2026-06-10" not in runner.labels()
 
 
 def test_stage_commands_go_to_the_right_containers(tmp_path):

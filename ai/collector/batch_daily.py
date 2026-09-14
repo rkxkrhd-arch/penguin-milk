@@ -9,7 +9,8 @@
   실모드 원천이 셋이다 — rate = 한국은행 ECOS(국고채 3년 일별),
   oil·gold = KIS 해외 ETF 일봉(USO·GLD, T065), fx = 수출입은행(fx_koreaexim 재사용).
   전부 **일별**이어야 한다: ADR-0002의 σ₂₀ 대비 정규화가 일간 변동 분포를 전제한다.
-- 멱등: 전부 자연키 upsert (ON CONFLICT DO UPDATE) — 재실행 안전 (FR-027).
+- 멱등: daily_price·macro_daily는 자연키 upsert (ON CONFLICT DO UPDATE) — 재실행 안전 (FR-027).
+  market_calendar만 **기존 행 보존**(DO NOTHING)이다 — INSERT_CALENDAR_IF_ABSENT 주석 참고.
 
 daily_price 실데이터 원천은 KIS 일봉이다 — 국내 `inquire-daily-itemchartprice`,
 미국 `dailyprice`. **국내 경로는 미검증**이라 전체 백필 전에 `--probe 005930`으로 응답을
@@ -116,12 +117,21 @@ KIS_MACRO_SYMBOLS = {
     "gold": "GLD",   # SPDR Gold Shares — 금 현물 추종
 }
 
-UPSERT_CALENDAR = """
+# 캘린더는 **없는 날짜만 넣고 있는 행은 건드리지 않는다** (S15P21E103-233).
+#
+# 예전에는 DO UPDATE였다. `calendar_rows`는 평일을 전부 거래일로 만들고 새벽 체인이 매일
+# "오늘부터 365일"을 다시 쓰므로, 시드가 넣어 둔 휴장일이 다음 새벽에 거래일로 바뀌었다 —
+# 2026-09-14 pm 실측에서 추석(09-24·25)·한글날·성탄절과 미국 노동절·추수감사절이 전부
+# 거래일이었고, 살아남은 휴장일은 "오늘 이전" 것뿐이었다(오늘 이후만 다시 쓰니까).
+# 미국 노동절(09-07)은 이미 거래일로 처리되어 뉴스 파티션까지 만들어졌다.
+#
+# 휴장일은 시드·사람·소급 적재(009 FR-001)가 넣는 값이고, 이 생성기는 그것을 알지 못한다.
+# 모르는 값을 덮어쓰면 안 되므로 충돌 시 아무것도 하지 않는다. 개장·마감 시각은 시장별
+# 상수에서 나오므로 다시 써서 얻는 것도 없다.
+INSERT_CALENDAR_IF_ABSENT = """
 INSERT INTO market_calendar (market, cal_date, is_trading_day, open_at, close_at)
 VALUES (%(market)s, %(cal_date)s, %(is_trading_day)s, %(open_at)s, %(close_at)s)
-ON CONFLICT (market, cal_date) DO UPDATE SET
-    is_trading_day = EXCLUDED.is_trading_day,
-    open_at = EXCLUDED.open_at, close_at = EXCLUDED.close_at
+ON CONFLICT (market, cal_date) DO NOTHING
 """
 
 UPSERT_DAILY_PRICE = """
@@ -479,8 +489,8 @@ def main() -> None:
     with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
         if "calendar" in only:
             rows = calendar_rows(today)
-            cur.executemany(UPSERT_CALENDAR, rows)
-            log.info("market_calendar upsert %d행", len(rows))
+            cur.executemany(INSERT_CALENDAR_IF_ABSENT, rows)
+            log.info("market_calendar 없는 날짜만 삽입 %d행 시도 (기존 행·휴장일 보존)", len(rows))
 
         if "daily_price" in only:
             cur.execute("SELECT id, market, code FROM company ORDER BY id")

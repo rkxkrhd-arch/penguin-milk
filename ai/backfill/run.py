@@ -172,9 +172,11 @@ def run_backfill(
         "topics": topics,
         "labeled": labeled,
         "estimated_credits": credits,
-        "expected_credits": estimate.credits,
+        # 이 경로는 파티션이 만든 토픽 **행**을 센다. 예상도 같은 단위라야 오차가 뜻을
+        # 가진다 — 제목 요청 단위인 `estimate.credits`와 섞으면 늘 어긋난 값이 나온다.
+        "expected_credits": estimate.row_credits,
         "expected_topics": estimate.topics,
-        "credit_deviation": round(guards.deviation_ratio(estimate.credits, credits), 4),
+        "credit_deviation": round(guards.deviation_ratio(estimate.row_credits, credits), 4),
         "elapsed_seconds": round(elapsed, 1),
         "within_hour": elapsed <= HOUR_SECONDS,
     }
@@ -204,8 +206,8 @@ def run_backfill(
     if summary["credit_deviation"] > 0.2:
         LOG.warning(
             f"⚠️ 예상 대비 실제 크레딧 오차 {summary['credit_deviation']:.0%} — SC-009는 20% "
-            f"이내를 요구한다. 예상 {estimate.credits:,} · 실제 {credits:,}. "
-            f"국가별 토픽/일 실측값(guards.TOPICS_PER_PARTITION)을 다시 재라"
+            f"이내를 요구한다. 예상 {estimate.row_credits:,} · 실제 {credits:,}. "
+            f"국가별 실측값(guards.LLM_REQUESTS_PER_PARTITION·LLM_RETRY_FACTOR)을 다시 재라"
         )
     LOG.info(
         f"백필 완료 — 처리 {processed} · 스킵 {skipped} · 입력없음 {empty} · "

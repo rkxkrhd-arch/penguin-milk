@@ -122,7 +122,7 @@ CREATE TABLE market_calendar (
 );
 
 CREATE TABLE macro_daily (
-    variable    TEXT NOT NULL CHECK (variable IN ('rate', 'oil', 'fx', 'gold')),
+    variable    TEXT NOT NULL CHECK (variable IN ('rate', 'oil', 'fx', 'gold', 'spx')),
     obs_date    DATE NOT NULL,
     value       NUMERIC(18,6) NOT NULL,
     change_pct  NUMERIC(10,6),                                      -- 전일 대비, 첫날 NULL

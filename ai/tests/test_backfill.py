@@ -57,6 +57,20 @@ class FakeProcessor:
 # ── 파티션 목록 ────────────────────────────────────────────────
 
 
+
+@pytest.fixture(autouse=True)
+def _free_space(monkeypatch):
+    """009 FR-007 디스크 가드가 붙으면서 생긴 대역.
+
+    이 파일이 재는 것은 루프·재개·예산이지 여유 공간이 아니다. CI에는 HDFS가 없어
+    `hdfs dfs -df`가 -1(모름)을 주고, 가드는 모르는 상태에서 시작을 거절한다.
+    """
+    from backfill import guards
+
+    monkeypatch.setattr(guards, "hdfs_free_bytes", lambda *a, **k: 500 * 2**30)
+    monkeypatch.setattr(guards, "local_free_bytes", lambda *a, **k: 500 * 2**30)
+
+
 def test_partitions_covers_range_and_countries():
     got = partitions(date(2026, 8, 26), date(2026, 8, 28), ["kr", "us"])
     assert len(got) == 6  # 3일 × 2국

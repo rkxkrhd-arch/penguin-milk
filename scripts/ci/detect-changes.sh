@@ -28,11 +28,19 @@ fi
 # 하지 않는다. 이전 성공 커밋이나 대상 브랜치 참조가 없으면 전체를 검사한다. 실패한
 # 첫 빌드 뒤에도 일부 파일만 우연히 통과하지 않게 BUILD_NUMBER/HEAD^는 기준으로 쓰지 않는다.
 
+# ⚠️ `-c core.quotePath=false`가 규칙의 일부다. git은 기본값에서 **비ASCII 이름을 큰따옴표로
+# 감싸고 바이트를 8진 이스케이프로 바꿔** 내놓는다. 그러면 아래 `case`의 `backend/*`가
+# 앞의 따옴표 때문에 맞지 않아 그 파일이 **어느 영역에도 안 걸린다.**
+#
+# 이 저장소는 마이그레이션 이름을 한국어로 짓는 것이 관례다(`V2__닉네임에_…`·`V3__주문에_…`).
+# 그래서 마이그레이션만 담은 커밋은 `BACKEND_CHANGED=false`로 판정되고, `deploy-pm.sh`가
+# blue-green 전환을 건너뛰어 **Flyway가 돌지 않는다. 마이그레이션이 조용히 적용되지 않는다.**
+# 2026-09-14 `V4__매크로_일별_표에_지수_자리를_만든다.sql`이 실제로 그렇게 배포에서 빠졌다.
 if [ -n "$base" ]; then
-  changed_files="$(git diff --name-only "$base" HEAD)"
+  changed_files="$(git -c core.quotePath=false diff --name-only "$base" HEAD)"
   echo "변경 기준: $base..HEAD" >&2
 else
-  changed_files="$(git ls-files)"
+  changed_files="$(git -c core.quotePath=false ls-files)"
   echo "이전 성공 커밋 없음: 전체 영역을 검사" >&2
 fi
 

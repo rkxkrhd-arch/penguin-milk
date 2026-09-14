@@ -115,11 +115,23 @@ def _parse_and_filter(
     게이트를 여기서도 통과시켜야 백필과 일일 수집의 유입 기준이 같아진다 — 다르면
     3개월치와 당일치가 서로 다른 모집단이 되어 2차 산출(T060)이 비교 불가가 된다.
     """
+    payloads: list[bytes] = []
+    # **파일을 통째로 메모리에 올리지 않는다.** `zf.read()`로 받으면 압축을 푼 바이트열과
+    # 디코딩한 문자열, `io.StringIO`의 복사본까지 같은 내용이 세 벌 남는다. 22MB짜리 GKG
+    # 파일 하나에 RSS 최고점이 150MB까지 올랐고, 512MB 제한이 걸린 `collector-news-gdelt`가
+    # 316번째 파일에서 cgroup OOM으로 죽었다(2026-09-14 1일치 E2E). 한 줄씩 흘려 읽으면
+    # 같은 파일이 23MB로 끝난다.
     with zipfile.ZipFile(zip_path) as zf:
         (name,) = zf.namelist()
-        text = zf.read(name).decode("utf-8", errors="ignore")
-    payloads: list[bytes] = []
-    for row in csv.reader(io.StringIO(text), delimiter="\t"):
+        with zf.open(name) as raw:
+            stream = io.TextIOWrapper(raw, encoding="utf-8", errors="ignore", newline="")
+            _gate_rows(csv.reader(stream, delimiter="\t"), blacklist, dicts, reasons, payloads)
+    return payloads
+
+
+def _gate_rows(rows, blacklist: set[str], dicts, reasons: Counter, payloads: list[bytes]) -> None:
+    """파싱·필터·게이트를 통과한 행만 `payloads`에 넣는다. 판정 기준은 T024와 같다."""
+    for row in rows:
         parsed = parse_gkg_row(row)
         if parsed is None or not passes_filter(parsed["themes"], parsed["source"], blacklist):
             reasons["theme"] += 1
@@ -130,7 +142,6 @@ def _parse_and_filter(
             continue
         parsed["country"] = verdict.country  # 파티션 키 (T064)
         payloads.append(json.dumps(parsed, ensure_ascii=False).encode("utf-8"))
-    return payloads
 
 
 def run_archive(

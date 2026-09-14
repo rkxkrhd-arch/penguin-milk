@@ -66,7 +66,7 @@ ARCHIVE_LEAD_DAYS = 1
 
 # 단계별 상한. ETL은 새벽 체인과 같은 값을 쓴다(`PIPELINE_SPARK_STEP_TIMEOUT` 1200).
 # YARN이 자원을 안 주면 `spark-submit`은 실패가 아니라 **영원히 기다린다**.
-TIMEOUTS = {"archive": 7200, "etl": 1200, "batch": 900, "report": 1800}
+TIMEOUTS = {"archive": 7200, "etl": 1200, "batch": 900, "report": 1800, "zip": 120}
 
 # 새벽 체인(05:30 시작, 실측 12~15분이지만 여유를 둔다) 시간대 — KST 기준.
 AVOID_FROM, AVOID_TO = dtime(5, 30), dtime(7, 0)
@@ -114,22 +114,97 @@ def docker_exec(service: str, args: list[str]) -> list[str]:
     return ["docker", "exec", f"{PROJECT}-{service}-1", *args]
 
 
-def spark_submit(date_str: str) -> list[str]:
-    """ETL 명령. **인자를 손으로 재구성하지 않는다** — 새벽 체인이 쓰는 환경 변수를 그대로 읽는다.
+# `pipeline-daily.sh`가 `spark-submit`에 붙이는 인자. **그 스크립트는 이 값들을 환경에서
+# 받지 않고 자기 안에서 만든다** — 쉘 지역 변수라 호스트 환경에는 없다. 그래서 여기서 같은
+# 기본값을 다시 적고, `tests/test_backfill_chain.py`가 그 스크립트를 읽어 값이 어긋나면
+# 실패시킨다. 값이 하나라도 빠지면 ETL이 `Failed to find data source: kafka`나
+# `ClassNotFoundException: org.postgresql.Driver`로 죽는다(S15P21E103-187).
+SPARK_DEFAULTS = {
+    "SPARK_JDBC_VERSION": "42.7.4",
+    "SPARK_SCALA_VERSION": "2.12",
+    "SPARK_VERSION": "3.5.7",
+    "SPARK_IVY_DIR": "/opt/ivy",
+    "SPARK_COMMON_ZIP": "/opt/ivy/ai-common.zip",
+    "SPARK_PY_PACKAGES": "common collector",
+}
 
-    2026-09-06에 `spark.jars.ivy`와 kafka 커넥터를 빠뜨린 명령으로 두 번 죽은 적이 있다
-    (S15P21E103-187). 여기서도 같은 변수를 읽어 같은 문자열을 만든다.
+# `common`을 executor에 실어 보낼 zip을 만드는 스크립트. 드라이버는 `/opt/ai` 마운트를
+# 보지만 executor는 호스트에서 돌아 그 마운트를 못 본다 — UDF가 `common.urlnorm`을 불러
+# `ModuleNotFoundError`로 죽는다. 새벽 체인도 같은 zip을 매번 다시 만든다(멱등, 1초 미만).
+ZIP_BUILDER = """import os, sys, zipfile
+zp, root, pkgs = sys.argv[1], '/opt/ai', sys.argv[2].split()
+with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED) as z:
+    n = 0
+    for pkg in pkgs:
+        base = os.path.join(root, pkg)
+        if not os.path.isdir(base):
+            raise SystemExit('%s 가 %s 에 없다' % (pkg, root))
+        for d, _, fs in os.walk(base):
+            if '__pycache__' in d:
+                continue
+            for f in fs:
+                if f.endswith('.py'):
+                    full = os.path.join(d, f)
+                    z.write(full, os.path.relpath(full, root))
+                    n += 1
+print('%s — 패키지 %s · 파일 %d개' % (zp, ','.join(pkgs), n))"""
+
+
+def scheduler_env(name: str, runner=run_command) -> str:
+    """`scheduler` 컨테이너에 실제로 들어간 값을 읽는다.
+
+    `SPARK_DRIVER_HOST`와 `SPARK_EXECUTOR_PYTHON`은 compose가 그 컨테이너에만 넣어 준다.
+    호스트에서 짐작하면 드라이버 주소를 틀리게 적게 되므로, 새벽 체인이 보는 값을 그대로
+    가져온다. 호스트 환경에 같은 이름이 있으면 그것을 먼저 쓴다(테스트·수동 실행용).
     """
-    extra = []
-    for var in ("SPARK_JARS", "SPARK_PY", "PY_FILES"):
-        extra += os.environ.get(var, "").split()
-    if os.environ.get("SPARK_DRIVER_HOST"):
+    if os.environ.get(name):
+        return os.environ[name]
+    code, out = runner(docker_exec("scheduler", ["printenv", name]), 60)
+    return out.strip() if code == 0 else ""
+
+
+def spark_conf(name: str, runner=run_command) -> str:
+    return scheduler_env(name, runner) or SPARK_DEFAULTS[name]
+
+
+def build_common_zip(runner=run_command) -> tuple[int, str]:
+    """executor가 쓸 `common` zip을 만든다. 실패하면 그 자리에서 멈춘다."""
+    zip_path = spark_conf("SPARK_COMMON_ZIP", runner)
+    packages = spark_conf("SPARK_PY_PACKAGES", runner)
+    return runner(
+        docker_exec("spark-client", ["python3", "-c", ZIP_BUILDER, zip_path, packages]),
+        TIMEOUTS["zip"],
+    )
+
+
+def spark_submit(date_str: str, runner=run_command) -> list[str]:
+    """ETL 명령 — 새벽 체인(`pipeline-daily.sh` ②)이 만드는 것과 같은 인자다.
+
+    예전 판은 `SPARK_JARS`·`SPARK_PY`·`PY_FILES`를 환경 변수에서 읽었는데, 그 변수들은
+    `pipeline-daily.sh` 안의 지역 변수라 호스트에는 없다. 2026-09-14 1일치 E2E에서 인자가
+    하나도 붙지 않은 채 제출되어 ETL이 33초 만에 죽었다.
+    """
+    jdbc = spark_conf("SPARK_JDBC_VERSION", runner)
+    scala = spark_conf("SPARK_SCALA_VERSION", runner)
+    spark = spark_conf("SPARK_VERSION", runner)
+    extra = [
+        "--packages",
+        f"org.postgresql:postgresql:{jdbc},"
+        f"org.apache.spark:spark-sql-kafka-0-10_{scala}:{spark}",
+        "--conf", f"spark.jars.ivy={spark_conf('SPARK_IVY_DIR', runner)}",
+    ]
+    driver_host = scheduler_env("SPARK_DRIVER_HOST", runner)
+    if driver_host:
         extra += [
-            "--conf", f"spark.driver.host={os.environ['SPARK_DRIVER_HOST']}",
+            "--conf", f"spark.driver.host={driver_host}",
             "--conf", "spark.driver.bindAddress=0.0.0.0",
             "--conf", "spark.driver.port=7078",
             "--conf", "spark.driver.blockManager.port=7079",
         ]
+    executor_python = scheduler_env("SPARK_EXECUTOR_PYTHON", runner)
+    if executor_python:
+        extra += ["--conf", f"spark.pyspark.python={executor_python}"]
+    extra += ["--py-files", spark_conf("SPARK_COMMON_ZIP", runner)]
     return docker_exec(
         "spark-client",
         ["timeout", "-k", "60", str(TIMEOUTS["etl"]), "/opt/spark/bin/spark-submit",
@@ -198,7 +273,12 @@ def process_day(
     if not skip_stage_check and all(partition_done(day, c, "raw/news", runner) for c in countries):
         result.stages["etl"] = "skip"
     else:
-        code, out = runner(spark_submit(day), TIMEOUTS["etl"])
+        # zip이 먼저다. 없거나 낡은 채로 제출하면 executor가 `ModuleNotFoundError`로 죽고,
+        # 원인이 Spark 로그 깊은 곳에 묻힌다.
+        code, out = build_common_zip(runner)
+        if code != 0:
+            raise StageFailed(f"{day} common zip 생성 실패({code}) — {out.strip()[-400:]}")
+        code, out = runner(spark_submit(day, runner), TIMEOUTS["etl"])
         result.stages["etl"] = "ok" if code == 0 else f"fail({code})"
         if code != 0:
             raise StageFailed(f"{day} ETL 실패({code}) — {out.strip()[-400:]}")

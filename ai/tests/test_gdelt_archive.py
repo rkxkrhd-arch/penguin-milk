@@ -68,3 +68,56 @@ def test_resume_roundtrip_via_state_file(tmp_path):
     todo = pending(stamps, _read_offset(state))
     assert len(todo) == 96
     assert todo[0] == "20260531000000"
+
+
+# ── 아카이브 파싱은 파일을 통째로 올리지 않는다 (2026-09-14 OOM) ─────────
+
+
+def _gkg_zip(tmp_path, rows: list[list[str]]):
+    """GKG 한 슬롯짜리 zip 하나를 만든다."""
+    import zipfile
+
+    text = "\n".join("\t".join(r) for r in rows) + "\n"
+    path = tmp_path / "20260715151500.gkg.csv.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("20260715151500.gkg.csv", text)
+    return path
+
+
+def test_parse_and_filter_never_reads_the_whole_member(tmp_path, monkeypatch):
+    """`zf.read()`로 돌아가면 이 테스트가 실패한다.
+
+    22MB짜리 실제 파일에서 통째 읽기는 RSS 최고점을 150MB로 만들고, 512MB 제한이 걸린
+    `collector-news-gdelt`가 316번째 파일에서 cgroup OOM으로 죽었다. 한 줄씩 읽으면 23MB다.
+    """
+    import zipfile
+    from collections import Counter
+
+    from backfill import gdelt_archive
+    from common.dictionaries import load_dictionaries
+
+    def refuse(self, *a, **kw):
+        raise AssertionError("멤버를 통째로 읽었다 — 스트리밍이 아니다")
+
+    monkeypatch.setattr(zipfile.ZipFile, "read", refuse)
+
+    rows = [gdelt_archive_row(), gdelt_archive_row()]
+    zip_path = _gkg_zip(tmp_path, rows)
+    reasons: Counter = Counter()
+    payloads = gdelt_archive._parse_and_filter(
+        zip_path, set(), load_dictionaries("dictionaries"), reasons
+    )
+    assert sum(reasons.values()) == len(rows)  # 두 행 모두 판정을 받았다
+    assert isinstance(payloads, list)
+
+
+def gdelt_archive_row() -> list[str]:
+    row = [""] * 27
+    row[0] = "20260715151500-1"
+    row[1] = "20260715151500"
+    row[3] = "newspim.com"
+    row[4] = "https://newspim.com/a"
+    row[7] = "ECON_STOCKMARKET"
+    row[15] = "-2.5,1.0,3.5,4.5,22.9,1.2,15"
+    row[26] = "<PAGE_TITLE>test</PAGE_TITLE>"
+    return row

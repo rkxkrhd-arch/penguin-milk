@@ -5,6 +5,7 @@
 - market_calendar: 오늘부터 1년, KR·US. open/close는 현지 개장 시간을 zoneinfo로 만든
   aware datetime — 서머타임은 TIMESTAMPTZ가 흡수한다(001 스키마 주석).
 - daily_price: 종목별 일봉 (기본 550일 ≈ 1.5년). 기본은 KIS 실데이터, --mock = 시드 고정 랜덤워크.
+  `--from/--to`로 임의 구간을 소급한다 (009 FR-002) — 기본 동작은 그대로다.
 - macro_daily: 금리·유가·환율·금값 4변수, change_pct = 직전 관측일 대비 %(첫날 NULL).
   실모드 원천이 셋이다 — rate = 한국은행 ECOS(국고채 3년 일별),
   oil·gold = KIS 해외 ETF 일봉(USO·GLD, T065), fx = 수출입은행(fx_koreaexim 재사용).
@@ -31,6 +32,7 @@ import time as time_mod
 import urllib.request
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from collector.fx_koreaexim import fetch_rate
@@ -436,6 +438,42 @@ def plan_window_replacement(
     return replaceable, skipped
 
 
+class DailyWindow(NamedTuple):
+    """일봉이 받을 구간. `start`는 파생이지만 **여기서만 계산한다**.
+
+    적재가 지우는 창(`DELETE_DAILY_WINDOW`)의 시작일이 조회 시작일과 어긋나면 요청하지 않은
+    구간까지 지운다 — 소급으로 넣은 과거 행을 다음 실행이 먹는다. 호출부가 같은 뺄셈을 다시
+    하면 언젠가 한쪽만 바뀌므로 세 값을 함께 돌려준다.
+    """
+
+    start: date
+    end: date
+    days: int
+
+
+def resolve_daily_window(
+    from_date: date | None, to_date: date | None, days: int, today: date
+) -> DailyWindow:
+    """`--from/--to`가 있으면 그 구간, 없으면 오늘부터 `days`.
+
+    <p><b>`days`를 함께 돌려주는 것이 핵심이다.</b> 수집(`real_daily_prices`)과 목 생성
+    (`mock_daily_prices`)이 둘 다 `(end, days)` 꼴을 쓰고 안에서 `start = end - days`를
+    계산한다. 같은 구간을 그 꼴로도 주면 그 함수들을 손대지 않아도 된다 — 009 FR-002는
+    구간 소급을 요구할 뿐 수집기를 새로 만들라고 하지 않는다.
+
+    `--to`만 주는 것은 거절한다. 그러면 시작일이 `--days`에서 오는데, 끝을 옮기면서 길이는
+    기본값에 맡기는 조합은 무엇을 의도했는지 읽히지 않는다.
+    """
+    if from_date is None and to_date is None:
+        return DailyWindow(today - timedelta(days=days), today, days)
+    if from_date is None:
+        raise SystemExit("--to는 --from과 함께 쓴다 (시작일 없이 끝만 옮기지 않는다)")
+    end = to_date or today
+    if end < from_date:
+        raise SystemExit(f"--to({end})가 --from({from_date})보다 앞이다")
+    return DailyWindow(from_date, end, (end - from_date).days)
+
+
 def _warn_short_history(rows: list[dict], succeeded: list[int]) -> None:
     """1Y 탭을 그리기에 거래일이 모자란 종목을 알린다.
 
@@ -460,6 +498,10 @@ def main() -> None:
                         help="쉼표 구분: calendar,daily_price,macro")
     parser.add_argument("--mock", action="store_true", help="목 데이터 생성 (원천 API 미계약)")
     parser.add_argument("--days", type=int, default=550, help="일봉·매크로 소급 일수 (약 1.5년)")
+    parser.add_argument("--from", dest="from_date", default=None, metavar="YYYY-MM-DD",
+                        help="일봉 소급 시작일 (009 FR-002). 주면 --days 대신 이 구간을 받는다")
+    parser.add_argument("--to", dest="to_date", default=None, metavar="YYYY-MM-DD",
+                        help="일봉 소급 종료일 (기본: 오늘). --from과 함께 쓴다")
     parser.add_argument(
         "--probe", default=None, metavar="CODE",
         help="종목 하나의 일봉 최근 10행만 찍고 종료 — DB를 건드리지 않는다. "
@@ -470,6 +512,19 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO)
     today = date.today()
+    from_date = date.fromisoformat(args.from_date) if args.from_date else None
+    to_date = date.fromisoformat(args.to_date) if args.to_date else None
+
+    # 매크로에는 아직 구간을 열지 않는다. `real_macro_rows`가 부르는 세 원천 중 수출입은행이
+    # 날짜마다 한 콜이고 일 1,000회 한도라, 10년을 그대로 열면 첫 실행이 쿼터에 걸려 죽는다.
+    # 재개와 분할은 009 tasks T006이 맡는다 — 그때까지는 조용히 다른 구간을 받는 것보다
+    # 거절하는 편이 낫다.
+    if (from_date or to_date) and "macro" in only:
+        raise SystemExit(
+            "--from/--to는 아직 daily_price에만 적용된다. 매크로 소급은 009 tasks T006·T008이다 — "
+            "--only daily_price로 나눠서 실행하라"
+        )
+    window = resolve_daily_window(from_date, to_date, args.days, today)
 
     # --probe는 DB도 PG_DSN도 필요 없다. 키만 있으면 응답을 볼 수 있어야 한다.
     if args.probe:
@@ -496,12 +551,12 @@ def main() -> None:
             cur.execute("SELECT id, market, code FROM company ORDER BY id")
             companies = cur.fetchall()
             if args.mock:
-                rows = mock_daily_prices(companies, today, args.days)
+                rows = mock_daily_prices(companies, window.end, window.days)
                 cur.executemany(UPSERT_DAILY_PRICE, rows)
                 log.info("daily_price upsert %d행 (목)", len(rows))
             else:
                 rows, succeeded, failed = real_daily_prices(
-                    make_client(), companies, today, args.days
+                    make_client(), companies, window.end, window.days
                 )
                 # 받아 온 종목만 구간을 비우고 다시 넣는다. 실패한 종목의 기존 행은 건드리지
                 # 않는다 — 지우면 그 종목 차트가 통째로 사라진다.
@@ -510,15 +565,14 @@ def main() -> None:
                 # 있는 것보다 적으면 지우지 않고 덮어쓰기만 한다 — 받은 날짜는 갱신되고
                 # 나머지 과거는 남는다. 목 데이터의 공휴일 행이 살아남을 수는 있지만,
                 # 1년치 차트를 잃는 것보다 낫다.
-                window_start = today - timedelta(days=args.days)
                 existing: dict[int, int] = {}
                 for company_id in succeeded:
-                    cur.execute(COUNT_DAILY_WINDOW, (company_id, window_start))
+                    cur.execute(COUNT_DAILY_WINDOW, (company_id, window.start))
                     existing[company_id] = cur.fetchone()[0]
 
                 replaceable, skipped = plan_window_replacement(rows, succeeded, existing)
                 for company_id in replaceable:
-                    cur.execute(DELETE_DAILY_WINDOW, (company_id, window_start))
+                    cur.execute(DELETE_DAILY_WINDOW, (company_id, window.start))
                 for company_id, got, have in skipped:
                     log.warning(
                         "company_id=%s 받은 행(%d)이 기존(%d)보다 적다 - 구간을 지우지 않고 "

@@ -68,8 +68,14 @@ export function BriefingPanel({
         </button>
       </header>
 
-      {/* 패널 안에서 스크롤한다 — 밖으로 넘기면 지구본이 밀려 올라간다. */}
-      <div className="flex-1 overflow-y-auto px-5 py-4">
+      {/*
+        패널 안에서 스크롤한다 — 밖으로 넘기면 지구본이 밀려 올라간다.
+
+        **막대는 그리지 않는다**(2026-09-14 오너 요청 · `screens.md §9`). 토픽이 많은 나라에서
+        막대가 서면 유리 표면 위에 세로줄 하나가 얹혀 패널의 둥근 모서리를 가른다. 스크롤은
+        그대로 되고 자리만 사라진다 — 랜딩의 문서 스크롤이 같은 것을 쓴다.
+      */}
+      <div className="scrollbar-hidden flex-1 overflow-y-auto px-5 py-4">
         <AreaState
           isPending={topics.isPending}
           error={topics.error}

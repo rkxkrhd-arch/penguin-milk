@@ -475,3 +475,36 @@ describe("뉴스 페이지 — 국가 목록이 레일을 비켜선다 (2026-09-
     expect(list().className).not.toContain(RAIL.closed.inset);
   });
 });
+
+/**
+ * ★ **브리핑 패널은 스크롤하되 막대를 그리지 않는다** (2026-09-14 오너 요청 · `screens.md §9`).
+ *
+ * <p>토픽이 많은 나라에서는 카드가 패널 높이를 넘으므로 **스크롤 자체는 남아야 합니다.**
+ * 막대만 감추는 것이라, `overflow-y-auto`를 걷어 내는 방식으로 이 요청을 만족시킬 수 없습니다.
+ * 둘을 함께 단언하는 이유가 그것입니다.
+ *
+ * <p>⚠️ 막대가 실제로 그려지는지는 jsdom이 재지 못합니다. 여기서 지키는 것은 **두 선언이 같은
+ * 상자에 함께 있다**는 것뿐이고, 모양은 `globals.css`의 `scrollbar-hidden`이 갖습니다.
+ */
+describe("브리핑 패널 — 스크롤은 되고 막대는 없다 (2026-09-14)", () => {
+  it("★ 패널 안의 스크롤 상자가 막대를 감춘다", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /미국/ }));
+
+    const panel = await screen.findByRole("complementary", { name: /미국/ });
+    const scroller = panel.querySelector(".overflow-y-auto");
+
+    expect(scroller).not.toBeNull();
+    expect(scroller!.className).toContain("scrollbar-hidden");
+  });
+
+  it("★ 그렇다고 스크롤을 없애지는 않는다 — 카드가 패널 높이를 넘는 나라가 있다", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /미국/ }));
+
+    const panel = await screen.findByRole("complementary", { name: /미국/ });
+    // `scrollbar-hidden`만 남기고 `overflow-y-auto`를 걷으면 카드가 패널 밖으로 흘러
+    // 지구본이 밀려 올라간다 — 그 방식으로 만족시킬 수 없게 둘을 함께 본다.
+    expect(panel.querySelector(".scrollbar-hidden.overflow-y-auto")).not.toBeNull();
+  });
+});

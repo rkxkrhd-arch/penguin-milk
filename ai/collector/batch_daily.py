@@ -154,6 +154,19 @@ KIS_MACRO_SYMBOLS = {
     "gold": "GLD",   # SPDR Gold Shares — 금 현물 추종
 }
 
+# 벤치마크 지수(009 FR-004). **매핑 변수와 실패 경계가 다르다.**
+#
+# 매핑 변수 넷은 하나라도 비면 그날 간접 매핑이 통째로 어긋나므로 예외로 세운다. 벤치마크는
+# 채점에만 쓰이고 매핑에 들어가지 않는데(`sensitivity.csv`에 없다), 새벽 체인이 `set -eu`
+# 아래에서 이 명령을 부르므로 예외를 세우면 **그 뒤의 뉴스 ETL·군집·제목이 통째로 안 돈다.**
+# 무게가 다르다 — 벤치마크가 빈 날은 경고만 남기고 넘어가고, 빠진 날짜는 결손으로 세어
+# 남긴다. 값을 보간하거나 앞날 값으로 채우지 않는다(스펙 Edge Cases의 벤치마크 구멍, FR-044).
+#
+# **비어 있는 것이 지금의 상태다.** 원천을 아직 정하지 않았다(T008). ETF 프록시는 절대가에
+# 분배금이 끼므로, `change_pct`만 쓰는 매핑 변수와 달리 누적 수익률로 채점하는 벤치마크에는
+# 그 차이가 그대로 들어온다. 정하고 나면 이 표에 한 줄을 더하면 된다.
+KIS_BENCHMARK_SYMBOLS: dict[str, str] = {}
+
 # 과거 거래일 달력 유도의 안전장치 (009 FR-001, plan §Phase 0 R1).
 #
 # 유도는 "그날 거래한 종목이 없으면 휴장일"이다. 그러므로 **KIS 응답이 비면 평일이 전부
@@ -543,9 +556,11 @@ def with_change_pct(series: dict[str, list[tuple[date, float]]]) -> list[dict]:
     return rows
 
 
-def real_macro_rows(end: date, days: int) -> list[dict]:
-    """4변수를 각자의 원천에서 받아 macro_daily 행으로. 원천이 셋이다:
+def real_macro_rows(end: date, days: int, benchmark_symbols: dict | None = None) -> list[dict]:
+    """매핑 변수 넷을 각자의 원천에서 받아 macro_daily 행으로. 원천이 셋이다:
     ECOS(rate) · KIS 해외 ETF(oil·gold) · 수출입은행(fx).
+
+    벤치마크는 `benchmark_symbols`로 따로 받는다 — 실패했을 때 하는 일이 다르다.
     """
     ecos_key = os.environ.get("ECOS_API_KEY")
     if not ecos_key:
@@ -575,6 +590,17 @@ def real_macro_rows(end: date, days: int) -> list[dict]:
             raise RuntimeError(
                 f"KIS {variable}({symbol}) {start}~{end} 0건 — 티커·거래소 코드를 확인하라"
             )
+        series[variable] = points
+
+    for variable, symbol in (benchmark_symbols or {}).items():
+        points = fetch_overseas_daily(client, symbol, start, end)
+        if not points:
+            # 세우지 않는다 — 이 명령은 새벽 체인의 첫 단계다. 여기서 죽으면 그날 뉴스가 없다.
+            log.warning(
+                "KIS %s(%s) %s~%s 0건 — 벤치마크라 체인을 세우지 않는다. 결손으로 남긴다",
+                variable, symbol, start, end,
+            )
+            continue
         series[variable] = points
 
     series["fx"] = fetch_fx_series(exim_key, start, end)
@@ -1077,7 +1103,7 @@ def main() -> None:
             rows = (
                 mock_macro_rows(today, args.days)
                 if args.mock
-                else real_macro_rows(today, args.days)
+                else real_macro_rows(today, args.days, KIS_BENCHMARK_SYMBOLS)
             )
             cur.executemany(UPSERT_MACRO, rows)
             log.info("macro_daily upsert %d행", len(rows))

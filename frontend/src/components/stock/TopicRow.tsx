@@ -38,7 +38,16 @@ type Topic = components["schemas"]["TopicRow"];
 
 export function TopicRow({ topic }: { topic: Topic }) {
   return (
-    <li>
+    /*
+      `data-saw-id`가 이 행에 있는 이유 (003 FR-007 · `lib/useSawWatch.ts`).
+
+      확인 4항목은 **어느 영역을 만졌나**까지만 안다. 주문 목록에서 "이 기사를 보고 샀다"를
+      보여 주려면(004 FR-024) 누른 항목의 정체가 필요하고, 그 정체는 행이 갖고 있다.
+
+      판정은 이 속성이 `data-saw="news"` 안에 있을 때만 센다. 그래서 이 행이 다른 목록
+      (토픽 카드·검색 결과)에 서도 그쪽이 뉴스 확인으로 새지 않는다.
+    */
+    <li data-saw-id={topic.id}>
       <Link
         href={topicHref(topic.id)}
         className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-lg px-2 py-2 transition-colors hover:bg-void-2"
@@ -92,9 +101,15 @@ export function TopicRow({ topic }: { topic: Topic }) {
  * 빈 제목이 렌더된다** — 계약이 거짓말을 하는 자리라 런타임으로 막는다.
  * 계약이 nullable로 고쳐지면 이 함수가 타입상으로도 필요해진다.
  */
-export function topicTitle(topic: Pick<Topic, "title" | "keywords" | "date">): string {
+export function topicTitle(topic: {
+  /** 계약은 `string`이지만 DB는 NULL을 허용한다 — 아래 ⚠️ 참고. */
+  title: string | null;
+  /** 없는 자리도 있다 — 주문 목록 펼침(004 FR-024)은 토픽 요약만 받아 키워드가 없다. */
+  keywords?: Topic["keywords"];
+  date: string;
+}): string {
   if (topic.title) return topic.title;
-  const terms = topic.keywords.map((k) => k.term).filter(Boolean);
+  const terms = (topic.keywords ?? []).map((k) => k.term).filter(Boolean);
   // 키워드도 없으면 날짜만 남는다. 빈 줄보다 낫다.
   return terms.length > 0 ? terms.join(" · ") : `${formatMonthDay(topic.date)} 토픽`;
 }

@@ -24,10 +24,23 @@ public record PortfolioResponse(
         BigDecimal checkRatePct,
         BigDecimal cashRatioPct,
         List<Holding> holdings,
+        List<SawTopic> sawTopics,
         boolean isRival,
         boolean isMe,
         Scorecard scorecard,
         CutIn cutIn) {
+
+    /**
+     * 주문 전에 연 뉴스 한 줄 (FR-027 · 003 FR-007).
+     *
+     * <p><b>주문을 달고 있지 않은 것이 이 타입의 요점이다.</b> 체결 시각·종목·수량이 함께 가면
+     * 개별 체결 이력이 되어 FR-015와 헌법 VII를 깬다. 주문 하나와 기사를 짝지어 보는 것은
+     * 본인 주문 목록({@code MyOrder.sawNewsTopics}, FR-024)에만 있다.
+     *
+     * @param title 생성 전이면 {@code null} — 화면이 `M/D 토픽`으로 대체한다
+     */
+    public record SawTopic(long id, String title, java.time.LocalDate date) {
+    }
 
     /**
      * 보유 종목 한 줄 — 비중·수익률·평가액만.

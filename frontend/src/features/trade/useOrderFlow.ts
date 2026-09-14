@@ -46,7 +46,11 @@ export interface OrderFlow {
    */
   refreshFailed: boolean;
   open: (side: Side, qty: number) => void;
-  confirm: (saw: Saw) => Promise<void>;
+  /**
+   * 체결을 확정한다. {@code newsTopicIds}는 그 방문에서 눌러서 연 토픽(003 FR-007) —
+   * {@code saw.news}가 참이어도 목록을 훑기만 했으면 비어 있다.
+   */
+  confirm: (saw: Saw, newsTopicIds: readonly number[]) => Promise<void>;
   cancel: () => void;
   closeResult: () => void;
   dismissError: () => void;
@@ -72,7 +76,7 @@ export function useOrderFlow(companyId: number, onExecuted?: () => void): OrderF
   }, []);
 
   const confirm = useCallback(
-    async (saw: Saw) => {
+    async (saw: Saw, newsTopicIds: readonly number[]) => {
       // 폴링이 돌고 있으므로 **지금 화면에 있는 견적**을 집어서 간다. 렌더 시점의 `preview`를
       // 클로저로 잡으면 그 사이 갱신된 값과 갈릴 수 있다.
       const current = query.data;
@@ -86,6 +90,8 @@ export function useOrderFlow(companyId: number, onExecuted?: () => void): OrderF
           qty: current.qty,
           clientOrderId: current.clientOrderId,
           saw,
+          // 계약이 `Saw` 옆의 형제 필드로 받는다 — `Saw`가 불리언 넷이라는 전제를 지킨다.
+          sawNewsTopicIds: [...newsTopicIds],
         });
         setOrder(null);
         setResult(placed);

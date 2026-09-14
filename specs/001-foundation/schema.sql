@@ -86,6 +86,9 @@ CREATE TABLE orders (
     scored_at          TIMESTAMPTZ,                                 -- T+1 채점 (004 FR-019) — 004가 채운다
     score_close_local  NUMERIC(18,4),                               -- 기준 종가
     score_return       NUMERIC(10,6),                               -- 성과율, 매수 (종가−체결가)/체결가, 매도 부호 반대
+    -- 뉴스에서 연 토픽의 id (003 FR-007). NULL = 이 컬럼 이전 주문, 빈 배열 = 목록만 훑었다.
+    -- 외래키 없음 — 배열 원소에는 걸 수 없고 topic은 파이프라인 재실행으로 사라질 수 있다. V3에서 추가.
+    saw_news_topic_ids BIGINT[],
     CHECK ((scored_at IS NULL) = (score_return IS NULL) AND (scored_at IS NULL) = (score_close_local IS NULL))
 );
 CREATE INDEX idx_order_user     ON orders (user_id, executed_at DESC);

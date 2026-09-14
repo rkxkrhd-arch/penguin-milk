@@ -1216,6 +1216,14 @@ components:
           properties:
             clientOrderId: { type: string, format: uuid, description: "`/preview`가 발급한 값" }
             saw: { $ref: '#/components/schemas/Saw' }
+            sawNewsTopicIds:
+              type: array
+              items: { type: integer, format: int64 }
+              description: >
+                뉴스에서 **클릭해 연** 토픽의 id (003 FR-007). 목록을 훑기만 했으면 `saw.news`가
+                참이어도 빈 배열이다 — 열지 않은 기사를 읽은 것으로 만들지 않는다(003 Assumptions).
+                생략하면 빈 배열로 본다. `Saw` 안에 두지 않는 것은 그 스키마가 불리언 넷이라는 전제를
+                화면이 순회에 쓰고 있어서다.
     Saw:
       type: object
       description: 확인 정보 4항목(003 FR-007). 판정 기준은 003 Assumptions — 화면이 아는 상호작용만
@@ -1319,6 +1327,24 @@ components:
         qty: { type: integer }
         priceLocal: { type: number }
         saw: { $ref: '#/components/schemas/Saw' }
+        sawNewsTopics:
+          description: >
+            그 주문에서 **눌러서 연** 토픽 (003 FR-007 · 004 FR-024). `null`은 003 FR-007 이전에
+            체결되어 기록할 방법이 없던 주문이고, 빈 배열은 목록을 훑기만 하고 열지 않은 주문이다 —
+            화면이 그 둘을 다르게 적으므로 하나로 뭉개지 않는다.
+            파이프라인이 다시 돌아 사라진 토픽은 빠지므로 `saw.news`가 참인데 비어 있을 수 있다.
+          oneOf:
+            - type: array
+              items:
+                type: object
+                required: [id, title, date]
+                properties:
+                  id: { type: integer, format: int64 }
+                  title:
+                    description: 생성 전이면 null — 화면이 `M/D 토픽`으로 대체한다(`TopicRow.topicTitle`)
+                    type: [string, 'null']
+                  date: { type: string, format: date }
+            - type: 'null'
         t1:
           type: object
           required: [status, closeLocal, returnPct]
@@ -1394,7 +1420,7 @@ components:
           items: { $ref: '#/components/schemas/UserRef' }
     Portfolio:
       type: object
-      required: [userId, nickname, rank, totalAssetKrw, returnPct, checkRatePct, cashRatioPct, holdings, isRival, isMe, scorecard, cutIn]
+      required: [userId, nickname, rank, totalAssetKrw, returnPct, checkRatePct, cashRatioPct, holdings, sawTopics, isRival, isMe, scorecard, cutIn]
       properties:
         userId: { type: integer, format: int64 }
         nickname: { type: string }
@@ -1414,6 +1440,27 @@ components:
               weightPct: { type: number }
               returnPct: { type: number }
               valueKrw: { $ref: '#/components/schemas/Money' }
+        sawTopics:
+          type: array
+          maxItems: 5
+          description: >
+            **주문 전에 연 뉴스** (004 FR-027). 이 사람이 주문을 확정하기까지 눌러서 연 토픽이고
+            (003 FR-007) 최근 주문부터 거슬러 최대 5건, 중복은 접는다. 타인 열람에도 보인다.
+
+            **주문과 짝지어 주지 않는다** — 체결 시각·종목·수량이 함께 가면 개별 체결 이력이 되어
+            FR-015와 헌법 VII를 깬다. 그래서 "이 매수는 이 기사 때문"은 답하지 않고 "이 사람은 사기
+            전에 이런 것을 읽는다"까지만 답한다.
+
+            003 FR-007 이전 주문만 있거나 기사를 연 적이 없으면 빈 배열이다.
+          items:
+            type: object
+            required: [id, title, date]
+            properties:
+              id: { type: integer, format: int64 }
+              title:
+                description: 생성 전이면 null — 화면이 `M/D 토픽`으로 대체한다
+                type: [string, 'null']
+              date: { type: string, format: date }
         isRival: { type: boolean }
         isMe: { type: boolean }
         scorecard:

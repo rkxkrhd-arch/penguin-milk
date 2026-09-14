@@ -50,7 +50,8 @@ class MyOrdersControllerIT extends PostgresRedisContainers {
 
     /** 계약 {@code MyOrder}의 최상위 키 — 초과 필드가 있으면 비노출 규칙이 새기 시작한다. */
     private static final List<String> CONTRACT_KEYS = List.of(
-            "orderId", "executedAt", "company", "side", "qty", "priceLocal", "saw", "t1");
+            "orderId", "executedAt", "company", "side", "qty", "priceLocal", "saw",
+            "sawNewsTopics", "t1");
 
     @Autowired
     private MockMvc mvc;
@@ -152,6 +153,26 @@ class MyOrdersControllerIT extends PostgresRedisContainers {
         List<String> keys = new ArrayList<>();
         item.fieldNames().forEachRemaining(keys::add);
         assertThat(keys).containsExactlyInAnyOrderElementsOf(CONTRACT_KEYS);
+    }
+
+    /**
+     * seed 주문은 003 FR-007(V3) 이전에 만들어진 것이라 {@code saw_news_topic_ids}가 NULL이다.
+     *
+     * <p><b>빈 배열로 내리면 안 된다.</b> 빈 배열은 "목록을 훑기만 하고 기사는 열지 않았다"는
+     * 뜻이고, NULL은 "기록할 방법이 없었다"는 뜻이다. 화면이 두 문구를 가르므로(004 FR-024)
+     * 서버가 여기서 뭉개면 모르는 것이 "안 봤다"로 단언된다.
+     */
+    @Test
+    @DisplayName("기록 이전 주문의 연 토픽은 null이다 — 빈 배열(열지 않았다)과 다르다")
+    void topics_are_null_for_orders_from_before_the_column() throws Exception {
+        JsonNode items = myOrders("mock-sub-1", "").get("items");
+
+        for (JsonNode item : items) {
+            assertThat(item.has("sawNewsTopics")).isTrue();
+            assertThat(item.get("sawNewsTopics").isNull())
+                    .as("seed 주문은 기록 이전이라 null이어야 한다")
+                    .isTrue();
+        }
     }
 
     @Test

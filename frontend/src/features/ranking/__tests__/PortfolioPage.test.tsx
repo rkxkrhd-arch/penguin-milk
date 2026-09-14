@@ -72,6 +72,8 @@ function portfolio(over: Record<string, unknown> = {}) {
     checkRatePct: 66.67,
     cashRatioPct: 66.62,
     holdings: [holding()],
+    // 주문 전에 연 뉴스 (FR-027) — 계약이 필수라 타인 열람에도 늘 온다. 빈 배열이 `기록 없음`이다.
+    sawTopics: [],
     isRival: false,
     isMe: false,
     scorecard: null,
@@ -148,6 +150,71 @@ describe("PortfolioPage", () => {
     ).toBe(true);
     // 화면은 카드 한 장이다(2026-09-08) — 자산 구성도 보유 목록도 같은 표면 안이다
     expect(container.querySelectorAll(".glass")).toHaveLength(1);
+  });
+
+  /**
+   * 주문 전에 연 뉴스 (FR-027).
+   *
+   * <p><b>타인에게도 보이는 것이 이 카드의 목적이다.</b> 확인율 퍼센트는 "몇 개를 봤나"까지만
+   * 말하므로, 이것이 없으면 남의 포트폴리오에서 그 수의 근거를 볼 방법이 없다.
+   */
+  it("타인 포트폴리오에도 주문 전에 연 뉴스가 보인다", async () => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: true,
+      user: { id: 2, nickname: "penguin2" },
+    });
+    routes.map.set(
+      "/api/users/7/portfolio",
+      portfolio({ sawTopics: [{ id: 33, title: "중국 정부 수입 급등", date: "2026-09-02" }] }),
+    );
+
+    renderWithClient(<PortfolioPage />);
+
+    expect(await screen.findByRole("link", { name: /중국 정부 수입 급등/ })).toHaveAttribute(
+      "href",
+      "/topics/33",
+    );
+  });
+
+  /**
+   * ⚠️ <b>이 단언이 FR-027의 경계다.</b> 목록에 체결 시각·종목·수량이 붙는 순간 개별 체결
+   * 이력이 되어 FR-015와 헌법 VII를 깬다. 이 카드가 답하는 것은 `무엇을 읽는 사람인가`이지
+   * `언제 무엇을 샀나`가 아니다.
+   */
+  it("★ 연 뉴스에 주문을 달지 않는다 — 체결 이력이 새면 FR-015가 깨진다", async () => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: true,
+      user: { id: 2, nickname: "penguin2" },
+    });
+    routes.map.set(
+      "/api/users/7/portfolio",
+      portfolio({ sawTopics: [{ id: 33, title: "중국 정부 수입 급등", date: "2026-09-02" }] }),
+    );
+
+    renderWithClient(<PortfolioPage />);
+
+    const section = (await screen.findByRole("heading", { name: "주문 전에 연 뉴스" })).closest(
+      "section",
+    )!;
+    const text = section.textContent ?? "";
+    // 제목과 토픽 날짜만 있다 — 매수/매도·주·체결가가 없다.
+    expect(text).toContain("중국 정부 수입 급등");
+    expect(text).not.toMatch(/매수|매도|주\b|₩/);
+  });
+
+  it("연 뉴스가 없으면 — 가 아니라 문구를 쓴다 (수가 아니라 목록 자리다)", async () => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: true,
+      user: { id: 2, nickname: "penguin2" },
+    });
+    routes.map.set("/api/users/7/portfolio", portfolio({ sawTopics: [] }));
+
+    renderWithClient(<PortfolioPage />);
+
+    expect(await screen.findByText("아직 기록이 없습니다")).toBeInTheDocument();
   });
 
   it("확인율이 null이면 — 를 쓴다 (주문 0건과 0%는 다르다)", async () => {

@@ -49,6 +49,30 @@ LOCAL_TEMP_FACTOR = 5.0
 
 LEDGER_PATH = os.environ.get("BACKFILL_LEDGER", "/state/credit-ledger.jsonl")
 
+# 예산 단위는 **달러가 아니라 GMS 크레딧**이다 (2026-09-03 GMS 전환). 팀 키가 총 10만이고
+# 만료가 있다. 2026-09-03 실측(기사 8건 군집 1개 · 입력 982토큰 · 출력 약 140토큰) 기준.
+#
+# 여기 둔 이유: 같은 표를 컨테이너 안(`backfill.run`)과 pm 호스트(`backfill.chain`)가
+# 함께 읽는다. 호스트에는 pyarrow 같은 배치 의존이 없어 `backfill.run`을 import할 수 없다.
+CREDITS_PER_TOPIC = {
+    "gemini-2.5-flash-lite": 1,
+    "gemini-3.5-flash": 20,
+    "claude-haiku-4-5-20251001": 17,
+    "claude-sonnet-4-5-20250929": 49,
+    "claude-sonnet-4-6": 49,
+    "claude-opus-4-5-20251101": 86,
+}
+DEFAULT_CREDITS_PER_TOPIC = 86  # 모르는 모델은 비싸게 잡는다 — 가드는 보수적이어야
+DEFAULT_BUDGET_CREDITS = 60_000  # 10만 중 일일 운영분을 남긴다
+# `report.run`의 기본 모델과 같은 값. 호스트에서는 그 모듈을 import할 수 없어 여기 적는다.
+DEFAULT_LLM_MODEL = "gemini-2.5-flash-lite"
+
+
+def credits_for(model: str | None = None) -> tuple[str, int]:
+    """(모델 이름, 토픽당 크레딧)."""
+    name = model or os.environ.get("LLM_MODEL", DEFAULT_LLM_MODEL)
+    return name, CREDITS_PER_TOPIC.get(name, DEFAULT_CREDITS_PER_TOPIC)
+
 
 class BudgetExceeded(RuntimeError):
     """예상 크레딧이 예산을 넘었다. 파티션을 하나도 처리하지 않는다."""

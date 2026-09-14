@@ -24,7 +24,20 @@ interface TourState {
    * 회차가 다르면 없는 값으로 친다.
    */
   run: number;
+  /**
+   * 사람이 직접 열었다 — 우측 열의 동그라미와 계정 메뉴가 부른다.
+   *
+   * **묻는 자리를 건너뛰고 첫 단계에서 시작한다.** 아이콘을 누른 사람은 이미 보기로 정했는데
+   * 거기서 "둘러볼까요?"를 한 번 더 물으면, 방금 누른 것이 무엇이었는지 되묻는 셈이다.
+   */
   start: () => void;
+  /**
+   * 저절로 열렸다 — 처음 온 방문자에게 오버레이가 부른다(FR-043).
+   *
+   * `start`와 갈리는 것은 **시작하는 자리 하나뿐이다.** 이쪽은 묻는 자리(`gate`)에서 열려
+   * 무엇인지 알리고 볼지를 먼저 묻는다.
+   */
+  offer: () => void;
   next: () => void;
   /**
    * 그 단계로 건너뛴다 — 사용자가 화면을 옮겨 뒷단계에 도착했을 때 오버레이가 부른다.
@@ -73,13 +86,26 @@ export function markTourOffered(): void {
   }
 }
 
+/**
+ * 묻는 자리를 지난 **첫 단계**의 인덱스.
+ *
+ * 1을 박아 두지 않는 것은 묻는 자리를 없애거나 옮기는 변경이 왔을 때 여기가 조용히 어긋나기
+ * 때문이다 — 그러면 아이콘을 누른 사람이 2단계부터 보게 되고, 화면은 멀쩡해 보인다.
+ * 묻는 자리가 하나도 없으면 0이므로 그때도 맞는 답이 나온다.
+ */
+const FIRST_STEP = Math.max(
+  TOUR_STEPS.findIndex((s) => s.gate !== true),
+  0,
+);
+
 export const useTourStore = create<TourState>((set) => ({
-  // 스스로 열리지 않는다 — `SignInPromptCard`의 "화면 안내"가 연다.
-  // 로그인한 사람이 여는 길(레일 / 계정 메뉴)은 스펙에서 정한다.
+  // 스스로 열리지 않는다 — 오버레이가 처음 온 방문자에게 `offer`로 열고,
+  // 사람이 직접 여는 길(우측 열 동그라미 / 계정 메뉴)은 `start`다.
   open: false,
   index: 0,
   run: 0,
-  start: () => set((s) => ({ open: true, index: 0, run: s.run + 1 })),
+  start: () => set((s) => ({ open: true, index: FIRST_STEP, run: s.run + 1 })),
+  offer: () => set((s) => ({ open: true, index: 0, run: s.run + 1 })),
   next: () =>
     set((s) => {
       const last = s.index >= TOUR_STEPS.length - 1;

@@ -174,6 +174,12 @@ function TourButton() {
         <button
           type="button"
           onClick={start}
+          /*
+            화면 안내가 스스로를 가리키는 자리다(FR-043a · `steps.ts`의 `gate`).
+            **감싸는 열이 아니라 이 버튼에 붙인다** — 열은 폭을 다 쓰므로 스포트라이트가
+            아이콘이 아니라 열 전체를 뚫어 무엇을 보라는 것인지 사라진다.
+          */
+          data-tour="tour-entry"
           className="flex size-7 items-center justify-center rounded-full text-ink-faint transition-colors hover:bg-void-2 hover:text-ink"
         >
           {/* 아이콘이 이미 동그라미다 — 테두리를 더하면 원이 둘이 된다. */}

@@ -17,6 +17,7 @@ import {
   TOUR_LABEL,
   TOUR_STEPS,
   TOUR_TOTAL,
+  tourProgress,
   type TourArea,
   type TourStep,
 } from "@/lib/tutorial/steps";
@@ -225,7 +226,7 @@ export function TutorialOverlay() {
   const open = useTourStore((s) => s.open);
   const index = useTourStore((s) => s.index);
   const next = useTourStore((s) => s.next);
-  const start = useTourStore((s) => s.start);
+  const offer = useTourStore((s) => s.offer);
   const goTo = useTourStore((s) => s.goTo);
   const close = useTourStore((s) => s.close);
   const run = useTourStore((s) => s.run);
@@ -266,8 +267,10 @@ export function TutorialOverlay() {
   useEffect(() => {
     if (authLoading || authenticated || offered.current || tourOffered()) return;
     offered.current = true;
-    start();
-  }, [authLoading, authenticated, start]);
+    // **`start`가 아니라 `offer`다** — 저절로 열린 사람은 아직 보기로 정하지 않았으므로
+    // 무엇인지 알리고 묻는 자리에서 연다(FR-043a). 아이콘을 직접 누른 사람만 `start`다.
+    offer();
+  }, [authLoading, authenticated, offer]);
   /*
    * **사용자가 앞선 화면에 도착하면 그 단계로 따라간다.** 브리핑에서 토픽 카드를 누르면
    * `/topics/…`로 가는데, 그 이동을 투어가 시키지 않았어도 3단계로 넘어가야 한다.
@@ -710,6 +713,18 @@ export function TutorialOverlay() {
       return;
     }
     /*
+     * **묻는 자리에서는 그냥 넘어간다**(`gate`).
+     *
+     * ⚠️ 아래의 대신 눌러 주기를 타면 안 된다. 이 단계는 `waitFor`를 갖고 있어
+     * `needsAction`이 참인데, 강조된 영역 안에 있는 유일한 조작 대상이 **화면 안내를 여는
+     * 그 아이콘**이다 — 그것을 누르면 안내가 자기를 처음부터 다시 연다. `waitFor`를 준 것은
+     * 사용자가 먼저 나라를 골랐을 때 따라가려는 것이지 버튼이 대신 누르라는 뜻이 아니다.
+     */
+    if (step.gate === true) {
+      next();
+      return;
+    }
+    /*
      * **강조한 자리가 비었으면 쓸 만한 것이 있는 항목을 눌러 준다.**
      *
      * 그 나라에 토픽이 0건이면 이 단계는 갈 링크가 없다. 버튼을 감추면 넘어갈 방법이
@@ -999,27 +1014,47 @@ function TourCard({
   /** 강조한 자리가 비었을 때의 문구. 넘어오면 그것을 그리고 `다음`을 감춘다. */
   readonly copy?: TourStep["whenEmpty"];
 }) {
-  const last = index === TOUR_TOTAL - 1;
+  const gate = step.gate === true;
+  /*
+   * ⚠️ **`TOUR_TOTAL`로 재지 않는다.** 그 값은 묻는 자리를 빼고 세므로 배열의 끝 인덱스보다
+   * 하나 작다. 그것으로 재면 진짜 마지막 단계에서 버튼이 `다음`으로 남아, 여섯 번째를 본
+   * 사람이 끝나지 않는 안내 앞에 선다. 끝인지를 묻는 것은 세는 것과 다른 질문이다.
+   */
+  const last = index === TOUR_STEPS.length - 1;
+  /** 묻는 자리에서는 `null`이고, 그때는 진행 표시를 그리지 않는다. */
+  const progress = tourProgress(index);
+  /** 주 버튼의 이름. 빈 상태 → 묻는 자리 → 마지막 → 평소 순으로 갈린다. */
+  const primary =
+    copy?.action ?? (gate ? TOUR_LABEL.begin : last ? TOUR_LABEL.done : TOUR_LABEL.next);
 
   return (
     <>
       <p className="text-base font-bold text-ink">{copy?.title ?? step.title}</p>
       <p className="mt-2 text-sm leading-relaxed text-ink-dim">{copy?.body ?? step.body}</p>
 
-      <div className="mt-4 flex items-center justify-between gap-3">
-        <span className="text-xs tabular-nums text-ink-faint">
-          {index + 1} / {TOUR_TOTAL}
-        </span>
+      {/*
+        **진행 표시가 없으면 `justify-end`다.** `justify-between`은 자식이 하나뿐이면 그것을
+        시작 쪽에 붙이므로, 묻는 자리에서 버튼 두 개가 왼쪽으로 쏠린다(뉴스 첫 화면의 개인 열이
+        좌상단에 붙던 것과 같은 사정이다).
+      */}
+      <div
+        className={`mt-4 flex items-center gap-3 ${progress === null ? "justify-end" : "justify-between"}`}
+      >
+        {progress !== null && (
+          <span className="text-xs tabular-nums text-ink-faint">
+            {progress} / {TOUR_TOTAL}
+          </span>
+        )}
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={onSkip}>
-            {TOUR_LABEL.skip}
+            {gate ? TOUR_LABEL.later : TOUR_LABEL.skip}
           </Button>
           {/*
             **비었을 때도 버튼은 남는다.** 감추면 넘어갈 방법이 사라진다 — 이름만 바뀌고,
             누르면 쓸 만한 것이 있는 자리로 데려간다(`whenEmpty.action`).
           */}
           <Button size="sm" onClick={onNext}>
-            {copy?.action ?? (last ? TOUR_LABEL.done : TOUR_LABEL.next)}
+            {primary}
           </Button>
         </div>
       </div>

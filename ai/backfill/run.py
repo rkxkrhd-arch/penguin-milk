@@ -29,30 +29,11 @@ LOG = metrics.setup_logging("backfill")
 # 001 schema.sql country_code CHECK와 동일 — 구조 상수이지 튜닝 값이 아니다
 COUNTRIES = ["kr", "us", "cn", "jp", "de"]
 
-# 예산 단위가 **달러가 아니라 GMS 크레딧**이다 (2026-09-03, GMS 전환). 팀 키는 총
-# 10만 크레딧이고 만료가 있다 — 달러 추정은 이제 아무것도 지키지 못한다.
-#
-# 2026-09-03 GMS 실측 — 기사 8건 군집 1개(입력 982토큰 · 출력 약 140토큰):
-#   claude-haiku-4-5-20251001    17 크레딧
-#   claude-sonnet-4-6            49 크레딧
-#   claude-opus-4-5-20251101     86 크레딧
-#
-# 3개월 백필 ≈ 2,700 토픽이면 haiku 45,900 · sonnet 132,300 · opus 232,200 크레딧.
-# **10만 크레딧 안에 드는 것은 haiku뿐이다** — 상위 티어는 백필 한 번으로 예산을
-# 넘긴다. 티어 판단은 T055에서 품질을 보고 하되, 산술은 이미 정해져 있다.
-#
-# ponytail: 실제 사용량이 아니라 토픽 수 기반 **추정**이다. 가드 목적(예산 초과 전
-# 중단)에는 추정으로 충분하다. 큰 군집은 입력이 늘어 이보다 더 든다.
-CREDITS_PER_TOPIC = {
-    "gemini-2.5-flash-lite": 1,
-    "gemini-3.5-flash": 20,
-    "claude-haiku-4-5-20251001": 17,
-    "claude-sonnet-4-5-20250929": 49,
-    "claude-sonnet-4-6": 49,
-    "claude-opus-4-5-20251101": 86,
-}
-DEFAULT_CREDITS_PER_TOPIC = 86  # 모르는 모델은 비싸게 잡는다 — 가드는 보수적이어야
-DEFAULT_BUDGET_CREDITS = 60_000  # 10만 중 일일 운영분을 남긴다
+# 크레딧 표는 `backfill.guards`에 있다 — pm 호스트에서 도는 `backfill.chain`이 같은 값을
+# 읽어야 하는데, 호스트에는 이 모듈의 배치 의존(pyarrow 등)이 없다. 이름은 그대로 둔다.
+CREDITS_PER_TOPIC = guards.CREDITS_PER_TOPIC
+DEFAULT_CREDITS_PER_TOPIC = guards.DEFAULT_CREDITS_PER_TOPIC
+DEFAULT_BUDGET_CREDITS = guards.DEFAULT_BUDGET_CREDITS
 HOUR_SECONDS = 3600.0
 
 
@@ -79,11 +60,10 @@ def partitions(from_date: date, to_date: date, countries: list[str]) -> list[tup
 
 
 def credits_per_topic(model: str | None = None) -> tuple[str, int]:
-    """(모델 이름, 토픽당 크레딧). 모르는 모델은 비싸게 잡는다 — 가드는 보수적이어야 한다."""
+    """(모델 이름, 토픽당 크레딧). 이 컨테이너에서는 `report.run`의 실제 모델을 읽는다."""
     from report.run import LLM_MODEL
 
-    name = model or LLM_MODEL
-    return name, CREDITS_PER_TOPIC.get(name, DEFAULT_CREDITS_PER_TOPIC)
+    return guards.credits_for(model or LLM_MODEL)
 
 
 def estimate_llm_credits(topic_count: int, model: str | None = None) -> int:

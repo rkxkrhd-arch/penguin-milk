@@ -62,7 +62,7 @@ import { LandingSection } from "./LandingSection";
  *
  * <p><b>이 칸은 랜딩 하늘의 맨 위다</b>(2026-09-09 오너 요청). 여섯 칸을 덮는 한 장이 여기서
  * 완전한 검정으로 시작해 <b>마지막 칸까지 그대로다</b>(2026-09-10 요청 ㉓). ⚠️ <b>그 층은 여기
- * 없다.</b> `ShellFrame`이 배경 슬롯(`#globe-backdrop`) <b>바로 앞에</b> `LandingSky`를 놓는다 —
+ * 없다.</b> `ShellFrame`이 배경 슬롯(`#globe-backdrop`) <b>바로 앞에</b> `AppBackground`를 놓는다 —
  * `main`이 `z-20`이라 이 칸 안에 두면 잠긴 지구본이 검정에 덮인다. 색과 별은 `landing.css`의
  * `landing-sky`·`landing-stars`에 있다.
  *

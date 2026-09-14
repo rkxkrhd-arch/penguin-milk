@@ -1,7 +1,7 @@
 /*
  * 랜딩(S12) 전용 CSS — `globals.css`가 `@import`한다 (2026-09-10에 그 파일에서 옮겨 왔다).
  *
- * 여기 있는 것은 전부 랜딩의 여섯 칸과 가림막만 쓴다: 하늘(`landing-sky`·`landing-stars`), 지구본
+ * 여기 있는 것은 전부 랜딩의 여섯 칸과 가림막만 쓴다: 노을빛 구름(`landing-glow`), 지구본
  * 스크림(`landing-globe-scrim`), 가림막이 걷히는 것과 안전 밸브(`animate-loader-out`·`-bail`), 절
  * 진입 연출(`data-reveal`), 한 칸씩 넘기는 스크롤(`data-landing-snap`), 스크롤 막대 감추기
  * (`data-hide-scrollbar`), 아래로 내리라는 안내(`animate-bounce-hint`).
@@ -50,8 +50,7 @@
  * 글자 없는 자리에서 빠르게 지나도록 곡선을 급하게 꺾었다. 그 값들이 이번 판에서 다
  * 없어졌다.
  */
-@utility landing-sky {
-  background-color: var(--color-night);
+@utility landing-glow {
   background-image:
     radial-gradient(
       68% 56svh at 14% calc(100% - 114svh),
@@ -66,41 +65,9 @@
 }
 
 /*
- * 별 — 우주에서만 보이는 것 (2026-09-09 오너 요청).
- *
- * ⚠️ **2026-09-04에 걷어낸 `@utility starfield`와 같은 방식이지만 같은 실수가 아니다.**
- * 그때 문제는 둘이었고(위 `lib/globe/starfield.ts` 문단) 여기서는 둘 다 해당하지 않는다.
- *
- *   ① 그 유틸은 콘텐츠 상자(`main`의 z-20) 안에 있어서 별이 배경 지구본 앞을 지나갔다.
- *      이 층은 배경 슬롯에 있다 — 지구본보다 뒤다.
- *   ② 시차와 표류로 **움직이려면** 매 프레임 그려야 해서 캔버스로 갔다. 이 별은 움직이지
- *      않는다 — 여섯 칸을 스크롤하는 동안 별이 지나가는 것 자체가 움직임이다.
- *
- * **타일 크기를 층마다 다르게 둔다.** 여섯 겹이 같은 주기로 반복하면 눈이 그 격자를 읽는다.
- * 서로 나누어떨어지지 않는 크기를 골라 최소공배수를 화면 밖으로 밀어낸다.
- *
- * <h2>2026-09-10 요청 ㉓ — 이제 마스크가 없다</h2>
- * <p>하늘이 문서 끝까지 검정 하나이므로(위 `landing-sky`) 별이 사라져야 할 자리도 없다.
- * 이전 판에는 어둠이 걷히는 마지막 칸 앞에서 별도 함께 걷어 내는 마스크가 있었다 — 어둠이
- * 옅어진 자리에 별만 남으면 "낮에 별이 보이는" 그림이 되기 때문이었다. 어둠이 균일해진
- * 지금은 그 마스크를 지운다. 남기면 마지막 칸에도 별이 있어야 하는데 없는, 반대의 어긋남이
- * 생긴다.
- */
-@utility landing-stars {
-  background-image:
-    radial-gradient(circle 1.6px at 38px 52px, rgb(255 255 255 / 0.95) 0 55%, transparent 100%),
-    radial-gradient(circle 1px at 152px 24px, rgb(255 255 255 / 0.7) 0 55%, transparent 100%),
-    radial-gradient(circle 1.2px at 96px 186px, rgb(255 255 255 / 0.8) 0 55%, transparent 100%),
-    radial-gradient(circle 1px at 214px 132px, rgb(255 255 255 / 0.55) 0 55%, transparent 100%),
-    radial-gradient(circle 1.8px at 12px 224px, rgb(255 255 255 / 0.9) 0 50%, transparent 100%),
-    radial-gradient(circle 1px at 178px 244px, rgb(255 255 255 / 0.6) 0 55%, transparent 100%);
-  background-size: 263px 263px, 191px 191px, 317px 317px, 149px 149px, 421px 421px, 227px 227px;
-}
-
-/*
  * 3~5번 칸의 지구본 스크림 — 밝은 지구본과 그 위 맨몸 글자 사이를 가른다(2026-09-10 오너 요청).
  *
- * <p><b>왜 필요한가.</b> `landing-sky`의 주석이 이미 적어 둔 대로 <b>어둠(하늘)을 내려도
+ * <p><b>왜 필요한가.</b> `app-sky`의 주석이 이미 적어 둔 대로 <b>어둠(하늘)을 내려도
  * 지구본은 어두워지지 않는다</b> — 지구본은 하늘보다 위에 있는 별도 층이다(`ShellFrame`이
  * 두 슬롯의 순서로 가른다). 그런데 2026-09-10에 받아 온 다른 변경(S15P21E103-180)이 지구본을
  * 3~5번 칸에서도 무대(밝고 큰 상태)에 계속 띄우면서, 그 칸들의 맨몸 글자(`night-ink`, 어두운
@@ -113,7 +80,7 @@
  * 어느 것도 가려지지 않는다. `Surface`(glass) 카드는 이미 자기 배경으로 대비를 지키므로
  * 이 스크림이 없어도 문제가 없지만, 카드 밑에 있어도 상관없다 — 카드가 카드 배경으로 덮는다.
  *
- * <p><b>색은 `landing-sky`와 같은 `--color-night`다.</b> 이 칸들의 하늘이 이미 그 색이므로
+ * <p><b>색은 `app-sky`와 같은 `--color-night`다.</b> 이 칸들의 하늘이 이미 그 색이므로
  * 지구본이 옅어질수록 하늘과 자연스럽게 이어진다. 40%는 헤드리스 Chrome으로 실측하며 고른
  * 값이다 — 그보다 낮으면 밝은 지형(북미·유럽 등)에서 아직 대비가 부족하고, 그보다 높으면
  * 지구본이 카드보다 어두워져 "그 뒤에 지구본이 있다"는 것 자체가 흐려진다.

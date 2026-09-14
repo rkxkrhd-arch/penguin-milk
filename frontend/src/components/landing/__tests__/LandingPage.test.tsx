@@ -381,7 +381,7 @@ describe("랜딩 — 첫 화면 (010 FR-002b·016)", () => {
      * 그래서 밤은 `ShellFrame`이 지구본 슬롯 바로 앞에 두고, 이 화면은 그 위에 글자만 얹는다
      * (순서 단언은 `ShellFrame.test.tsx`에 있다). 여기로 되돌아오면 지구본이 다시 덮인다.
      */
-    expect(container.querySelector("[data-landing-sky]")).toBeNull();
+    expect(container.querySelector("[data-app-background]")).toBeNull();
   });
 
   it("★ 밤 위의 글자는 밤의 사다리를 쓴다 — `ink`는 이 하늘 위에서 1.1:1이다", async () => {
@@ -516,31 +516,6 @@ describe("랜딩 — 첫 화면 (010 FR-002b·016)", () => {
 });
 
 /**
- * 랜딩은 지구본 후광을 얇게 선언한다 (2026-09-10 오너 요청 · `store.ts`의 `halo`).
- *
- * 이 화면의 하늘은 검정이라(`LandingSky`) 밝은 배경용 고리(지름의 18%)가 빛무리로 드러난다.
- * **화면 단위로 보는 것은 켜고 끄는 두 순간이다** — 켜지 않으면 랜딩의 지구본이 발광체가 되고,
- * 끄지 않으면 랜딩을 한 번 지난 뒤로 22개 화면의 후광이 얇은 채로 남는다. `leaveStage`는 이
- * 값을 비우지 않으므로(`store.test`) 여기의 정리는 `LandingRoot` 혼자 하는 일이다.
- */
-describe("랜딩 — 지구본 후광이 얇다 (2026-09-10)", () => {
-  it("★ 랜딩이 떠 있는 동안 후광이 얇다 — 밤하늘 위에서 기본 고리는 빛무리다", async () => {
-    renderPage();
-
-    await waitFor(() => expect(useGlobeStore.getState().halo).toBe("thin"));
-  });
-
-  it("★ 랜딩을 떠나면 기본 고리로 되돌린다 — 남으면 22개 화면의 후광이 얇은 채로 굳는다", async () => {
-    const { unmount } = renderPage();
-    await waitFor(() => expect(useGlobeStore.getState().halo).toBe("thin"));
-
-    unmount();
-
-    expect(useGlobeStore.getState().halo).toBe("normal");
-  });
-});
-
-/**
  * 첫 칸의 지구본은 아래에 잠긴다 (010 FR-003a).
  *
  * ⚠️ **표면을 뺀 히어로가 이 상태에 기대고 있다.** 잠기지 않으면 지구본이 배경 없는 글자
@@ -649,12 +624,15 @@ describe("랜딩 — CTA 둘의 순서와 부리색 (2026-09-09 오너 요청 �
     expect(cls.split(/\s+/).some((c) => c.startsWith("border"))).toBe(false);
 
     /*
-     * 글자는 `ink`다. 흰 글자는 이 채움 위에서 2.03:1이고, 면 대비로 경계를 만들려고 채움을
-     * 어둡게 하면 휘도가 갇혀 업종색 `asset-auto`(#c2410c)와 1.08:1인 탄 주황만 남는다 —
-     * 부리색 버튼이 업종 막대와 같은 색이 된다. **이 두 단언이 그 되돌림을 막는다.**
+     * 글자는 `on-accent`(= `void`)다 (-224). 흰 글자는 이 채움 위에서 2.03:1이고, 다크 전환 뒤의
+     * `ink`(#e8ecff)도 2.0:1이다. 면 대비로 경계를 만들려고 채움을 어둡게 하면 휘도가 갇혀
+     * 업종색 `asset-auto`(#c2410c)와 1.08:1인 탄 주황만 남는다 — 부리색 버튼이 업종 막대와
+     * 같은 색이 된다. **이 세 단언이 그 되돌림을 막는다.**
      */
-    expect(cls).toContain("text-ink");
-    expect(cls).not.toContain("text-white");
+    const classes = cls.split(/\s+/);
+    expect(classes).toContain("text-on-accent");
+    expect(classes).not.toContain("text-ink");
+    expect(classes).not.toContain("text-white");
   });
 
   it("★ 구글 버튼은 면과 윤곽선을 함께 갖는다 — 면만으로는 밝은 표면에서 사라진다 (요청 ㉜)", () => {
@@ -674,16 +652,22 @@ describe("랜딩 — CTA 둘의 순서와 부리색 (2026-09-09 오너 요청 �
      */
     expect(cls.split(/\s+/).some((c) => c.startsWith("border"))).toBe(false);
 
-    // 글자는 `ink`다 — 흰 면 위 14.00:1. 2급(`ink-dim`)으로 내리면 꺼져 보이던 자리로 돌아간다.
-    expect(cls).toContain("text-ink ");
-    expect(cls).toContain("font-semibold");
+    // 글자는 `on-accent`다 — 흰 면 위 19.87:1. 다크(-224)의 `ink`는 밝은 색이라 흰 면 위에서 사라진다(1.2:1).
+    // 부분 일치가 아니라 토큰 단위로 본다 — `text-ink-dim`이 들어와도 `text-ink`를 잡아야 한다.
+    const tokens = cls.split(/\s+/);
+    expect(tokens).toContain("text-on-accent");
+    expect(tokens).not.toContain("text-ink");
+    expect(tokens).toContain("font-semibold");
 
     /*
      * ⚠️ **밝기 필터를 쓰지 않는다.** `brightness-95`는 자식까지 물들여 G 마크의 상표색을
      * 함께 어둡게 만든다 — hover는 면을 갈아 끼우는 방식이어야 한다.
      */
     expect(cls).not.toContain("brightness");
-    expect(cls).toContain("hover:bg-void-2");
+    // hover 면은 `ink`(다크에서 가장 밝은 토큰). `void-2`는 다크에서 어두워 hover 순간 버튼이 뒤집힌다.
+    // `hover:bg-ink-dim`으로 바뀌면 부분 일치는 통과하므로 토큰 단위로 본다.
+    expect(tokens).toContain("hover:bg-ink");
+    expect(tokens).not.toContain("hover:bg-void-2");
   });
 
   it("★ G 마크가 글자가 아니라 그림이다 — 상표는 흉내 낼 수 없다 (요청 ㉜)", async () => {
@@ -781,7 +765,7 @@ describe("랜딩 — 나라를 고르는 칸 (010 FR-002c·004)", () => {
 
     /*
      * 2026-09-09까지 나라가 다섯 칸을 차지했다(`landing-country-kr` … `-de`). 되돌리면
-     * **하늘의 곡선도 함께 어긋나므로**(`landing.css`의 `landing-sky` — 백분율이 칸 수 기준이던 시절의 판단이다) 여기서 잡는다.
+     * **하늘의 곡선도 함께 어긋나므로**(`globals.css`의 `app-sky` — 백분율이 칸 수 기준이던 시절의 판단이다) 여기서 잡는다.
      */
     expect(LANDING_PAGES.filter((page) => page.id.startsWith("landing-country"))).toHaveLength(1);
     expect(container.querySelectorAll("section[id^='landing-country']")).toHaveLength(1);
@@ -1266,7 +1250,7 @@ describe("랜딩 — 지구본 무대의 범위 (010 FR-003 · 2026-09-11 요청
     await screen.findByText(WORDMARK);
 
     /*
-     * 여섯 칸의 하늘이 문서 끝까지 검정 100%이므로(`landing-sky`, 2026-09-10 요청 ㉓) 표면 없는
+     * 여섯 칸의 하늘이 문서 끝까지 검정 100%이므로(`app-sky`, 2026-09-10 요청 ㉓) 표면 없는
      * 제목·리드는 어느 칸에서나 `night-ink`여야 한다 — `ink`는 거기서 1.1:1이다. 되돌리기 쉬운
      * 자리라 단언한다(첫 화면의 같은 단언과 이유가 같다). 요청 ㉓ 전에는 마지막 칸만 `ink`
      * 였다 — 그 예외가 이제 없다.

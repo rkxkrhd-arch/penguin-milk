@@ -4,7 +4,7 @@ import { geoOrthographic, type GeoProjection } from "d3-geo";
 import { loadGlobeGeo, type GlobeGeo } from "./geo";
 import { createFocus, type Focus } from "./focus";
 import { createInertia, type Inertia } from "./inertia";
-import { HALO } from "./light";
+import { HALO_OUTER } from "./light";
 import { useGlobeStore, type GlobeDensity, type GlobePlacement } from "./store";
 import { readPalette } from "./palette";
 import { renderGlobe } from "./render";
@@ -433,7 +433,7 @@ function start(): void {
 function step(dtMs: number): void {
   if (!engine || dtMs <= 0) return;
   const state = useGlobeStore.getState();
-  const { hoveredCountry, selectedCountry, highlightedCountries, spotlightCountry, halo } = state;
+  const { hoveredCountry, selectedCountry, highlightedCountries, spotlightCountry } = state;
 
   /*
    * 렌더러가 받는 강조 목록은 **하나다**(010 FR-004). 목록에 없는 나라는 0.22로 낮춰지므로
@@ -535,9 +535,9 @@ function step(dtMs: number): void {
   const dpr = window.devicePixelRatio || 1;
 
   resizeToHost(cssW, cssH, dpr, engine.panelInset, engine.fill, engine.sink);
-  // 후광 폭은 화면이 선언한다(랜딩만 얇다). 별을 파내는 고리도 같은 폭이어야 둘이 맞물린다.
-  drawStarLayer(cssW, cssH, dpr, HALO[halo].outer);
-  renderGlobe(engine.canvas, engine.projection, engine.geo, hoveredCountry, highlights, halo);
+  // 별을 파내는 고리도 후광과 같은 폭이어야 둘이 맞물린다.
+  drawStarLayer(cssW, cssH, dpr, HALO_OUTER);
+  renderGlobe(engine.canvas, engine.projection, engine.geo, hoveredCountry, highlights);
 
   /*
    * **여기가 "지구본이 준비됐다"의 정의다** (010 FR-020 · `store.ts`의 `renderReady`).
@@ -587,8 +587,7 @@ function drawStarLayer(cssW: number, cssH: number, dpr: number, haloOuter: numbe
 
   const [cx, cy] = engine.projection.translate();
   const r = engine.projection.scale();
-  // 후광 폭도 서명에 든다 — 감속 모드에서 랜딩에 들어오고 나갈 때 파낸 고리가 따라와야 한다.
-  const signature = `${cssW}x${cssH}|${Math.round(cx)}|${Math.round(cy)}|${Math.round(r)}|${haloOuter}`;
+  const signature = `${cssW}x${cssH}|${Math.round(cx)}|${Math.round(cy)}|${Math.round(r)}`;
   if (engine.reducedMotion && engine.starSignature === signature) return;
   engine.starSignature = signature;
 

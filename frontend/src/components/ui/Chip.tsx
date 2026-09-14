@@ -38,7 +38,12 @@ const SIZE = {
   lg: "px-5 py-2 text-xs",
 } as const;
 
-/** 비활성 모양. 활성은 언제나 `bg-neon-blue text-white`다(§2-9). */
+/**
+ * 비활성 모양. 활성은 언제나 `bg-neon-blue text-on-accent`다(§2-9).
+ *
+ * 2026-09-11(-224)까지는 `text-white`였다 — 라이트의 `neon-blue #1462cf`는 어두워 흰 글자가
+ * 5.71:1이었다. 다크의 `#38bdf8`은 밝아 흰 글자가 2.14:1이고 `on-accent`(= `void`)가 9.27:1이다.
+ */
 const IDLE = {
   /** 테두리 없음 — 탭 묶음 */
   plain: "text-ink-dim hover:bg-void-2 hover:text-ink",
@@ -48,9 +53,9 @@ const IDLE = {
   filled: "border border-glass-border bg-void-2 text-ink-dim hover:border-neon-blue hover:text-ink",
 } as const;
 
-const ACTIVE = "bg-neon-blue text-white";
+const ACTIVE = "bg-neon-blue text-on-accent";
 /** 활성일 때도 테두리 폭이 같아야 줄이 흔들리지 않는다. */
-const ACTIVE_OUTLINE = "border border-neon-blue bg-neon-blue text-white";
+const ACTIVE_OUTLINE = "border border-neon-blue bg-neon-blue text-on-accent";
 
 function chipClass(active: boolean, size: keyof typeof SIZE, idle: keyof typeof IDLE): string {
   const bordered = idle !== "plain";

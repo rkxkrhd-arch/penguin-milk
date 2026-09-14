@@ -37,6 +37,7 @@ vi.mock("@/api/client", () => ({
 vi.mock("@/lib/globe/engine", () => ({ initGlobeEngine: () => {}, getEngine: () => null }));
 
 import NewsPage from "@/app/news/page";
+import { RAIL, useSideNavStore } from "@/lib/sidenav";
 
 const GLOBE = {
   date: "2026-08-31",
@@ -84,6 +85,8 @@ beforeEach(() => {
   routes.map.set("/api/auth/me", { authenticated: false, nicknameConfirmed: false, user: null });
   // 부르면 나올 응답을 일부러 넣어 둔다 — 404로 실패해서 통과하는 가짜 초록불을 막는다.
   routes.map.set("/api/wallet", { totalAssetKrw: 10_240_000, positions: [] });
+  // 레일 스토어는 모듈 싱글턴이라 앞 테스트의 펼침이 다음으로 샌다.
+  useSideNavStore.setState({ open: false });
 });
 
 describe("뉴스 페이지 — 로그인 없이 본다", () => {
@@ -428,5 +431,47 @@ describe("뉴스 페이지 — 로그인 사용자 (001 FR-011)", () => {
     const link = await screen.findByRole("link", { name: /총 평가자산/ });
     expect(link).toHaveTextContent("₩10,240,000");
     expect(routes.called).toContain("/api/wallet");
+  });
+});
+
+/**
+ * ★★ **레일을 펼쳐도 국가 목록이 그 밑으로 들어가지 않는다** (2026-09-14 오너 보고 ③).
+ *
+ * <p>이 목록은 `sm:` 이상에서 뷰포트에 `fixed`로 서므로 콘텐츠 영역의 여백을 물려받지 못하고,
+ * 레일을 비켜설 거리를 스스로 적습니다. 레일이 접히고 펼쳐지게 되면서 그 폭이 둘이 되었는데
+ * 여기가 64px을 계속 들고 있었고, **패널을 연 채로 레일을 펼치면 목록이 레일 밑으로 들어가
+ * 보이지 않았습니다.**
+ *
+ * <p>⚠️ **패널이 열린 쪽이 실제로 보고된 자리입니다.** 닫힌 상태에서는 목록이
+ * `sm:right-0 sm:mx-auto`로 가운데 정렬이라 레일에 조금 밀려도 덜 드러납니다. 두 갈래가 모두
+ * 레일을 따라가야 하므로 둘 다 봅니다.
+ */
+describe("뉴스 페이지 — 국가 목록이 레일을 비켜선다 (2026-09-14)", () => {
+  const list = () => document.querySelector('[data-tour="countries"]')!;
+
+  it("★★ 패널이 열린 채로 레일을 펼치면 목록이 레일 밖으로 나온다", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /미국/ }));
+
+    // 접힌 레일: 64px + 본문 여백 16px.
+    expect(list().className).toContain(RAIL.closed.contentLeft);
+
+    useSideNavStore.setState({ open: true });
+
+    await waitFor(() => expect(list().className).toContain(RAIL.open.contentLeft));
+    // 접힌 값이 남아 있으면 두 클래스가 함께 서서 뒤에 선언된 쪽이 이긴다.
+    expect(list().className).not.toContain(RAIL.closed.contentLeft);
+  });
+
+  it("★★ 패널이 닫혀 있을 때도 따라간다 — 가운데 정렬의 왼쪽 경계가 레일이다", async () => {
+    renderPage();
+    await screen.findByRole("button", { name: /미국/ });
+
+    expect(list().className).toContain(RAIL.closed.inset);
+
+    useSideNavStore.setState({ open: true });
+
+    await waitFor(() => expect(list().className).toContain(RAIL.open.inset));
+    expect(list().className).not.toContain(RAIL.closed.inset);
   });
 });

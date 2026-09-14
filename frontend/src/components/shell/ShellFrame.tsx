@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { LandingLoader } from "@/components/landing/LandingLoader";
+import { RAIL, RAIL_SHIFT, useSideNavStore } from "@/lib/sidenav";
 import { AppBackground } from "./AppBackground";
 import { MobileTabBar } from "./MobileTabBar";
 import { SideNav } from "./SideNav";
@@ -35,6 +36,18 @@ import { hidesGlobalNav } from "./navItems";
 export function ShellFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/";
   const bare = hidesGlobalNav(pathname);
+
+  /*
+   * 레일이 펼쳐졌나 (2026-09-14 오너 요청 · `lib/sidenav`).
+   *
+   * **비우는 자리와 지구본 슬롯의 경계가 레일 폭을 따라간다.** 세 값이 한 곳에서 오는 것이
+   * 요점이다 — 폭이 하나였을 때는 주석으로 *"두 값이 같아야 한다"*고 적어 두었는데, 접힘·펼침
+   * 둘이 되면서 손으로 맞출 수 있는 수를 넘었다.
+   *
+   * **랜딩에서는 읽어도 쓰지 않는다.** 그 화면에는 레일이 없으므로 비켜설 대상도 없다.
+   */
+  const railOpen = useSideNavStore((s) => s.open);
+  const rail = railOpen ? RAIL.open : RAIL.closed;
 
   return (
     /*
@@ -98,16 +111,32 @@ export function ShellFrame({ children }: { children: ReactNode }) {
       <div
         id="globe-backdrop"
         aria-hidden
+        /*
+          레일이 접히고 펼쳐지는 동안 경계도 함께 움직인다. 엔진이 매 프레임 이 상자의
+          `clientWidth`를 읽으므로(`lib/globe/engine.ts`) 전환에 시간을 주면 지구본이 따라
+          미끄러지고, 즉시 바꾸면 한 프레임에 툭 밀린다. 레일의 `transition-[width]`와 같은
+          길이·커브여야 둘이 어긋나 보이지 않는다.
+        */
         className={
-          "pointer-events-none fixed inset-y-0 left-0 right-0 z-0 " + (bare ? "" : "sm:left-16")
+          "pointer-events-none fixed inset-y-0 left-0 right-0 z-0 transition-[left] " +
+          RAIL_SHIFT +
+          " " +
+          (bare ? "" : rail.inset)
         }
       />
 
       {/* 640px 이상 좌측 레일. 미만에서는 아래 MobileTabBar가 대신한다. */}
       {!bare && <SideNav />}
 
-      {/* 콘텐츠 영역. `sm:pl-16`은 SideNav의 `w-16`과 같은 값이어야 한다. */}
-      <div className={"flex min-h-screen flex-col " + (bare ? "" : "sm:pl-16")}>
+      {/* 콘텐츠 영역. 비우는 자리와 레일 폭은 `RAIL`의 같은 줄에서 온다. */}
+      <div
+        className={
+          "flex min-h-screen flex-col transition-[padding] " +
+          RAIL_SHIFT +
+          " " +
+          (bare ? "" : rail.pad)
+        }
+      >
         {bare ? (
           /*
             랜딩은 폭과 여백을 자기가 정한다 — 절마다 sticky 두 열의 폭이 다르고, 히어로는

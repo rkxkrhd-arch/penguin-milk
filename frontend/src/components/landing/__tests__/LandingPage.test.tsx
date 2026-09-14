@@ -163,18 +163,26 @@ describe("랜딩 — 보호 API를 부르지 않는다 (010 FR-008 · SC-002)", 
     expect(routes.called.some((p) => p.startsWith("/api/ranking"))).toBe(false);
   });
 
-  it("★ 공개 조회는 지구본 건수 하나다 — 헤드라인은 2026-09-10에 걷어 냈다", async () => {
+  it("★ 공개 조회는 지구본 건수와 인증 상태 둘뿐이다", async () => {
     renderPage();
 
     await waitFor(() => expect(routes.called).toContain("/api/news/globe"));
+    await waitFor(() => expect(routes.called).toContain("/api/auth/me"));
 
     /*
-     * 2026-09-10까지는 흐름 칸의 헤드라인 카드가 `/api/news/headlines?limit=4`를 더 불러 둘이었다.
-     * 그 카드를 걷어 냈으므로 이제 하나다 — 다른 경로가 늘어나면 이 화면의 조회 범위를 다시
-     * 판단해야 한다.
+     * **이 단언은 조회 범위의 덫이다** — 경로가 하나라도 늘면 여기서 멈추고 이 화면이 무엇을
+     * 불러도 되는지를 다시 판단하게 된다. 지금 둘인 경위는 이렇다.
+     *
+     * 1. 2026-09-10까지는 흐름 칸의 헤드라인 카드가 `/api/news/headlines?limit=4`를 더 불러
+     *    둘이었고, 그 카드를 걷어 내면서 지구본 건수 하나만 남았다.
+     * 2. 2026-09-14에 `SignedInRedirect`가 `/api/auth/me`를 더한다. **보호 API가 아니다** —
+     *    비로그인도 200이라 401이 튀지 않고(`lib/session`), 그래서 FR-008이 막는 "아무것도
+     *    누르지 않은 방문자에게 로그인 창이 뜨는" 일도 생기지 않는다. **왕복이 늘지도 않는다**:
+     *    전역에 붙은 `TutorialOverlay`가 이미 같은 쿼리 키로 부르고 있어서, 실제 화면에서는
+     *    이 호출이 처음부터 있었다. 이 테스트가 랜딩만 따로 그려서 안 보였을 뿐이다.
      */
-    const unique = [...new Set(routes.called)];
-    expect(unique).toEqual(["/api/news/globe"]);
+    const unique = [...new Set(routes.called)].sort();
+    expect(unique).toEqual(["/api/auth/me", "/api/news/globe"]);
   });
 });
 

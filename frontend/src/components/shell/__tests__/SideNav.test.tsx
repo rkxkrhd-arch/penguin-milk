@@ -36,7 +36,8 @@ vi.mock("@/api/client", () => ({
 }));
 
 import { SideNav } from "../SideNav";
-import { LOCKED_HINT } from "../navItems";
+import { LOCKED_HINT, RAIL_TOGGLE_LABEL } from "../navItems";
+import { useSideNavStore } from "@/lib/sidenav";
 
 const FX = { rate: 1384.2, asOf: "2026-09-01T00:30:00Z", stale: false };
 
@@ -67,6 +68,9 @@ beforeEach(() => {
   window.history.replaceState({}, "", "/");
   // 툴팁은 `#tooltip-root`로 포털한다(layout.tsx가 실제로 그린다). 없으면 아무것도 안 뜬다.
   document.body.innerHTML = '<div id="tooltip-root"></div>';
+  // 스토어는 모듈 싱글턴이라 앞 테스트에서 펼친 것이 다음 테스트로 샌다.
+  useSideNavStore.setState({ open: false });
+  window.localStorage.clear();
 });
 
 describe("SideNav — 항목과 활성 표시 (001 FR-010)", () => {
@@ -491,5 +495,204 @@ describe("SideNav — 잠긴 항목은 이유를 말한다 (001 FR-003)", () => 
     const locked = await within(nav()).findByText(`랭킹 · ${LOCKED_HINT}`);
     expect(locked).toHaveClass("sr-only");
     expect(locked.closest("[aria-disabled]")).not.toHaveAttribute("title");
+  });
+});
+
+/**
+ * 레일 맨 위는 **접고 펴는 토글**이다 (2026-09-14 오너 요청 · `screens.md §3` 내비).
+ *
+ * <p>2026-09-08부터 그 자리는 랜딩(`/`)으로 가는 브랜드 마크였다. 같은 요청에서 로그인한
+ * 사람은 랜딩에 머물지 않게 되었으므로(`landing/SignedInRedirect`) 그 링크가 데려갈 곳이
+ * 로그인 사용자에게는 이미 없다.
+ *
+ * <p><b>지키려는 것은 "펼치면 이름이 한 벌만 남는다"이다.</b> 접힌 레일에서 이름은 `sr-only`와
+ * 툴팁이 나눠 갖고, 펼치면 버튼 안의 글자가 그 둘을 대신한다. 셋이 동시에 서면 접근 가능한
+ * 이름이 "뉴스 뉴스"가 되고 커서를 올릴 때마다 같은 말이 옆에 한 번 더 뜬다(`AGENTS.md §6`).
+ */
+describe("SideNav — 접고 펴기 (2026-09-14)", () => {
+  beforeEach(() => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: true,
+      user: { id: 1, nickname: "펭귄" },
+    });
+  });
+
+  it("★ 맨 위는 랜딩으로 가는 링크가 아니라 토글 버튼이다", () => {
+    renderNav();
+
+    expect(within(nav()).queryByRole("link", { name: "펭귄밀크 홈" })).toBeNull();
+    const toggle = within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.closed });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("누르면 펼쳐지고 이름이 바뀐다 — 상태는 aria-expanded로도 전달된다", async () => {
+    renderNav();
+
+    await userEvent.click(within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.closed }));
+
+    const toggle = within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.open });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+  });
+
+  /**
+   * ★ **토글 버튼만 펼쳐도 글자를 내놓지 않는다** (2026-09-14 오너 요청 ②).
+   *
+   * <p>항목의 이름은 어디로 가는지를 말하지만 `사이드바 접기`는 방금 누른 것을 되풀이하는
+   * 말이라 펼친 레일 맨 위에 한 줄을 차지할 값이 없다. <b>그래서 이 버튼은 툴팁을 잃으면 안
+   * 된다</b> — 이름이 눈에 보이지 않는 유일한 줄이라, 걷으면 마우스 사용자가 이름을 받을 곳이
+   * 사라진다(`AGENTS.md §6`).
+   */
+  it("★ 펼쳐도 토글 버튼은 글자를 내놓지 않는다 — 이름은 `sr-only`에만 있다", async () => {
+    renderNav();
+
+    await userEvent.click(within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.closed }));
+
+    expect(within(nav()).getByText(RAIL_TOGGLE_LABEL.open)).toHaveClass("sr-only");
+  });
+
+  it("★ 그래서 펼친 뒤에도 토글 버튼에는 툴팁이 남는다", async () => {
+    renderNav();
+
+    await userEvent.click(within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.closed }));
+    await userEvent.hover(within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.open }));
+
+    expect(within(tooltipRoot()).getByText(RAIL_TOGGLE_LABEL.open)).toBeInTheDocument();
+  });
+
+  /**
+   * ★★ **접는 동안 아이콘이 튀지 않는다** (2026-09-14 오너 보고).
+   *
+   * <p>처음에는 접힌 레일에만 가로 여백이 없고 항목이 `justify-center`로 가운데 섰다. 끝
+   * 상태의 좌표는 양쪽 다 맞았는데도 <b>접는 동안 아이콘이 튀었다</b> — 폭만 시간을 두고
+   * 줄어들고 여백과 정렬은 그 자리에서 바뀌므로, 아직 224px인 레일의 한가운데로 아이콘이
+   * 먼저 뛴 다음 미끄러져 왔다.
+   *
+   * <p><b>그래서 줄의 기하가 두 모습에서 같아야 한다.</b> jsdom은 좌표를 재지 못하므로
+   * 클래스 문자열을 그대로 비교한다 — 한쪽에만 `w-10`이나 `justify-center`가 붙는 순간 깨진다.
+   */
+  it("★★ 줄의 기하가 접힘·펼침에서 같다 — 다르면 접는 동안 아이콘이 튄다", async () => {
+    renderNav();
+
+    const closed = within(nav()).getByRole("link", { name: "주식" }).className;
+    await userEvent.click(within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.closed }));
+    const opened = within(nav()).getByRole("link", { name: "주식" }).className;
+
+    expect(opened).toBe(closed);
+  });
+
+  /**
+   * ★★ **툴팁 상자가 줄의 폭을 먹지 않는다.**
+   *
+   * <p>`ui/Tooltip`은 트리거를 `inline-flex shrink-0`으로 감싸므로 줄의 `w-full`이 <b>자기를
+   * 감싼 상자</b>를 가리키게 되고, 그 상자의 폭은 내용(아이콘 칸 40px)이 정한다. 그대로 두면
+   * 접기 시작하는 순간 활성 항목의 파란 알약이 레일보다 먼저 40px로 주저앉아 한 번 툭 끊긴다.
+   */
+  it("★★ 접힌 줄을 감싼 툴팁 상자가 폭을 100%로 넘겨받는다", () => {
+    renderNav();
+
+    const row = within(nav()).getByRole("link", { name: "주식" });
+    expect(row.parentElement?.className).toContain("inline-flex");
+    expect(row.parentElement?.style.width).toBe("100%");
+  });
+
+  /**
+   * ★★ **가로 여백은 레일이 아니라 안쪽 두 상자가 갖는다.**
+   *
+   * <p>여백이 아이콘 칸의 기준이므로 접힘·펼침에서 같아야 하고(그래야 아이콘 중심이 32px에
+   * 고정된다), <b>레일 자신이 가지면 안 된다</b> — 활성 항목의 강조 막대는 레일의 왼쪽
+   * 모서리에 붙어야 하는데 목록 상자가 `overflow-y-auto`라 그 상자 밖(음수 x)은 잘린다.
+   */
+  it("★★ 가로 여백을 안쪽 상자가 갖고, 접고 펴도 그대로다", async () => {
+    renderNav();
+
+    const list = () => within(nav()).getByRole("list").parentElement!;
+    // 하단 칸은 레일의 마지막 자식이다 — 계정·로그인 중 어느 쪽이 서 있든 같은 상자다.
+    const footer = () => nav().lastElementChild as HTMLElement;
+
+    expect(nav().className).not.toContain("px-3");
+    expect(list().className).toContain("px-3");
+
+    await userEvent.click(within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.closed }));
+
+    expect(nav().className).not.toContain("px-3");
+    expect(list().className).toContain("px-3");
+    expect(footer().className).toContain("px-3");
+  });
+
+  /**
+   * ★★ **줄이 넘치는 것을 스스로 자른다** (2026-09-14 오너 보고 ②).
+   *
+   * <p>줄의 폭은 부모를 100%로 따라가지만 안에 든 것의 최소 폭은 그보다 크다 — 아이콘 칸 40px +
+   * 간격 4px + 이름의 오른쪽 여백 12px = 56px이고 접힌 레일의 안쪽은 40px이다. 펼치기 시작하는
+   * 순간(레일은 아직 64px인데 이름은 이미 흐름 안에 있다) 그 차이가 넘치고, 목록 상자가
+   * `overflow-y-auto`라 다른 축도 `auto`로 계산되어 <b>가로 스크롤바가 나타난다.</b>
+   */
+  it("★★ 줄이 자기 안에서 자른다 — 없으면 펼치는 순간 가로 스크롤바가 뜬다", () => {
+    renderNav();
+
+    expect(within(nav()).getByRole("link", { name: "주식" }).className).toContain("overflow-hidden");
+  });
+
+  it("★ 접힌 레일에서 항목 이름은 눈에 보이지 않는다 — `sr-only`와 툴팁이 나눠 갖는다", () => {
+    renderNav();
+
+    expect(within(nav()).getByText("주식")).toHaveClass("sr-only");
+  });
+
+  it("★ 펼치면 그 이름이 버튼 안으로 들어온다", async () => {
+    renderNav();
+
+    await userEvent.click(within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.closed }));
+
+    const label = within(nav()).getByText("주식");
+    expect(label).not.toHaveClass("sr-only");
+    // 이름은 여전히 하나다 — `sr-only`를 남긴 채 글자를 더하면 "주식 주식"으로 읽힌다.
+    expect(within(nav()).getByRole("link", { name: "주식" })).toContainElement(label);
+  });
+
+  it("★ 펼친 뒤에는 툴팁을 씌우지 않는다 — 같은 말이 눈에 두 번 선다", async () => {
+    renderNav();
+
+    await userEvent.click(within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.closed }));
+    await userEvent.hover(within(nav()).getByRole("link", { name: "주식" }));
+
+    expect(within(tooltipRoot()).queryByText("주식")).toBeNull();
+  });
+
+  it("펼친 상태를 기억한다 — 화면을 옮길 때마다 다시 펴게 하지 않는다", async () => {
+    const { unmount } = renderNav();
+    await userEvent.click(within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.closed }));
+    unmount();
+
+    // 저장한 값을 읽는 것은 모듈이 처음 평가될 때다. 여기서는 그 값이 실제로 적혔는지만 본다 —
+    // 읽는 쪽까지 재려면 모듈을 다시 import해야 하고, 그러면 스토어가 둘이 된다.
+    expect(window.localStorage.getItem("penguin:sidenav-open")).toBe("1");
+  });
+
+  /**
+   * ★★ **하단 칸도 가운데로 정렬하지 않는다** (2026-09-14 오너 보고 ②).
+   *
+   * <p>`items-center`는 <b>지금 이 상자의 폭</b>을 기준으로 가운데를 잡는데, 접는 동안 그 폭이
+   * 224에서 64로 줄어드는 중이라 동그라미가 레일 한가운데에서 32px까지 미끄러져 온다 —
+   * 항목이 겪었던 것과 같은 문제다. 자리는 왼쪽에 붙은 40px 아이콘 칸이 잡는다.
+   */
+  it("★★ 하단 칸이 가운데 정렬을 쓰지 않는다 — 접는 동안 동그라미가 미끄러진다", () => {
+    renderNav();
+
+    const footer = nav().lastElementChild as HTMLElement;
+    expect(footer.className).not.toContain("items-center");
+  });
+
+  it("★ 펼쳐도 계정 자리는 여전히 아바타를 갖는다 — 닉네임이 이름을 덮지 않는다", async () => {
+    renderNav();
+    await screen.findByRole("button", { name: "계정 메뉴" });
+
+    await userEvent.click(within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.closed }));
+
+    // `aria-label`을 그대로 두면 보이는 닉네임이 접근 가능한 이름에서 사라진다(`AGENTS.md §6`).
+    // 설명이 값 **앞에** 오는지까지 본다 — 순서가 뒤집히면 닉네임이 설명처럼 읽힌다.
+    const trigger = within(nav()).getByRole("button", { name: /계정 메뉴\s*펭귄/ });
+    expect(trigger).toHaveTextContent("펭귄");
   });
 });

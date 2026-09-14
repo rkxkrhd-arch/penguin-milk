@@ -1,0 +1,211 @@
+"""백필 실행 전 가드 — 크레딧과 저장 공간 (009 FR-006·FR-007, tasks T009·T010).
+
+<p><b>둘 다 "시작하기 전에" 판정한다.</b> 기존 `run_backfill`은 파티션을 돌면서 누적
+크레딧을 셌다. 그러면 예산을 넘긴 사실을 이미 돈을 쓴 뒤에 안다. FR-006은 실행 전에
+예상 소모를 계산해 상한을 넘으면 시작하지 않기를, FR-007은 산출물 예상 용량과 현재
+여유를 비교해 임계 미만이면 시작하지 않기를 요구한다.
+
+<p><b>추정의 근거는 운영 실측이다.</b> 아래 상수는 2026-09-14 새벽 체인 한 바퀴에서
+직접 잰 값이고, 출처를 각 상수에 적어 두었다. 실측이 바뀌면 상수만 고치면 되고,
+`estimate_backfill`의 산식은 그대로다.
+
+<p>SC-009는 "실행마다 예상 소모와 실제 소모를 기록해 둘의 차이가 20퍼센트 이내"를
+요구한다. 그래서 실행이 끝나면 {@link record_run}이 한 줄짜리 JSON으로 남긴다 —
+새 표를 만들지 않는다(plan §Phase 0 R7과 같은 이유).
+"""
+
+import json
+import os
+import shutil
+import subprocess
+from dataclasses import asdict, dataclass
+from datetime import UTC, date, datetime
+
+# ── 운영 실측값 (2026-09-14 새벽 체인 · 파티션 2026-09-14) ─────────────────────
+#
+# 국가×날짜 하나가 만드는 토픽 수. 미국이 압도적이라 평균 하나로 뭉개면 구간 추정이
+# 크게 틀린다 — 5국 합 132토픽 중 102가 미국이다.
+TOPICS_PER_PARTITION = {"kr": 22, "us": 102, "cn": 3, "jp": 2, "de": 3}
+DEFAULT_TOPICS_PER_PARTITION = 26  # 모르는 국가는 5국 평균으로 본다
+
+# HDFS 바이트 (논리 크기). `hdfs dfs -du -s /warehouse/raw/news/country=*/date=2026-09-14`
+RAW_BYTES_PER_PARTITION = {"kr": 185_596, "us": 375_408, "cn": 21_749, "jp": 19_059, "de": 22_167}
+TOPICS_BYTES_PER_PARTITION = {"kr": 11_300, "us": 44_187, "cn": 6_341, "jp": 5_742, "de": 5_423}
+DEFAULT_RAW_BYTES = 125_000
+DEFAULT_TOPICS_BYTES = 14_600
+# `hdfs dfs -du -s -h /warehouse/raw`가 논리 19.0M · 실제 38.1M로 찍혔다 — 복제 2.
+HDFS_REPLICATION = 2
+
+# PostgreSQL 증가량. topic 2,560kB/4,377행 · topic_article 13MB/26,825행(토픽당 6.13건)
+# · topic_keyword 4,632kB/34,677행을 합쳐 토픽 하나당 약 7.9kB로 잡는다.
+PG_BYTES_PER_TOPIC = 7_900
+
+# 예상량의 이 배수만큼 여유가 없으면 시작하지 않는다. 2026-09-10에 도커 이미지가 쌓여
+# 디스크가 90%를 넘자 NodeManager가 UNHEALTHY로 빠지고 ETL이 3시간 46분 대기했다 —
+# "딱 맞게 남았다"는 안전하지 않다.
+DISK_SAFETY_FACTOR = 2.0
+# 로컬 디스크는 Spark 셔플·임시 파일이 쓴다. 산출물보다 훨씬 크게 잡는다.
+LOCAL_TEMP_FACTOR = 5.0
+
+LEDGER_PATH = os.environ.get("BACKFILL_LEDGER", "/state/credit-ledger.jsonl")
+
+
+class BudgetExceeded(RuntimeError):
+    """예상 크레딧이 예산을 넘었다. 파티션을 하나도 처리하지 않는다."""
+
+
+class DiskInsufficient(RuntimeError):
+    """예상 산출물이 현재 여유 공간에 비해 크다. 파티션을 하나도 처리하지 않는다."""
+
+
+@dataclass(frozen=True)
+class Estimate:
+    """구간 하나의 예상치. 숫자를 만든 근거가 보이도록 단계별로 남긴다."""
+
+    days: int
+    partitions: int
+    topics: int
+    credits: int
+    credits_per_topic: int
+    model: str
+    hdfs_bytes: int
+    pg_bytes: int
+    local_bytes: int
+
+    def lines(self) -> list[str]:
+        """사람이 읽는 계산 근거. 로그와 보고서에 그대로 쓴다."""
+        return [
+            f"구간 {self.days}일 × 국가 = 파티션 {self.partitions}개",
+            f"→ 예상 토픽 {self.topics:,}건 (국가별 실측 토픽/일)",
+            f"→ 예상 크레딧 {self.credits:,} ({self.model} · 토픽당 {self.credits_per_topic})",
+            f"→ 예상 HDFS {self.hdfs_bytes / 2**30:.2f}GiB (복제 {HDFS_REPLICATION} 포함)",
+            f"→ 예상 PostgreSQL {self.pg_bytes / 2**20:.0f}MiB · "
+            f"로컬 임시 {self.local_bytes / 2**30:.2f}GiB",
+        ]
+
+
+def estimate_backfill(
+    from_date: date, to_date: date, countries: list[str], credits_per_topic: int, model: str
+) -> Estimate:
+    """구간·국가로 토픽 수와 크레딧·저장량을 추정한다. 네트워크도 DB도 보지 않는다."""
+    days = (to_date - from_date).days + 1
+    if days < 1:
+        raise ValueError(f"구간이 거꾸로다: {from_date} ~ {to_date}")
+    topics = sum(
+        TOPICS_PER_PARTITION.get(c, DEFAULT_TOPICS_PER_PARTITION) * days for c in countries
+    )
+    raw = sum(RAW_BYTES_PER_PARTITION.get(c, DEFAULT_RAW_BYTES) * days for c in countries)
+    topic_files = sum(
+        TOPICS_BYTES_PER_PARTITION.get(c, DEFAULT_TOPICS_BYTES) * days for c in countries
+    )
+    hdfs_bytes = (raw + topic_files) * HDFS_REPLICATION
+    return Estimate(
+        days=days,
+        partitions=days * len(countries),
+        topics=topics,
+        credits=topics * credits_per_topic,
+        credits_per_topic=credits_per_topic,
+        model=model,
+        hdfs_bytes=hdfs_bytes,
+        pg_bytes=topics * PG_BYTES_PER_TOPIC,
+        local_bytes=int((raw + topic_files) * LOCAL_TEMP_FACTOR),
+    )
+
+
+def ensure_budget(estimate: Estimate, budget_credits: int, used_credits: int = 0) -> None:
+    """예상 크레딧이 남은 예산을 넘으면 시작하지 않는다 (FR-006).
+
+    `used_credits`는 이번 예산 안에서 이미 쓴 양이다. 여러 날에 나눠 돌릴 때 앞선
+    실행분을 빼고 판단한다.
+    """
+    remaining = budget_credits - used_credits
+    if estimate.credits > remaining:
+        raise BudgetExceeded(
+            f"시작하지 않는다 — 예상 크레딧 {estimate.credits:,} > 남은 예산 {remaining:,}"
+            f"(예산 {budget_credits:,} · 사용 {used_credits:,}). "
+            f"구간을 줄이거나 예산을 올려라. 계산 근거: " + " ".join(estimate.lines())
+        )
+
+
+def ensure_disk(
+    estimate: Estimate,
+    hdfs_free: int,
+    local_free: int,
+    safety: float = DISK_SAFETY_FACTOR,
+) -> None:
+    """산출물 예상 용량 × 여유 계수보다 남은 공간이 적으면 시작하지 않는다 (FR-007)."""
+    need_hdfs = int(estimate.hdfs_bytes * safety)
+    need_local = int(estimate.local_bytes * safety)
+    if hdfs_free < need_hdfs:
+        raise DiskInsufficient(
+            f"시작하지 않는다 — HDFS 여유 {hdfs_free / 2**30:.1f}GiB < 필요 "
+            f"{need_hdfs / 2**30:.1f}GiB(예상 {estimate.hdfs_bytes / 2**30:.1f} × 여유 {safety})"
+        )
+    if local_free < need_local:
+        raise DiskInsufficient(
+            f"시작하지 않는다 — 로컬 여유 {local_free / 2**30:.1f}GiB < 필요 "
+            f"{need_local / 2**30:.1f}GiB(Spark 임시 파일 포함)"
+        )
+
+
+def hdfs_free_bytes(runner=subprocess.run, hdfs_bin: str | None = None) -> int:
+    """`hdfs dfs -df`의 Available 열(바이트). 명령이 없거나 실패하면 -1.
+
+    -1은 "모른다"는 뜻이고 호출부가 판단한다 — 0으로 돌려주면 여유가 없는 것과 구별되지
+    않아 멀쩡한 실행이 막힌다.
+    """
+    binary = hdfs_bin or os.environ.get("HDFS_BIN", "hdfs")
+    try:
+        out = runner([binary, "dfs", "-df"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return -1
+    if getattr(out, "returncode", 1) != 0:
+        return -1
+    lines = [line.split() for line in (out.stdout or "").splitlines() if line.strip()]
+    for parts in lines[1:]:  # 첫 줄은 헤더
+        if len(parts) >= 4 and parts[-2].isdigit():
+            return int(parts[-2])  # Filesystem Size Used Available Use%
+    return -1
+
+
+def local_free_bytes(path: str = "/") -> int:
+    try:
+        return shutil.disk_usage(path).free
+    except OSError:
+        return -1
+
+
+def deviation_ratio(expected: int, actual: int) -> float:
+    """|실제 - 예상| / 예상. 예상이 0이면 실제도 0일 때만 0, 아니면 1.0으로 본다."""
+    if expected == 0:
+        return 0.0 if actual == 0 else 1.0
+    return abs(actual - expected) / expected
+
+
+def record_run(payload: dict, path: str | None = None) -> str | None:
+    """실행 한 건을 JSON 한 줄로 덧붙인다 (SC-009 증빙). 실패해도 실행을 깨지 않는다."""
+    target = path or LEDGER_PATH
+    payload = {"recorded_at": datetime.now(UTC).isoformat(), **payload}
+    try:
+        os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
+        with open(target, "a", encoding="utf-8") as f:
+            f.write(json.dumps(payload, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        return target
+    except OSError:
+        return None
+
+
+def run_record(estimate: Estimate, actual_topics: int, actual_credits: int, **extra) -> dict:
+    """예상·실제·오차를 한 덩어리로 만든다."""
+    return {
+        "model": estimate.model,
+        "expected": asdict(estimate),
+        "actual": {"topics": actual_topics, "credits": actual_credits},
+        "deviation": {
+            "topics": round(deviation_ratio(estimate.topics, actual_topics), 4),
+            "credits": round(deviation_ratio(estimate.credits, actual_credits), 4),
+        },
+        **extra,
+    }

@@ -1,7 +1,13 @@
 import { render, screen } from "@testing-library/react";
 import { act } from "react";
-import { describe, expect, it } from "vitest";
-import { SawScope, useSawReport, useSawValue } from "@/features/trade/SawScope";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  SawScope,
+  useSawNewsTopicIds,
+  useSawReport,
+  useSawValue,
+} from "@/features/trade/SawScope";
+import { clearSawWatch } from "@/lib/useSawWatch";
 
 /**
  * 확인 4항목의 판정 (003 FR-007 · S15P21E103-177).
@@ -20,9 +26,22 @@ import { SawScope, useSawReport, useSawValue } from "@/features/trade/SawScope";
  * "커서가 제자리인 이벤트로는 켜지지 않는다"를 지우면 스크롤만으로 다시 다 켜진다.
  */
 
+/**
+ * 판정이 `sessionStorage`에 남으므로(003 FR-029) 테스트끼리 새어 나가지 않게 비운다.
+ * 이것을 지우면 앞 테스트에서 켠 항목이 뒤 테스트의 시작값이 된다.
+ */
+beforeEach(() => {
+  window.sessionStorage.clear();
+});
+
 /** 판정 결과를 눈으로 볼 수 있게 내놓는다. 렌더 결과가 아니라 값을 단언한다(`AGENTS.md §9`). */
 function Probe() {
-  return <span data-testid="saw">{JSON.stringify(useSawValue())}</span>;
+  return (
+    <>
+      <span data-testid="saw">{JSON.stringify(useSawValue())}</span>
+      <span data-testid="topics">{JSON.stringify(useSawNewsTopicIds())}</span>
+    </>
+  );
 }
 
 /** 지표 카드 대역 — 재무는 영역이 아니라 이 통로로 알린다. */
@@ -54,13 +73,21 @@ function Stock({ companyId }: { companyId: number }) {
         {/*
           실제 목록은 `next/link`로 토픽 레포트에 간다. 여기서 링크가 아니라 버튼인 것은
           판정이 <b>어느 영역을 만졌나</b>만 보기 때문이다 — 무슨 태그인지는 보지 않는다.
+
+          `data-saw-id`는 실제 `TopicRow`와 같은 자리(행)에 둔다. 연 기사의 정체가 여기서 나온다.
         */}
-        <li>
+        <li data-saw-id="7">
           <button type="button" data-testid="headline">
             제목
           </button>
         </li>
       </ul>
+      {/* 뉴스 목록 밖의 같은 표시 — 여기를 눌러도 뉴스로 새면 안 된다. */}
+      <div data-saw-id="99">
+        <button type="button" data-testid="stray">
+          목록 밖의 행
+        </button>
+      </div>
       <p data-testid="outside">아무 표시도 없는 자리</p>
       <Metrics />
       <Probe />
@@ -71,6 +98,8 @@ function Stock({ companyId }: { companyId: number }) {
 const NOTHING = { news: false, chart: false, volume: false, fin: false };
 
 const saw = () => JSON.parse(screen.getByTestId("saw").textContent ?? "{}") as Record<string, boolean>;
+
+const topicIds = () => JSON.parse(screen.getByTestId("topics").textContent ?? "[]") as number[];
 
 /**
  * 커서를 움직인다.
@@ -205,5 +234,124 @@ describe("useSawWatch — 확인 4항목 판정", () => {
 
     rerender(<Stock companyId={2} />);
     expect(saw()).toEqual(NOTHING);
+  });
+});
+
+/**
+ * 떠났다 돌아오는 것 (003 FR-029).
+ *
+ * <p><b>이 묶음이 없으면 판정이 뒤집힌다.</b> 관련 뉴스 항목은 토픽 레포트로 나가는 링크라
+ * 누르는 순간 종목 상세가 언마운트된다. 메모리에만 들고 있으면 <b>기사를 눌러 읽고 돌아온
+ * 사람이 아무것도 안 본 것</b>이 되고, 목록을 스크롤만 한 사람은 `뉴스 ✓`로 남는다.
+ */
+describe("useSawWatch — 탭 안에서 유지된다", () => {
+  it("떠났다 돌아와도 확인한 것이 남아 있다", () => {
+    const first = render(<Stock companyId={1} />);
+    hover(screen.getByTestId("chart"));
+    act(() => screen.getByTestId("tooltip").click());
+    first.unmount();
+
+    render(<Stock companyId={1} />);
+    expect(saw()).toEqual({ ...NOTHING, chart: true, fin: true });
+  });
+
+  /** 되살리는 것은 그 종목의 것뿐이다 — 칸이 종목마다 따로 있다. */
+  it("다른 종목의 확인은 되살아나지 않는다", () => {
+    const first = render(<Stock companyId={1} />);
+    hover(screen.getByTestId("chart"));
+    first.unmount();
+
+    render(<Stock companyId={2} />);
+    expect(saw()).toEqual(NOTHING);
+  });
+
+  /**
+   * 세션이 끝나면 지운다 — 같은 브라우저의 다음 사람이 앞사람이 본 것을 자기 확인 항목으로
+   * 가져가면 안 된다(`lib/auth.ts` {@code endSession}).
+   */
+  it("clearSawWatch를 부르면 되살아나지 않는다", () => {
+    const first = render(<Stock companyId={1} />);
+    hover(screen.getByTestId("chart"));
+    first.unmount();
+
+    clearSawWatch();
+
+    render(<Stock companyId={1} />);
+    expect(saw()).toEqual(NOTHING);
+  });
+
+  /** 다른 기능이 쓰는 칸은 건드리지 않는다. */
+  it("clearSawWatch는 남의 저장소 칸을 지우지 않는다", () => {
+    window.sessionStorage.setItem("남의칸", "그대로");
+    clearSawWatch();
+    expect(window.sessionStorage.getItem("남의칸")).toBe("그대로");
+  });
+
+  /** 저장소가 막혀 있어도(사생활 보호 모드) 판정 자체는 돌아야 한다. */
+  it("저장이 막혀 있어도 이번 방문의 판정은 돈다", () => {
+    const setItem = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("QuotaExceededError");
+      });
+    try {
+      render(<Stock companyId={1} />);
+      hover(screen.getByTestId("chart"));
+      expect(saw()).toEqual({ ...NOTHING, chart: true });
+    } finally {
+      setItem.mockRestore();
+    }
+  });
+});
+
+/**
+ * 연 기사의 정체 (003 FR-007 · 004 FR-024).
+ *
+ * <p>4항목은 "몇 개를 봤나"까지만 답한다. 주문 목록에서 "이 기사를 보고 샀다"를 보여 주려면
+ * 누른 항목의 id가 주문에 실려야 한다.
+ */
+describe("useSawWatch — 연 토픽 id", () => {
+  it("기사를 누르면 그 id가 담기고 뉴스도 켜진다", () => {
+    render(<Stock companyId={1} />);
+    act(() => screen.getByTestId("headline").click());
+    expect(saw()).toEqual({ ...NOTHING, news: true });
+    expect(topicIds()).toEqual([7]);
+  });
+
+  /**
+   * ⚠️ <b>스크롤을 클릭으로 메우지 않는다.</b> 스펙이 목록 스크롤도 `뉴스` 확인으로 인정하지만
+   * (003 Assumptions) 그것은 "훑었다"이지 "읽었다"가 아니다. 여기서 목록의 기사를 대신 채우면
+   * 열지 않은 기사가 읽은 것이 된다.
+   */
+  it("목록을 훑기만 하면 뉴스는 켜지되 id는 비어 있다", () => {
+    render(<Stock companyId={1} />);
+    hover(screen.getByTestId("news"));
+    expect(saw()).toEqual({ ...NOTHING, news: true });
+    expect(topicIds()).toEqual([]);
+  });
+
+  it("같은 기사를 두 번 눌러도 한 번만 담긴다", () => {
+    render(<Stock companyId={1} />);
+    act(() => screen.getByTestId("headline").click());
+    act(() => screen.getByTestId("headline").click());
+    expect(topicIds()).toEqual([7]);
+  });
+
+  /** 뉴스 목록 밖의 `data-saw-id`는 세지 않는다 — 같은 속성을 다른 목록이 쓰게 되어도 안전하다. */
+  it("뉴스 목록 밖에서 누른 것은 담기지 않는다", () => {
+    render(<Stock companyId={1} />);
+    act(() => screen.getByTestId("stray").click());
+    expect(topicIds()).toEqual([]);
+    expect(saw()).toEqual(NOTHING);
+  });
+
+  it("떠났다 돌아와도 누른 기사가 남아 있다", () => {
+    const first = render(<Stock companyId={1} />);
+    act(() => screen.getByTestId("headline").click());
+    first.unmount();
+
+    render(<Stock companyId={1} />);
+    expect(topicIds()).toEqual([7]);
+    expect(saw()).toEqual({ ...NOTHING, news: true });
   });
 });

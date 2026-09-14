@@ -8,8 +8,11 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 import org.hibernate.annotations.Immutable;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * orders — 001에서는 읽기 전용 매핑. 쓰기(체결)는 003이 한다({@link #record}).
@@ -74,6 +77,20 @@ public class Order {
     @Column(name = "saw_fin", nullable = false)
     private boolean sawFin;
 
+    /**
+     * 뉴스에서 눌러 연 토픽의 id (003 FR-007, V3).
+     *
+     * <p><b>{@code null}과 빈 목록은 다르다.</b> {@code null}은 V3 이전에 체결되어 기록할 방법이
+     * 없던 주문이고, 빈 목록은 목록을 훑기만 하고 기사는 열지 않은 주문이다. 화면이 그 둘을 다르게
+     * 적으므로({@code 기록 이전 주문입니다} / {@code 목록을 훑었습니다}) 여기서 하나로 뭉개지 않는다.
+     *
+     * <p>외래키가 없다 — 배열 원소에는 걸 수 없고 {@code topic}은 파이프라인 재실행으로 사라질 수
+     * 있다. 읽는 쪽이 없는 id를 건너뛴다.
+     */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "saw_news_topic_ids")
+    private List<Long> sawNewsTopicIds;
+
     @Column(name = "scored_at")
     private OffsetDateTime scoredAt;
 
@@ -92,7 +109,8 @@ public class Order {
      */
     public static Order record(Long userId, Long walletId, Long companyId, String side, int qty,
             BigDecimal priceLocal, BigDecimal fxRate, long amountKrw, long feeKrw, long taxKrw,
-            boolean sawNews, boolean sawChart, boolean sawVolume, boolean sawFin, UUID clientOrderId) {
+            boolean sawNews, boolean sawChart, boolean sawVolume, boolean sawFin,
+            List<Long> sawNewsTopicIds, UUID clientOrderId) {
         Order o = new Order();
         o.userId = userId;
         o.walletId = walletId;
@@ -108,6 +126,8 @@ public class Order {
         o.sawChart = sawChart;
         o.sawVolume = sawVolume;
         o.sawFin = sawFin;
+        // 체결되는 주문은 언제나 목록을 갖는다 — 컬럼의 null은 V3 이전 주문만 뜻한다.
+        o.sawNewsTopicIds = sawNewsTopicIds == null ? List.of() : List.copyOf(sawNewsTopicIds);
         o.clientOrderId = clientOrderId;
         o.executedAt = OffsetDateTime.now();
         return o;
@@ -175,6 +195,11 @@ public class Order {
 
     public boolean isSawVolume() {
         return sawVolume;
+    }
+
+    /** V3 이전 주문은 {@code null}이다 — 빈 목록(기사를 열지 않았다)과 구별해 그대로 흘린다. */
+    public List<Long> getSawNewsTopicIds() {
+        return sawNewsTopicIds;
     }
 
     public boolean isSawFin() {

@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { api } from "@/api/client";
 import { qk } from "./queryKeys";
 import type { AuthStatus } from "./session";
+import { clearSawWatch } from "./useSawWatch";
 
 /**
  * 세션이 끝났음을 다른 탭에 알리는 `storage` 키 (T074, US5-1).
@@ -52,6 +53,9 @@ function endSession(queryClient: QueryClient): void {
   queryClient.removeQueries({
     predicate: (query) => query.queryKey[0] !== qk.auth[0] && query.queryKey[0] !== qk.fx[0],
   });
+  // 확인 판정은 캐시가 아니라 `sessionStorage`에 있다(003 FR-029) — 같은 이유로 함께 지운다.
+  // 남겨 두면 다음 사람의 주문에 앞사람이 본 차트와 기사가 실린다.
+  clearSawWatch();
 }
 
 /**

@@ -9,7 +9,7 @@
 
 | 테이블 | 003의 관계 | 스키마 변경 | 근거 컬럼 (이미 있음) |
 | --- | --- | --- | --- |
-| `orders` | **INSERT (체결마다 1행)** | 없음 | `client_order_id UUID UK NOT NULL`, `fee_krw BIGINT NOT NULL DEFAULT 0`, `tax_krw BIGINT NOT NULL DEFAULT 0`, `amount_krw`, `fx_rate NUMERIC(12,4) NOT NULL CHECK (>0)`, `saw_news/chart/volume/fin BOOLEAN NOT NULL`, `side TEXT CHECK (buy|sell)`, `scored_* (004가 채움)` |
+| `orders` | **INSERT (체결마다 1행)** | 없음 | `client_order_id UUID UK NOT NULL`, `fee_krw BIGINT NOT NULL DEFAULT 0`, `tax_krw BIGINT NOT NULL DEFAULT 0`, `amount_krw`, `fx_rate NUMERIC(12,4) NOT NULL CHECK (>0)`, `saw_news/chart/volume/fin BOOLEAN NOT NULL`, `saw_news_topic_ids BIGINT[]`(V3, NULL 허용 — 그 이전 주문), `side TEXT CHECK (buy|sell)`, `scored_* (004가 채움)` |
 | `wallet` | `cash_krw` 증감 | 없음 | `cash_krw BIGINT NOT NULL CHECK (cash_krw >= 0)`, `kind`, `run_id` |
 | `position` | upsert / 전량 매도 시 삭제 | 없음 | `qty INTEGER CHECK (qty > 0)` (전량 매도 = 행 삭제), `avg_price_local NUMERIC(18,4)`, `avg_fx_rate NUMERIC(12,4)`, PK `(wallet_id, company_id)` |
 | `company` | 읽기 (market·currency·code) | 없음 | — |
@@ -27,7 +27,7 @@
 
 ### 1-1. `Order` (현재 `@Immutable` 읽기 매핑)
 
-- 정적 팩토리 추가: `Order.record(Long userId, Long walletId, Long companyId, String side, int qty, BigDecimal priceLocal, BigDecimal fxRate, long amountKrw, long feeKrw, long taxKrw, boolean sawNews, boolean sawChart, boolean sawVolume, boolean sawFin, UUID clientOrderId)`.
+- 정적 팩토리 추가: `Order.record(Long userId, Long walletId, Long companyId, String side, int qty, BigDecimal priceLocal, BigDecimal fxRate, long amountKrw, long feeKrw, long taxKrw, boolean sawNews, boolean sawChart, boolean sawVolume, boolean sawFin, List<Long> sawNewsTopicIds, UUID clientOrderId)`.
 - `@Immutable`은 Hibernate에서 **UPDATE만 막고 INSERT는 허용**한다 — 체결 1행 삽입에 문제 없음. `scored_*`·`executed_at`은 004/DB default.
 - 게터 추가: `getTaxKrw()`는 이미 있음. `getSide()`, `getSawNews()` 등 필요분.
 
@@ -102,6 +102,7 @@ record PositionValuation(
 | `fee_krw` | `amount_krw × 위탁수수료율` → `HALF_UP` |
 | `tax_krw` | **매도만.** 국내 `amount_krw × 0.0015` / 미국 `amount_krw × 0.0000278` → `HALF_UP`. 매수 = 0 |
 | `saw_news/chart/volume/fin` | 요청 바디 `saw` 확정 시점 값 |
+| `saw_news_topic_ids` | 요청 바디 `sawNewsTopicIds` — 눌러서 연 토픽. 생략·`null`이면 빈 배열로 쓴다. **컬럼의 `NULL`은 V3 이전 주문만 뜻한다** |
 | `executed_at` | DB default `now()` |
 | `scored_*` | NULL (004 T+1) |
 

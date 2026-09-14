@@ -17,12 +17,15 @@ import { TradeConfirmDialog } from "./TradeConfirmDialog";
 import { TradeResultDialog } from "./TradeResultDialog";
 import { useOrderFlow } from "./useOrderFlow";
 import { hhmmKst, price, won } from "./format";
-import { useSawValue } from "./SawScope";
+import { useSawNewsTopicIds, useSawValue } from "./SawScope";
 
 type Side = components["schemas"]["Side"];
 type Saw = components["schemas"]["Saw"];
 
 // 확인 4항목의 기본값은 `SawScope`가 컨텍스트로 준다 — 종목 상세 밖에서는 전부 꺼진 값이 온다.
+
+/** `saw`를 밖에서 넘긴 자리의 토픽 id — 아래 참고. */
+const NO_TOPICS: readonly number[] = Object.freeze([]);
 
 /**
  * 종목 상세의 주문 패널(T033·T048, FR-001·003·004, screens.md S5).
@@ -51,7 +54,13 @@ export function OrderPanel({
   // 훅은 조건 없이 부른다 — `sawProp ?? useSawValue()`로 쓰면 prop이 있을 때 훅이 건너뛰어
   // 렌더마다 훅 순서가 달라진다.
   const watched = useSawValue();
+  const watchedTopicIds = useSawNewsTopicIds();
   const saw = sawProp ?? watched;
+  /*
+   * `saw`를 밖에서 넘기는 것은 **판정 전체를 대신하겠다**는 뜻이다. 그때 토픽 id만 컨텍스트에서
+   * 끌어오면 넘겨받은 4항목과 어긋난 짝이 서버로 간다 — `news: false`인데 연 기사가 둘인 식이다.
+   */
+  const newsTopicIds = sawProp ? NO_TOPICS : watchedTopicIds;
   const [side, setSide] = useState<Side>(initialSide);
   const [qty, setQty] = useState(1);
   const queryClient = useQueryClient();
@@ -207,7 +216,7 @@ export function OrderPanel({
           error={flow.error}
           refreshFailed={flow.refreshFailed}
           onCancel={flow.cancel}
-          onConfirm={() => void flow.confirm(saw)}
+          onConfirm={() => void flow.confirm(saw, newsTopicIds)}
         />
       )}
       {flow.result && <TradeResultDialog result={flow.result} onClose={flow.closeResult} />}

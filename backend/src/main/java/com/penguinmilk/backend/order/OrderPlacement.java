@@ -120,12 +120,14 @@ public class OrderPlacement {
             qtyAfter = qtyBefore + req.qty();
         }
 
-        // 주문 기록 — saw_* 4컬럼은 확정 시점 값(FR-007, T031). saveAndFlush로 UNIQUE 경합을 여기서 감지.
+        // 주문 기록 — saw_* 4컬럼과 연 토픽 id는 확정 시점 값(FR-007, T031).
+        // saveAndFlush로 UNIQUE 경합을 여기서 감지.
         Saw saw = req.saw();
         Order order = orderRepository.saveAndFlush(Order.record(
                 userId, wallet.getId(), company.getId(), req.side(), req.qty(),
                 quote.price(), fxRate, cost.amountKrw(), cost.feeKrw(), cost.taxKrw(),
-                saw.news(), saw.chart(), saw.volume(), saw.fin(), req.clientOrderId()));
+                saw.news(), saw.chart(), saw.volume(), saw.fin(), req.sawNewsTopicIds(),
+                req.clientOrderId()));
 
         return new Placed(order, company, qtyBefore, qtyAfter, wallet.getCashKrw(), fx, cost,
                 avgPriceLocalBefore);

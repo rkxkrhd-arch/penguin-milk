@@ -7,7 +7,19 @@ import { useSawWatch } from "@/lib/useSawWatch";
 /** 판정이 없는 자리의 기본값. 종목 상세 밖에서 주문 패널을 쓰면 이것이 간다. */
 const NOTHING: Saw = { news: false, chart: false, volume: false, fin: false };
 
+/** 같은 이유의 기본값. 고정 참조라 렌더마다 새 배열이 내려가지 않는다. */
+const NO_TOPICS: readonly number[] = Object.freeze([]);
+
 const SawContext = createContext<Saw>(NOTHING);
+
+/**
+ * 연 토픽 id — {@code Saw} 옆에 따로 흐른다.
+ *
+ * <p><b>{@code Saw} 안에 넣지 않았다.</b> 그 타입이 불리언 넷이라는 전제를 {@code SAW_ITEMS}
+ * 순회와 {@code SawChecklist}, 그리고 판정 테스트가 쓰고 있다. 종류가 다른 값을 끼우면 그
+ * 전제가 조용히 깨진다 — 계약의 {@code sawNewsTopicIds}가 형제 필드인 것과 같은 이유다.
+ */
+const SawTopicsContext = createContext<readonly number[]>(NO_TOPICS);
 
 /**
  * 영역을 만지는 것으로 판정할 수 없는 항목을 켜는 통로. {@code null}이면 이 화면에 판정이
@@ -28,10 +40,12 @@ const SawReportContext = createContext<((item: keyof Saw) => void) | null>(null)
  * 한 화면에 확인 상태는 하나여야 한다.
  */
 export function SawScope({ companyId, children }: { companyId: number; children: ReactNode }) {
-  const { saw, report } = useSawWatch(companyId);
+  const { saw, newsTopicIds, report } = useSawWatch(companyId);
   return (
     <SawReportContext.Provider value={report}>
-      <SawContext.Provider value={saw}>{children}</SawContext.Provider>
+      <SawContext.Provider value={saw}>
+        <SawTopicsContext.Provider value={newsTopicIds}>{children}</SawTopicsContext.Provider>
+      </SawContext.Provider>
     </SawReportContext.Provider>
   );
 }
@@ -45,6 +59,15 @@ export function SawScope({ companyId, children }: { companyId: number; children:
  */
 export function useSawValue(): Saw {
   return useContext(SawContext);
+}
+
+/**
+ * 이 화면에서 눌러서 연 토픽의 id — 주문 요청의 {@code sawNewsTopicIds}가 된다(003 FR-007).
+ *
+ * <p>{@link SawScope} 밖에서는 빈 목록이다. {@link useSawValue}와 같은 이유로 던지지 않는다.
+ */
+export function useSawNewsTopicIds(): readonly number[] {
+  return useContext(SawTopicsContext);
 }
 
 /**

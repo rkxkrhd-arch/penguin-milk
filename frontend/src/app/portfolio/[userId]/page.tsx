@@ -14,6 +14,7 @@ import { RankingDisclaimer } from "@/components/shell/RankingDisclaimer";
 import { RequireAuth } from "@/components/shell/RequireAuth";
 import { MyOrdersList } from "@/features/ranking/MyOrdersList";
 import { RivalButton } from "@/features/ranking/RivalButton";
+import { SawTopicsSection } from "@/features/ranking/SawTopicsSection";
 import { Scorecard } from "@/features/ranking/Scorecard";
 import { CutInLayer } from "@/features/trade/CutInLayer";
 import { formatKrw, formatPct, formatSignedPct } from "@/lib/format";
@@ -147,6 +148,20 @@ function Portfolio() {
                     returnPct: holding.returnPct,
                   }))}
                 />
+              </div>
+              {/*
+                주문 전에 연 뉴스 — **타인 열람에도 있다**(FR-027). 확인율 퍼센트가 "몇 개"까지만
+                말하므로, 이것이 없으면 남의 포트폴리오에서 그 수의 근거를 볼 방법이 없다.
+
+                본인에게도 숨기지 않는다 — 남들에게 내가 어떻게 보이는지가 같은 자리에 있어야
+                한다. 아래 주문 목록(FR-024)과 겹쳐 보이지만 답하는 것이 다르다: 여기는 `무엇을
+                읽는 사람인가`, 주문 목록의 펼침은 `이 주문은 무엇을 보고 했나`다.
+
+                **표면을 하나 더 얹지 않는다.** 타인 열람은 카드 한 장이고(2026-09-08 사용자
+                결정) 구획은 구분선이 나눈다 — 보유 종목 위의 경계와 같은 방식이다.
+              */}
+              <div className="mt-4 w-full border-t border-line-faint/30 pt-4">
+                <SawTopicsSection topics={data.sawTopics} />
               </div>
             </Surface>
 

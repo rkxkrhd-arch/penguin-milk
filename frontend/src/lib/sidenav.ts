@@ -1,0 +1,131 @@
+"use client";
+
+import { create } from "zustand";
+
+/**
+ * 좌측 레일이 펼쳐져 있나 (`screens.md §3` — 내비 · 폭과 경계).
+ *
+ * <p><b>세 곳이 같은 값을 읽어야 한다.</b> 레일은 자기 폭을, `ShellFrame`은 콘텐츠가 비울
+ * 자리와 배경 지구본 슬롯의 왼쪽 경계를 이 값으로 정한다. 하나라도 어긋나면 콘텐츠가 레일
+ * 밑으로 들어가거나 지구본이 화면 중앙에서 밀린다(§3 배경 지구본 — 슬롯과 레일은 같은
+ * 상자여야 한다). 그래서 폭을 세 파일에 손으로 적지 않고 아래 {@link RAIL}이 갖는다.
+ *
+ * <p><b>UI 상태만 담는다</b>(`AGENTS.md §4`). 서버가 아는 값이 아니라 사람이 누른 결과다.
+ */
+interface SideNavState {
+  /** 펼쳐져 있나. 접힌 쪽이 기본이다 — 처음 온 사람에게는 지금까지의 화면과 같아야 한다. */
+  open: boolean;
+  toggle: () => void;
+}
+
+/**
+ * 레일이 쓰는 폭과, 그 폭만큼 비워 주는 자리.
+ *
+ * <p><b>완성된 클래스로 적는다</b>(`AGENTS.md §1`) — `sm:pl-${n}`처럼 조립하면 Tailwind가
+ * 빌드 때 그 문자열을 보지 못해 클래스가 만들어지지 않는다. 한 줄에 세 값을 나란히 두는 것이
+ * 요점이다: 폭을 바꾸는 사람이 비우는 자리와 지구본 경계를 함께 본다.
+ */
+export const RAIL = {
+  closed: { width: "w-16", pad: "sm:pl-16", inset: "sm:left-16", contentLeft: "sm:left-20" },
+  open: { width: "w-56", pad: "sm:pl-56", inset: "sm:left-56", contentLeft: "sm:left-60" },
+} as const;
+
+/**
+ * 레일 폭이 바뀔 때 함께 움직이는 것들의 **길이와 커브**. 무엇이 움직이는지(`left`·`padding`·
+ * `width`)는 각자 적고, 시간은 여기 하나에서 옵니다.
+ *
+ * <p>같은 값을 써야 하는 이유는 배경 지구본입니다. 슬롯과 레일이 다른 속도로 움직이면 그
+ * 200ms 동안 지구본이 레일에서 떨어졌다 붙습니다.
+ */
+export const RAIL_SHIFT = "duration-200 ease-out motion-reduce:transition-none";
+
+/**
+ * 레일 한 줄의 모양 — **접힘과 펼침이 같다.**
+ *
+ * <p>달라지는 것은 레일의 폭뿐이고 줄은 언제나 그 폭을 채운다. 접힌 상태에만 다른 모양을 주면
+ * <b>접는 동안 아이콘이 튄다</b>: 폭은 시간을 두고 줄어드는데 여백과 정렬은 그 자리에서
+ * 바뀌므로, 아직 224px인 레일의 한가운데로 아이콘이 먼저 뛴 다음 미끄러져 온다
+ * (2026-09-14 오너 보고).
+ *
+ * <p><b>오른쪽 여백은 여기 없다.</b> 줄에 주면 펼치기 시작하는 순간 안쪽 폭이 아이콘 칸보다
+ * 좁아진다. 이름이 자기 여백으로 갖는다(`SideNav`의 `RowLabel`).
+ *
+ * <p>⚠️ <b>`overflow-hidden`이 가로 스크롤바를 막는다</b>(2026-09-14 오너 보고 ②). 줄의 폭은
+ * 부모를 100%로 따라가지만 <b>안에 든 것의 최소 폭은 그보다 클 수 있다</b> — 아이콘 칸 40px +
+ * 간격 4px + 이름의 오른쪽 여백 12px = 56px이고, 접힌 레일의 안쪽은 40px이다. 펼치기 시작하는
+ * 순간(레일이 아직 64px인데 이름은 이미 흐름 안에 있다) 16px이 넘치고, 항목 목록이
+ * `overflow-y-auto`라 <b>다른 축도 `auto`로 계산되어</b>(CSS Overflow §3) 가로 스크롤바가
+ * 그 자리에서 나타난다. 줄이 자기 안에서 자르면 넘침이 위로 올라가지 않는다.
+ *
+ * <p>자르는 것이 이름뿐이라는 점이 중요하다 — 아이콘 칸은 `shrink-0`으로 왼쪽에 붙어 있고,
+ * 잘리는 쪽은 어차피 `truncate`로 말줄임하던 오른쪽 끝이다.
+ */
+export const RAIL_ROW =
+  "flex h-10 w-full items-center gap-1 overflow-hidden rounded-2xl text-left transition-colors";
+
+/**
+ * 아이콘이 서는 칸 — 레일이 접히든 펼쳐지든 **왼쪽에 붙은 40px**이다.
+ *
+ * <p>레일의 가로 여백 12px과 더해 아이콘 중심이 언제나 왼쪽에서 32px에 온다. 접힌 폭 64px의
+ * 가운데와 같은 값이라 접힌 모습은 그대로이고, 폭이 바뀌는 동안에도 움직일 이유가 없다.
+ *
+ * <p>레일 하단의 계정·로그인도 같은 칸을 쓴다 — 그래서 그쪽 동그라미도 제자리에 남는다.
+ */
+export const RAIL_ICON_SLOT = "flex w-10 shrink-0 items-center justify-center";
+
+/*
+ * ⚠️ **레일 폭을 손으로 적은 자리가 셸 밖에도 있었다**(2026-09-14 오너 보고 ③).
+ *
+ * 뉴스 화면의 국가 목록(`sm:left-20`)·지구본 조작 판(`sm:left-16`)·거래 컷인(`sm:left-16`)
+ * 셋이 `fixed`로 서면서 64px을 직접 적고 있었다. 레일이 224px로 펼쳐지자 **국가 목록이 레일
+ * 밑으로 들어가 보이지 않았다.** `RAIL`을 만들어 두고도 셸 세 곳만 고친 것이 이유다.
+ *
+ * **뷰포트에 `fixed`로 서면서 레일을 비켜서야 하는 것은 전부 여기서 값을 가져온다.** 새로
+ * 만들 때도 `left-16`을 적지 않는다 — 그 숫자는 이제 두 개다.
+ */
+
+/** 브라우저에 남기는 자리. `lib/auth`의 `penguin:session-changed`와 같은 접두사다. */
+const STORAGE_KEY = "penguin:sidenav-open";
+
+function readStored(): boolean {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY) === "1";
+  } catch {
+    // 저장이 막힌 브라우저(사파리 사생활 보호 모드가 던진다) — 접힌 채로 시작하는 것이
+    // 유일한 손해다. `lib/tutorial/store.ts`가 같은 쪽을 골랐다.
+    return false;
+  }
+}
+
+function persist(open: boolean): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, open ? "1" : "0");
+  } catch {
+    // 위와 같다. 이 탭에서는 그대로 동작하고 다음 방문에만 기억이 없다.
+  }
+}
+
+export const useSideNavStore = create<SideNavState>((set) => ({
+  /*
+   * **접힌 값으로 만든다.** zustand는 `getInitialState()`를 `useSyncExternalStore`의 서버
+   * 스냅숏으로 넘기므로(zustand 5 `react.mjs`) 이 값이 곧 서버 렌더와 하이드레이션이 보는
+   * 값이다. 여기서 `localStorage`를 읽으면 서버에 없는 값이 들어와 두 트리가 갈린다.
+   */
+  open: false,
+  toggle: () =>
+    set((s) => {
+      const open = !s.open;
+      persist(open);
+      return { open };
+    }),
+}));
+
+/*
+ * 기억해 둔 값은 **하이드레이션이 끝난 뒤에** 반영된다. 모듈이 클라이언트에서 처음 평가될 때
+ * 한 번 넣으므로 effect도, 그 effect가 일으키는 렌더 한 번도 없다(`AGENTS.md §8` — effect
+ * 안에서 `setState`로 때우지 않는다). React는 서버 스냅숏으로 하이드레이트한 뒤 구독을 걸면서
+ * 바뀐 값을 알아차리고 한 번 더 그린다.
+ */
+if (typeof window !== "undefined" && readStored()) {
+  useSideNavStore.setState({ open: true });
+}

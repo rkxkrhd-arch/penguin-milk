@@ -18,6 +18,7 @@ import { Surface } from "@/components/ui/Surface";
 import { getEngine } from "@/lib/globe/engine";
 import { useGlobeStore } from "@/lib/globe/store";
 import { markPanelClick, markScreenReady, SCREEN_ENTRY } from "@/lib/perf";
+import { RAIL, RAIL_SHIFT, useSideNavStore } from "@/lib/sidenav";
 import {
   useNewsGlobe,
   useNewsHeadlines,
@@ -48,6 +49,13 @@ export default function NewsPage() {
    */
   const headlines = useNewsHeadlines();
 
+  /*
+   * 국가 목록이 레일을 비켜서는 거리 (`lib/sidenav`).
+   *
+   * **이 화면이 레일의 상태를 아는 유일한 이유다.** 목록이 `fixed`로 서서 뷰포트를 기준으로
+   * 붙으므로 콘텐츠 영역의 여백을 물려받지 못하고, 비켜설 거리를 스스로 적어야 한다.
+   */
+  const rail = useSideNavStore((s) => s.open) ? RAIL.open : RAIL.closed;
   const selected = useGlobeStore((s) => s.selectedCountry);
   const select = useGlobeStore((s) => s.select);
   const grabbing = useGlobeStore((st) => st.grabbing);
@@ -220,8 +228,12 @@ export default function NewsPage() {
         **높이는 선택 여부와 무관하게 같다**(005 FR-007). 예전에는 고르기 전에는 흐름 안의
         맨 아래, 고른 뒤에는 `bottom-6`이라 y가 튀었다. 이제 `sm:` 이상에서 **항상 `bottom-6`에
         고정**하고 **x만 바뀐다** — 고르기 전에는 콘텐츠 중앙, 고른 뒤에는 좌측이다.
-        우측은 패널이 차지하므로 남는 자리가 좌측이고, `sm:left-20`은 내비 64px + 콘텐츠 여백
+        우측은 패널이 차지하므로 남는 자리가 좌측이고, `contentLeft`는 레일 폭 + 콘텐츠 여백
         16px이라 본문의 왼쪽 끝과 같은 선이다.
+
+        ⚠️ **그 값을 손으로 적지 않는다**(2026-09-14 오너 보고 ③). 레일이 접히고 펼쳐지게 되면서
+        폭이 둘이 되었는데 여기가 64px을 직접 들고 있었고, 그래서 **패널을 연 채로 레일을 펼치면
+        이 목록이 레일 밑으로 들어가 보이지 않았다.** 값은 `lib/sidenav`의 `RAIL`에서 온다.
 
         `sm:` 미만에서는 흐름 안에 둔다 — 그 폭에서 패널은 하단 시트라 고정해 두면 시트와
         탭 바 사이에 끼인다.
@@ -233,9 +245,11 @@ export default function NewsPage() {
         data-tour="countries"
         className={
           "glass pointer-events-auto mt-auto w-fit self-center rounded-full px-2 py-1.5 " +
-          "sm:fixed sm:bottom-6 sm:z-30 sm:mt-0 sm:self-auto " +
-          // `inset-x-0`은 `left`도 함께 써서 `left-16`과 다투므로 좌우를 따로 준다.
-          (focused ? "sm:left-20" : "sm:left-16 sm:right-0 sm:mx-auto")
+          "sm:fixed sm:bottom-6 sm:z-30 sm:mt-0 sm:self-auto sm:transition-[left] " +
+          RAIL_SHIFT +
+          " " +
+          // `inset-x-0`은 `left`도 함께 써서 `left-*`와 다투므로 좌우를 따로 준다.
+          (focused ? rail.contentLeft : `${rail.inset} sm:right-0 sm:mx-auto`)
         }
       >
         <AreaState

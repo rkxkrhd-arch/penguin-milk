@@ -9,6 +9,10 @@ import { useLogout } from "@/lib/auth";
 import { WithdrawDialog } from "./WithdrawDialog";
 import { TOUR_LABEL } from "@/lib/tutorial/steps";
 import { useTourStore } from "@/lib/tutorial/store";
+import { RAIL_ICON_SLOT, RAIL_ROW } from "@/lib/sidenav";
+
+/** 트리거의 이름. 아이콘만일 때는 `aria-label`이, 펼쳤을 때는 `sr-only`가 같은 말을 쓴다. */
+const ACCOUNT_LABEL = "계정 메뉴";
 
 /**
  * 내비 하단 계정 메뉴 — 지갑 · 로그아웃 · 탈퇴 (T073, 001 FR-008·009 · 001 FR-012).
@@ -30,18 +34,34 @@ import { useTourStore } from "@/lib/tutorial/store";
  * <p>탈퇴는 여기서 바로 하지 않는다 — 되돌릴 수 없는 동작이라 확인 단계가 따로 있다
  * ({@link WithdrawDialog}).
  *
+ * <p><b>`expanded`는 트리거의 모양만 가른다</b>(`AGENTS.md §10`). 펼쳐진 레일에서만 켜지고
+ * 탭 바는 그대로 동그란 아바타다. 메뉴 자체는 두 모습이 같은 것을 쓴다 — 열리는 방향도
+ * 폭도 바뀌지 않는다.
+ *
+ * <p>⚠️ <b>펼쳐도 아바타는 그대로다</b> — 같은 36px가 같은 자리에 서고 옆에 닉네임이 붙을 뿐이다.
+ * 자리를 잡는 기하(`RAIL_ROW`·`RAIL_ICON_SLOT`)는 레일 폭과 같은 파일에 있다. 크기를 줄여
+ * 두었더니 접고 펼 때마다 동그라미가 커졌다 작아졌다 했다(2026-09-14).
+ *
  * <p>⚠️ <b>구글 프로필 이미지를 쓰지 않는다.</b> 헌법 VII과 001 FR-005가 "실명·이메일·구글
  * 프로필 이미지는 저장하지도 표시하지도 않는다"고 규정하고, 계약의 `UserRef`에도 `id`와
  * `nickname`만 있어서 받아 올 이미지 자체가 없다. 그래서 프로필 자리는 <b>닉네임에서 만든
  * 아바타</b>가 채운다. 닉네임은 랭킹에 공개되는 값이라 표시해도 되는 유일한 식별 정보다.
  */
-export function AccountMenu({ nickname }: { nickname?: string }) {
+export function AccountMenu({
+  nickname,
+  expanded = false,
+}: {
+  nickname?: string;
+  expanded?: boolean;
+}) {
   const router = useRouter();
   const startTour = useTourStore((t) => t.start);
   const [open, setOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const logout = useLogout();
+  // 닉네임이 도착하기 전(응답 전·닉네임 미확정)에는 빈 문자열도 온다 — `Avatar`와 같은 판정이다.
+  const hasNickname = nickname !== undefined && nickname.length > 0;
 
   // 바깥 클릭·ESC로 닫는다. 메뉴가 열려 있는 동안만 듣는다.
   useEffect(() => {
@@ -80,11 +100,37 @@ export function AccountMenu({ nickname }: { nickname?: string }) {
         onClick={() => setOpen((was) => !was)}
         aria-expanded={open}
         aria-haspopup="menu"
-        aria-label="계정 메뉴"
-        className="flex size-9 items-center justify-center overflow-hidden rounded-full
-                   border border-glass-border bg-void-2 text-ink-dim hover:bg-glass-border hover:text-ink"
+        /*
+          펼친 모습에서는 닉네임이 눈에 보이므로 `aria-label`을 빼고 `sr-only`가 설명을
+          **값 앞에** 붙인다(`AGENTS.md §6`). 두면 접근 가능한 이름이 닉네임을 통째로 덮어
+          스크린리더에서 누구로 로그인했는지가 사라진다.
+        */
+        aria-label={expanded ? undefined : ACCOUNT_LABEL}
+        className={
+          expanded
+            ? RAIL_ROW + " text-sm text-ink-dim hover:text-ink"
+            : "flex size-9 items-center justify-center overflow-hidden rounded-full" +
+              " border border-glass-border bg-void-2 text-ink-dim hover:bg-glass-border hover:text-ink"
+        }
       >
-        <Avatar nickname={nickname} />
+        {expanded ? (
+          <>
+            <span className={RAIL_ICON_SLOT}>
+              {/* 접힌 레일의 트리거와 같은 36px 동그라미다 — 위 ⚠️. */}
+              <span
+                className="flex size-9 items-center justify-center overflow-hidden rounded-full
+                           border border-glass-border bg-void-2"
+              >
+                <Avatar nickname={nickname} />
+              </span>
+            </span>
+            {/* 닉네임이 아직 없으면 그 자리를 이름이 대신 채운다 — 둘 다 두면 두 번 읽힌다. */}
+            {hasNickname && <span className="sr-only">{ACCOUNT_LABEL}</span>}
+            <span className="truncate pr-3">{hasNickname ? nickname : ACCOUNT_LABEL}</span>
+          </>
+        ) : (
+          <Avatar nickname={nickname} />
+        )}
       </button>
 
       {open && (

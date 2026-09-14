@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -36,6 +37,8 @@ vi.mock("@/api/client", () => ({
 }));
 
 import { ShellFrame } from "../ShellFrame";
+import { RAIL_TOGGLE_LABEL } from "../navItems";
+import { useSideNavStore } from "@/lib/sidenav";
 
 const FX = { rate: 1384.2, asOf: "2026-09-01T00:30:00Z", stale: false };
 
@@ -61,6 +64,9 @@ beforeEach(() => {
     user: { id: 1, nickname: "펭귄" },
   });
   document.body.innerHTML = '<div id="tooltip-root"></div>';
+  // 스토어는 모듈 싱글턴이라 앞 테스트의 펼침이 다음으로 샌다(`AGENTS.md §9`의 캐시 규칙과 같다).
+  useSideNavStore.setState({ open: false });
+  window.localStorage.clear();
 });
 
 describe("ShellFrame — 앱 화면", () => {
@@ -71,9 +77,11 @@ describe("ShellFrame — 앱 화면", () => {
      * ⚠️ **`전역` 내비는 트리에 둘이다.** 레일과 탭 바가 같은 이름을 갖고 폭으로 갈리는데
      * (`sm:flex` · `sm:hidden`), jsdom은 Tailwind를 적용하지 않으므로 둘 다 남는다. 브라우저에서는
      * 한쪽이 `display:none`이라 접근성 트리에서 빠진다. 그래서 레일이 있는지는 **레일만 갖는
-     * 것**으로 본다 — 브랜드 마크다.
+     * 것**으로 본다 — 접고 펴는 토글이다(2026-09-14까지는 브랜드 마크였다).
      */
-    expect(await screen.findByRole("link", { name: "펭귄밀크 홈" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: RAIL_TOGGLE_LABEL.closed }),
+    ).toBeInTheDocument();
     expect(screen.getAllByRole("navigation", { name: "전역" })).toHaveLength(2);
     expect(document.getElementById("globe-backdrop")).not.toBeNull();
     expect(screen.getByText("화면 내용")).toBeInTheDocument();
@@ -120,6 +128,27 @@ describe("ShellFrame — 앱 화면", () => {
     renderShell();
 
     expect(document.getElementById("globe-backdrop")?.className).toContain("sm:left-16");
+    expect(document.querySelector("main")?.parentElement?.className).toContain("sm:pl-16");
+  });
+
+  /**
+   * ★ **레일을 펼치면 비우는 자리와 지구본 경계가 함께 따라간다** (2026-09-14).
+   *
+   * <p>셋 중 하나만 따라가지 않으면 화면은 멀쩡해 보이면서 어긋난다 — 콘텐츠가 레일 밑으로
+   * 들어가거나(`pad`), 지구본이 화면 중앙에서 밀린다(`inset` · `screens.md §3` 배경 지구본).
+   * 그래서 세 값을 `lib/sidenav`의 `RAIL` 한 줄에 두었고, 이 테스트가 그 줄을 지킨다.
+   */
+  it("★ 레일을 펼치면 콘텐츠와 지구본 슬롯이 같은 폭으로 비켜선다", async () => {
+    renderShell();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: RAIL_TOGGLE_LABEL.closed }),
+    );
+
+    expect(document.getElementById("globe-backdrop")?.className).toContain("sm:left-56");
+    expect(document.querySelector("main")?.parentElement?.className).toContain("sm:pl-56");
+    // 접힌 값이 남아 있으면 두 클래스가 함께 서서 뒤에 선언된 쪽이 이긴다.
+    expect(document.getElementById("globe-backdrop")?.className).not.toContain("sm:left-16");
   });
 });
 
@@ -133,7 +162,7 @@ describe("ShellFrame — 랜딩 (010 FR-016)", () => {
 
     await screen.findByText("화면 내용");
     expect(screen.queryAllByRole("navigation", { name: "전역" })).toHaveLength(0);
-    expect(screen.queryByRole("link", { name: "펭귄밀크 홈" })).toBeNull();
+    expect(screen.queryByRole("button", { name: RAIL_TOGGLE_LABEL.closed })).toBeNull();
   });
 
   it("★ 레일이 없으므로 환율을 부르지 않는다 — 이른 반환으로는 이 조건을 만족하지 못한다", async () => {
@@ -228,7 +257,9 @@ describe("ShellFrame — 예외는 랜딩 하나다", () => {
       pathname.current = path;
       const { unmount } = renderShell();
 
-      expect(await screen.findByRole("link", { name: "펭귄밀크 홈" })).toBeInTheDocument();
+      expect(
+        await screen.findByRole("button", { name: RAIL_TOGGLE_LABEL.closed }),
+      ).toBeInTheDocument();
       unmount();
     }
   });

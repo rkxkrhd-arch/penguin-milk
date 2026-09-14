@@ -9,6 +9,7 @@ import { LandingIndicator } from "@/components/landing/LandingIndicator";
 import { LandingRoot } from "@/components/landing/LandingRoot";
 import { NewsToStock } from "@/components/landing/NewsToStock";
 import { RankingScene } from "@/components/landing/RankingScene";
+import { SignedInRedirect } from "@/components/landing/SignedInRedirect";
 
 export const metadata: Metadata = {
   title: "펭귄밀크 · 뉴스로 배우는 모의투자",
@@ -59,6 +60,11 @@ export const metadata: Metadata = {
 export default function LandingPage() {
   return (
     <LandingRoot className="flex flex-col">
+      {/*
+        이미 들어온 사람은 이 화면에 머물지 않는다 — `/news`로 보낸다(2026-09-14 오너 요청).
+        아무것도 그리지 않으므로 아래 칸들의 배치에 끼어들지 않는다.
+      */}
+      <SignedInRedirect />
       <LandingIndicator />
 
       <LandingGlobeStage>

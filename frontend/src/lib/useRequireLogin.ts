@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { AUTH_REQUIRED_EVENT } from "@/api/client";
+import { AUTH_REQUIRED_EVENT, type AuthRequiredDetail } from "@/api/client";
 import { useAuth } from "./session";
 
 /**
@@ -32,7 +32,9 @@ export function useRequireLogin() {
         action();
         return;
       }
-      window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT));
+      // `action` — 방금 누른 것이 로그인을 요구한다. 앞서 닫아 뒀더라도 다시 연다.
+      const detail: AuthRequiredDetail = { reason: "action" };
+      window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT, { detail }));
     },
     [nicknameConfirmed],
   );

@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, type ReactNode } from "react";
-import { AUTH_REQUIRED_EVENT } from "@/api/client";
+import { AUTH_REQUIRED_EVENT, type AuthRequiredDetail } from "@/api/client";
 import { useAuth } from "@/lib/session";
 
 /** 백엔드 `OAuth2SuccessHandler.NICKNAME_PATH`와 같은 값이어야 한다. */
@@ -52,7 +52,9 @@ function RequireAuthInner({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (blocked) {
-      window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT, { detail: { returnTo: here } }));
+      // `action` — 사용자가 보호 라우트를 열려고 했다. 앞서 다이얼로그를 닫아 뒀더라도 연다.
+      const detail: AuthRequiredDetail = { reason: "action", returnTo: here };
+      window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT, { detail }));
       // 되돌리는 곳은 **앱 안(`/news`)이다**(010 FR-013). `/`는 서비스 소개 화면이라 로그인
       // 다이얼로그가 그 위에 떠도 뒤에 보이는 것이 앱이 아니고, 다이얼로그를 닫은 사람이
       // 하던 일로 돌아갈 길이 없다.

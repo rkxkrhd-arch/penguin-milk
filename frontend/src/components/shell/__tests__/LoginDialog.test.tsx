@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -119,6 +119,59 @@ describe("LoginDialog", () => {
     window.dispatchEvent(new CustomEvent("auth:required"));
 
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("배경 요청의 401도 처음 한 번은 연다 — 세션이 끊긴 것을 알릴 길이 이것뿐인 자리가 있다", async () => {
+    render(<LoginDialog />);
+
+    window.dispatchEvent(
+      new CustomEvent("auth:required", { detail: { reason: "response", path: "/api/orders" } }),
+    );
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("★ 닫은 뒤로는 배경 요청의 401이 다시 열지 못한다 — 폴링이 닫음을 되돌리면 닫은 것이 아니다", async () => {
+    render(<LoginDialog />);
+    window.dispatchEvent(new CustomEvent("auth:required", { detail: { reason: "response" } }));
+    await screen.findByRole("dialog");
+    await userEvent.click(screen.getByRole("button", { name: "둘러보기 계속" }));
+
+    // `useFx()`의 60초 폴링이 401을 다시 받은 상황. 몇 번을 받아도 같아야 한다.
+    //
+    // ⚠️ `act`로 감싸는 것이 이 테스트의 전부다. 밖에서 쏘고 `waitFor(… toBeNull())`로 보면
+    // **가드를 빼도 통과한다** — 열리는 렌더가 아직 흘러가기 전에 첫 검사가 성공해 버린다.
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("auth:required", { detail: { reason: "response" } }));
+      window.dispatchEvent(new CustomEvent("auth:required", { detail: { reason: "response" } }));
+    });
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("닫은 뒤에도 사용자가 요구하면 열린다 — 닫음이 막는 것은 배경 요청뿐이다", async () => {
+    render(<LoginDialog />);
+    window.dispatchEvent(new CustomEvent("auth:required", { detail: { reason: "response" } }));
+    await screen.findByRole("dialog");
+    await userEvent.click(screen.getByRole("button", { name: "둘러보기 계속" }));
+
+    // 매수 버튼(`useRequireLogin`)이나 보호 라우트 진입(`RequireAuth`)이 쏘는 쪽.
+    window.dispatchEvent(new CustomEvent("auth:required", { detail: { reason: "action" } }));
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("사용자 요구로 열었다가 닫아도 배경 요청은 여전히 막힌다 — 닫음은 마지막 닫기가 기준이다", async () => {
+    render(<LoginDialog />);
+    window.dispatchEvent(new CustomEvent("auth:required", { detail: { reason: "action" } }));
+    await screen.findByRole("dialog");
+    await userEvent.click(screen.getByRole("button", { name: "둘러보기 계속" }));
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("auth:required", { detail: { reason: "response" } }));
+    });
+
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 

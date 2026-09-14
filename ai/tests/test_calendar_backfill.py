@@ -55,7 +55,8 @@ def test_range_is_returned_for_calendar_only():
         (date(2016, 8, 1), None, {"calendar"}, False),               # 한쪽만
         (None, date(2025, 12, 31), {"calendar"}, False),              # 한쪽만
         (date(2016, 8, 1), date(2025, 12, 31), {"calendar", "daily_price"}, False),  # 섞음
-        (date(2016, 8, 1), date(2025, 12, 31), {"daily_price"}, False),
+        (date(2016, 8, 1), date(2025, 12, 31), {"daily_price", "macro"}, False),
+        (date(2016, 8, 1), date(2025, 12, 31), {"macro"}, False),
         (date(2016, 8, 1), date(2025, 12, 31), {"calendar"}, True),   # 목으로는 유도 불가
         (date(2025, 12, 31), date(2016, 8, 1), {"calendar"}, False),  # 역구간
         (date(2026, 9, 1), TODAY, {"calendar"}, False),               # 오늘 포함 — 미래는 유도 불가
@@ -65,6 +66,16 @@ def test_range_is_returned_for_calendar_only():
 def test_invalid_ranges_are_refused_before_calling_kis(from_date, to_date, only, mock):
     with pytest.raises(SystemExit):
         bd.resolve_calendar_range(from_date, to_date, only, mock, TODAY)
+
+
+@pytest.mark.parametrize(
+    "from_date,to_date",
+    [(date(2016, 8, 1), date(2025, 3, 2)), (date(2016, 8, 1), None), (None, date(2025, 3, 2))],
+)
+def test_daily_price_range_is_left_to_the_daily_window(from_date, to_date):
+    """`--only daily_price` 단독의 구간은 일봉 소급(009 FR-002)이다. 달력 유도로 해석하지 않고,
+    한쪽만 준 경우의 판단도 `resolve_daily_window`에 맡긴다."""
+    assert bd.resolve_calendar_range(from_date, to_date, {"daily_price"}, False, TODAY) is None
 
 
 # ── 관측 → 거래일 ─────────────────────────────────────────────────────────────

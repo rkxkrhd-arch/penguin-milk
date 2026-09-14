@@ -7,6 +7,7 @@
   `--only calendar --from --to`는 **과거 구간을 KIS 일봉에서 유도한다** (009 FR-001·plan R1)
   — 그날 거래한 종목이 하나라도 있으면 거래일, 없으면 휴장일. 기존 행은 건드리지 않는다.
 - daily_price: 종목별 일봉 (기본 550일 ≈ 1.5년). 기본은 KIS 실데이터, --mock = 시드 고정 랜덤워크.
+  `--from/--to`로 임의 구간을 소급한다 (009 FR-002) — 기본 동작은 그대로다.
 - macro_daily: 금리·유가·환율·금값 4변수, change_pct = 직전 관측일 대비 %(첫날 NULL).
   실모드 원천이 셋이다 — rate = 한국은행 ECOS(국고채 3년 일별),
   oil·gold = KIS 해외 ETF 일봉(USO·GLD, T065), fx = 수출입은행(fx_koreaexim 재사용).
@@ -33,6 +34,7 @@ import time as time_mod
 import urllib.request
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from collector.fx_koreaexim import fetch_rate
@@ -69,15 +71,24 @@ MIN_TRADING_DAYS_FOR_1Y = 310
 # 백필 구간의 기존 행을 지우고 넣는다. upsert만 하면 **목 데이터가 남는다** —
 # 목 생성기는 주말만 건너뛰어 공휴일에도 행을 만들었고, 실제 일봉에는 그 날짜가 없어
 # 덮이지 않는다. 차트에 있지도 않은 거래일이 점으로 찍힌다.
-DELETE_DAILY_WINDOW = "DELETE FROM daily_price WHERE company_id = %s AND trade_date >= %s"
+#
+# **창의 양 끝을 모두 둔다**(009 FR-002). 끝이 없으면 `--to`를 오늘보다 앞으로 준 소급이
+# `--to` 이후의 기존 행까지 지운다 — `--from 2016-08-01 --to 2025-03-02`가 최근 1.5년 차트와
+# 체결 기준 종가를 통째로 지운다. 기본 동작(오늘까지)에서는 끝이 오늘이라 결과가 같다.
+DELETE_DAILY_WINDOW = (
+    "DELETE FROM daily_price WHERE company_id = %s AND trade_date BETWEEN %s AND %s"
+)
 
 # 지우기 전에 **지금 있는 것보다 많이 받아 왔는지** 확인한다.
 #
 # KIS 페이징은 빈 응답에서 멈춘다. 중간에 한 페이지가 비어 오면 짧지만 성공한 응답이 되고,
 # 그대로 지우면 550일을 100일로 줄여 버린다 — 1Y 차트 범위가 조용히 사라진다. 매일 새벽
 # 도는 경로라 한 번의 딸꾹질이 그대로 굳는다.
+#
+# 세는 창은 지우는 창과 **같아야 한다.** 다르면 창 밖 행 수와 받은 행 수를 비교하게 되어
+# 가드가 엉뚱한 답을 낸다.
 COUNT_DAILY_WINDOW = (
-    "SELECT count(*) FROM daily_price WHERE company_id = %s AND trade_date >= %s"
+    "SELECT count(*) FROM daily_price WHERE company_id = %s AND trade_date BETWEEN %s AND %s"
 )
 
 # ECOS 통계코드·주기·항목코드 — 2026-09-03 실호출로 확정 (키 발급 후, S15P21E103-129).
@@ -204,18 +215,25 @@ def resolve_calendar_range(
     틀렸다고 알려 주면 그 시간과 앱키 한도를 버린다.
 
     - 둘 중 하나만 주면 거절 — 구간의 한쪽을 기본값에 맡기면 무엇을 의도했는지 읽히지 않는다
-    - `--only calendar`가 아니면 거절 — 이 인자는 달력 유도에만 뜻이 있다. 일봉·매크로와 섞으면
-      조용히 무시되거나 다른 구간을 받게 된다
+    - `--only daily_price` 단독이면 None — 일봉 소급 구간이고 `resolve_daily_window`가 해석한다
+      (009 FR-002). 한쪽만 주는 것도 거기서 판단한다
+    - 그 밖에 `--only calendar`가 아니면 거절 — 달력과 일봉은 구간의 뜻이 다르고(달력은 오늘
+      이전만, 일봉은 오늘까지), 매크로는 구간 소급이 없다. 섞으면 한쪽이 조용히 다른 구간을 받는다
     - `--mock`과 함께면 거절 — 목 일봉에서 휴장일을 유도하면 주말만 쉬는 달력이 나온다
     - **`--to`가 오늘 이후면 거절** — 아직 거래되지 않은 날의 휴장 여부는 과거 데이터에 없다.
-      미래 구간은 휴장일 파일(tasks T004)이 맡는다
+      미래 구간은 휴장일 동기화(tasks T004a~c)가 맡는다
     """
     if from_date is None and to_date is None:
         return None
+    if only == {"daily_price"}:
+        return None
+    if only != {"calendar"}:
+        raise SystemExit(
+            "--from/--to는 --only calendar(과거 달력 유도, 009 FR-001) 또는 "
+            "--only daily_price(일봉 소급, 009 FR-002) 하나와만 쓴다"
+        )
     if from_date is None or to_date is None:
         raise SystemExit("--from과 --to는 함께 준다 (과거 달력 유도 구간)")
-    if only != {"calendar"}:
-        raise SystemExit("--from/--to는 --only calendar에서만 쓴다 (과거 달력 유도, 009 FR-001)")
     if mock:
         raise SystemExit("--mock으로는 휴장일을 유도할 수 없다 — 목 일봉은 주말만 쉰다")
     if to_date < from_date:
@@ -223,7 +241,7 @@ def resolve_calendar_range(
     if to_date >= today:
         raise SystemExit(
             f"--to({to_date})는 오늘({today})보다 앞이어야 한다 — 거래되지 않은 날은 "
-            "유도할 수 없다. 미래 휴장일은 휴장일 파일이 맡는다 (009 tasks T004)"
+            "유도할 수 없다. 미래 휴장일은 휴장일 동기화가 맡는다 (009 tasks T004)"
         )
     return from_date, to_date
 
@@ -570,6 +588,75 @@ def plan_window_replacement(
     return replaceable, skipped
 
 
+class DailyWindow(NamedTuple):
+    """일봉이 받을 구간. `start`는 파생이지만 **여기서만 계산한다**.
+
+    적재가 지우는 창(`DELETE_DAILY_WINDOW`)의 시작일이 조회 시작일과 어긋나면 요청하지 않은
+    구간까지 지운다 — 소급으로 넣은 과거 행을 다음 실행이 먹는다. 호출부가 같은 뺄셈을 다시
+    하면 언젠가 한쪽만 바뀌므로 세 값을 함께 돌려준다.
+    """
+
+    start: date
+    end: date
+    days: int
+
+
+def resolve_daily_window(
+    from_date: date | None, to_date: date | None, days: int, today: date
+) -> DailyWindow:
+    """`--from/--to`가 있으면 그 구간, 없으면 오늘부터 `days`.
+
+    <p><b>`days`를 함께 돌려주는 것이 핵심이다.</b> 수집(`real_daily_prices`)과 목 생성
+    (`mock_daily_prices`)이 둘 다 `(end, days)` 꼴을 쓰고 안에서 `start = end - days`를
+    계산한다. 같은 구간을 그 꼴로도 주면 그 함수들을 손대지 않아도 된다 — 009 FR-002는
+    구간 소급을 요구할 뿐 수집기를 새로 만들라고 하지 않는다.
+
+    `--to`만 주는 것은 거절한다. 그러면 시작일이 `--days`에서 오는데, 끝을 옮기면서 길이는
+    기본값에 맡기는 조합은 무엇을 의도했는지 읽히지 않는다.
+    """
+    if from_date is None and to_date is None:
+        return DailyWindow(today - timedelta(days=days), today, days)
+    if from_date is None:
+        raise SystemExit("--to는 --from과 함께 쓴다 (시작일 없이 끝만 옮기지 않는다)")
+    end = to_date or today
+    if end < from_date:
+        raise SystemExit(f"--to({end})가 --from({from_date})보다 앞이다")
+    return DailyWindow(from_date, end, (end - from_date).days)
+
+
+def replace_daily_window(
+    cur, rows: list[dict], succeeded: list[int], window: DailyWindow
+) -> list[tuple[int, int, int]]:
+    """받아 온 종목의 `[window.start, window.end]`를 비우고 `rows`를 넣는다.
+
+    호출자의 트랜잭션 안에서 돈다. 커밋은 호출자가 한다.
+
+    <p><b>창 밖의 행은 어떤 경우에도 건드리지 않는다.</b> 소급을 여러 구간으로 나눠 돌리면
+    뒤 구간에 이미 행이 있다. 세는 창과 지우는 창이 같은 `BETWEEN`이라야 줄어드는 교체
+    가드(`plan_window_replacement`)가 같은 대상을 비교한다.
+
+    실패한 종목의 기존 행은 건드리지 않는다 — 지우면 그 종목 차트가 통째로 사라진다.
+
+    @return 줄어들어서 지우지 않고 덮어쓰기만 한 종목 [(company_id, 받은 수, 기존 수)]
+    """
+    existing: dict[int, int] = {}
+    for company_id in succeeded:
+        cur.execute(COUNT_DAILY_WINDOW, (company_id, window.start, window.end))
+        existing[company_id] = cur.fetchone()[0]
+
+    replaceable, skipped = plan_window_replacement(rows, succeeded, existing)
+    for company_id in replaceable:
+        cur.execute(DELETE_DAILY_WINDOW, (company_id, window.start, window.end))
+    for company_id, got, have in skipped:
+        log.warning(
+            "company_id=%s 받은 행(%d)이 기존(%d)보다 적다 - 구간을 지우지 않고 "
+            "덮어쓰기만 한다. KIS 응답이 잘렸을 수 있으니 확인하라",
+            company_id, got, have,
+        )
+    cur.executemany(UPSERT_DAILY_PRICE, rows)
+    return skipped
+
+
 def _warn_short_history(rows: list[dict], succeeded: list[int]) -> None:
     """1Y 탭을 그리기에 거래일이 모자란 종목을 알린다.
 
@@ -644,9 +731,11 @@ def main() -> None:
     parser.add_argument("--mock", action="store_true", help="목 데이터 생성 (원천 API 미계약)")
     parser.add_argument("--days", type=int, default=550, help="일봉·매크로 소급 일수 (약 1.5년)")
     parser.add_argument("--from", dest="from_date", default=None, metavar="YYYY-MM-DD",
-                        help="과거 달력 유도 시작일 (--only calendar, 009 FR-001)")
+                        help="구간 시작일. --only calendar(과거 달력 유도, 009 FR-001) 또는 "
+                             "--only daily_price(일봉 소급, 009 FR-002) 하나와만 쓴다")
     parser.add_argument("--to", dest="to_date", default=None, metavar="YYYY-MM-DD",
-                        help="과거 달력 유도 종료일 — 오늘보다 앞이어야 한다")
+                        help="구간 종료일. calendar는 필수이고 오늘보다 앞이어야 한다. "
+                             "daily_price는 생략하면 오늘")
     parser.add_argument(
         "--probe", default=None, metavar="CODE",
         help="종목 하나의 일봉 최근 10행만 찍고 종료 — DB를 건드리지 않는다. "
@@ -657,11 +746,13 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO)
     today = date.today()
-    calendar_range = resolve_calendar_range(
-        date.fromisoformat(args.from_date) if args.from_date else None,
-        date.fromisoformat(args.to_date) if args.to_date else None,
-        only, args.mock, today,
-    )
+    from_date = date.fromisoformat(args.from_date) if args.from_date else None
+    to_date = date.fromisoformat(args.to_date) if args.to_date else None
+    # 구간 인자의 뜻은 --only가 정한다. 달력 해석기가 조합 전체를 먼저 거르고(섞음·매크로
+    # 거절), `--only daily_price`일 때만 일봉 창에 구간을 넘긴다. 둘 다 KIS를 부르기 전이다.
+    calendar_range = resolve_calendar_range(from_date, to_date, only, args.mock, today)
+    daily_range = (from_date, to_date) if only == {"daily_price"} else (None, None)
+    window = resolve_daily_window(*daily_range, args.days, today)
 
     # --probe는 DB도 PG_DSN도 필요 없다. 키만 있으면 응답을 볼 수 있어야 한다.
     if args.probe:
@@ -690,12 +781,12 @@ def main() -> None:
             cur.execute("SELECT id, market, code FROM company ORDER BY id")
             companies = cur.fetchall()
             if args.mock:
-                rows = mock_daily_prices(companies, today, args.days)
+                rows = mock_daily_prices(companies, window.end, window.days)
                 cur.executemany(UPSERT_DAILY_PRICE, rows)
                 log.info("daily_price upsert %d행 (목)", len(rows))
             else:
                 rows, succeeded, failed = real_daily_prices(
-                    make_client(), companies, today, args.days
+                    make_client(), companies, window.end, window.days
                 )
                 # 받아 온 종목만 구간을 비우고 다시 넣는다. 실패한 종목의 기존 행은 건드리지
                 # 않는다 — 지우면 그 종목 차트가 통째로 사라진다.
@@ -704,22 +795,7 @@ def main() -> None:
                 # 있는 것보다 적으면 지우지 않고 덮어쓰기만 한다 — 받은 날짜는 갱신되고
                 # 나머지 과거는 남는다. 목 데이터의 공휴일 행이 살아남을 수는 있지만,
                 # 1년치 차트를 잃는 것보다 낫다.
-                window_start = today - timedelta(days=args.days)
-                existing: dict[int, int] = {}
-                for company_id in succeeded:
-                    cur.execute(COUNT_DAILY_WINDOW, (company_id, window_start))
-                    existing[company_id] = cur.fetchone()[0]
-
-                replaceable, skipped = plan_window_replacement(rows, succeeded, existing)
-                for company_id in replaceable:
-                    cur.execute(DELETE_DAILY_WINDOW, (company_id, window_start))
-                for company_id, got, have in skipped:
-                    log.warning(
-                        "company_id=%s 받은 행(%d)이 기존(%d)보다 적다 - 구간을 지우지 않고 "
-                        "덮어쓰기만 한다. KIS 응답이 잘렸을 수 있으니 확인하라",
-                        company_id, got, have,
-                    )
-                cur.executemany(UPSERT_DAILY_PRICE, rows)
+                replace_daily_window(cur, rows, succeeded, window)
                 log.info(
                     "daily_price 실데이터 %d행 · 성공 %d종목 · 실패 %d종목",
                     len(rows), len(succeeded), len(failed),

@@ -178,7 +178,7 @@ describe("PersonalColumn — 로그인 (001 FR-011)", () => {
 
     const link = await screen.findByRole("link", { name: /총 평가자산/ });
     expect(link).toHaveTextContent("₩10,240,000");
-    expect(link).toHaveAttribute("href", "/wallet");
+    expect(link).toHaveAttribute("href", "/portfolio/me");
     // 기준 통화는 KRW 하나다 — 달러를 병기하지 않는다(001 FR-011).
     expect(link.textContent).not.toMatch(/\$|USD/);
   });
@@ -226,7 +226,7 @@ describe("PersonalColumn — 로그인 (001 FR-011)", () => {
     expect(screen.getByText("마바바이오")).toBeInTheDocument();
     expect(screen.getByText("사아소재")).toBeInTheDocument();
     expect(screen.queryByText("가나전자")).toBeNull();
-    expect(screen.getByRole("link", { name: "1종목 더 보기" })).toHaveAttribute("href", "/wallet");
+    expect(screen.getByRole("link", { name: "1종목 더 보기" })).toHaveAttribute("href", "/portfolio/me");
   });
 
   it("조회가 실패하면 그 카드 자리에만 재시도가 선다 (001 FR-029)", async () => {

@@ -4,10 +4,8 @@ import { useRouter } from "next/navigation";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, type ReactNode } from "react";
 import { AUTH_REQUIRED_EVENT, type AuthRequiredDetail } from "@/api/client";
+import { nicknameHref } from "@/lib/loginHref";
 import { useAuth } from "@/lib/session";
-
-/** 백엔드 `OAuth2SuccessHandler.NICKNAME_PATH`와 같은 값이어야 한다. */
-const NICKNAME_PATH = "/onboarding/nickname";
 
 /**
  * 보호 라우트 래퍼 (T067, FR-003·007 · AU-06 Edge Case "URL 직접 진입").
@@ -64,7 +62,7 @@ function RequireAuthInner({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (needsNickname) {
-      router.replace(`${NICKNAME_PATH}?returnTo=${encodeURIComponent(here)}`);
+      router.replace(nicknameHref(here));
     }
   }, [needsNickname, here, router]);
 

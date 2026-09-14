@@ -29,6 +29,14 @@ export type AuthRequiredDetail = {
   returnTo?: string;
   /** `response`일 때 401을 받은 경로 — 디버깅용이고 화면은 쓰지 않는다. */
   path?: string;
+  /**
+   * **구글 인증은 끝났고 닉네임만 남았나** (S15P21E103-237).
+   *
+   * <p>참이면 다이얼로그가 로그인이 아니라 닉네임을 안내한다. 이 값이 없던 동안에는 이미
+   * 로그인한 사람에게도 `구글로 로그인`이 나갔고, 그 버튼은 인증을 다시 돌려 제자리로
+   * 데려왔다. 막는 판정은 `useRequireLogin`이 그대로 하고 이 값은 **무슨 말을 할지**만 가른다.
+   */
+  needsNickname?: boolean;
 };
 
 /** 백엔드 OAuth2SuccessHandler.NICKNAME_PATH와 같은 값이어야 한다. */

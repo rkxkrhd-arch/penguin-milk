@@ -90,6 +90,24 @@ describe("LoginDialog", () => {
     );
   });
 
+  /**
+   * ⚠️ **이미 구글 로그인을 마친 사람에게 `구글로 로그인`을 내밀지 않는다**
+   * (S15P21E103-237). 그 버튼을 누르면 인증을 다시 돌고 제자리로 온다. 그 사람에게 남은
+   * 단계는 닉네임이고, 확정하는 순간 지갑과 시드가 생긴다(001 FR-024).
+   */
+  it("★ 닉네임만 남았으면 로그인이 아니라 닉네임을 안내한다", async () => {
+    render(<LoginDialog />);
+
+    window.dispatchEvent(new CustomEvent("auth:required", { detail: { needsNickname: true } }));
+
+    expect(await screen.findByText("닉네임을 정해 주세요")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "구글로 로그인" })).toBeNull();
+    expect(screen.getByRole("link", { name: "닉네임 정하러 가기" })).toHaveAttribute(
+      "href",
+      "/onboarding/nickname?returnTo=" + encodeURIComponent("/ranking?tab=rivals"),
+    );
+  });
+
   it("닫을 수 있다 — 로그인 없이 계속 둘러보는 것이 이 스토리의 절반이다", async () => {
     render(<LoginDialog />);
     window.dispatchEvent(new CustomEvent("auth:required"));

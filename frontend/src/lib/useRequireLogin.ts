@@ -24,7 +24,7 @@ import { useAuth } from "./session";
  * <button onClick={() => run(() => mutate({ userId }))}>+ 라이벌</button>
  */
 export function useRequireLogin() {
-  const { nicknameConfirmed } = useAuth();
+  const { authenticated, nicknameConfirmed } = useAuth();
 
   const run = useCallback(
     (action: () => void) => {
@@ -32,11 +32,22 @@ export function useRequireLogin() {
         action();
         return;
       }
-      // `action` — 방금 누른 것이 로그인을 요구한다. 앞서 닫아 뒀더라도 다시 연다.
-      const detail: AuthRequiredDetail = { reason: "action" };
+      /*
+       * `action` — 방금 누른 것이 로그인을 요구한다. 앞서 닫아 뒀더라도 다시 연다.
+       *
+       * **구글 인증만 마친 사람에게 `로그인이 필요해요`를 띄우지 않는다**(S15P21E103-237).
+       * 판정은 위 그대로 `nicknameConfirmed` 하나다. 틀렸던 것은 막은 뒤에 보여 주는 말이다:
+       * 남은 단계를 구별할 값이 없어서 이미 로그인한 사람에게도 `구글로 로그인`이 나왔고,
+       * 그 버튼은 인증을 다시 돌려 제자리로 데려왔다.
+       *
+       * 남은 단계를 실어 보내고 무엇을 보여 줄지는 `LoginDialog`가 정한다.
+       * **여기서 직접 화면을 옮기지 않는다** — 이 훅은 종목 상세·주문 바·라이벌 버튼이 함께
+       * 쓰는데, 라우터를 들이면 그 화면들이 전부 라우터를 갖춰야 부를 수 있는 훅이 된다.
+       */
+      const detail: AuthRequiredDetail = { reason: "action", needsNickname: authenticated };
       window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT, { detail }));
     },
-    [nicknameConfirmed],
+    [authenticated, nicknameConfirmed],
   );
 
   return { loggedIn: nicknameConfirmed, run };

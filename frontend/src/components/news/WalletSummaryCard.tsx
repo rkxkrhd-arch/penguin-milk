@@ -28,7 +28,7 @@ export function WalletSummaryCard({ wallet }: { wallet: Wallet }) {
       <InsightCardHeader title="내 지갑" hint={formatHhmm(wallet.asOf)} />
 
       <Link
-        href="/wallet"
+        href="/portfolio/me"
         className="flex flex-col gap-0.5 rounded-lg px-1 py-1 transition-colors hover:bg-void-2"
       >
         {/* 라벨이 눈에 보이는 텍스트라 링크 이름에 그대로 들어간다 — 따로 `sr-only`를 두지 않는다. */}

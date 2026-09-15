@@ -4,6 +4,7 @@
 그때 확인한 사실을 고정한다). 나머지는 파싱·변환·change_pct 규약을 보증한다.
 """
 
+import logging
 from datetime import date
 
 import pytest
@@ -415,3 +416,106 @@ def test_index_rows_satisfy_the_macro_check_constraint(conn):
 
     conn.execute("SELECT count(*) FROM macro_daily WHERE variable = 'spx'")
     assert conn.fetchone()[0] == 2
+
+
+# ── 지수만 구간으로 소급한다 (009 FR-004 · tasks T008) ─────────────────────────
+#
+# `--only macro`로는 지수를 2016년부터 채울 수 없다. 그 경로는 매핑 변수 넷을 함께 받으므로
+# `--days 3700`을 주면 수출입은행을 영업일마다 다시 부르고(하루 상한 1,000콜), 아직 사람
+# 확인을 기다리는 목 잔재 96행까지 덮는다. 그래서 지수만 받는 문을 따로 낸다.
+
+
+def test_benchmark_range_is_not_mixed_with_other_targets():
+    with pytest.raises(SystemExit):
+        batch_daily.resolve_benchmark_range(
+            D(2016, 8, 1), D(2026, 9, 15), {"benchmark", "macro"}, False, D(2026, 9, 16)
+        )
+
+
+def test_benchmark_range_needs_a_start():
+    with pytest.raises(SystemExit):
+        batch_daily.resolve_benchmark_range(
+            None, D(2026, 9, 15), {"benchmark"}, False, D(2026, 9, 16)
+        )
+
+
+def test_benchmark_range_defaults_the_end_to_today():
+    assert batch_daily.resolve_benchmark_range(
+        D(2016, 8, 1), None, {"benchmark"}, False, D(2026, 9, 16)
+    ) == (D(2016, 8, 1), D(2026, 9, 16))
+
+
+def test_benchmark_range_refuses_the_future_and_reversed_windows():
+    with pytest.raises(SystemExit):
+        batch_daily.resolve_benchmark_range(
+            D(2026, 9, 1), D(2026, 12, 1), {"benchmark"}, False, D(2026, 9, 16)
+        )
+    with pytest.raises(SystemExit):
+        batch_daily.resolve_benchmark_range(
+            D(2026, 9, 10), D(2026, 9, 1), {"benchmark"}, False, D(2026, 9, 16)
+        )
+
+
+def test_benchmark_range_refuses_mock():
+    with pytest.raises(SystemExit):
+        batch_daily.resolve_benchmark_range(
+            D(2016, 8, 1), D(2026, 9, 15), {"benchmark"}, True, D(2026, 9, 16)
+        )
+
+
+def test_other_targets_are_untouched_by_the_benchmark_gate():
+    assert batch_daily.resolve_benchmark_range(
+        D(2016, 8, 1), D(2026, 9, 15), {"fx_rate"}, False, D(2026, 9, 16)
+    ) is None
+    # 달력 해석기도 `--only benchmark`를 막지 않는다 — 구간의 뜻이 서로 다르다
+    assert batch_daily.resolve_calendar_range(
+        D(2016, 8, 1), D(2026, 9, 15), {"benchmark"}, False, D(2026, 9, 16)
+    ) is None
+
+
+def _stub_benchmark(monkeypatch, points):
+    monkeypatch.setenv("KIS_APP_KEY", "k")
+    monkeypatch.setenv("KIS_APP_SECRET", "s")
+    monkeypatch.setattr(batch_daily, "KisClient", lambda *a, **k: object())
+    asked = []
+
+    def fake_fetch(_client, symbol, start, end):
+        asked.append((symbol, start, end))
+        return points.get(symbol, [])
+
+    monkeypatch.setattr(batch_daily, "fetch_overseas_daily", fake_fetch)
+    return asked
+
+
+def test_the_range_load_touches_only_the_index(monkeypatch):
+    """매핑 변수 넷을 조회하지도 갱신하지도 않는다 — 그 표에는 목 잔재가 섞여 있다."""
+    asked = _stub_benchmark(monkeypatch, {"SPY": [(D(2020, 2, 3), 300.0), (D(2020, 2, 4), 306.0)]})
+    cur = _RecordingCursor()
+
+    written = batch_daily._load_benchmark(cur, D(2020, 2, 3), D(2020, 2, 4))
+
+    assert written == 2
+    assert {row["variable"] for row in cur.upserted} == {"spx"}
+    assert asked == [("SPY", D(2020, 2, 3), D(2020, 2, 4))]  # ECOS·수출입은행을 부르지 않는다
+    assert cur.upserted[0]["change_pct"] is None             # 첫 관측일
+    assert round(float(cur.upserted[1]["change_pct"]), 2) == 2.0
+
+
+def test_the_range_load_counts_gaps_and_never_fills_them(monkeypatch):
+    _stub_benchmark(monkeypatch, {"SPY": [(D(2020, 2, 3), 300.0)]})
+    cur = _RecordingCursor()
+
+    batch_daily._load_benchmark(cur, D(2020, 2, 3), D(2020, 2, 4))
+
+    assert [q["variable"] for q in cur.gap_queries] == ["spx"]
+    assert len(cur.upserted) == 1  # 거래하지 않은 날에는 행을 만들지 않는다
+
+
+def test_an_empty_benchmark_response_warns_instead_of_raising(monkeypatch, caplog):
+    _stub_benchmark(monkeypatch, {"SPY": []})
+    cur = _RecordingCursor()
+
+    with caplog.at_level(logging.WARNING):
+        assert batch_daily._load_benchmark(cur, D(2020, 2, 3), D(2020, 2, 4)) == 0
+    assert any("0건" in r.getMessage() for r in caplog.records)
+    assert cur.upserted == []

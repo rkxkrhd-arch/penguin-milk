@@ -312,7 +312,7 @@ def resolve_calendar_range(
     """
     if from_date is None and to_date is None:
         return None
-    if only in ({"daily_price"}, {"fx_rate"}):
+    if only in ({"daily_price"}, {"fx_rate"}, {"benchmark"}):
         return None
     if only != {"calendar"}:
         raise SystemExit(
@@ -331,6 +331,78 @@ def resolve_calendar_range(
             "유도할 수 없다. 미래 휴장일은 휴장일 동기화가 맡는다 (009 tasks T004)"
         )
     return from_date, to_date
+
+
+def resolve_benchmark_range(
+    from_date: date | None, to_date: date | None, only: set[str], mock: bool, today: date
+) -> tuple[date, date] | None:
+    """`--only benchmark`의 구간. 벤치마크가 아니면 None. KIS를 부르기 전에 거절한다.
+
+    <p><b>왜 매크로와 나눴는가.</b> `--only macro`는 매핑 변수 넷을 **함께** 받는다.
+    지수를 2016년부터 채우려고 `--days 3700`을 주면 ECOS와 수출입은행까지 그 구간을 다시
+    부른다 — 수출입은행은 하루 상한이 1,000콜인데 영업일만 세도 2,400콜이라 그날 환율
+    소급(T006)과 새벽 체인이 함께 굶는다. 게다가 매핑 변수 넷을 통째로 덮어쓰게 되는데,
+    그 표에는 아직 사람 확인을 기다리는 목 잔재 96행이 섞여 있다(009 tasks 참고).
+
+    <p>그래서 지수만 받는 문을 따로 낸다. 받는 곳은 KIS 해외 일봉 하나이고 1콜당 100행이라
+    10년 구간이 서른 콜이 채 안 된다.
+
+    - 다른 `--only` 대상과 섞지 않는다 — 구간의 뜻이 달라진다
+    - `--from`은 필수, `--to`는 생략하면 오늘이다(오늘 행은 새벽 체인이 upsert로 갱신한다)
+    - `--mock`과는 쓰지 않는다 — 목 매크로에 벤치마크가 없다
+    """
+    if "benchmark" not in only:
+        return None
+    if only != {"benchmark"}:
+        raise SystemExit("--only benchmark는 다른 대상과 섞지 않는다 (009 FR-004)")
+    if mock:
+        raise SystemExit("--mock에는 벤치마크가 없다 — 지수 소급은 실모드로만 돈다")
+    if from_date is None:
+        raise SystemExit("--only benchmark는 --from을 준다 (지수 소급 구간의 시작일)")
+    end = to_date or today
+    if end < from_date:
+        raise SystemExit(f"--to({end})가 --from({from_date})보다 앞이다")
+    if end > today:
+        raise SystemExit(f"--to({end})는 오늘({today})보다 뒤일 수 없다")
+    return from_date, end
+
+
+def _load_benchmark(cur, start: date, end: date) -> int:
+    """지수(SPY)만 구간으로 받아 `macro_daily`에 넣는다 (009 FR-004 · tasks T008).
+
+    <p><b>매핑 변수를 건드리지 않는다.</b> `with_change_pct`에 벤치마크 계열만 넘기므로
+    `rate`·`oil`·`fx`·`gold` 행은 조회도 갱신도 하지 않는다.
+
+    <p><b>실패해도 세우지 않는다.</b> 0건이면 경고만 남긴다 — 벤치마크와 매핑 변수는 실패
+    무게가 다르다(`real_macro_rows` 주석). 다만 이 명령은 손으로 부르는 소급이라 결과를
+    행 수로 돌려주어 호출부가 확인할 수 있게 한다.
+
+    <p>거래하지 않은 날에는 행을 만들지 않고, US 거래일인데 행이 없는 날은 결손으로 세어
+    남긴다. **보간하지 않는다**(FR-044).
+    """
+    app_key, app_secret = os.environ.get("KIS_APP_KEY"), os.environ.get("KIS_APP_SECRET")
+    if not app_key or not app_secret:
+        raise SystemExit("KIS_APP_KEY/KIS_APP_SECRET 없음 — 지수 일봉 원천이다(009 FR-004)")
+
+    client = KisClient(app_key, app_secret)
+    series: dict[str, list[tuple[date, float]]] = {}
+    for variable, symbol in KIS_BENCHMARK_SYMBOLS.items():
+        points = fetch_overseas_daily(client, symbol, start, end)
+        if not points:
+            log.warning(
+                "KIS %s(%s) %s~%s 0건 — 벤치마크라 세우지 않는다. 결손으로 남긴다",
+                variable, symbol, start, end,
+            )
+            continue
+        log.info("KIS %s(%s) %s~%s %d행", variable, symbol, start, end, len(points))
+        series[variable] = points
+
+    rows = with_change_pct(series)
+    if rows:
+        cur.executemany(UPSERT_MACRO, rows)
+    log.info("macro_daily 벤치마크 upsert %d행 (%s ~ %s)", len(rows), start, end)
+    report_benchmark_gaps(cur, start, end)
+    return len(rows)
 
 
 def observed_trading_days(
@@ -1290,7 +1362,8 @@ def _run_holiday_sync(cur, today: date) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="배치 수집 — 캘린더·일봉·매크로")
     parser.add_argument("--only", default="calendar,daily_price,macro",
-                        help="쉼표 구분: calendar,daily_price,macro · 환율 소급은 fx_rate 단독")
+                        help="쉼표 구분: calendar,daily_price,macro · 환율 소급은 fx_rate "
+                             "단독 · 지수 소급은 benchmark 단독")
     parser.add_argument("--mock", action="store_true", help="목 데이터 생성 (원천 API 미계약)")
     parser.add_argument("--days", type=int, default=550, help="일봉·매크로 소급 일수 (약 1.5년)")
     parser.add_argument("--from", dest="from_date", default=None, metavar="YYYY-MM-DD",
@@ -1319,6 +1392,7 @@ def main() -> None:
     # 거절), `--only daily_price`일 때만 일봉 창에 구간을 넘긴다. 둘 다 KIS를 부르기 전이다.
     calendar_range = resolve_calendar_range(from_date, to_date, only, args.mock, today)
     fx_range = resolve_fx_range(from_date, to_date, only, args.mock, today)
+    benchmark_range = resolve_benchmark_range(from_date, to_date, only, args.mock, today)
     daily_range = (from_date, to_date) if only == {"daily_price"} else (None, None)
     window = resolve_daily_window(*daily_range, args.days, today)
 
@@ -1342,6 +1416,10 @@ def main() -> None:
             _load_fx_backfill(
                 conn, cur, *fx_range, args.max_calls, args.no_announcement_file
             )
+            return
+        if benchmark_range is not None:
+            _load_benchmark(cur, *benchmark_range)
+            conn.commit()
             return
         if "calendar" in only and calendar_range is not None:
             _load_derived_calendar(cur, *calendar_range)

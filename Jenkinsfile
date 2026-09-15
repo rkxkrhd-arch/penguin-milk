@@ -325,6 +325,11 @@ pipeline {
                 // 지운다. 2026-09-08에 실제로 그렇게 됐다(S15P21E103-172). 막는 것은
                 // compose.pm.yml의 오버라이드 두 줄인데 지워도 로컬에서는 조용하다.
                 sh 'sh scripts/check-seed-profile.sh'
+                // 009 T015 — 백필은 90시간 돈다. 그동안 배포가 컨테이너를 재생성하면
+                // 같이 죽는다(2026-09-08 · 09-14에 실제로). 별도 프로젝트로 띄운 사본이
+                // 그것을 막는데, COMPOSE_FILE에 끼어들거나 프로젝트 이름이 같아지면
+                // 격리가 조용히 사라진다 — 다음 백필이 죽고 나서야 안다.
+                sh 'sh scripts/check-backfill-isolation.sh'
                 sh 'docker compose --profile core config --quiet'
                 sh 'docker compose --profile data config --quiet'
             }

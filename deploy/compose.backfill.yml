@@ -148,12 +148,26 @@ services:
     entrypoint: ["tail", "-f", "/dev/null"]
     mem_limit: 256m
 
+networks:
+  default:
+    name: s15p21e103_default
+    external: true
+
 volumes:
   # 임베딩 모델 캐시. 본체와 **같은 볼륨을 쓰지 않는다** — 프로젝트가 다르면 compose가
   # `penguinmilk-backfill_aimodels`로 따로 만든다. 첫 실행에서 한 번 더 받지만, 본체
   # 배치와 같은 볼륨을 동시에 쓰다 깨지는 것보다 낫다.
   aimodels:
 
-# **네트워크를 따로 만들지 않는다.** 기본 네트워크(`penguinmilk-backfill_default`)에 뜨고,
-# PostgreSQL·Kafka는 `.env`의 사설 IP(`SPARK_PG_HOST`·`KAFKA_BOOTSTRAP_SERVERS`)로 붙는다.
-# 본체 네트워크에 참여시키면 배포가 그 네트워크를 다시 만들 때 함께 끊긴다.
+# **본체 네트워크에 붙는다.** 처음에는 따로 띄우고 사설 IP로 붙게 했는데 그것이 틀렸다
+# (2026-09-15, 첫 착수에서 발견). `.env`의 `KAFKA_BOOTSTRAP_SERVERS`·`POSTGRES_HOST`·
+# `REDIS_HOST`는 **컨테이너 이름**(`kafka`·`postgres`·`redis`)이라 본체 네트워크에서만
+# 풀린다. 따로 띄우면 `getent hosts kafka`가 실패하고, 아카이브가 파일은 받아 놓고
+# **Kafka로 못 보내 조용히 멈춘다** — 47분에 슬롯 4개만 나갔다.
+#
+# 사설 IP로 바꾸는 방법도 있지만 Redis에는 외부 리스너가 없고, 주소를 두 벌로 관리하면
+# 한쪽이 바뀔 때 갈라진다. 본체 네트워크를 그대로 쓰는 편이 단순하다.
+#
+# **배포가 이 네트워크를 지우지 않는다.** `deploy-pm.sh`에 `compose down`도 `network rm`도
+# 없다(확인함). `up -d`는 있는 네트워크를 다시 만들지 않는다. 격리의 핵심은 네트워크가
+# 아니라 **프로젝트 이름**이고 그것은 그대로다.

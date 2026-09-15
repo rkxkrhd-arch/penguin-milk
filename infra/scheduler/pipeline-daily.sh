@@ -95,6 +95,19 @@ FINANCIAL_RESULT=2
 # 수요일인 이유는 특별하지 않다 — 주말을 피하고 월요일 적체를 비켜선 자리다.
 FINANCIAL_COLLECT_DOW="${PIPELINE_FINANCIAL_COLLECT_DOW:-3}"
 
+# ①-c 환율 소급 결과. 일봉·재무와 같은 이유로 별도 지표다. **2=끄거나 건너뜀**이다.
+FX_BACKFILL_RESULT=2
+
+# 환율 소급을 체인에 붙일지. 구간을 다 채우면 부를 날이 0이 되어 저절로 즉시 끝나므로,
+# 끝난 뒤에 0으로 바꾸지 않아도 된다. 되돌려야 할 일이 생기면 이 값만 0으로 둔다.
+FX_BACKFILL_ENABLED="${PIPELINE_FX_BACKFILL_ENABLED:-1}"
+
+# 소급 구간. 시작은 009가 정한 시장 백필 구간의 시작이고, 끝은 이미 채워진 구간의
+# 앞이다(2026-09-15 기준 `fx_rate` 최솟값이 2022-06-28). 겹쳐도 이미 받은 날짜는 부르지
+# 않으므로 해롭지 않고, 넉넉히 잡아 두면 중간에 빈 날이 드러나도 함께 메운다.
+FX_BACKFILL_FROM="${PIPELINE_FX_BACKFILL_FROM:-2016-08-01}"
+FX_BACKFILL_TO="${PIPELINE_FX_BACKFILL_TO:-2024-10-03}"
+
 # 지표를 Pushgateway로 보낸다. 배치는 짧게 살고 죽으므로 Prometheus가 긁어갈 수 없다.
 # 이 이미지에는 curl이 없다 — docker CLI 이미지의 wget을 쓴다.
 push_metrics() {
@@ -117,6 +130,9 @@ pipeline_daily_price_result ${DAILY_PRICE_RESULT}
 # HELP pipeline_financial_collect_result 재무 수집 결과. 0=성공, 1=실패, 2=건너뜀(수집 요일 아님). 체인은 이 실패로 멈추지 않는다
 # TYPE pipeline_financial_collect_result gauge
 pipeline_financial_collect_result ${FINANCIAL_RESULT}
+# HELP pipeline_fx_backfill_result 환율 소급 결과. 0=성공, 1=실패, 2=끔. 체인은 이 실패로 멈추지 않는다
+# TYPE pipeline_fx_backfill_result gauge
+pipeline_fx_backfill_result ${FX_BACKFILL_RESULT}
 "
     if ! wget -q -O /dev/null --post-data="$body" \
          "${PUSHGATEWAY_URL%/}/metrics/job/pipeline_daily/partition/${DATE}" 2>/dev/null
@@ -200,6 +216,33 @@ if ! run collector-batch timeout 900 python -m collector.batch_daily --only dail
     echo "    차트가 어제에 멈춘다. 지표 pipeline_daily_price_result=1로도 나간다."
     echo "    수동 재실행: docker exec ${PROJECT}-collector-batch-1 \\"
     echo "                 python -m collector.batch_daily --only daily_price"
+fi
+
+# ①-c 환율 소급 — 009 FR-003 · T006. **끝나면 저절로 아무것도 하지 않는다.**
+#
+# 2016-08-01까지 거슬러 채워야 하는데 수출입은행 쿼터가 일 1,000회다. 한 번에 다 못 받아
+# 여러 날에 나눠 받는다. 그동안 사람이 매일 명령을 기억해서 치는 방식이었는데, 하루
+# 빠뜨리면 그만큼 밀리고 빠뜨린 줄도 모른다. 그래서 체인에 붙인다.
+#
+# **이미 받은 날짜는 부르지 않는다.** 구간을 다 채우면 부를 날이 0이 되어 이 단계는
+# 즉시 끝난다. 다 끝난 뒤에 지우지 않아도 되므로 지우는 것을 기억할 필요도 없다.
+#
+# **상한은 기본값 500을 그대로 쓴다.** 나머지 500은 위 ①의 매크로가 그날 환율을 받는
+# 몫과 여유분이다. 쿼터를 다 쓰면 그날 실시간 환율이 안 들어와 003 주문 환산이 멈춘다.
+#
+# **`--no-announcement-file`을 주지 않는다.** `collector-batch`에는 `/data` 마운트가 없어
+# 그 인자를 주면 마지막 flush에서 `FileNotFoundError`로 죽는다(2026-09-15 실측). 그 시점에
+# 적재는 이미 끝나 있어 데이터는 안전하지만 종료코드가 1이 되어 실패로 읽힌다.
+#
+# **실패해도 체인을 멈추지 않는다.** 일봉(①-b)과 같은 이유다 — 소급이 하루 밀리는 것과
+# 그날 뉴스가 통째로 사라지는 것은 무게가 다르다.
+if [ "$FX_BACKFILL_ENABLED" = "1" ]; then
+    FX_BACKFILL_RESULT=0
+    if ! run collector-batch timeout 900 python -m collector.batch_daily \
+            --only fx_rate --from "$FX_BACKFILL_FROM" --to "$FX_BACKFILL_TO"; then
+        FX_BACKFILL_RESULT=1
+        echo "!!! 환율 소급 실패 — 다음 실행이 이어서 받는다. 이미 받은 날짜는 다시 부르지 않는다."
+    fi
 fi
 
 # `common`을 담은 zip을 만든다. 실패하면 그 자리에서 체인이 멈춘다 — 조용히 넘어가면

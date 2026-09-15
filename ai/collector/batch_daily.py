@@ -164,10 +164,31 @@ KIS_MACRO_SYMBOLS = {
 # 무게가 다르다 — 벤치마크가 빈 날은 경고만 남기고 넘어가고, 빠진 날짜는 결손으로 세어
 # 남긴다. 값을 보간하거나 앞날 값으로 채우지 않는다(스펙 Edge Cases의 벤치마크 구멍, FR-044).
 #
-# **비어 있는 것이 지금의 상태다.** 원천을 아직 정하지 않았다(T008). ETF 프록시는 절대가에
-# 분배금이 끼므로, `change_pct`만 쓰는 매핑 변수와 달리 누적 수익률로 채점하는 벤치마크에는
-# 그 차이가 그대로 들어온다. 정하고 나면 이 표에 한 줄을 더하면 된다.
-KIS_BENCHMARK_SYMBOLS: dict[str, str] = {}
+# **SPY로 정했다**(T008, 2026-09-15). SPY·IVV·VOO 모두 같은 함수로 2,543행 26콜 5.1초에
+# 받았고, 거래량과 인지도가 가장 큰 SPY를 쓴다. USO·GLD와 같은 성격(현물이 아닌 ETF)이라
+# 위 표의 논리를 그대로 물려받는다.
+#
+# ETF 프록시는 절대가에 분배금이 끼고, `change_pct`만 쓰는 매핑 변수와 달리 누적 수익률로
+# 채점하는 벤치마크에는 그 차이가 들어온다. **확정 창이 12주로 정해지면서 그 걱정이
+# 없어졌다**(T014) — 연 1퍼센트 남짓한 분배금은 12주에서 0.25퍼센트 수준이라 판정을
+# 뒤집지 못한다. 창을 다시 늘리게 되면 이 결정을 다시 본다.
+KIS_BENCHMARK_SYMBOLS = {"spx": "SPY"}
+
+# 벤치마크가 거래하지 않은 날에는 행을 만들지 않는다. 그 대신 **US 거래일인데 행이 없는
+# 날을 세어 남긴다**(009 FR-004·FR-044). 보간하거나 앞날 값으로 채우지 않는다 — 채우면
+# 채점이 있지도 않은 기준선과 견주게 되고, 구멍을 어떻게 보여 줄지는 US5의 일이다.
+#
+# 달력은 US를 본다. SPY는 NYSE Arca 상장이라 KR 거래일과는 상관이 없다.
+BENCHMARK_MARKET = "US"
+
+SELECT_BENCHMARK_GAPS = """
+SELECT c.cal_date FROM market_calendar c
+LEFT JOIN macro_daily m ON m.variable = %(variable)s AND m.obs_date = c.cal_date
+WHERE c.market = %(market)s AND c.is_trading_day
+  AND c.cal_date BETWEEN %(start)s AND %(end)s
+  AND m.obs_date IS NULL
+ORDER BY c.cal_date
+"""
 
 # 과거 거래일 달력 유도의 안전장치 (009 FR-001, plan §Phase 0 R1).
 #
@@ -658,6 +679,54 @@ def real_macro_rows(end: date, days: int, benchmark_symbols: dict | None = None)
 
     series["fx"] = fetch_fx_series(exim_key, start, end)
     return with_change_pct(series)
+
+
+def report_benchmark_gaps(cur, start: date, end: date, symbols=None) -> dict[str, list[date]]:
+    """US 거래일인데 벤치마크 행이 없는 날을 세어 로그에 남긴다 (009 FR-004).
+
+    <p><b>읽기만 한다.</b> 결손을 메우지 않는 것이 이 함수의 요점이다 — 값을 지어내면
+    채점이 있지도 않은 기준선과 견주게 되고, 그 사실이 로그에도 남지 않는다.
+
+    <p>세우지도 않는다. 이 조회는 새벽 체인의 첫 단계 안에 있고 벤치마크는 매핑 변수와
+    무게가 다르다(`real_macro_rows` 주석). 결손이 많다는 것은 알려야 할 사실이지 그날
+    뉴스를 통째로 버릴 이유가 아니다.
+    """
+    found: dict[str, list[date]] = {}
+    for variable in symbols or KIS_BENCHMARK_SYMBOLS:
+        cur.execute(SELECT_BENCHMARK_GAPS, {
+            "variable": variable, "market": BENCHMARK_MARKET, "start": start, "end": end,
+        })
+        gaps = [row[0] for row in cur.fetchall()]
+        found[variable] = gaps
+        if gaps:
+            log.warning(
+                "macro_daily %s 결손 %d일 (%s 거래일인데 행이 없다, 채우지 않는다): %s",
+                variable, len(gaps), BENCHMARK_MARKET,
+                ", ".join(str(day) for day in gaps[:20]),
+            )
+        else:
+            log.info("macro_daily %s 결손 0일 (%s ~ %s)", variable, start, end)
+    return found
+
+
+def _load_macro(cur, today: date, days: int, mock: bool) -> int:
+    """매핑 변수 넷 + 벤치마크를 적재하고 벤치마크 결손을 센다. 새벽 체인 ①의 뒷부분이다.
+
+    <p>`main()`에 인라인으로 있던 것을 뺐다. 결손 집계가 붙으면서 "적재하고 끝"이 아니게
+    되었는데, `main()` 안에 있으면 그 단계가 실제로 도는지 테스트할 방법이 DB와 네트워크를
+    함께 세우는 것뿐이다. `_load_fx_backfill`·`_load_derived_calendar`와 같은 모양이다.
+    """
+    rows = (
+        mock_macro_rows(today, days) if mock
+        else real_macro_rows(today, days, KIS_BENCHMARK_SYMBOLS)
+    )
+    cur.executemany(UPSERT_MACRO, rows)
+    log.info("macro_daily upsert %d행", len(rows))
+    # 목 매크로에는 벤치마크가 없다. 그대로 세면 US 거래일 전부가 결손으로 찍혀
+    # 진짜 구멍이 그 안에 묻힌다.
+    if not mock:
+        report_benchmark_gaps(cur, today - timedelta(days=days), today)
+    return len(rows)
 
 
 def plan_window_replacement(
@@ -1317,13 +1386,7 @@ def main() -> None:
                 _warn_short_history(rows, succeeded)
 
         if "macro" in only:
-            rows = (
-                mock_macro_rows(today, args.days)
-                if args.mock
-                else real_macro_rows(today, args.days, KIS_BENCHMARK_SYMBOLS)
-            )
-            cur.executemany(UPSERT_MACRO, rows)
-            log.info("macro_daily upsert %d행", len(rows))
+            _load_macro(cur, today, args.days, args.mock)
 
         conn.commit()
 

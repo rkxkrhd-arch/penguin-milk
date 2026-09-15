@@ -236,6 +236,29 @@ CREATE TABLE keyword_blacklist (                                    -- 사람이
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- 국가 × 날짜마다 뉴스 백필이 끝났는지 (009 FR-008, plan §Phase 0 R7).
+--
+-- 토픽이 있는지로 "어디까지 채웠는가"를 판정하면 **백필이 끝났는데 토픽이 0건인 날과 아직 안
+-- 채운 날이 똑같이 빠진다.** 그래서 009 SC-005를 판정할 수 없다. 여기 행이 있으면 끝난 날이고,
+-- 없으면 아직 안 채운 날이다. `topic_count = 0`이 "그날 뉴스가 없었다"는 뜻이다.
+--
+-- 범위가 아니라 날짜별 행이다 — 확정 창 셋 사이가 비어 있어서, min·max 두 값만 남기면
+-- 2020년과 2026년 사이의 빈 구간이 채워진 것처럼 보인다(FR-008).
+--
+-- 단위가 국가 × 날짜인 이유는 1일치 E2E에서 국가마다 산출이 크게 달랐기 때문이다
+-- (us 토픽 188행 · jp 19행). 날짜 하나로 두면 "일부 국가만 끝난 날"을 표현하지 못한다.
+--
+-- 쓰는 곳은 `ai/report/run.py` 한 군데다. 백필 체인과 새벽 체인이 같은 코드를 탄다.
+CREATE TABLE news_day_status (
+    country_code  CHAR(2)     NOT NULL CHECK (country_code IN ('kr', 'us', 'cn', 'jp', 'de')),
+    occurred_on   DATE        NOT NULL,
+    topic_count   INT         NOT NULL CHECK (topic_count >= 0),    -- 업종 라벨이 있는 토픽 행 수 = 화면이 보여 줄 수 있는 수
+    completed_at  TIMESTAMPTZ NOT NULL,                             -- 제목 단계가 끝난 시각. 재실행하면 갱신된다
+    source        TEXT        NOT NULL CHECK (source IN ('daily', 'backfill')),  -- 마지막으로 이 날짜를 끝낸 체인
+    PRIMARY KEY (country_code, occurred_on)
+);
+CREATE INDEX idx_news_day_status_date ON news_day_status (occurred_on);   -- 날짜 선택기의 구간 조회 (009 FR-008)
+
 -- ───────────────────────────── 재무 ─────────────────────────────
 
 CREATE TABLE financial_fact (

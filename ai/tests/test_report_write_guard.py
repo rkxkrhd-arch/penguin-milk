@@ -14,16 +14,31 @@ COUNTRY = "kr"
 
 
 class _Cur:
-    """cluster_id 목록을 돌려주는 최소 커서."""
+    """cluster_id 목록과 라벨 진척을 돌려주는 최소 커서.
 
-    def __init__(self, rows):
+    `labeled` = (제목 대상 중 제목이 없는 수, 제목 대상 수) — T011의 완료 판정이 읽는 두 값.
+    기본값 (0, 0)은 "PG에 라벨 행이 하나도 없다"는 뜻이고, 이 파일의 사고 재현이 그 상태다.
+    """
+
+    def __init__(self, rows, labeled=(0, 0)):
         self._rows = rows
+        self._labeled = labeled
+        self._one = None
         self.updates = 0
+        self.day_status_rows = []
 
     def execute(self, sql, params=None):
         self._last = sql
-        if sql.lstrip().upper().startswith("UPDATE"):
+        head = sql.lstrip().upper()
+        if "NEWS_DAY_STATUS" in head:
+            self.day_status_rows.append(dict(params))
+        elif head.startswith("UPDATE"):
             self.updates += 1
+        elif "FILTER (WHERE TITLE IS NULL)" in head:
+            self._one = self._labeled
+
+    def fetchone(self):
+        return self._one
 
     def fetchall(self):
         return [(c,) for c in self._rows]
@@ -52,9 +67,9 @@ class _Conn:
         return False
 
 
-def _wire(monkeypatch, pg_clusters, parquet_clusters):
+def _wire(monkeypatch, pg_clusters, parquet_clusters, labeled=(0, 0)):
     """PG에는 `pg_clusters`, Parquet에는 `parquet_clusters` 가 있는 상태."""
-    cur = _Cur(pg_clusters)
+    cur = _Cur(pg_clusters, labeled)
     monkeypatch.setattr(report_run.pg, "connect", lambda dsn: _Conn(cur))
     monkeypatch.setattr(report_run.config, "PG_DSN", "postgresql://x/y")
     monkeypatch.setattr(report_run, "is_complete", lambda *a: True)
@@ -89,6 +104,7 @@ def test_pg_partition_empty_skips_llm(monkeypatch, caplog):
     assert called == [], "PG에 쓸 행이 없으면 호출하지 않는다"
     assert cur.updates == 0
     assert any("PG" in r.message or "적재" in r.message for r in caplog.records), caplog.text
+    assert cur.day_status_rows == [], "행이 지워진 파티션을 토픽 0건으로 적지 않는다(T011)"
 
 
 def test_requests_limited_to_clusters_present_in_pg(monkeypatch):
@@ -104,7 +120,7 @@ def test_already_titled_still_excluded(monkeypatch):
 
     `title IS NULL` 조건이 쿼리에 있으므로 제목이 붙은 군집은 PG 조회에서 빠진다.
     """
-    _cur, called = _wire(monkeypatch, pg_clusters=[], parquet_clusters=["c1"])
+    _cur, called = _wire(monkeypatch, pg_clusters=[], parquet_clusters=["c1"], labeled=(0, 1))
     report_run.run(DAY, mock=False, countries=[COUNTRY])
     assert called == []
 

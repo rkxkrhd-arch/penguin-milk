@@ -9,6 +9,8 @@
 - keyword: (term, lang) upsert, doc_freq 누적, first_seen_on은 이른 날짜 유지.
 - keyword_related: 배치마다 전량 교체 (FR-012 — 누적 아님).
 - keyword_daily: (keyword_id, obs_date) upsert — 재실행 시 같은 값 덮어쓰기(멱등).
+- news_day_status: (country_code, occurred_on) upsert — 국가×날짜의 뉴스 백필 완료 기록
+  (009 FR-008). 행이 있으면 끝난 날, 없으면 아직 안 채운 날이다.
 """
 
 import psycopg
@@ -40,6 +42,23 @@ ON CONFLICT (term, lang) DO UPDATE SET
     first_seen_on = LEAST(keyword.first_seen_on, EXCLUDED.first_seen_on),
     term_jamo     = COALESCE(keyword.term_jamo, EXCLUDED.term_jamo)
 RETURNING id
+"""
+
+UPSERT_NEWS_DAY_STATUS = """
+INSERT INTO news_day_status (country_code, occurred_on, topic_count, completed_at, source)
+VALUES (%(country_code)s, %(occurred_on)s, %(topic_count)s, %(completed_at)s, %(source)s)
+ON CONFLICT (country_code, occurred_on) DO UPDATE SET
+    topic_count  = EXCLUDED.topic_count,
+    completed_at = EXCLUDED.completed_at,
+    source       = EXCLUDED.source
+"""
+
+SELECT_NEWS_DAY_STATUS = """
+SELECT country_code, occurred_on, topic_count, completed_at, source
+  FROM news_day_status
+ WHERE occurred_on BETWEEN %(start_on)s AND %(end_on)s
+   AND (%(country_code)s::text IS NULL OR country_code = %(country_code)s)
+ ORDER BY occurred_on, country_code
 """
 
 UPSERT_KEYWORD_DAILY = """
@@ -77,3 +96,32 @@ def replace_keyword_related(cur: psycopg.Cursor, rows: list[dict]) -> None:
         "VALUES (%(keyword_id)s, %(related_keyword_id)s, %(score)s, %(rank)s)",
         rows,
     )
+
+
+def upsert_news_day_status(cur: psycopg.Cursor, row: dict) -> None:
+    """국가 × 날짜의 뉴스 백필 완료 기록 (009 FR-008 · plan R7).
+
+    재실행이 같은 행을 갱신한다 — 백필을 두 번 돌려도 행은 하나다. 갱신하는 이유는
+    마지막으로 끝난 시점과 그때의 토픽 수가 지금 사실이기 때문이다.
+    """
+    cur.execute(UPSERT_NEWS_DAY_STATUS, row)
+
+
+def read_news_day_status(
+    cur: psycopg.Cursor, start_on, end_on, country: str | None = None
+) -> list[dict]:
+    """구간의 완료 기록을 **날짜별 행 그대로** 준다 (009 FR-008).
+
+    **없는 날짜는 없는 채로 돌려준다.** 행이 있으면 끝난 날, 없으면 아직 안 채운 날이고,
+    `topic_count = 0`이 "그날 뉴스가 없었다"는 뜻이다(SC-005 · FR-013). 최솟값과 최댓값만
+    주면 확정 창 셋 사이의 빈 구간이 채워진 것처럼 보이므로 범위로 접지 않는다.
+
+    **어느 국가까지 끝나야 그 날짜를 열 수 있는지는 여기서 정하지 않는다** — 읽는 화면이
+    정할 몫이라 이 함수는 있는 그대로를 준다.
+    """
+    cur.execute(
+        SELECT_NEWS_DAY_STATUS,
+        {"start_on": start_on, "end_on": end_on, "country_code": country},
+    )
+    cols = ("country_code", "occurred_on", "topic_count", "completed_at", "source")
+    return [dict(zip(cols, row, strict=True)) for row in cur.fetchall()]

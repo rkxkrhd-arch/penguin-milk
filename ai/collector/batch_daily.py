@@ -44,11 +44,13 @@ from collector.fx_koreaexim import fetch_rate
 from collector.price_kis import (
     KisClient,
     fetch_daily,
+    fetch_kr_holidays,
     fetch_overseas_daily,
     is_traded,
     make_client,
 )
 from common import config, pg
+from filters.market_holidays import load_holidays
 
 log = logging.getLogger("batch_daily")
 
@@ -199,6 +201,33 @@ INSERT_CALENDAR_IF_ABSENT = """
 INSERT INTO market_calendar (market, cal_date, is_trading_day, open_at, close_at)
 VALUES (%(market)s, %(cal_date)s, %(is_trading_day)s, %(open_at)s, %(close_at)s)
 ON CONFLICT (market, cal_date) DO NOTHING
+"""
+
+# 미래 구간 휴장일 동기화 (009 FR-001 T004c, plan §Phase 0 R1-b).
+#
+# 위의 `DO NOTHING`이 기존 행을 지켜 주는 대가로, **한 번 거래일로 들어간 미래 휴장일은
+# 다음 실행이 고치지 못한다.** pm에 2027년 휴장일 17건이 그렇게 들어가 있다(2026-09-14 실측).
+# 적재 뒤에 이 동기화가 돌면서 그 방향을 되돌린다.
+#
+# **거래일 → 휴장일만 자동으로 바꾼다.** 반대 방향은 적용하지 않고 검토 목록으로 남긴다 —
+# 원천에서 날짜가 빠진 것이 오류일 수 있고, 휴장일을 거래일로 여는 쪽이 되돌리기 어렵다
+# (그날 주문을 받아 버리면 체결이 남는다).
+HOLIDAY_SYNC_HORIZON_DAYS = 365
+# 한 번의 동기화가 닫을 수 있는 날의 상한. 원천 응답이 잘못 왔을 때 달력을 통째로 닫아
+# 버리는 것을 막는다. 범위가 365일이라 시장별 연간 평일 휴장일 상한을 그대로 쓴다 —
+# 한 해에 한 번씩만 오는 휴일이므로 창이 두 해에 걸쳐도 같은 수를 넘지 않는다.
+MAX_HOLIDAY_SYNC_UPDATES = MAX_WEEKDAY_CLOSURES_PER_YEAR
+
+SELECT_CALENDAR_RANGE = (
+    "SELECT market, cal_date, is_trading_day FROM market_calendar WHERE cal_date BETWEEN %s AND %s"
+)
+
+# `cal_date >= %(floor)s`와 `is_trading_day`는 호출부가 이미 거른 조건을 한 번 더 건다.
+# 계획과 실행 사이에 행이 바뀌어도 과거로 넘어가거나 같은 행을 두 번 닫지 않는다.
+UPDATE_CALENDAR_TO_CLOSED = """
+UPDATE market_calendar SET is_trading_day = false, open_at = NULL, close_at = NULL
+WHERE market = %(market)s AND cal_date = %(cal_date)s
+  AND cal_date >= %(floor)s AND is_trading_day
 """
 
 UPSERT_DAILY_PRICE = """
@@ -1033,6 +1062,162 @@ def _load_derived_calendar(cur, start: date, end: date) -> None:
         )
 
 
+# ── 미래 구간 휴장일 동기화 (009 FR-001 T004c) ─────────────────────────────────
+#
+# 원천은 `{시장: (조회한 날짜, 휴장이라고 본 날짜)}` 모양으로 맞춘다. **"조회한 날짜"를
+# 따로 들고 다니는 것이 이 설계의 핵심이다** — 원천이 말하지 않은 날을 "거래일이라고
+# 했다"로 읽으면, 응답이 일부만 온 날에 그 구간이 통째로 열려 버린다.
+
+Source = dict[str, tuple[set[date], set[date]]]
+
+
+def _weekdays(start: date, end: date) -> set[date]:
+    """구간의 평일. 주말은 어느 원천도 다루지 않고 이미 비거래일이다."""
+    span = (end - start).days
+    return {d for i in range(span + 1) if (d := start + timedelta(days=i)).weekday() < 5}
+
+
+def file_holiday_source(start: date, end: date, path=None) -> Source:
+    """커밋된 `market_holidays.csv` → 원천 (009 plan R1-b의 US 단독 원천, KR 교차 확인).
+
+    **파일이 담지 않는 해는 조회 범위에서 뺀다.** 2028년까지 있는 파일에 2029년을 물으면
+    "휴장일 0건"이 오는데, 그것을 "전부 거래일"로 읽으면 그 해가 통째로 열린다.
+    """
+    loaded = load_holidays(path)
+    out: Source = {}
+    for market, days in loaded.items():
+        years = {day.year for day in days}
+        if not years:
+            continue
+        covered = {d for d in _weekdays(start, end) if min(years) <= d.year <= max(years)}
+        if covered:
+            out[market] = (covered, {d for d in days if d in covered})
+    return out
+
+
+def kis_holiday_source(start: date, end: date, client) -> Source:
+    """KIS 국내휴장일조회 → KR 원천. 빈 응답은 "전부 거래일"이 아니라 "모른다"다."""
+    opened = fetch_kr_holidays(client, start, end)
+    covered = {day for day in opened if day.weekday() < 5}
+    if not covered:
+        return {}
+    return {"KR": (covered, {day for day in covered if not opened[day]})}
+
+
+def merge_holiday_sources(*sources: Source) -> Source:
+    """원천 여럿을 합친다. **휴장이 이긴다** — 하나라도 휴장이라 하면 휴장이다.
+
+    KR에서 KIS와 `holidays`가 4건 갈린다(2027-05-03 · 2027-07-19 · 2028-04-12 ·
+    2028-10-05, 전부 대체공휴일과 선거일이다). KIS는 확정된 달력을 주고 라이브러리는 법
+    규칙으로 앞날을 계산하므로, 가까워져야 지정되는 날은 KIS에 늦게 들어온다.
+    **거래일로 잘못 넣는 쪽이 되돌리기 어렵다**(plan R1-b).
+    """
+    merged: Source = {}
+    for source in sources:
+        for market, (covered, closed) in source.items():
+            have_covered, have_closed = merged.get(market, (set(), set()))
+            merged[market] = (have_covered | covered, have_closed | closed)
+    return merged
+
+
+def plan_holiday_sync(
+    existing: dict[tuple[str, date], bool], sources: Source
+) -> tuple[list[tuple[str, date]], list[tuple[str, date]]]:
+    """(거래일 → 휴장일로 고칠 행, 사람이 볼 검토 목록).
+
+    검토 목록은 **저장된 휴장일을 원천이 거래일이라고 부르는 날**이다. 적용하지 않는다 —
+    원천에서 날짜가 빠진 것이 오류일 수 있고, 시드와 T005 소급 적재가 넣은 휴장일을
+    원천이 알지 못할 수도 있다.
+    """
+    apply_rows, review = [], []
+    for (market, day), trading in sorted(existing.items()):
+        source = sources.get(market)
+        if source is None or day not in source[0]:
+            continue  # 원천이 말하지 않은 시장·날짜는 건드리지 않는다
+        closed = day in source[1]
+        if trading and closed:
+            apply_rows.append((market, day))
+        elif not trading and not closed:
+            review.append((market, day))
+    return apply_rows, review
+
+
+def check_holiday_sync(apply_rows: list[tuple[str, date]]) -> None:
+    """상한을 넘으면 **한 행도 적용하지 않고** 멈춘다.
+
+    365일 구간에서 시장별 연간 상한을 넘는 교정이 나오는 것은 휴장일이 늘어난 것이
+    아니라 원천 응답이 잘못 온 것이다. `check_derived_calendar`가 과거 유도에서 쓰는
+    판단과 같다.
+    """
+    for market, limit in MAX_HOLIDAY_SYNC_UPDATES.items():
+        count = sum(1 for m, _ in apply_rows if m == market)
+        if count > limit:
+            raise RuntimeError(
+                f"{market} 휴장일 동기화가 {count}일을 닫으려 한다 — 연 {limit}일을 넘으므로 "
+                "원천 응답이 잘못 온 것으로 보고 한 행도 적용하지 않는다"
+            )
+
+
+def sync_future_holidays(cur, today: date, client=None, holiday_file=None) -> tuple[int, int]:
+    """오늘~+365일의 미래 휴장일을 원천과 맞춘다. (적용한 행 수, 검토 대상 수).
+
+    `client`가 없으면 KR은 커밋된 파일만 본다 — KIS 키가 없는 환경에서도 US가 돌아간다.
+    """
+    end = today + timedelta(days=HOLIDAY_SYNC_HORIZON_DAYS)
+    sources = [file_holiday_source(today, end, holiday_file)]
+    if client is not None:
+        sources.append(kis_holiday_source(today, end, client))
+    merged = merge_holiday_sources(*sources)
+    if not merged:
+        log.warning("휴장일 동기화 - 원천을 하나도 읽지 못했다. 기존 행을 그대로 둔다")
+        return 0, 0
+
+    cur.execute(SELECT_CALENDAR_RANGE, (today, end))
+    existing = {(market, cal_date): trading for market, cal_date, trading in cur.fetchall()}
+
+    apply_rows, review = plan_holiday_sync(existing, merged)
+    check_holiday_sync(apply_rows)
+    if apply_rows:
+        cur.executemany(UPDATE_CALENDAR_TO_CLOSED, [
+            {"market": market, "cal_date": day, "floor": today} for market, day in apply_rows
+        ])
+    for market, limit in sorted(MAX_HOLIDAY_SYNC_UPDATES.items()):
+        closed = sum(1 for m, _ in apply_rows if m == market)
+        log.info(
+            "휴장일 동기화 %s - %s ~ %s · 원천이 답한 평일 %d · 거래일→휴장일 %d (상한 %d)",
+            market, today, end, len(merged.get(market, (set(), set()))[0]), closed, limit,
+        )
+    if review:
+        # 적용하지 않는다. 사람이 보라고 남기는 줄이다 — 원천과 저장된 행이 어긋난 곳이다.
+        log.warning(
+            "휴장일 동기화 검토 대상 %d건 (저장은 휴장인데 원천은 거래일이라 한다, 적용하지 "
+            "않았다): %s", len(review), ", ".join(f"{m} {d}" for m, d in review[:20]),
+        )
+    return len(apply_rows), len(review)
+
+
+def _run_holiday_sync(cur, today: date) -> None:
+    """새벽 체인에서 부르는 껍데기. **어떤 실패도 위로 올리지 않는다.**
+
+    `pipeline-daily.sh`의 ①은 `set -eu` 아래라 여기서 예외가 나가면 체인이 멈추고
+    그날 뉴스가 통째로 안 만들어진다. 달력 적재는 이미 끝났고 동기화는 그 위의 교정이라,
+    실패하면 기존 행이 그대로 남을 뿐이다 — 멈출 만한 무게가 아니다.
+
+    `SystemExit`까지 잡는 것은 `make_client`가 키가 없을 때 그것을 던지기 때문이다.
+    """
+    client = None
+    try:
+        client = make_client()
+    except SystemExit as e:
+        log.warning("휴장일 동기화 - KIS 키가 없어 KR은 커밋된 파일만 본다 (%s)", e)
+    except Exception:
+        log.exception("휴장일 동기화 - KIS 클라이언트를 만들지 못했다. KR은 파일만 본다")
+    try:
+        sync_future_holidays(cur, today, client=client)
+    except Exception:
+        log.exception("휴장일 동기화 실패 - 기존 행을 그대로 두고 체인을 계속한다")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="배치 수집 — 캘린더·일봉·매크로")
     parser.add_argument("--only", default="calendar,daily_price,macro",
@@ -1095,6 +1280,14 @@ def main() -> None:
             rows = calendar_rows(today)
             cur.executemany(INSERT_CALENDAR_IF_ABSENT, rows)
             log.info("market_calendar 없는 날짜만 삽입 %d행 시도 (기존 행·휴장일 보존)", len(rows))
+            # 적재 **뒤에** 돈다. 없는 날짜를 넣는 것과 이미 있는 행을 고치는 것은 서로
+            # 다른 일이고, 순서가 바뀌면 방금 넣은 거래일 행이 동기화를 지나치게 된다.
+            #
+            # `--mock`에서는 건너뛴다. 목 달력에 실제 휴장일을 섞으면 그 환경의 달력이
+            # 어느 쪽 규칙을 따르는지 알 수 없게 된다(`resolve_calendar_range`가 과거
+            # 유도에서 `--mock`을 거절하는 것과 같은 이유다). 운영 pm은 실모드로 돈다.
+            if not args.mock:
+                _run_holiday_sync(cur, today)
 
         if "daily_price" in only:
             cur.execute("SELECT id, market, code FROM company ORDER BY id")

@@ -6,13 +6,16 @@
    2026-09-06에 `spark.jars.ivy`와 kafka 커넥터를 빠뜨려 두 번 죽은 전례가 있다.
 2. **이미 끝난 것은 다시 하지 않는다** — 파티션 `_SUCCESS`와 날짜 기록으로 건너뛴다.
 3. **어느 단계에서 죽어도 이어서 돈다** — 끝난 날짜는 기록에 남고 다음 실행이 건너뛴다.
-4. **새벽 체인과 겹치지 않는다** — 05:30~07:00은 기다리거나 시작하지 않는다.
+4. **새벽 체인과 겹치지 않는다** — 05:30~07:00 **KST**는 기다리거나 시작하지 않는다.
+5. **창을 건너뛰어도 조용히 비지 않는다** — 아카이브 오프셋은 창마다 따로 두고, 파일을
+   받고도 한 건도 발행하지 않으면 그 자리에서 멈춘다.
 
 도커도 HDFS도 부르지 않는다. 모든 명령은 주입한 대역이 받는다.
 """
 
 import json
-from datetime import date, datetime
+import pathlib
+from datetime import UTC, date, datetime
 from datetime import time as dtime
 
 import pytest
@@ -26,16 +29,26 @@ COUNTRIES = ["kr", "us"]
 class FakeRunner:
     """명령을 받아 기록하고 정해 둔 답을 준다. `_SUCCESS` 확인도 여기서 흉내 낸다."""
 
-    def __init__(self, done_partitions=(), fail_on=None, outputs=None):
+    def __init__(self, done_partitions=(), fail_on=None, outputs=None, closed_days=(),
+                 driver_port_line="172.26.6.120:7082"):
         self.done = set(done_partitions)
         self.fail_on = fail_on
         self.outputs = outputs or {}
+        self.closed_days = set(closed_days)
+        self.driver_port_line = driver_port_line
         self.calls: list[list[str]] = []
 
     def __call__(self, cmd, timeout):
         self.calls.append(cmd)
         if cmd[0].endswith("hdfs"):
             return (0 if cmd[-1] in self.done else 1), ""
+        if cmd[:2] == ["docker", "port"]:
+            return 0, self.driver_port_line
+        if "backfill.trading_day" in cmd:
+            # 기본은 "둘 다 열림". 닫힌 날짜는 `closed_days`로 준다.
+            markets = {"KR": cmd[-1] not in self.closed_days,
+                       "US": cmd[-1] not in self.closed_days}
+            return 0, json.dumps(markets)
         label = self.label(cmd)
         if self.fail_on and self.fail_on in label:
             return 1, f"boom {label}"
@@ -51,16 +64,20 @@ class FakeRunner:
             return f"report:{cmd[-1]}"
         if "backfill.gdelt_archive" in cmd:
             return f"archive:{cmd[cmd.index('--from') + 1]}~{cmd[cmd.index('--to') + 1]}"
+        if cmd[:2] == ["docker", "port"]:
+            return "env:docker-port"
         if "printenv" in cmd:
             return f"env:{cmd[-1]}"
+        if "backfill.trading_day" in cmd:
+            return f"market:{cmd[-1]}"
         if "zipfile.ZipFile" in " ".join(cmd):
             return "zip"
         return " ".join(cmd)
 
-    NOISE = ("env:", "zip")
+    NOISE = ("env:", "zip", "market:")
 
     def labels(self) -> list[str]:
-        """단계 순서를 보는 목록. 환경 조회와 zip 생성은 단계가 아니라 준비다."""
+        """단계 순서를 보는 목록. 환경 조회·zip 생성·달력 조회는 단계가 아니라 준비다."""
         out = [self.label(c) for c in self.calls if not c[0].endswith("hdfs")]
         return [line for line in out if not line.startswith(self.NOISE)]
 
@@ -70,7 +87,7 @@ def _chain(tmp_path, runner, **kw):
     kw.setdefault("state_dir", str(tmp_path))
     kw.setdefault("hdfs_free", lambda: 500 * GIB)
     kw.setdefault("local_free", lambda: 500 * GIB)
-    kw.setdefault("clock", lambda: datetime(2026, 6, 10, 14, 0))
+    kw.setdefault("clock", lambda: datetime(2026, 6, 10, 14, 0, tzinfo=chain.KST))
     kw.setdefault("sleeper", lambda _s: None)
     return chain.run_chain(
         kw.pop("from_date", date(2026, 6, 10)), kw.pop("to_date", date(2026, 6, 11)),
@@ -376,3 +393,164 @@ def test_report_stage_marks_the_day_as_backfilled(tmp_path):
     for cmd in report_cmds:
         assert cmd[cmd.index("--source") + 1] == "backfill"
         assert cmd[-2:] == ["--date", cmd[-1]], "날짜는 마지막에 둔다"
+
+
+# ── 창을 건너뛰어도 조용히 비지 않는다 ─────────────────────────────────────────
+
+
+def test_the_clock_is_kst_even_though_the_host_runs_utc():
+    """pm 호스트는 UTC다. 그대로 두면 05:30~07:00 **UTC**를 피한다.
+
+    그것은 KST 14:30~16:00이고, 정작 새벽 체인이 도는 KST 05:30(UTC 20:30)은 피하지
+    않는다. 낮에 멀쩡히 기다리고 밤에 YARN을 두고 다투는 정반대 동작이다.
+    """
+    assert chain.now_kst().tzinfo is chain.KST
+    utc_noon = datetime(2026, 6, 10, 5, 45, tzinfo=UTC)  # KST 14:45 — 창 밖
+    assert chain.in_avoid_window(utc_noon.astimezone(chain.KST)) is False
+    kst_dawn = datetime(2026, 6, 9, 20, 45, tzinfo=UTC)  # KST 05:45 — 창 안
+    assert chain.in_avoid_window(kst_dawn.astimezone(chain.KST)) is True
+
+
+def test_archive_offset_file_is_per_window(tmp_path):
+    """창마다 오프셋 파일이 달라야 한다.
+
+    하나로 두면 2026년 창을 돌린 뒤 2020년 창이 **한 건도 발행하지 않는다** —
+    `pending()`이 앞선 슬롯을 전부 잘라 낸다. 오류는 나지 않고 빈 파티션이 완료로 남는다.
+    """
+    recent = chain.archive_state_file(date(2026, 6, 23), date(2026, 9, 15))
+    covid = chain.archive_state_file(date(2020, 2, 3), date(2020, 4, 26))
+    assert recent != covid
+    assert covid.endswith("gdelt_archive_offset_2020-02-03_2020-04-26.txt")
+
+    runner = FakeRunner()
+    _chain(tmp_path, runner, from_date=date(2020, 2, 3), to_date=date(2020, 2, 4))
+    archive_cmd = next(c for c in runner.calls if "backfill.gdelt_archive" in c)
+    assert archive_cmd[archive_cmd.index("--state-file") + 1] == chain.archive_state_file(
+        date(2020, 2, 3), date(2020, 2, 4)
+    )
+
+
+def test_an_archive_that_publishes_nothing_stops_the_run(tmp_path):
+    """파일을 받고도 발행이 0이면 멈춘다 — 하류를 돌리면 빈 날짜가 완료로 기록된다."""
+    runner = FakeRunner(outputs={
+        "archive:2020-02-02~2020-02-04":
+            "아카이브 수집 완료 — 파일 576 · 발행 0건 · 404 0 · 스킵 0 · 게이트 {}",
+    })
+    with pytest.raises(chain.StageFailed, match="한 건도 발행하지 않았다"):
+        _chain(tmp_path, runner, from_date=date(2020, 2, 3), to_date=date(2020, 2, 4))
+    assert "etl:2020-02-03" not in runner.labels()
+
+
+def test_an_archive_that_publishes_something_continues(tmp_path):
+    runner = FakeRunner(outputs={
+        "archive:2020-02-02~2020-02-04":
+            "아카이브 수집 완료 — 파일 576 · 발행 1,521건 · 404 2 · 스킵 0 · 게이트 {}",
+    })
+    _chain(tmp_path, runner, from_date=date(2020, 2, 3), to_date=date(2020, 2, 4))
+    assert "etl:2020-02-03" in runner.labels()
+
+
+def test_a_missing_summary_line_does_not_stop_the_run():
+    chain.check_archive_output("로그가 잘렸다", "2020-02-03~2020-02-09")  # 예외 없음
+
+
+# ── 어느 시장도 열지 않은 날 ───────────────────────────────────────────────────
+
+
+def test_days_no_market_opens_skip_the_whole_chain(tmp_path):
+    """주말은 ETL이 파티션을 만들 수 없다 — 기사가 다음 거래일로 귀속되기 때문이다.
+
+    그래도 제출하면 Kafka 전체를 다시 읽는 5분을 쓰고 `_SUCCESS`도 안 남아 다음 실행이
+    또 돌린다. 12주 창에 그런 날이 스물네 개다.
+    """
+    runner = FakeRunner(closed_days={"2026-06-13", "2026-06-14"})
+    summary = _chain(tmp_path, runner, from_date=date(2026, 6, 12), to_date=date(2026, 6, 14))
+    assert runner.labels() == [
+        "archive:2026-06-11~2026-06-14", "etl:2026-06-12",
+        "batch:kr:2026-06-12", "batch:us:2026-06-12", "report:2026-06-12",
+    ]
+    assert summary["non_trading_days"] == 2
+
+
+def test_a_closed_day_is_not_processed_again_on_resume(tmp_path):
+    runner = FakeRunner(closed_days={"2026-06-13"})
+    _chain(tmp_path, runner, from_date=date(2026, 6, 13), to_date=date(2026, 6, 13))
+    recorded = [json.loads(x) for x in open(tmp_path / "news-backfill.jsonl", encoding="utf-8")]
+    assert recorded[0]["stages"] == {"etl": chain.NO_TRADING_DAY}
+
+    resumed = FakeRunner(closed_days={"2026-06-13"})
+    summary = _chain(tmp_path, resumed, from_date=date(2026, 6, 13), to_date=date(2026, 6, 13))
+    assert resumed.labels() == [] and summary["skipped"] == 1
+
+
+def test_one_open_market_is_enough(tmp_path):
+    """US가 닫혀도 KR이 열려 있으면 그날 kr 파티션이 생긴다 — 건너뛰지 않는다."""
+    runner = FakeRunner()
+    runner.closed_days = set()
+    calls = []
+
+    def only_us_closed(cmd, timeout):
+        if "backfill.trading_day" in cmd:
+            calls.append(cmd[-1])
+            return 0, json.dumps({"KR": True, "US": False})
+        return runner(cmd, timeout)
+
+    _chain(tmp_path, only_us_closed, from_date=date(2026, 6, 12), to_date=date(2026, 6, 12))
+    assert "etl:2026-06-12" in runner.labels()
+
+
+def test_an_unreadable_calendar_processes_the_day_anyway(tmp_path):
+    """달력을 못 읽으면 평소처럼 처리한다 — 모르는데 건너뛰면 데이터가 빠진다."""
+    runner = FakeRunner()
+
+    def calendar_is_down(cmd, timeout):
+        if "backfill.trading_day" in cmd:
+            return 1, "psycopg.OperationalError"
+        return runner(cmd, timeout)
+
+    _chain(tmp_path, calendar_is_down, from_date=date(2026, 6, 13), to_date=date(2026, 6, 13))
+    assert "etl:2026-06-13" in runner.labels()
+
+
+def test_country_market_matches_the_etl_job():
+    """국가 → 시장 표가 `jobs/etl_news.py`와 어긋나면 엉뚱한 날을 건너뛴다."""
+    source = pathlib.Path(__file__).resolve().parents[2] / "jobs" / "etl_news.py"
+    line = next(x for x in source.read_text(encoding="utf-8").splitlines()
+                if x.startswith("COUNTRY_MARKET"))
+    assert eval(line.split("=", 1)[1].strip()) == chain.COUNTRY_MARKET  # noqa: S307
+
+
+# ── 드라이버가 광고하는 주소로 실제 열려 있는가 ─────────────────────────────────
+
+
+def test_a_loopback_only_driver_port_stops_before_anything_runs(tmp_path):
+    """포트가 루프백으로만 열려 있으면 pma의 executor가 되붙지 못한다.
+
+    증상이 `Exception thrown in awaitResult` 한 줄이라 잡 내용의 문제로 보인다.
+    2026-09-15 W3 첫 실행이 네 날짜를 건너뛴 뒤 다섯째 날에 여기서 죽었다.
+    """
+    runner = FakeRunner(driver_port_line="127.0.0.1:7082",
+                        outputs={"env:SPARK_DRIVER_HOST": "172.26.6.120"})
+    with pytest.raises(chain.StageFailed, match="BACKFILL_SPARK_DRIVER_PORT"):
+        _chain(tmp_path, runner)
+    assert runner.labels() == []  # 아카이브도 시작하지 않는다
+
+
+def test_a_private_ip_driver_port_is_fine(tmp_path):
+    runner = FakeRunner(driver_port_line="172.26.6.120:7082",
+                        outputs={"env:SPARK_DRIVER_HOST": "172.26.6.120"})
+    _chain(tmp_path, runner)
+    assert "etl:2026-06-10" in runner.labels()
+
+
+def test_an_unreadable_docker_port_only_warns(tmp_path):
+    """확인 못 하는 환경에서 막지 않는다 — 판정할 수 있을 때만 막는다."""
+    base = FakeRunner(outputs={"env:SPARK_DRIVER_HOST": "172.26.6.120"})
+
+    def no_docker_port(cmd, timeout):
+        if cmd[:2] == ["docker", "port"]:
+            return 1, "no such container"
+        return base(cmd, timeout)
+
+    _chain(tmp_path, no_docker_port)
+    assert "etl:2026-06-10" in base.labels()

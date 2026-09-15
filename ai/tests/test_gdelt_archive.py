@@ -121,3 +121,114 @@ def gdelt_archive_row() -> list[str]:
     row[15] = "-2.5,1.0,3.5,4.5,22.9,1.2,15"
     row[26] = "<PAGE_TITLE>test</PAGE_TITLE>"
     return row
+
+
+# ── 동시 내려받기 (009 T015) ───────────────────────────────────────────────────
+#
+# 파일당 2.42초가 거의 전부 대기 시간이라 순서대로 받으면 12주 창 하나에 22시간이 든다.
+# 동시에 받되 **파싱은 하나씩**이고 **오프셋은 슬롯 순서대로만** 전진해야 한다.
+
+
+def test_batched_keeps_order_and_size():
+    from backfill.gdelt_archive import _batched
+
+    assert _batched(["a", "b", "c", "d", "e"], 2) == [["a", "b"], ["c", "d"], ["e"]]
+    assert _batched([], 3) == []
+
+
+def _fake_zip(tmp_path, name, rows):
+    import csv as _csv
+    import io as _io
+    import zipfile as _zipfile
+
+    buf = _io.StringIO()
+    writer = _csv.writer(buf, delimiter="\t", lineterminator="\n")
+    for row in rows:
+        writer.writerow(row)
+    path = tmp_path / name
+    with _zipfile.ZipFile(path, "w") as zf:
+        zf.writestr(name.replace(".zip", ""), buf.getvalue())
+    return path
+
+
+def test_downloads_run_in_parallel_but_offsets_advance_in_slot_order(tmp_path, monkeypatch):
+    """묶음으로 받아도 오프셋은 슬롯 순서대로만 적힌다 — 중간에 죽으면 그 사이가 빈다."""
+    from backfill import gdelt_archive
+
+    state = tmp_path / "offset.txt"
+    seen_offsets = []
+    real_write = gdelt_archive._write_offset
+
+    def record(path, stamp):
+        seen_offsets.append(stamp)
+        real_write(path, stamp)
+
+    monkeypatch.setattr(gdelt_archive, "_write_offset", record)
+    monkeypatch.setattr(gdelt_archive, "_load_blacklist", lambda _p: set())
+    monkeypatch.setattr(gdelt_archive, "load_dictionaries", lambda _d: None)
+    monkeypatch.setattr(gdelt_archive, "_parse_and_filter",
+                        lambda *_a, **_k: [b'{"url": "x"}'])
+    monkeypatch.setattr(gdelt_archive.metrics, "emit", lambda *a, **k: None)
+
+    downloaded = []
+
+    def fake_download(url, dest):
+        downloaded.append(url)
+        dest.write_bytes(b"zip")
+        return True
+
+    monkeypatch.setattr(gdelt_archive, "_download", fake_download)
+
+    summary = gdelt_archive.run_archive(
+        date(2020, 2, 3), date(2020, 2, 3), state, tmp_path / "bl.txt",
+        dry_run=True, workers=4,
+    )
+    stamps = gdelt_archive.timestamp_range(date(2020, 2, 3), date(2020, 2, 3))
+    assert seen_offsets == stamps            # 순서대로, 하나도 건너뛰지 않고
+    assert state.read_text().strip() == stamps[-1]
+    assert summary["files"] == len(stamps) * 2 == len(downloaded)
+
+
+def test_a_404_in_a_batch_does_not_stop_its_neighbours(tmp_path, monkeypatch):
+    from backfill import gdelt_archive
+
+    monkeypatch.setattr(gdelt_archive, "_load_blacklist", lambda _p: set())
+    monkeypatch.setattr(gdelt_archive, "load_dictionaries", lambda _d: None)
+    monkeypatch.setattr(gdelt_archive, "_parse_and_filter", lambda *_a, **_k: [b"{}"])
+    monkeypatch.setattr(gdelt_archive.metrics, "emit", lambda *a, **k: None)
+
+    def fake_download(url, dest):
+        if "translation" in url:
+            return False  # 404 — 격자에 파일이 없다
+        dest.write_bytes(b"zip")
+        return True
+
+    monkeypatch.setattr(gdelt_archive, "_download", fake_download)
+    summary = gdelt_archive.run_archive(
+        date(2020, 2, 3), date(2020, 2, 3), tmp_path / "o.txt", tmp_path / "bl.txt",
+        dry_run=True, workers=4,
+    )
+    assert summary["missing_404"] == 96 and summary["published"] == 96
+
+
+def test_a_dead_file_is_skipped_not_fatal(tmp_path, monkeypatch):
+    from backfill import gdelt_archive
+
+    monkeypatch.setattr(gdelt_archive, "_load_blacklist", lambda _p: set())
+    monkeypatch.setattr(gdelt_archive, "load_dictionaries", lambda _d: None)
+    monkeypatch.setattr(gdelt_archive, "_parse_and_filter", lambda *_a, **_k: [b"{}"])
+    monkeypatch.setattr(gdelt_archive.metrics, "emit", lambda *a, **k: None)
+
+    def fake_download(url, dest):
+        if url.endswith("20200203001500.gkg.csv.zip"):
+            raise OSError("연결이 끊겼다")
+        dest.write_bytes(b"zip")
+        return True
+
+    monkeypatch.setattr(gdelt_archive, "_download", fake_download)
+    summary = gdelt_archive.run_archive(
+        date(2020, 2, 3), date(2020, 2, 3), tmp_path / "o.txt", tmp_path / "bl.txt",
+        dry_run=True, workers=4,
+    )
+    assert len(summary["skipped"]) == 1
+    assert summary["published"] == 191  # 192 - 죽은 파일 하나

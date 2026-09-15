@@ -31,6 +31,7 @@ import urllib.error
 import urllib.request
 import zipfile
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -54,6 +55,20 @@ RETRY_COUNT = 3                # 404 이외 네트워크 오류 재시도 횟수
 RETRY_BACKOFF_SECONDS = 5.0
 DOWNLOAD_TIMEOUT_SECONDS = 120
 PROGRESS_EVERY_SLOTS = 20      # 20슬롯(5시간 분량)마다 진행 로그
+
+# **내려받기만 동시에 한다.** 파일당 2.42초가 거의 전부 대기 시간이라(2026-09-14 실측,
+# 384파일 930초) 순서대로 받으면 하루치 아카이브에만 15분이 든다. 12주 창이면 22시간이고,
+# 창 셋이면 그것만으로 사흘이다.
+#
+# **파싱은 그대로 한 번에 하나씩 한다.** 압축을 푼 GKG 한 파일이 RSS를 150MB까지 올렸고
+# 512MB 제한이 걸린 컨테이너가 그것으로 죽은 적이 있다(2026-09-14). 동시에 푸는 순간
+# 그 사고가 배수로 돌아온다. 디스크에만 슬롯 묶음만큼 쌓이고(파일당 약 25MB) 메모리는
+# 종전과 같다.
+#
+# **오프셋은 슬롯 순서대로만 전진한다.** 묶음 안에서 먼저 끝난 슬롯이 있어도 앞선 슬롯을
+# 건너뛰고 적지 않는다 — 중간에 죽으면 그 사이가 영영 빈다.
+DEFAULT_WORKERS = int(os.environ.get("BACKFILL_ARCHIVE_WORKERS", "6"))
+MAX_WORKERS = 12               # GDELT는 공개 파일 서버다. 예의를 지킨다
 
 LOG = metrics.setup_logging("backfill-gdelt-archive")
 
@@ -144,6 +159,29 @@ def _gate_rows(rows, blacklist: set[str], dicts, reasons: Counter, payloads: lis
         payloads.append(json.dumps(parsed, ensure_ascii=False).encode("utf-8"))
 
 
+def _download_to_temp(url: str) -> tuple[str, Path | None, Exception | None]:
+    """파일 하나를 임시 파일로 받는다 — `(url, 경로 또는 None, 예외 또는 None)`.
+
+    스레드에서 도는 부분은 여기까지다. 파싱·발행·오프셋 기록은 호출부가 순서대로 한다.
+    """
+    fd, tmp_name = tempfile.mkstemp(suffix=".zip")
+    os.close(fd)  # 경로만 쓴다 — fd 누수 방지
+    tmp = Path(tmp_name)
+    try:
+        if not _download(url, tmp):
+            tmp.unlink(missing_ok=True)
+            return url, None, None  # 404 — 격자에 파일이 없다
+    except OSError as e:  # URLError·timeout 포함, 재시도 소진
+        tmp.unlink(missing_ok=True)
+        return url, None, e
+    return url, tmp, None
+
+
+def _batched(items: list[str], size: int) -> list[list[str]]:
+    """슬롯 목록을 묶음으로 자른다 — 묶음 하나가 한 번에 받는 단위다."""
+    return [items[i:i + size] for i in range(0, len(items), size)]
+
+
 def run_archive(
     from_date: date,
     to_date: date,
@@ -151,6 +189,7 @@ def run_archive(
     blacklist_path: Path,
     dry_run: bool = False,
     dictionaries_dir: str = "dictionaries",
+    workers: int = DEFAULT_WORKERS,
 ) -> dict:
     """기간 전체를 슬롯 단위로 수집·발행하고 요약을 반환한다."""
     blacklist = _load_blacklist(blacklist_path)
@@ -168,34 +207,45 @@ def run_archive(
     producer = None if dry_run else make_producer()
     published = files_done = missing = 0
     skipped: list[str] = []
+    lanes = max(1, min(workers, MAX_WORKERS))
+    LOG.info(f"내려받기 동시 실행 {lanes}줄 (파싱·발행은 슬롯 순서대로 하나씩)")
 
-    for index, stamp in enumerate(todo, start=1):
-        for url in slot_urls(stamp):
-            files_done += 1
-            fd, tmp_name = tempfile.mkstemp(suffix=".zip")
-            os.close(fd)  # 경로만 쓴다 — fd 누수 방지
-            tmp = Path(tmp_name)
-            try:
-                if not _download(url, tmp):
-                    missing += 1  # 404 — GDELT 쪽 장애 구간, 정상 스킵
-                    continue
-                payloads = _parse_and_filter(tmp, blacklist, dicts, reasons)
-            except (OSError, zipfile.BadZipFile, csv.Error) as e:
-                # 아카이브라 다음 폴링이 없다 — 스킵 목록에 남겨 마지막에 요약한다.
-                LOG.warning(f"재시도 소진 — 스킵 {url} ({e})")
-                skipped.append(url)
-                continue
-            finally:
-                tmp.unlink(missing_ok=True)  # 170GB 보관 금지 — 파일당 즉시 삭제
-            if payloads and producer is not None:
-                produce_json(producer, INGEST_NEWS, payloads)
-            published += len(payloads)
-        _write_offset(state_path, stamp)  # 슬롯 완료 후에만 — Ctrl+C 재실행 안전
-        if index % PROGRESS_EVERY_SLOTS == 0 or index == len(todo):
-            LOG.info(
-                f"진행 — 파일 {files_done}/{len(todo) * 2} · 누적 발행 {published}건 · "
-                f"404 {missing} · 스킵 {len(skipped)}"
-            )
+    index = 0
+    with ThreadPoolExecutor(max_workers=lanes) as pool:
+        for batch in _batched(todo, lanes):
+            # 묶음의 파일을 한꺼번에 받되, 결과는 슬롯 순서대로 꺼내 쓴다.
+            fetched = list(pool.map(_download_to_temp, [u for s in batch for u in slot_urls(s)]))
+            by_url = {url: (path, err) for url, path, err in fetched}
+            for stamp in batch:
+                index += 1
+                for url in slot_urls(stamp):
+                    files_done += 1
+                    tmp, err = by_url.get(url, (None, None))
+                    if err is not None:
+                        # 아카이브라 다음 폴링이 없다 — 스킵 목록에 남겨 마지막에 요약한다.
+                        LOG.warning(f"재시도 소진 — 스킵 {url} ({err})")
+                        skipped.append(url)
+                        continue
+                    if tmp is None:
+                        missing += 1  # 404 — GDELT 쪽 장애 구간, 정상 스킵
+                        continue
+                    try:
+                        payloads = _parse_and_filter(tmp, blacklist, dicts, reasons)
+                    except (OSError, zipfile.BadZipFile, csv.Error) as e:
+                        LOG.warning(f"파싱 실패 — 스킵 {url} ({e})")
+                        skipped.append(url)
+                        continue
+                    finally:
+                        tmp.unlink(missing_ok=True)  # 170GB 보관 금지 — 즉시 삭제
+                    if payloads and producer is not None:
+                        produce_json(producer, INGEST_NEWS, payloads)
+                    published += len(payloads)
+                _write_offset(state_path, stamp)  # 슬롯 완료 후에만 — 재실행 안전
+                if index % PROGRESS_EVERY_SLOTS == 0 or index == len(todo):
+                    LOG.info(
+                        f"진행 — 파일 {files_done}/{len(todo) * 2} · 누적 발행 {published}건 · "
+                        f"404 {missing} · 스킵 {len(skipped)}"
+                    )
 
     if skipped:
         LOG.warning(f"스킵된 파일 {len(skipped)}개 — 수동 재수집 대상:\n" + "\n".join(skipped))
@@ -230,6 +280,8 @@ def main() -> int:
     ap.add_argument("--blacklist", default="filters/gdelt_domain_blacklist.txt", help="FR-003")
     ap.add_argument("--dry-run", action="store_true", help="발행 없이 다운로드·필터만")
     ap.add_argument("--dictionaries", default="dictionaries", help="관련성 게이트 사전")
+    ap.add_argument("--workers", type=int, default=DEFAULT_WORKERS,
+                    help=f"동시에 내려받을 슬롯 수 (1~{MAX_WORKERS}, 파싱은 언제나 하나씩)")
     args = ap.parse_args()
 
     run_archive(
@@ -239,6 +291,7 @@ def main() -> int:
         Path(args.blacklist),
         args.dry_run,
         args.dictionaries,
+        args.workers,
     )
     return 0
 

@@ -97,6 +97,26 @@ services:
     entrypoint: ["tail", "-f", "/dev/null"]
     mem_limit: 4g
 
+  # ① 아카이브. `chain.py`가 여기로 `backfill.gdelt_archive`를 넣는다(chain.py:396).
+  #
+  # **상시 수집을 돌리지 않는다.** 본체 서비스는 `command:`로 `collector.news_gdelt`를
+  # 계속 돌리는데, 사본까지 그러면 같은 15분 격자를 두 번 받아 `ingest.news`에 중복을
+  # 발행하고 오프셋 파일을 서로 덮어쓴다. 그래서 대기로 덮고 chain이 부를 때만 일한다.
+  #
+  # **상태 파일은 본체와 같은 곳을 본다**(`./data/collector-state`). 아카이브 오프셋은
+  # 어느 컨테이너가 받았든 "어디까지 받았는가" 하나여야 하고, 나뉘면 재개가 어긋난다.
+  collector-news-gdelt:
+    image: s15p21e103-collector-news-gdelt
+    environment:
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
+    volumes:
+      - ./ai:/app
+      - ./data/collector-state:/state
+    entrypoint: ["tail", "-f", "/dev/null"]
+    command: []
+    mem_limit: 512m
+
   # ④ 제목·요약. **GMS_KEY를 가진 유일한 컨테이너**(헌법 IV).
   report-generate:
     image: s15p21e103-report-generate

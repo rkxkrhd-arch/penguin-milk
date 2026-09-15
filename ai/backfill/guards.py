@@ -23,7 +23,7 @@ import os
 import shutil
 import subprocess
 from dataclasses import asdict, dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 # ── 운영 실측값 (2026-09-14 1일치 백필 E2E · 파티션 2026-07-15) ────────────────
 #
@@ -89,6 +89,15 @@ CREDITS_PER_TOPIC = {
     "claude-opus-4-5-20251101": 86,
 }
 DEFAULT_CREDITS_PER_TOPIC = 86  # 모르는 모델은 비싸게 잡는다 — 가드는 보수적이어야
+
+# **주말에는 파티션이 생기지 않는다.** `jobs/etl_news.py`가 기사를 다음 **거래일**에
+# 귀속하므로 토요일·일요일 파티션은 애초에 만들어지지 않고, 그 날짜는 토픽도 크레딧도 0이다.
+# 달력 날짜로 세면 12주 창 하나가 84일이 아니라 60일인데도 84일치를 잡아 **1.4배 부풀린다.**
+#
+# 공휴일은 빼지 않는다. 대상이 다섯 나라이고 KR·US 둘 중 하나만 열려도 그날 파티션이
+# 생기므로, 평일인데 양쪽이 모두 쉬는 날은 드물다. 실제로 확정 창 셋은 평일 수와 거래일 수가
+# 60으로 같다(2026-09-16 `market_calendar` 실측). 남는 오차는 가드가 높게 잡는 쪽이다.
+WEEKDAYS = (0, 1, 2, 3, 4)
 DEFAULT_BUDGET_CREDITS = 60_000  # 10만 중 일일 운영분을 남긴다
 # `report.run`의 기본 모델과 같은 값. 호스트에서는 그 모듈을 import할 수 없어 여기 적는다.
 DEFAULT_LLM_MODEL = "gemini-2.5-flash-lite"
@@ -136,7 +145,7 @@ class Estimate:
     def lines(self) -> list[str]:
         """사람이 읽는 계산 근거. 로그와 보고서에 그대로 쓴다."""
         return [
-            f"구간 {self.days}일 × 국가 = 파티션 {self.partitions}개",
+            f"구간 평일 {self.days}일 × 국가 = 파티션 {self.partitions}개",
             f"→ 예상 토픽 행 {self.topics:,}건 (국가별 실측 토픽 행/일)",
             f"→ 예상 제목 요청 {self.llm_requests:,}건 "
             f"(업종 라벨 군집 × 재시도 {LLM_RETRY_FACTOR})",
@@ -147,13 +156,24 @@ class Estimate:
         ]
 
 
+def working_days(from_date: date, to_date: date) -> int:
+    """구간 안의 평일 수 — 산출이 생길 수 있는 날만 센다(위 `WEEKDAYS` 주석)."""
+    total = (to_date - from_date).days + 1
+    return sum(1 for i in range(total) if (from_date + timedelta(days=i)).weekday() in WEEKDAYS)
+
+
 def estimate_backfill(
     from_date: date, to_date: date, countries: list[str], credits_per_topic: int, model: str
 ) -> Estimate:
-    """구간·국가로 토픽 수와 크레딧·저장량을 추정한다. 네트워크도 DB도 보지 않는다."""
-    days = (to_date - from_date).days + 1
-    if days < 1:
+    """구간·국가로 토픽 수와 크레딧·저장량을 추정한다. 네트워크도 DB도 보지 않는다.
+
+    <p>`days`는 **평일 수**다. 주말에는 파티션이 생기지 않아 토픽도 크레딧도 0이므로,
+    달력 날짜로 세면 12주 창 하나를 1.4배 부풀린다(2026-09-16 실측).
+    """
+    span = (to_date - from_date).days + 1
+    if span < 1:
         raise ValueError(f"구간이 거꾸로다: {from_date} ~ {to_date}")
+    days = working_days(from_date, to_date)
     topics = sum(
         TOPIC_ROWS_PER_PARTITION.get(c, DEFAULT_TOPIC_ROWS_PER_PARTITION) * days
         for c in countries

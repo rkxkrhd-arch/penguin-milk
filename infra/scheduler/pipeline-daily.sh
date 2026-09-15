@@ -85,6 +85,16 @@ STARTED=$(date +%s)
 # 차트가 어제 값에 멈춘 채 아무도 모르는 상태가 바로 그것이다 — 별도 지표로 낸다.
 DAILY_PRICE_RESULT=0
 
+# ②-b 재무 수집 결과. 일봉과 같은 이유로 별도 지표다 — 체인을 세우지 않는 단계는
+# 체인 결과에 묻힌다. **2=건너뜀**(수집 요일이 아니다)을 0·1과 나눠 둔다: 이 단계는
+# 주 1회만 돌므로 나머지 엿새의 0을 "성공"으로 읽으면 실패를 영영 못 본다.
+FINANCIAL_RESULT=2
+
+# 재무 수집 요일 (1=월 … 7=일, `date +%u`). 공시는 분기 단위라 매일 받을 이유가 없고,
+# EDGAR companyfacts는 종목당 4~8MB라 미국 24종목이면 하루 100MB가 넘는다(007 T081 ㉠).
+# 수요일인 이유는 특별하지 않다 — 주말을 피하고 월요일 적체를 비켜선 자리다.
+FINANCIAL_COLLECT_DOW="${PIPELINE_FINANCIAL_COLLECT_DOW:-3}"
+
 # 지표를 Pushgateway로 보낸다. 배치는 짧게 살고 죽으므로 Prometheus가 긁어갈 수 없다.
 # 이 이미지에는 curl이 없다 — docker CLI 이미지의 wget을 쓴다.
 push_metrics() {
@@ -104,6 +114,9 @@ pipeline_daily_last_run_timestamp $(date +%s)
 # HELP pipeline_daily_price_result 일봉 갱신 결과. 0=성공, 1=실패. 체인은 이 실패로 멈추지 않는다
 # TYPE pipeline_daily_price_result gauge
 pipeline_daily_price_result ${DAILY_PRICE_RESULT}
+# HELP pipeline_financial_collect_result 재무 수집 결과. 0=성공, 1=실패, 2=건너뜀(수집 요일 아님). 체인은 이 실패로 멈추지 않는다
+# TYPE pipeline_financial_collect_result gauge
+pipeline_financial_collect_result ${FINANCIAL_RESULT}
 "
     if ! wget -q -O /dev/null --post-data="$body" \
          "${PUSHGATEWAY_URL%/}/metrics/job/pipeline_daily/partition/${DATE}" 2>/dev/null
@@ -233,6 +246,38 @@ SPARK_STEP_TIMEOUT="${PIPELINE_SPARK_STEP_TIMEOUT:-1200}"
 run spark-client timeout -k 60 "$SPARK_STEP_TIMEOUT" \
     /opt/spark/bin/spark-submit --master yarn $SPARK_JARS $SPARK_NET $SPARK_PY $PY_FILES \
     /opt/spark-jobs/etl_news.py --date "$DATE"
+
+# ②-b 재무 수집 — EDGAR(미국)·DART(국내) 공시 → `financial_fact` (007 FR-002·021, T081)
+#
+# **③ 정규화보다 앞에 있어야 한다.** ③은 `financial_fact`에 이미 있는 공시를 다시 계산할
+# 뿐이라, 수집이 없으면 매일 같은 값을 덮어쓴다. 실제로 그렇게 돌았다 — 2026-09-15 운영에서
+# 국내 24종목의 참고 지표가 예외 없이 비어 있었다(`industryCount`까지 0이라 업종 평균도
+# 만들어지지 않았다). 007 T079가 같은 성질의 사고를 한 번 기록했고, 이 단계가 없는 한
+# 다음 공시도 들어오지 않는다.
+#
+# **주 1회만 돈다.** 위 `FINANCIAL_COLLECT_DOW` 주석에 근거가 있다. 요일을 바꾸려면 그
+# 환경변수를 주면 되고, 수동 실행은 요일과 무관하게 아래 `docker exec` 한 줄이다.
+#
+# **실패해도 체인을 멈추지 않는다.** 일봉(①-b)과 같은 이유다 — 여기서 멈추면 그날 뉴스
+# 토픽과 제목이 통째로 사라지는데, 재무는 분기에 한 번 바뀌는 값이라 무게가 다르다.
+# 외부 API 둘에 의존하는 단계라 실패가 잦을 수 있다는 점도 같다.
+#
+# **상한 30분.** EDGAR가 종목당 4~8MB·1.2~1.8초라 미국 24종목이 1분 안쪽이고 DART는 기간
+# 넷을 도는데, SEC나 DART가 느려질 때를 감안해도 이 정도면 넉넉하다. 일봉(15분)보다 긴 것은
+# 받는 양이 두 자릿수로 크기 때문이다.
+if [ "$(date +%u)" = "$FINANCIAL_COLLECT_DOW" ]; then
+    if run collector-batch timeout 1800 python -m collector.financial; then
+        FINANCIAL_RESULT=0
+    else
+        FINANCIAL_RESULT=1
+        echo "!!! 재무 수집 실패 — 지난 공시를 그대로 두고 다음 단계로 간다."
+        echo "    참고 지표가 지난번 값에 멈춘다. 지표 pipeline_financial_collect_result=1로도 나간다."
+        echo "    수동 재실행: docker exec ${PROJECT}-collector-batch-1 \\"
+        echo "                 python -m collector.financial"
+    fi
+else
+    echo "--- $(date '+%H:%M:%S') 재무 수집: 건너뜀 (수집 요일 ${FINANCIAL_COLLECT_DOW}, 오늘 $(date +%u))"
+fi
 
 # ③ 재무 정규화 — 업종 평균·지표 (FR-012)
 # shellcheck disable=SC2086  # SPARK_NET은 여러 인자다 — 일부러 나눠 넘긴다

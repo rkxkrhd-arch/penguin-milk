@@ -203,9 +203,96 @@ def test_benchmark_rows_are_collected_when_the_source_answers(monkeypatch):
     assert len(spx) == 1 and float(spx[0]["value"]) == 640.0
 
 
-def test_benchmark_source_is_still_undecided():
-    """원천을 정하기 전에는 비어 있다. 정해지면 이 표에 한 줄이 늘고 이 테스트를 고친다."""
-    assert batch_daily.KIS_BENCHMARK_SYMBOLS == {}
+def test_benchmark_source_is_spy(monkeypatch):
+    """원천은 SPY 하나다 (009 T008, 2026-09-15 확정).
+
+    빈 표였던 동안 새벽 체인은 지수를 한 번도 부르지 않았다. 여기에 줄이 없으면
+    `macro_daily`의 `spx` 자리가 `V4`로 열려 있어도 영영 비어 있다.
+    """
+    assert batch_daily.KIS_BENCHMARK_SYMBOLS == {"spx": "SPY"}
+
+
+def test_the_nightly_macro_run_actually_asks_for_the_benchmark(monkeypatch):
+    """표에 줄이 있어도 `real_macro_rows`에 넘기지 않으면 아무 일도 일어나지 않는다."""
+    asked = []
+    _stub_real_macro(monkeypatch, benchmark_points={})
+    monkeypatch.setattr(batch_daily, "fetch_overseas_daily",
+                        lambda c, symbol, s, e: asked.append(symbol) or [(D(2026, 8, 17), 1.0)])
+
+    batch_daily.real_macro_rows(D(2026, 8, 17), 5, batch_daily.KIS_BENCHMARK_SYMBOLS)
+
+    assert "SPY" in asked
+
+
+def test_benchmark_gap_dates_are_counted_and_never_filled():
+    """US 거래일인데 지수 행이 없는 날은 **세기만 한다.**
+
+    보간하거나 앞날 값으로 채우면 채점이 있지도 않은 기준선과 견주게 된다
+    (스펙 Edge Cases의 벤치마크 구멍, FR-044). 채우는 일은 US5도 하지 않는다.
+    """
+    gaps = [D(2026, 8, 17), D(2026, 8, 18)]
+
+    class _Cur:
+        def __init__(self):
+            self.params = None
+
+        def execute(self, sql, params=None):
+            self.params = params
+
+        def fetchall(self):
+            return [(day,) for day in gaps]
+
+    cur = _Cur()
+    found = batch_daily.report_benchmark_gaps(cur, D(2026, 8, 12), D(2026, 8, 19))
+
+    assert found == {"spx": gaps}
+    assert cur.params["market"] == "US"          # SPY는 NYSE Arca 상장이다
+    assert cur.params["variable"] == "spx"
+
+
+class _RecordingCursor:
+    """`_load_macro`가 무엇을 적재하고 무엇을 세는지 본다. DB도 네트워크도 없다."""
+
+    def __init__(self):
+        self.upserted, self.gap_queries = [], []
+
+    def execute(self, sql, params=None):
+        if "market_calendar" in sql:
+            self.gap_queries.append(params)
+
+    def fetchall(self):
+        return []
+
+    def executemany(self, sql, rows):
+        self.upserted += list(rows)
+
+
+def test_the_nightly_macro_step_counts_benchmark_gaps_after_loading(monkeypatch):
+    """적재만 하고 결손을 세지 않으면 구멍이 생겨도 아무 데도 남지 않는다."""
+    _stub_real_macro(monkeypatch, benchmark_points={"SPY": [(D(2026, 8, 17), 640.0)]})
+    cur = _RecordingCursor()
+
+    batch_daily._load_macro(cur, D(2026, 8, 17), 5, mock=False)
+
+    assert "spx" in {row["variable"] for row in cur.upserted}
+    assert [q["variable"] for q in cur.gap_queries] == ["spx"]
+
+
+def test_mock_mode_does_not_count_benchmark_gaps():
+    """목 매크로에는 벤치마크가 없다. 세면 US 거래일 전부가 결손으로 찍힌다."""
+    cur = _RecordingCursor()
+
+    batch_daily._load_macro(cur, D(2026, 8, 17), 5, mock=True)
+
+    assert cur.upserted and cur.gap_queries == []
+
+
+def test_benchmark_gap_query_reads_the_us_calendar_and_writes_nothing():
+    sql = " ".join(batch_daily.SELECT_BENCHMARK_GAPS.split())
+    assert sql.upper().startswith("SELECT")
+    for forbidden in ("INSERT", "UPDATE", "DELETE"):
+        assert forbidden not in sql.upper()
+    assert "market_calendar" in sql and "macro_daily" in sql
 
 
 def test_index_is_not_an_indirect_mapping_variable():
@@ -278,3 +365,53 @@ def test_fx_call_sleep_still_runs_after_a_failure(monkeypatch):
     monkeypatch.setattr(batch_daily.time_mod, "sleep", slept.append)
     batch_daily.fetch_fx_series("key", D(2026, 8, 17), D(2026, 8, 18))
     assert len(slept) == 2
+
+
+# ── 결손 조회는 실제 SQL이므로 실제 PostgreSQL에서 본다 (009 T008) ─────────────
+
+
+def _calendar(cur, market: str, days: list[tuple[date, bool]]) -> None:
+    cur.executemany(batch_daily.INSERT_CALENDAR_IF_ABSENT, [
+        batch_daily._calendar_row(market, day, trading) for day, trading in days
+    ])
+
+
+@pytest.mark.integration
+def test_gap_query_lists_us_trading_days_with_no_index_row(conn):
+    """거래일인데 `spx`가 없는 날만 나와야 한다. 휴장일과 다른 변수는 끼지 않는다."""
+    _calendar(conn, "US", [(D(2026, 8, 17), True), (D(2026, 8, 18), True),
+                           (D(2026, 8, 19), False)])
+    _calendar(conn, "KR", [(D(2026, 8, 20), True)])   # KR 거래일은 대상이 아니다
+    conn.executemany(batch_daily.UPSERT_MACRO, [
+        {"variable": "spx", "obs_date": D(2026, 8, 17), "value": 640, "change_pct": None},
+        {"variable": "oil", "obs_date": D(2026, 8, 18), "value": 78, "change_pct": None},
+    ])
+
+    gaps = batch_daily.report_benchmark_gaps(conn, D(2026, 8, 1), D(2026, 8, 31))
+
+    assert gaps == {"spx": [D(2026, 8, 18)]}
+
+
+@pytest.mark.integration
+def test_gap_query_leaves_every_row_untouched(conn):
+    """세기만 한다. 이 조회가 행을 하나라도 만들면 채점의 기준선이 지어낸 값이 된다."""
+    _calendar(conn, "US", [(D(2026, 8, 17), True)])
+    conn.execute("SELECT count(*) FROM macro_daily")
+    before = conn.fetchone()[0]
+
+    batch_daily.report_benchmark_gaps(conn, D(2026, 8, 1), D(2026, 8, 31))
+
+    conn.execute("SELECT count(*) FROM macro_daily")
+    assert conn.fetchone()[0] == before == 0
+
+
+@pytest.mark.integration
+def test_index_rows_satisfy_the_macro_check_constraint(conn):
+    """`V4`가 연 자리에 실제로 들어가는지 본다 — CHECK가 좁으면 여기서 거절된다."""
+    conn.executemany(batch_daily.UPSERT_MACRO, [
+        {"variable": "spx", "obs_date": D(2026, 8, 17), "value": 640.12, "change_pct": None},
+        {"variable": "spx", "obs_date": D(2026, 8, 18), "value": 645.0, "change_pct": 0.76},
+    ])
+
+    conn.execute("SELECT count(*) FROM macro_daily WHERE variable = 'spx'")
+    assert conn.fetchone()[0] == 2

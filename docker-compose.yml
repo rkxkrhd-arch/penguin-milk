@@ -344,6 +344,10 @@ services:
       WAREHOUSE_ROOT: ${WAREHOUSE_ROOT:-/warehouse}
       PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
       HADOOP_CONF_DIR: /opt/hadoop-conf
+      DIRECT_MIN_RATIO: ${DIRECT_MIN_RATIO:-0.3}
+      INDIRECT_MIN_CONF: ${INDIRECT_MIN_CONF:-0.4}
+      CONF_K: ${CONF_K:-2.0}
+      MERGE_SIM_THRESHOLD: ${MERGE_SIM_THRESHOLD:-0.95}
     volumes:
       - ./ai:/app
       - aimodels:/models                                     # 임베딩 모델 캐시 — 재생성마다 재다운로드 방지

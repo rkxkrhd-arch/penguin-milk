@@ -307,6 +307,83 @@ class OrderServiceIT extends PostgresRedisContainers {
                 .getFxRate()).isEqualByComparingTo(BigDecimal.ONE);
     }
 
+    // ── 003 FR-007: 체결 시점 지표 (V5) ─────────────────────────────
+
+    /**
+     * 체결 시점의 PER·PBR이 주문에 남는다.
+     *
+     * <p><b>스냅샷이라는 것까지 증명한다.</b> 값이 그때 것과 같은지만 보면 조회 때마다 현재값을
+     * 읽어 오는 구현도 통과한다 — 그 구현은 다음 새벽에 `financial_normalize`가 덮어쓰는 순간
+     * 틀린 수를 보여 준다. 그래서 체결 뒤에 원천을 바꿔 보고 주문 행이 따라 움직이지 않는지 본다.
+     */
+    @Test
+    void buy_stores_the_metrics_as_of_execution_and_they_do_not_follow_the_source() throws Exception {
+        BigDecimal perAtOrder = metric("per", samsungId);
+        BigDecimal pbrAtOrder = metric("pbr", samsungId);
+        assertThat(perAtOrder).isNotNull(); // 삼성전자는 seed에서 결손이 아니다 — 아래 테스트가 결손을 본다
+
+        String clientOrderId = confirmDomesticBuy(3);
+
+        Order stored = orderRepository.findByClientOrderId(UUID.fromString(clientOrderId)).orElseThrow();
+        assertThat(stored.isMetricRecorded()).isTrue();
+        assertThat(stored.getMetricPer()).isEqualByComparingTo(perAtOrder);
+        assertThat(stored.getMetricPbr()).isEqualByComparingTo(pbrAtOrder);
+
+        // 새벽 정규화가 원천을 갈아도 주문에 박힌 수는 그대로다.
+        em.createNativeQuery("UPDATE financial_snapshot SET per = 999.0, pbr = 888.0 WHERE company_id = :id")
+                .setParameter("id", samsungId).executeUpdate();
+        em.flush();
+        em.clear();
+
+        Order reread = orderRepository.findByClientOrderId(UUID.fromString(clientOrderId)).orElseThrow();
+        assertThat(reread.getMetricPer()).isEqualByComparingTo(perAtOrder);
+        assertThat(reread.getMetricPbr()).isEqualByComparingTo(pbrAtOrder);
+    }
+
+    /**
+     * 지표 자료가 없는 종목도 <b>기록은 한다</b>.
+     *
+     * <p>값의 {@code null}만으로는 "그때 자료가 없었다"와 "V5 이전 주문이라 기록할 방법이 없었다"를
+     * 가를 수 없다. {@code metric_recorded}가 그 둘을 가르고, 화면이 다른 문구를 적는다.
+     * 0으로 채우지 않는 것은 헌법 II다.
+     */
+    @Test
+    void metrics_are_recorded_even_when_the_company_has_no_snapshot() throws Exception {
+        em.createNativeQuery("DELETE FROM financial_snapshot WHERE company_id = :id")
+                .setParameter("id", samsungId).executeUpdate();
+        em.flush();
+
+        String clientOrderId = confirmDomesticBuy(3);
+
+        Order stored = orderRepository.findByClientOrderId(UUID.fromString(clientOrderId)).orElseThrow();
+        assertThat(stored.isMetricRecorded()).isTrue();
+        assertThat(stored.getMetricPer()).isNull();
+        assertThat(stored.getMetricPbr()).isNull();
+    }
+
+    /** {@code financial_snapshot}의 한 지표를 읽는다 — 값을 테스트에 적어 두면 seed가 바뀔 때 어긋난다. */
+    private BigDecimal metric(String column, long companyId) {
+        return (BigDecimal) em.createNativeQuery(
+                        "SELECT " + column + " FROM financial_snapshot WHERE company_id = :id")
+                .setParameter("id", companyId).getSingleResult();
+    }
+
+    /** 국내 매수 한 건을 끝까지 돌리고 {@code clientOrderId}를 준다. */
+    private String confirmDomesticBuy(int qty) throws Exception {
+        String clientOrderId = objectMapper.readTree(mvc.perform(post("/api/orders/preview")
+                        .with(penguin2()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(previewBody(qty)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString())
+                .get("clientOrderId").asText();
+
+        mvc.perform(post("/api/orders").with(penguin2()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(confirmBody(clientOrderId, qty)))
+                .andExpect(status().isCreated());
+        return clientOrderId;
+    }
+
     @Test
     void us_order_returns_503_when_no_fx_rate_ever_domestic_unaffected() throws Exception {
         em.createNativeQuery("DELETE FROM fx_rate").executeUpdate();

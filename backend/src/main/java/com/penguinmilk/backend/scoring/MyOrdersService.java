@@ -77,6 +77,7 @@ public class MyOrdersService {
                     order.getPriceLocal(),
                     Saw.of(order),
                     sawNewsTopics(order, topics),
+                    MyOrder.OrderMetrics.of(order),
                     t1(order)));
         }
         return new MyOrdersResponse(items, page, slice.hasNext());

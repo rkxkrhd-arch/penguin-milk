@@ -13,6 +13,7 @@ import com.penguinmilk.backend.user.User;
 import com.penguinmilk.backend.user.UserRepository;
 import com.penguinmilk.backend.wallet.Wallet;
 import com.penguinmilk.backend.wallet.WalletRepository;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,7 +52,7 @@ class MyOrdersControllerIT extends PostgresRedisContainers {
     /** 계약 {@code MyOrder}의 최상위 키 — 초과 필드가 있으면 비노출 규칙이 새기 시작한다. */
     private static final List<String> CONTRACT_KEYS = List.of(
             "orderId", "executedAt", "company", "side", "qty", "priceLocal", "saw",
-            "sawNewsTopics", "t1");
+            "sawNewsTopics", "metrics", "t1");
 
     @Autowired
     private MockMvc mvc;
@@ -173,6 +174,74 @@ class MyOrdersControllerIT extends PostgresRedisContainers {
                     .as("seed 주문은 기록 이전이라 null이어야 한다")
                     .isTrue();
         }
+    }
+
+    // ── 체결 시점 지표 (003 FR-007 · FR-024, V5) ──────────────────
+
+    /**
+     * {@code sawNewsTopics}와 같은 갈래다. {@code metrics}가 {@code null}이면 V5 이전 주문이라
+     * 기록할 방법이 없었다는 뜻이고, 객체는 있는데 값이 {@code null}이면 그때 자료가 없었다는
+     * 뜻이다. 서버가 빈 객체로 뭉개면 모르는 것이 "자료가 없었다"로 단언된다.
+     */
+    @Test
+    @DisplayName("기록 이전 주문의 체결 시점 지표는 null이다 — 값이 빈 객체와 다르다")
+    void metrics_are_null_for_orders_from_before_the_column() throws Exception {
+        givenOrders(1); // 픽스처는 metric_recorded를 넣지 않는다 → 기본값 false
+
+        JsonNode items = myOrders("mock-sub-2", "").get("items");
+
+        assertThat(items).isNotEmpty();
+        for (JsonNode item : items) {
+            assertThat(item.has("metrics")).isTrue();
+            assertThat(item.get("metrics").isNull())
+                    .as("기록 이전 주문은 null이어야 한다")
+                    .isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("기록한 주문은 체결 시점 PER·PBR을 그대로 돌려준다 — 업종 평균은 없다")
+    void recorded_orders_carry_the_metrics_as_of_execution() throws Exception {
+        givenOrderWithMetrics(new BigDecimal("18.2000"), new BigDecimal("1.4000"));
+
+        JsonNode metrics = myOrders("mock-sub-2", "").get("items").get(0).get("metrics");
+
+        assertThat(metrics.isNull()).isFalse();
+        assertThat(metrics.get("per").decimalValue()).isEqualByComparingTo("18.2");
+        assertThat(metrics.get("pbr").decimalValue()).isEqualByComparingTo("1.4");
+        // 값만 준다 — 업종 평균은 계약에 없다(헌법 II의 병기 규칙은 참고 지표 스트립의 것이다)
+        assertThat(metrics.fieldNames()).toIterable().containsExactlyInAnyOrder("per", "pbr");
+    }
+
+    @Test
+    @DisplayName("자료가 없던 종목은 값이 null이지만 기록은 남는다 — 0으로 채우지 않는다")
+    void recorded_orders_keep_null_when_the_company_had_no_metrics() throws Exception {
+        givenOrderWithMetrics(null, null);
+
+        JsonNode metrics = myOrders("mock-sub-2", "").get("items").get(0).get("metrics");
+
+        assertThat(metrics.isNull()).as("기록은 했으므로 객체가 와야 한다").isFalse();
+        assertThat(metrics.get("per").isNull()).isTrue();
+        assertThat(metrics.get("pbr").isNull()).isTrue();
+    }
+
+    /** {@code metric_recorded = true}인 주문 1건 — 값은 인자 그대로(널 허용). */
+    private void givenOrderWithMetrics(BigDecimal per, BigDecimal pbr) {
+        User penguin2 = userRepository.findByGoogleSub("mock-sub-2").orElseThrow();
+        Wallet wallet = walletRepository.findByUserIdAndKind(penguin2.getId(), Wallet.KIND_LIVE).orElseThrow();
+        Long companyId = jdbc.queryForObject(
+                "select id from company where market = 'KR' and code = '005930'", Long.class);
+
+        UUID coid = UUID.randomUUID();
+        jdbc.update("""
+                insert into orders (client_order_id, user_id, wallet_id, company_id, side, qty,
+                                    price_local, fx_rate, amount_krw, fee_krw, tax_krw, executed_at,
+                                    saw_news, saw_chart, saw_volume, saw_fin,
+                                    metric_per, metric_pbr, metric_recorded)
+                values (?, ?, ?, ?, 'buy', 1, 71000, 1, 71000, 100, 0, now(),
+                        true, true, true, true, ?, ?, true)
+                """, coid, penguin2.getId(), wallet.getId(), companyId, per, pbr);
+        createdOrders.add(coid);
     }
 
     @Test

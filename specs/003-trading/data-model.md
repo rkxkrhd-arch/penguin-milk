@@ -9,7 +9,7 @@
 
 | 테이블 | 003의 관계 | 스키마 변경 | 근거 컬럼 (이미 있음) |
 | --- | --- | --- | --- |
-| `orders` | **INSERT (체결마다 1행)** | 없음 | `client_order_id UUID UK NOT NULL`, `fee_krw BIGINT NOT NULL DEFAULT 0`, `tax_krw BIGINT NOT NULL DEFAULT 0`, `amount_krw`, `fx_rate NUMERIC(12,4) NOT NULL CHECK (>0)`, `saw_news/chart/volume/fin BOOLEAN NOT NULL`, `saw_news_topic_ids BIGINT[]`(V3, NULL 허용 — 그 이전 주문), `side TEXT CHECK (buy|sell)`, `scored_* (004가 채움)` |
+| `orders` | **INSERT (체결마다 1행)** | 없음 | `client_order_id UUID UK NOT NULL`, `fee_krw BIGINT NOT NULL DEFAULT 0`, `tax_krw BIGINT NOT NULL DEFAULT 0`, `amount_krw`, `fx_rate NUMERIC(12,4) NOT NULL CHECK (>0)`, `saw_news/chart/volume/fin BOOLEAN NOT NULL`, `saw_news_topic_ids BIGINT[]`(V3, NULL 허용 — 그 이전 주문), `metric_per/metric_pbr NUMERIC(12,4)` · `metric_recorded BOOLEAN NOT NULL DEFAULT false`(V5 — 체결 시점 지표), `side TEXT CHECK (buy|sell)`, `scored_* (004가 채움)` |
 | `wallet` | `cash_krw` 증감 | 없음 | `cash_krw BIGINT NOT NULL CHECK (cash_krw >= 0)`, `kind`, `run_id` |
 | `position` | upsert / 전량 매도 시 삭제 | 없음 | `qty INTEGER CHECK (qty > 0)` (전량 매도 = 행 삭제), `avg_price_local NUMERIC(18,4)`, `avg_fx_rate NUMERIC(12,4)`, PK `(wallet_id, company_id)` |
 | `company` | 읽기 (market·currency·code) | 없음 | — |
@@ -103,6 +103,8 @@ record PositionValuation(
 | `tax_krw` | **매도만.** 국내 `amount_krw × 0.0015` / 미국 `amount_krw × 0.0000278` → `HALF_UP`. 매수 = 0 |
 | `saw_news/chart/volume/fin` | 요청 바디 `saw` 확정 시점 값 |
 | `saw_news_topic_ids` | 요청 바디 `sawNewsTopicIds` — 눌러서 연 토픽. 생략·`null`이면 빈 배열로 쓴다. **컬럼의 `NULL`은 V3 이전 주문만 뜻한다** |
+| `metric_per` · `metric_pbr` | **요청이 아니라 서버가 채운다**(FR-030). 체결과 같은 트랜잭션에서 읽은 `financial_snapshot`의 `per`·`pbr`. 그 종목 행이 없거나 값이 결손이면 `NULL` — 어떤 경로로도 0을 채우지 않는다(헌법 II) |
+| `metric_recorded` | 체결 경로는 언제나 `true`. **값이 `NULL`이어도 참이다** — `NULL`의 뜻이 "그때 자료가 없었다"와 "V5 이전 주문" 둘이라 이 컬럼이 그 둘을 가른다. `CHECK (metric_recorded OR (metric_per IS NULL AND metric_pbr IS NULL))`이 뒤집힌 조합을 막는다 |
 | `executed_at` | DB default `now()` |
 | `scored_*` | NULL (004 T+1) |
 

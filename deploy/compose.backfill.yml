@@ -81,6 +81,15 @@ services:
       WAREHOUSE_ROOT: ${WAREHOUSE_ROOT:-/warehouse}
       PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
       HADOOP_CONF_DIR: /opt/hadoop-conf
+      # 매핑 임계 — **본체와 같은 값이어야 한다**(S15P21E103-248).
+      # 이 파일은 본체 compose와 합쳐지지 않는 독립 파일이라 여기 안 적으면 그냥 빠진다.
+      # 빠지면 백필이 기본값 0.4로 돌아 **간접 매핑이 열린 채 252일치를 만든다** —
+      # 2026-09-15 재검수에서 치명 오매핑 여덟 건 중 일곱 건이 그 경로였다.
+      # 조용히 틀리는 종류라 `scripts/check-tunable-thresholds.sh`가 두 파일을 함께 본다.
+      DIRECT_MIN_RATIO: ${DIRECT_MIN_RATIO:-0.3}
+      INDIRECT_MIN_CONF: ${INDIRECT_MIN_CONF:-0.4}
+      CONF_K: ${CONF_K:-2.0}
+      MERGE_SIM_THRESHOLD: ${MERGE_SIM_THRESHOLD:-0.95}
     volumes:
       - ./ai:/app
       - aimodels:/models

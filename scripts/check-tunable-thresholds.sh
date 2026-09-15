@@ -15,13 +15,18 @@
 set -eu
 
 CONFIG="ai/common/config.py"
-COMPOSE="docker-compose.yml"
+# 매핑이 도는 컨테이너를 정의하는 파일 전부. **백필 전용 파일을 빠뜨리면 안 된다** —
+# 그 파일은 본체 compose와 합쳐지지 않는 독립 파일이라, 여기 안 적으면 백필만 기본값으로
+# 돈다. 2026-09-15에 실제로 그 상태였고 백필 직전에 발견했다(S15P21E103-243).
+COMPOSES="docker-compose.yml deploy/compose.backfill.yml"
 # 컨테이너에 전달돼야 하는 임계. 늘리려면 여기에 이름만 더한다.
 NAMES="DIRECT_MIN_RATIO INDIRECT_MIN_CONF CONF_K MERGE_SIM_THRESHOLD"
 fail=0
 
 [ -f "$CONFIG" ] || { echo "건너뜀: $CONFIG 없음"; exit 0; }
-[ -f "$COMPOSE" ] || { echo "건너뜀: $COMPOSE 없음"; exit 0; }
+
+for COMPOSE in $COMPOSES; do
+[ -f "$COMPOSE" ] || { echo "건너뜀: $COMPOSE 없음"; continue; }
 
 for name in $NAMES; do
     code=$(grep -oE "_env\(\"$name\", [0-9.]+\)" "$CONFIG" | grep -oE '[0-9.]+\)$' | tr -d ')' | head -1)
@@ -42,6 +47,8 @@ for name in $NAMES; do
         fail=1
     fi
 done
+done
 
 [ "$fail" -eq 0 ] || exit 1
-echo "임계 전달 확인: $NAMES — compose 전달됨 · 기본값 일치"
+echo "임계 전달 확인: $NAMES"
+echo "  대상 파일: $COMPOSES — 전부 전달됨 · 기본값 일치"

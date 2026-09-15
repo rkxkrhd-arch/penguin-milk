@@ -97,7 +97,15 @@ push가 출력한 MR 번호를 받아 둡니다. 아래에서 그 번호로 설�
 
 ⚠️ **실패가 401로만 오지 않습니다.** 이미 토큰인 값을 `/oauth/token`에 넣으면 401이 아니라
 **빈 응답**이 오고 토큰 길이가 **0**으로 찍힙니다. **길이 0을 "이 자격 증명으로는 API를 못
-쓴다"로 읽으면 안 됩니다** — 순서를 거꾸로 밟은 것입니다. `git push`가 프롬프트 없이 되었다면
+쓴다"로 읽으면 안 됩니다** — 순서를 거꾸로 밟은 것입니다.
+
+⚠️ **토큰 길이 0의 원인이 인증이 아닐 수도 있습니다.** 이 컴퓨터의 `python`·`python3`는
+**Microsoft Store 스텁**이라 실행하면 설치 안내만 내고 끝납니다. 예전 판의 이 절차가 `python`으로
+JSON을 다뤘는데, 교환이 **HTTP 200으로 성공했는데도** 파싱 결과가 빈 문자열이라 길이가 0으로
+찍혔습니다(2026-09-15, MR !382). **stderr를 `2>/dev/null`로 버리면 이 원인이 보이지 않습니다.**
+그래서 이 문서의 명령은 `node`와 `sed`만 씁니다. `jq`는 이 컴퓨터에 없습니다. **길이가 0이면
+인증을 의심하기 전에 `curl`의 응답을 그대로 한 번 보십시오** — 다만 그때 `access_token`이 화면에
+찍히므로, 확인이 끝나면 `/oauth/revoke`로 즉시 무효화합니다. `git push`가 프롬프트 없이 되었다면
 자격 증명은 있습니다. 2026-09-09에 MR !283에서 401을 그렇게 읽고 사람에게 붙여 넣기를 넘긴
 적이 있고, 2026-09-15에 같은 자리를 길이 0으로 다시 만났습니다.
 
@@ -135,14 +143,14 @@ fi
   echo "data-urlencode = \"password=$PW\""; } > "$WORK/c1.cfg"
 chmod 600 "$WORK/c1.cfg"
 AT=$(curl -s -K "$WORK/c1.cfg" https://lab.ssafy.com/oauth/token \
-     | python -c 'import json,sys; print(json.load(sys.stdin).get("access_token",""))')
+     | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
 rm -f "$WORK/c1.cfg"
 echo "토큰 ${#AT}자"                        # 값은 찍지 않는다. 0이면 ①-b를 다시 본다
 printf 'header = "Authorization: Bearer %s"\n' "$AT" > "$WORK/h.cfg"   # ②를 탔을 때만
 chmod 600 "$WORK/h.cfg"
 
 # ③ 본문을 JSON으로 감싸 PUT 한다 — 여기서는 개행이 그대로 들어간다
-WORK="$WORK" BODY="$BODY" python -c 'import json,io,os; w=os.environ["WORK"]; io.open(w+"/p.json","w",encoding="utf-8").write(json.dumps({"description": io.open(os.environ["BODY"],encoding="utf-8").read()}, ensure_ascii=False))'
+node -e 'const fs=require("fs");fs.writeFileSync(process.argv[1],JSON.stringify({description:fs.readFileSync(process.argv[2],"utf8")}))' "$WORK/p.json" "$BODY"
 # ①-b에서 만든 h.cfg에 헤더를 덧붙이지 말고 통째로 다시 쓴다 — 들여쓰기가 섞이면 curl이 죽는다
 { echo "$(head -1 "$WORK/h.cfg")"
   echo 'header = "Content-Type: application/json"'; } > "$WORK/c2.cfg"
@@ -153,7 +161,7 @@ curl -s -X PUT -K "$WORK/c2.cfg" --data-binary @"$WORK/p.json" \
 
 # ④ 되읽어 확인한다 — 넣었다고 믿지 않는다
 curl -s -K "$WORK/c2.cfg" "$API/projects/$PROJ/merge_requests/$MR_IID" \
-  | python -c 'import json,sys,re; d=json.load(sys.stdin); x=d.get("description") or ""; print("길이", len(x), "칸", re.findall(r"(?m)^## (.+)$", x))'
+  | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=(JSON.parse(s).description)||"";console.log("길이",x.length,"칸",(x.match(/^## .+$/gm)||[]));})'
 rm -f "$WORK/c2.cfg" "$WORK/p.json" "$WORK/h.cfg"
 ```
 

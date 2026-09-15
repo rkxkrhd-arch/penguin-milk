@@ -4,7 +4,10 @@ spark-submit --master yarn으로 제출되지만 Spark 세션은 만들지 않�
 (48종목 × 팩트 수백 행 — 분산이 낭비, plan "Spark 없이 테스트 가능하게 순수 함수 분리").
 
 흐름: financial_fact + 태그 사전 → (metric,source) 첫 매칭 → 지표 7종 계산(결손 None)
-→ financial_snapshot upsert. 업종 평균은 DB 뷰 industry_metric_avg가 담당 — 재계산 없음.
+→ financial_snapshot upsert. 업종 평균은 이 잡이 만들지 않는다 — 백엔드가 요청마다
+financial_snapshot에서 같은 업종·시장 행을 읽어 IndustryMetricAverage로 계산한다.
+(뷰 industry_metric_avg는 스키마에 남아 있지만 읽는 코드가 없다 — 시장을 가르지 않고
+분모를 주지 못해 버렸다. 근거는 IndustryMetricAverage javadoc.)
 """
 
 import sys

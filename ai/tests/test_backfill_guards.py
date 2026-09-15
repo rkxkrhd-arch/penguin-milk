@@ -20,9 +20,15 @@ GIB = 2**30
 
 
 def _estimate(days: int = 1, countries=None):
-    start = date(2026, 1, 1)
+    """평일 `days`일짜리 구간을 만든다.
+
+    **월요일에서 시작한다.** 추정은 달력 날짜가 아니라 평일을 세므로(주말에는 파티션이
+    생기지 않는다), 아무 날에서 시작하면 구간 길이와 평일 수가 갈려 기대값을 적기 어렵다.
+    """
+    start = date(2026, 1, 5)  # 월요일
+    span = days + (days - 1) // 5 * 2  # 주말을 건너뛰며 평일 `days`일을 담는 길이
     return guards.estimate_backfill(
-        start, start + timedelta(days=days - 1), countries or COUNTRIES, 1, "test-model"
+        start, start + timedelta(days=span - 1), countries or COUNTRIES, 1, "test-model"
     )
 
 
@@ -282,3 +288,36 @@ def test_successful_run_records_expected_actual_and_deviation(monkeypatch, tmp_p
     assert record["actual"]["credits"] == 2
     assert record["budget"]["limit"] == 10_000
     assert record["partitions"]["processed"] == 2
+
+
+# ── 주말은 세지 않는다 (2026-09-16 W1 실측) ────────────────────────────────────
+
+
+def test_weekends_are_not_counted():
+    """주말에는 파티션이 생기지 않는다 — 기사가 다음 거래일로 귀속되기 때문이다.
+
+    달력 날짜로 세면 12주 창 하나를 84일로 잡는데 실제로 산출이 생기는 날은 60일이다.
+    1.4배 부풀린 추정으로는 SC-009의 "예상 대비 실제 20퍼센트" 판정이 뜻을 잃는다.
+    """
+    assert guards.working_days(date(2020, 2, 3), date(2020, 4, 26)) == 60   # W1 코로나
+    assert guards.working_days(date(2022, 2, 7), date(2022, 5, 1)) == 60    # W2 러우전쟁
+    assert guards.working_days(date(2026, 6, 25), date(2026, 9, 16)) == 60  # W3 최근 12주
+
+
+def test_a_weekend_only_range_estimates_nothing():
+    estimate = guards.estimate_backfill(
+        date(2026, 6, 13), date(2026, 6, 14), ["kr", "us"], 1, "gemini-2.5-flash-lite"
+    )
+    assert estimate.days == 0 and estimate.credits == 0 and estimate.topics == 0
+
+
+def test_the_window_estimate_matches_the_measured_run():
+    """W1 첫 다섯 거래일 실측이 거래일당 255다. 추정이 그 20퍼센트 안에 있어야 한다."""
+    estimate = guards.estimate_backfill(
+        date(2020, 2, 3), date(2020, 4, 26), ["kr", "us", "cn", "jp", "de"], 1,
+        "gemini-2.5-flash-lite",
+    )
+    measured = 60 * 255
+    assert guards.deviation_ratio(estimate.credits, measured) < 0.20, (
+        estimate.credits, measured
+    )

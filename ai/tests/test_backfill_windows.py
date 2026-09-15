@@ -80,7 +80,7 @@ def test_the_control_sample_sits_between_the_windows():
 
 
 @pytest.mark.parametrize("sql", [
-    verify.Q_CALENDAR, verify.Q_PRICE_COVERAGE, verify.Q_COMPANY_COUNT, verify.Q_FX_ASOF,
+    verify.Q_CALENDAR, verify.Q_PRICE_COVERAGE, verify.Q_COMPANY_FIRST_DAY, verify.Q_FX_ASOF,
     verify.Q_SPX, verify.Q_SPX_GAPS, verify.Q_DAY_STATUS, verify.Q_TOPICS,
     verify.Q_ONE_YEAR, verify.Q_INTEGRITY,
 ])
@@ -102,3 +102,14 @@ def test_the_fx_check_asks_for_the_last_quote_before_the_next_day():
 def test_the_spx_gap_query_reads_the_us_calendar():
     sql = " ".join(verify.Q_SPX_GAPS.split())
     assert "c.market = 'US'" in sql and "is_trading_day" in sql
+
+
+def test_the_price_check_knows_about_late_listings():
+    """상장이 늦은 종목은 그 전 날짜에 행이 없는 것이 정상이다.
+
+    RIVN은 2021-11 상장이라 W1(2020)에 행이 있으면 오히려 틀린 것이다. 이것을 안 보면
+    2020년 표본이 전부 "종목이 모자란 날"로 찍힌다(2026-09-16 첫 실행에서 실제로 그랬다).
+    """
+    sql = " ".join(verify.Q_COMPANY_FIRST_DAY.split())
+    assert "min(d.trade_date)" in sql
+    assert "LEFT JOIN" in sql  # 한 행도 없는 종목도 나와야 한다

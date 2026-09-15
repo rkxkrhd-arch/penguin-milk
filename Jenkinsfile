@@ -330,6 +330,10 @@ pipeline {
                 // 그것을 막는데, COMPOSE_FILE에 끼어들거나 프로젝트 이름이 같아지면
                 // 격리가 조용히 사라진다 — 다음 백필이 죽고 나서야 안다.
                 sh 'sh scripts/check-backfill-isolation.sh'
+                // 007 S15P21E103-248 — 임계를 `_env()`로 읽게 만들어 두고 compose가
+                // 넘기지 않으면 `.env`에 무엇을 적든 늘 기본값이 쓰인다. 오류도 경고도
+                // 없어서, 2026-09-15에 오매핑을 줄이려 임계를 올렸는데 안 먹었다.
+                sh 'sh scripts/check-tunable-thresholds.sh'
                 sh 'docker compose --profile core config --quiet'
                 sh 'docker compose --profile data config --quiet'
             }

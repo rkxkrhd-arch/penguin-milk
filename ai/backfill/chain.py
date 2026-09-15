@@ -42,12 +42,17 @@ import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from datetime import time as dtime
+from zoneinfo import ZoneInfo
 
 from backfill import guards
 
 LOG = logging.getLogger("backfill-chain")
 
 COUNTRIES = ["kr", "us", "cn", "jp", "de"]
+# 국가 파티션이 따르는 거래일 달력. **`jobs/etl_news.py`의 `COUNTRY_MARKET`과 같아야 한다**
+# (`tests/test_backfill_chain.py`가 그 파일을 읽어 대조한다). ETL은 기사를 이 시장의
+# 거래일에 귀속하므로 어느 시장도 열지 않은 날에는 파티션이 아예 생기지 않는다.
+COUNTRY_MARKET = {"kr": "KR", "us": "US", "cn": "US", "jp": "US", "de": "US"}
 PROJECT = os.environ.get("COMPOSE_PROJECT_NAME", "s15p21e103")
 
 # 드라이버가 **자기를 광고하는** 포트다. 기본값은 새벽 체인과 같은 7078·7079이고
@@ -84,18 +89,33 @@ ARCHIVE_LEAD_DAYS = 1
 
 # 단계별 상한. ETL은 새벽 체인과 같은 값을 쓴다(`PIPELINE_SPARK_STEP_TIMEOUT` 1200).
 # YARN이 자원을 안 주면 `spark-submit`은 실패가 아니라 **영원히 기다린다**.
-TIMEOUTS = {"archive": 7200, "etl": 1200, "batch": 900, "report": 1800, "zip": 120}
+TIMEOUTS = {"archive": 10800, "etl": 1200, "batch": 900, "report": 1800, "zip": 120,
+            "probe": 120}
 
-# 새벽 체인(05:30 시작, 실측 12~15분이지만 여유를 둔다) 시간대 — KST 기준.
+# 새벽 체인(05:30 시작, 실측 12~15분이지만 여유를 둔다) 시간대 — **KST 기준이다.**
+#
+# pm 호스트의 시계는 UTC다(컨테이너만 `TZ=Asia/Seoul`이다). 이 파일은 호스트에서 도므로
+# `datetime.now()`를 그대로 쓰면 05:30~07:00 **UTC**를 피하게 된다 — 그것은 KST
+# 14:30~16:00이고, 정작 새벽 체인이 도는 KST 05:30(= UTC 20:30)은 피하지 않는다.
+# 낮에 멀쩡히 기다리고 밤에 YARN을 두고 다투는 정반대 동작이라 시계를 KST로 고정한다.
+KST = ZoneInfo("Asia/Seoul")
 AVOID_FROM, AVOID_TO = dtime(5, 30), dtime(7, 0)
 
 # `report.run`이 찍는 요청 건수 — 실제 크레딧의 근거다(토픽당 1콜).
 LLM_LINE = re.compile(r"LLM (\d+)건")
 TOPIC_LINE = re.compile(r"토픽 (\d+)")
+# `backfill.gdelt_archive`의 마지막 줄. 파일을 받았는데 발행이 0이면 하류가 조용히
+# 빈 채로 완료되므로 여기서 멈춘다(`check_archive_output`).
+ARCHIVE_DONE_LINE = re.compile(r"아카이브 수집 완료 — 파일 (\d+) · 발행 (\d+)건")
 
 
 class StageFailed(RuntimeError):
     """단계 하나가 실패했다. 그때까지 끝난 날짜는 마커와 기록으로 남아 재개할 수 있다."""
+
+
+# 어느 시장도 열지 않아 파티션이 생길 수 없는 날. 완료와 구분해서 적는다 —
+# 나중에 기록을 읽는 쪽이 "토픽 0건인 거래일"과 헷갈리면 안 된다.
+NO_TRADING_DAY = "no-trading-day"
 
 
 @dataclass
@@ -105,6 +125,7 @@ class DayResult:
     topics: int = 0
     llm_requests: int = 0
     skipped: bool = False
+    elapsed_seconds: float = 0.0
 
     def as_record(self) -> dict:
         return {
@@ -113,6 +134,7 @@ class DayResult:
             "topics": self.topics,
             "llm_requests": self.llm_requests,
             "skipped": self.skipped,
+            "elapsed_seconds": round(self.elapsed_seconds, 1),
         }
 
 
@@ -230,6 +252,129 @@ def spark_submit(date_str: str, runner=run_command) -> list[str]:
     )
 
 
+def now_kst() -> datetime:
+    """체인의 기본 시계. 새벽 체인 회피는 KST로 판정해야 한다(위 `KST` 주석)."""
+    return datetime.now(KST)
+
+
+def trading_markets(day: str, runner=run_command) -> dict[str, bool] | None:
+    """그 날짜에 어느 시장이 열렸는가 — `{"KR": True, "US": False}`.
+
+    PG를 읽는 일은 `ai-batch` 컨테이너의 `backfill.trading_day`가 한다(호스트에는
+    psycopg가 없다). **확인하지 못하면 None** — 호출부는 그날을 평소처럼 처리한다.
+    모르는데 건너뛰면 데이터가 빠지고, 모르는데 처리하면 시간만 든다.
+    """
+    code, out = runner(
+        docker_exec("ai-batch", ["python", "-m", "backfill.trading_day", "--date", day]),
+        TIMEOUTS["probe"],
+    )
+    if code != 0:
+        return None
+    for line in reversed(out.strip().splitlines()):
+        line = line.strip()
+        if line.startswith("{") and line.endswith("}"):
+            try:
+                data = json.loads(line)
+            except ValueError:
+                return None
+            if not isinstance(data, dict):
+                return None
+            return {str(k): bool(v) for k, v in data.items()}
+    return None
+
+
+def is_trading_day(day: str, countries: list[str], runner=run_command) -> bool:
+    """대상 국가가 따르는 시장 중 하나라도 열렸으면 True.
+
+    달력에 행이 없는 시장은 **열린 것으로 본다** — 달력이 아직 안 깔린 구간에서
+    조용히 날짜를 통째로 건너뛰는 것이 가장 나쁘다.
+    """
+    markets = trading_markets(day, runner)
+    if markets is None:
+        return True
+    needed = {COUNTRY_MARKET.get(c, c.upper()) for c in countries}
+    return any(markets.get(m, True) for m in needed)
+
+
+def archive_state_file(from_date: date, to_date: date) -> str:
+    """아카이브 오프셋 파일 — **창(실행 구간)마다 하나다.**
+
+    `backfill.gdelt_archive`는 상태 파일에 적힌 슬롯보다 **뒤의** 슬롯만 받는다
+    (`pending()`이 문자열 비교로 자른다). 파일이 하나뿐이면 2026년 창을 돌린 뒤
+    2020년 창을 시작할 때 2020년 슬롯이 전부 "이미 받은 것"으로 걸러져 **한 건도
+    발행하지 않는다.** 그런데 오류는 나지 않는다 — 하류가 빈 Kafka를 읽어 빈 파티션을
+    만들고, 그 날짜가 토픽 0건으로 **완료 기록까지 남는다.** 확정 창 셋이 시간순으로
+    거꾸로 돌 수 있으므로(W1 2020 · W2 2022 · W3 최근) 창마다 파일을 나눈다.
+    한 창 안에서는 슬롯이 단조 증가하므로 재개 의미는 그대로다.
+
+    경로는 `collector-news-gdelt` 컨테이너 안 기준이다(`/state`는 호스트의
+    `data/collector-state/`를 본다).
+    """
+    return f"/state/gdelt_archive_offset_{from_date}_{to_date}.txt"
+
+
+def check_archive_output(out: str, label: str) -> None:
+    """파일을 받았는데 한 건도 발행하지 않았으면 멈춘다.
+
+    요약 줄이 없으면(형식이 바뀌었거나 로그가 잘렸으면) 판단하지 않는다 — 없는 근거로
+    멈추면 멀쩡한 실행이 막힌다.
+    """
+    m = ARCHIVE_DONE_LINE.search(out)
+    if not m:
+        return
+    files, published = int(m.group(1)), int(m.group(2))
+    if files > 0 and published == 0:
+        raise StageFailed(
+            f"{label} 아카이브가 파일 {files}개를 받고도 한 건도 발행하지 않았다 — "
+            "오프셋 파일이 이 창보다 뒤에 있거나 Kafka 발행이 막혔다. 이대로 두면 "
+            "빈 파티션이 완료로 기록되므로 여기서 멈춘다"
+        )
+
+
+def published_driver_address(runner=run_command) -> str:
+    """`docker port`가 말하는 드라이버 포트의 **호스트 쪽 주소**. 못 읽으면 빈 문자열."""
+    code, out = runner(["docker", "port", f"{PROJECT}-spark-client-1", DRIVER_PORT],
+                       TIMEOUTS["probe"])
+    if code != 0:
+        return ""
+    for line in out.strip().splitlines():
+        line = line.strip()
+        if line:
+            return line
+    return ""
+
+
+def ensure_driver_reachable(runner=run_command) -> None:
+    """드라이버가 광고할 주소로 실제 열려 있는지 **시작 전에** 본다.
+
+    <p>드라이버는 `spark.driver.host:포트`로 자기를 알리고 **executor와
+    ApplicationMaster가 그 주소로 되붙는다.** 그것들은 pma에서 돌므로 포트가 루프백으로만
+    공개돼 있으면 아무도 닿지 못한다. 증상이 고약하다 — `spark-submit`이 12초 만에
+    `Exception thrown in awaitResult`로 죽고, 그 문구만 보면 잡 내용의 문제로 보인다.
+    2026-09-15 W3 첫 실행이 여기서 멈췄다(`BACKFILL_SPARK_DRIVER_PORT`가 pm `.env`에
+    없어 compose 기본값 `127.0.0.1:7082`가 걸렸다).
+
+    <p>확인은 **거절이 아니라 경고**다. 드라이버 주소가 없으면(로컬 `local[*]`) 애초에
+    해당이 없고, `docker port`를 못 읽는 환경도 있다. 판정할 수 있을 때만 막는다.
+    """
+    driver_host = scheduler_env("SPARK_DRIVER_HOST", runner)
+    if not driver_host or driver_host.startswith("127."):
+        return
+    published = published_driver_address(runner)
+    if not published:
+        LOG.warning("드라이버 포트 공개 주소를 확인하지 못했다 — 그대로 진행한다")
+        return
+    if published.startswith("127.") or published.startswith("localhost"):
+        raise StageFailed(
+            f"시작하지 않는다 — 드라이버는 {driver_host}:{DRIVER_PORT}로 자기를 알리는데 "
+            f"그 포트가 {published}로만 열려 있다. pma의 executor가 되붙지 못해 ETL이 "
+            f"`Exception thrown in awaitResult`로 죽는다. pm `.env`에 "
+            f"BACKFILL_SPARK_DRIVER_PORT={driver_host}:{DRIVER_PORT} · "
+            f"BACKFILL_SPARK_BLOCKMANAGER_PORT={driver_host}:{BLOCKMANAGER_PORT}를 넣고 "
+            f"백필 compose를 다시 올린다"
+        )
+
+
 def partition_done(day: str, country: str, kind: str, runner=run_command) -> bool:
     """HDFS 파티션에 `_SUCCESS`가 있는가. 없거나 확인 못 하면 False(다시 처리한다)."""
     path = f"{WAREHOUSE}/{kind}/country={country}/date={day}/_SUCCESS"
@@ -250,7 +395,8 @@ def already_recorded(state_file: str) -> set[str]:
                 continue
             if not row.get("date") or row.get("skipped"):
                 continue
-            if row.get("stages", {}).get("report") == "ok":
+            stages = row.get("stages", {})
+            if stages.get("report") == "ok" or stages.get("etl") == NO_TRADING_DAY:
                 done.add(row["date"])
     return done
 
@@ -286,7 +432,16 @@ def process_day(
     skip_stage_check: bool = False,
 ) -> DayResult:
     """날짜 하나 — ETL → 국가별 군집 → 제목. 각 단계는 이미 끝났으면 건너뛴다."""
+    started = time.time()
     result = DayResult(day=day)
+
+    # 어느 시장도 열지 않은 날은 ETL이 파티션을 만들지 않는다 — `attribute_trading_day`가
+    # 주말·휴장일 기사를 **다음 거래일**로 보내기 때문이다. 그래도 제출하면 Kafka 전체를
+    # 다시 읽는 5분을 쓰고 `_SUCCESS`도 안 남아 다음 실행이 또 돌린다.
+    if not skip_stage_check and not is_trading_day(day, countries, runner):
+        result.stages["etl"] = NO_TRADING_DAY
+        result.elapsed_seconds = time.time() - started
+        return result
 
     if not skip_stage_check and all(partition_done(day, c, "raw/news", runner) for c in countries):
         result.stages["etl"] = "skip"
@@ -329,6 +484,7 @@ def process_day(
     if code != 0:
         raise StageFailed(f"{day} 제목 실패({code}) — {out.strip()[-400:]}")
     result.llm_requests = _count(LLM_LINE, out)
+    result.elapsed_seconds = time.time() - started
     return result
 
 
@@ -344,7 +500,7 @@ def run_chain(
     skip_archive: bool = False,
     archive_lead_days: int = ARCHIVE_LEAD_DAYS,
     wait_window: bool = True,
-    clock=datetime.now,
+    clock=now_kst,
     sleeper=time.sleep,
     hdfs_free=None,
     local_free=None,
@@ -369,12 +525,17 @@ def run_chain(
             f"시작하지 않는다 — 여유 공간을 확인할 수 없다(HDFS {free_hdfs} · 로컬 {free_local})"
         )
     guards.ensure_disk(estimate, free_hdfs, free_local)
+    if not skip_archive:
+        ensure_driver_reachable(runner)
 
     done_days = already_recorded(state_file)
     todo = [d for d in days if d not in done_days]
+    archive_state = archive_state_file(from_date, to_date)
     LOG.info(
-        "뉴스 백필 시작 — %s~%s · %d일(기록으로 건너뜀 %d) · 청크 %d일 · 국가 %s",
+        "뉴스 백필 시작 — %s~%s · %d일(기록으로 건너뜀 %d) · 청크 %d일 · 국가 %s · "
+        "아카이브 오프셋 %s",
         from_date, to_date, len(todo), len(days) - len(todo), chunk_days, ",".join(countries),
+        archive_state,
     )
 
     started = time.time()
@@ -395,13 +556,14 @@ def run_chain(
                     docker_exec(
                         "collector-news-gdelt",
                         ["python", "-m", "backfill.gdelt_archive", "--from", archive_from,
-                         "--to", group[-1], "--state-file", "/state/gdelt_archive_offset.txt"],
+                         "--to", group[-1], "--state-file", archive_state],
                     ),
                     TIMEOUTS["archive"],
                 )
                 if code != 0:
                     raise StageFailed(f"{archive_from}~{group[-1]} 아카이브 실패({code}) — "
                                       f"{out.strip()[-400:]}")
+                check_archive_output(out, f"{archive_from}~{group[-1]}")
 
             for day in group:
                 day_result = process_day(day, countries, runner)
@@ -409,8 +571,10 @@ def run_chain(
                 topics += day_result.topics
                 llm_requests += day_result.llm_requests
                 _append(state_file, day_result.as_record())
-                LOG.info("%s 완료 — 토픽 %d · 제목 요청 %d", day,
-                         day_result.topics, day_result.llm_requests)
+                LOG.info("%s 완료 — 토픽 %d · 제목 요청 %d · %.0f초 · %s", day,
+                         day_result.topics, day_result.llm_requests,
+                         day_result.elapsed_seconds,
+                         json.dumps(day_result.stages, ensure_ascii=False))
     finally:
         elapsed = time.time() - started
         actual_credits = llm_requests * rate
@@ -428,9 +592,11 @@ def run_chain(
             ledger,
         )
 
+    non_trading = sum(1 for r in results if r.stages.get("etl") == NO_TRADING_DAY)
     summary = {
         "days": len(days),
         "processed": len(results),
+        "non_trading_days": non_trading,
         "skipped": len(days) - len(todo),
         "topics": topics,
         "llm_requests": llm_requests,
@@ -444,8 +610,9 @@ def run_chain(
         "ledger": ledger,
     }
     LOG.info(
-        "뉴스 백필 끝 — 처리 %d일 · 토픽 %d · 제목 요청 %d · 예상 크레딧 %d · 실제 %d(오차 %.0f%%)",
-        summary["processed"], topics, llm_requests, estimate.credits,
+        "뉴스 백필 끝 — 처리 %d일(휴장 %d) · 토픽 %d · 제목 요청 %d · 예상 크레딧 %d · "
+        "실제 %d(오차 %.0f%%)",
+        summary["processed"], non_trading, topics, llm_requests, estimate.credits,
         summary["actual_credits"], summary["credit_deviation"] * 100,
     )
     return summary

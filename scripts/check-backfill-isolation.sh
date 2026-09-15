@@ -95,6 +95,21 @@ if [ -f "$CHAIN" ]; then
     done
 fi
 
+# ⑥ 컨테이너 이름으로 된 주소를 쓰면서 본체 네트워크에 안 붙어 있지는 않은가
+#
+# `.env`의 KAFKA_BOOTSTRAP_SERVERS·POSTGRES_HOST·REDIS_HOST는 컨테이너 이름이라 본체
+# 네트워크에서만 풀린다. 이 파일이 그 값을 쓰면서 자기 네트워크에 뜨면, 아카이브가 파일은
+# 받아 놓고 **Kafka로 못 보내 조용히 멈춘다.** 2026-09-15 첫 착수가 그렇게 47분을 버렸다.
+# 오류가 안 나고 느려지기만 해서 눈치채기 어렵다.
+if grep -qE '\$\{(KAFKA_BOOTSTRAP_SERVERS|POSTGRES_HOST|REDIS_HOST)\}' "$FILE"; then
+    if ! grep -qE '^\s+external:\s*true' "$FILE"; then
+        echo "실패: $FILE 이 컨테이너 이름 주소를 쓰면서 본체 네트워크에 붙지 않는다."
+        echo "       kafka·postgres·redis 이름이 안 풀려 단계가 조용히 멈춘다."
+        echo "       networks.default 를 external: true 로 본체 네트워크에 붙인다."
+        fail=1
+    fi
+fi
+
 if [ "$fail" -ne 0 ]; then
     exit 1
 fi

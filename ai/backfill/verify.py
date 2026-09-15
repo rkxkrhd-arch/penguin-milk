@@ -89,7 +89,14 @@ SELECT d.trade_date, count(*) AS rows, count(DISTINCT d.company_id) AS companies
   FROM daily_price d WHERE d.trade_date = ANY(%(days)s) GROUP BY 1 ORDER BY 1
 """
 
-Q_COMPANY_COUNT = "SELECT market, count(*) FROM company GROUP BY 1"
+# 종목마다 **언제부터 값이 있을 수 있는지**를 함께 가져온다. 상장이 늦은 종목은 그 전
+# 날짜에 행이 없는 것이 정상이다 — RIVN은 2021-11 상장이라 W1(2020)에 행이 있으면 오히려
+# 틀린 것이다. 이것을 안 보면 2020년 표본이 전부 "종목이 모자란 날"로 찍힌다.
+Q_COMPANY_FIRST_DAY = """
+SELECT co.market, co.id, min(d.trade_date)
+  FROM company co LEFT JOIN daily_price d ON d.company_id = co.id
+ GROUP BY 1, 2
+"""
 
 # as-of 환율 — 그날 고시가 없으면 **직전 고시**다. 보간하지 않는다(FR-039).
 Q_FX_ASOF = """
@@ -168,18 +175,21 @@ def run_checks(cur, reference: date) -> list[Check]:
                         f"행 있는 날 {len(covered)}/{len(days)} · 없는 날 {missing}",
                         {"missing": [str(d) for d in missing]}))
 
-    # 2 — 종가. 거래일 표본에 종목이 다 있는가, 휴장일 표본에 행이 없는가
-    company_by_market = dict(_rows(cur, Q_COMPANY_COUNT))
+    # 2 — 종가. 거래일 표본에 **그때 상장돼 있던** 종목이 다 있는가, 휴장일 표본에 행이 없는가
+    listed = _rows(cur, Q_COMPANY_FIRST_DAY)
     price = {row[0]: (row[1], row[2]) for row in _rows(cur, Q_PRICE_COVERAGE, {"days": days})}
     thin, ghost = [], []
     for day in days:
-        kr_open, us_open = ("KR", day) in trading, ("US", day) in trading
+        open_markets = {m for m in ("KR", "US") if (m, day) in trading}
+        # 그날 이전에 첫 거래가 있는 종목만 센다. 상장 전 날짜에 행이 없는 것은 정상이다.
+        expected = sum(
+            1 for market, _company, first in listed
+            if market in open_markets and first is not None and first <= day
+        )
         rows, companies = price.get(day, (0, 0))
-        expected = (company_by_market.get("KR", 0) if kr_open else 0) + \
-                   (company_by_market.get("US", 0) if us_open else 0)
         if expected and companies < expected:
             thin.append((str(day), companies, expected))
-        if not expected and rows:
+        if not open_markets and rows:
             ghost.append((str(day), rows))
     checks.append(Check(2, "표본 30일의 종가", not thin and not ghost,
                         f"모자란 날 {len(thin)} · 휴장인데 행이 있는 날 {len(ghost)}",

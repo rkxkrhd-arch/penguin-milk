@@ -84,19 +84,29 @@ push가 출력한 MR 번호를 받아 둡니다. 아래에서 그 번호로 설�
 ## 설명칸을 채운다 — API로 직접 넣는다 ★
 
 **PAT도 브라우저도 필요하지 않습니다.** 이 컴퓨터의 git 자격 증명 도우미(`credential.helper`가
-`manager`)에 `lab.ssafy.com`의 계정 자격 증명이 이미 들어 있고, 그것을 **OAuth 토큰으로 바꾸면**
-API를 쓸 수 있습니다.
+`manager`)에 `lab.ssafy.com`의 자격 증명이 이미 들어 있고, 그것으로 API를 쓸 수 있습니다.
 
-⚠️ **자격 증명을 API에 그대로 넣으면 401입니다.** 저장된 값은 PAT가 아니라 여덟 자리 계정
-비밀번호이고, GitLab REST API는 비밀번호 인증을 받지 않습니다 — `PRIVATE-TOKEN`·`Bearer`·Basic
-셋 다 401입니다. **그 401을 "이 자격 증명으로는 API를 못 쓴다"로 읽으면 안 됩니다.** 한 단계가
-빠진 것입니다. `git push`가 되는 것과 API가 되는 것은 인증 경로가 다릅니다.
+⚠️ **먼저 그대로 써 보고, 안 될 때만 교환합니다.** 저장된 값이 무엇인지는 컴퓨터마다 다릅니다.
+
+- **이미 토큰인 경우.** `PRIVATE-TOKEN` 헤더에 그대로 넣으면 됩니다. **2026-09-15에 이 컴퓨터가
+  이 경우였고 값이 48자였습니다.** 교환 단계가 필요 없습니다.
+- **계정 비밀번호인 경우**(여덟 자리). 그대로 넣으면 401이므로 `/oauth/token`으로 바꿔야 합니다.
+  GitLab REST API는 비밀번호 인증을 받지 않습니다.
+
+**어느 쪽인지는 `/user`를 한 번 찔러 보면 압니다.** 길이로 짐작하지 말고 아래 ①-b를 실행합니다.
+
+⚠️ **실패가 401로만 오지 않습니다.** 이미 토큰인 값을 `/oauth/token`에 넣으면 401이 아니라
+**빈 응답**이 오고 토큰 길이가 **0**으로 찍힙니다. **길이 0을 "이 자격 증명으로는 API를 못
+쓴다"로 읽으면 안 됩니다** — 순서를 거꾸로 밟은 것입니다. `git push`가 프롬프트 없이 되었다면
+자격 증명은 있습니다. 2026-09-09에 MR !283에서 401을 그렇게 읽고 사람에게 붙여 넣기를 넘긴
+적이 있고, 2026-09-15에 같은 자리를 길이 0으로 다시 만났습니다.
 
 아래를 한 번에 실행합니다. `MR_IID`와 본문 파일 경로만 바꿉니다.
 
 ```sh
 MR_IID=283                                  # push가 알려 준 번호
-BODY=/tmp/mr-body.md                        # 커밋 본문에서 만든 파일 (아래 참고)
+WORK=$SCRATCH                               # Git Bash와 Windows Python이 함께 보는 디렉터리
+BODY=$WORK/mr-body.md                       # 커밋 본문에서 만든 파일 (아래 참고)
 PROJ=s15-bigdata-dist-sub1%2FS15P21E103     # 프로젝트 경로를 URL 인코딩한 것
 API=https://lab.ssafy.com/api/v4
 
@@ -110,36 +120,48 @@ EOF
 USR=$(echo "$CRED" | sed -n 's/^username=//p')
 PW=$(echo "$CRED" | sed -n 's/^password=//p')
 
-# ② 토큰으로 바꾼다 (scope=api, 두 시간). 비밀은 -K 설정파일로만 넘긴다
+# ①-b 그대로 쓸 수 있는지 먼저 본다 — 이 순서가 이 절의 핵심이다
+printf 'header = "PRIVATE-TOKEN: %s"\n' "$PW" > "$WORK/h.cfg"
+chmod 600 "$WORK/h.cfg"
+if curl -s -K "$WORK/h.cfg" "$API/user" | grep -q '"username"'; then
+  echo "저장된 값이 이미 토큰이다 — ②를 건너뛴다"
+else
+  echo "계정 비밀번호다 — ②로 교환한다"
+fi
+
+# ② ①-b가 실패했을 때만 실행한다 (scope=api, 두 시간). 비밀은 -K 설정파일로만 넘긴다
 { echo 'data-urlencode = "grant_type=password"'
   echo "data-urlencode = \"username=$USR\""
-  echo "data-urlencode = \"password=$PW\""; } > /tmp/c1.cfg
-chmod 600 /tmp/c1.cfg
-AT=$(curl -s -K /tmp/c1.cfg https://lab.ssafy.com/oauth/token \
-     | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
-rm -f /tmp/c1.cfg
-echo "토큰 ${#AT}자"                        # 값은 찍지 않는다
+  echo "data-urlencode = \"password=$PW\""; } > "$WORK/c1.cfg"
+chmod 600 "$WORK/c1.cfg"
+AT=$(curl -s -K "$WORK/c1.cfg" https://lab.ssafy.com/oauth/token \
+     | python -c 'import json,sys; print(json.load(sys.stdin).get("access_token",""))')
+rm -f "$WORK/c1.cfg"
+echo "토큰 ${#AT}자"                        # 값은 찍지 않는다. 0이면 ①-b를 다시 본다
+printf 'header = "Authorization: Bearer %s"\n' "$AT" > "$WORK/h.cfg"   # ②를 탔을 때만
+chmod 600 "$WORK/h.cfg"
 
 # ③ 본문을 JSON으로 감싸 PUT 한다 — 여기서는 개행이 그대로 들어간다
-BODY="$BODY" python -c 'import json,io,os; io.open("/tmp/p.json","w",encoding="utf-8").write(json.dumps({"description": io.open(os.environ["BODY"],encoding="utf-8").read()}, ensure_ascii=False))'
-{ echo "header = \"Authorization: Bearer $AT\""
-  echo 'header = "Content-Type: application/json"'; } > /tmp/c2.cfg
-chmod 600 /tmp/c2.cfg
-curl -s -X PUT -K /tmp/c2.cfg --data-binary @/tmp/p.json \
+WORK="$WORK" BODY="$BODY" python -c 'import json,io,os; w=os.environ["WORK"]; io.open(w+"/p.json","w",encoding="utf-8").write(json.dumps({"description": io.open(os.environ["BODY"],encoding="utf-8").read()}, ensure_ascii=False))'
+# ①-b에서 만든 h.cfg에 헤더를 덧붙이지 말고 통째로 다시 쓴다 — 들여쓰기가 섞이면 curl이 죽는다
+{ echo "$(head -1 "$WORK/h.cfg")"
+  echo 'header = "Content-Type: application/json"'; } > "$WORK/c2.cfg"
+chmod 600 "$WORK/c2.cfg"
+curl -s -X PUT -K "$WORK/c2.cfg" --data-binary @"$WORK/p.json" \
      -o /dev/null -w 'PUT HTTP %{http_code}\n' \
      "$API/projects/$PROJ/merge_requests/$MR_IID"
 
 # ④ 되읽어 확인한다 — 넣었다고 믿지 않는다
-curl -s -K /tmp/c2.cfg "$API/projects/$PROJ/merge_requests/$MR_IID" \
+curl -s -K "$WORK/c2.cfg" "$API/projects/$PROJ/merge_requests/$MR_IID" \
   | python -c 'import json,sys,re; d=json.load(sys.stdin); x=d.get("description") or ""; print("길이", len(x), "칸", re.findall(r"(?m)^## (.+)$", x))'
-rm -f /tmp/c2.cfg /tmp/p.json
+rm -f "$WORK/c2.cfg" "$WORK/p.json" "$WORK/h.cfg"
 ```
 
 본문 파일은 커밋에서 만듭니다. `Co-Authored-By` 줄은 설명칸에서 잡음이므로 빼고, 제목 줄은
 MR 제목에 이미 있으므로 `%b`로 본문만 가져옵니다.
 
 ```sh
-git log -1 --format=%b | grep -v '^Co-Authored-By:' > /tmp/mr-body.md
+git log -1 --format=%b | grep -v '^Co-Authored-By:' > "$WORK/mr-body.md"
 ```
 
 ⚠️ **④를 건너뛰지 않습니다.** `PUT`이 `HTTP 200`을 돌려주는 것은 요청이 받아들여졌다는 뜻일
@@ -151,12 +173,15 @@ git log -1 --format=%b | grep -v '^Co-Authored-By:' > /tmp/mr-body.md
 - **토큰과 비밀번호를 화면에 찍지 않습니다.** 길이만 확인합니다.
 - **`curl -H`로 넘기지 않습니다.** 헤더가 프로세스 인자에 남아 다른 프로세스에서 보입니다.
   `-K <설정파일>`로 넘기고 `chmod 600`을 걸고 쓴 뒤에 지웁니다.
+- **설정 파일에 줄을 덧붙일 때 들여쓰기를 넣지 않습니다.** `echo '  header = ...' >> h.cfg`처럼
+  앞에 공백이 들어가면 `curl: option -K: found an unknown config option`으로 죽습니다.
+  덧붙이는 대신 **파일을 통째로 다시 쓰는 편이 안전합니다.**
 - 토큰은 두 시간 뒤에 만료됩니다. 만료되면 ①②를 다시 실행합니다.
 
 ### 사람이 붙여 넣어야 하는 경우
 
-②에서 토큰을 못 받으면(자격 증명이 없거나 `/oauth/token`이 막혔으면) 본문을 클립보드에 담아
-사람에게 링크와 함께 넘깁니다. **PowerShell에서 실행합니다.**
+**①-b와 ②가 둘 다 실패했을 때만** 본문을 클립보드에 담아 사람에게 링크와 함께 넘깁니다.
+①-b를 건너뛰고 ②만 실패한 것은 여기에 해당하지 않습니다. **PowerShell에서 실행합니다.**
 
 ```powershell
 Get-Content -Raw -Encoding UTF8 <파일> | Set-Clipboard
@@ -183,8 +208,9 @@ UTF-8입니다. 그래서 한글 한 글자를 이루는 3바이트가 엉뚱한
 - **`| clip`으로 본문을 넘기지 않습니다.** 한글이 깨진 채로 클립보드에 담깁니다. 위의
   `Set-Clipboard`를 씁니다. 2026-09-04에 MR !207의 본문이 그렇게 깨졌습니다.
 - **설명칸을 채우는 단계를 다음으로 미루지 않습니다.** MR을 만든 그 자리에서 넣습니다.
-- **API가 401이라고 해서 사람에게 넘기지 않습니다.** 저장된 자격 증명을 그대로 넣으면 401인
-  것이 정상이고, 빠진 것은 `/oauth/token` 한 단계입니다. **2026-09-09에 이 401을 "자격 증명이
+- **인증이 한 번 실패했다고 사람에게 넘기지 않습니다.** 저장된 값이 무엇이냐에 따라 실패
+  모양이 다릅니다: 비밀번호를 그대로 넣으면 **401**이고, 이미 토큰인 값을 교환하려 들면
+  **토큰 길이 0**입니다. 둘 다 "못 쓴다"가 아니라 "순서가 틀렸다"는 신호입니다. **2026-09-09에 이 401을 "자격 증명이
   API를 못 쓴다"로 읽고 사람에게 붙여 넣기를 요청한 자리가 있습니다**(MR !283). 그 판단이 틀린
   것은 사용자가 "원래 PAT 없이도 잘 채우던걸"이라고 지적해서 드러났습니다 — **되던 일이 안 된다고
   말하게 되면, 못 한다고 결론 내리기 전에 한 단계를 빠뜨렸는지 먼저 봅니다.**

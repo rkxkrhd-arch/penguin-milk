@@ -239,3 +239,58 @@ def test_an_unavailable_pgrep_does_not_block_the_supervisor():
         raise OSError("pgrep이 없다")
 
     assert sup.running_chains(boom) == []
+
+
+# ── 마무리 한 바퀴 ─────────────────────────────────────────────────────────────
+
+
+def test_the_sweep_runs_after_a_window_is_filled(tmp_path):
+    """창의 날짜를 다 돈 뒤에 남은 제목을 붙인다 — 완료 조건이 그것을 요구한다."""
+    swept = []
+
+    def sweeper(start, end, state_dir, budget, used):
+        swept.append((str(start), str(end), state_dir, used))
+        return {"status": "빈 곳 없음", "credits": 12}
+
+    runner = FakeRun(str(tmp_path), {(str(W.W1.start), str(W.W1.end)): _all_days(W.W1)},
+                     ledger_add={(str(W.W1.start), str(W.W1.end)): 15_000})
+    summary = sup.supervise(str(tmp_path), REF, runner=runner, sleeper=lambda _s: None,
+                            sweeper=sweeper)
+
+    assert swept[0][:2] == (str(W.W1.start), str(W.W1.end))
+    assert swept[0][3] == 15_000                      # 그 창이 쓴 크레딧이 반영된다
+    assert summary["windows"][0]["sweep"]["status"] == "빈 곳 없음"
+
+
+def test_a_half_filled_window_is_not_swept(tmp_path):
+    """덜 찬 창에 마무리를 돌리면 아직 오지 않은 날짜를 빈 곳으로 세어 크레딧을 쓴다."""
+    swept = []
+
+    def sweeper(*args):
+        swept.append(args)
+        return {}
+
+    runner = FakeRun(str(tmp_path), {(str(W.W1.start), str(W.W1.end)): _all_days(W.W1)[:40]},
+                     code=1)
+    summary = sup.supervise(str(tmp_path), REF, runner=runner, sleeper=lambda _s: None,
+                            sweeper=sweeper)
+
+    assert swept == []
+    assert "sweep" not in summary["windows"][0]
+
+
+def test_a_failing_sweep_does_not_block_the_next_window(tmp_path):
+    """마무리는 채워진 창을 더 낫게 하는 일이다. 거기서 죽으면 다음 창을 못 채운다."""
+    def sweeper(*_args):
+        raise RuntimeError("report-generate가 없다")
+
+    fills = {
+        (str(W.W1.start), str(W.W1.end)): _all_days(W.W1),
+        (str(W.W2.start), str(W.W2.end)): _all_days(W.W2),
+    }
+    runner = FakeRun(str(tmp_path), fills)
+    summary = sup.supervise(str(tmp_path), REF, runner=runner, sleeper=lambda _s: None,
+                            sweeper=sweeper)
+
+    assert "실패" in summary["windows"][0]["sweep"]["status"]
+    assert [c[0] for c in runner.calls][1] == str(W.W2.start)   # W2는 그대로 돈다

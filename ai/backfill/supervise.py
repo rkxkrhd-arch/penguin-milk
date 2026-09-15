@@ -23,6 +23,11 @@
 하나도 안 늘면 그것은 일시적 실패가 아니라 막힌 것이므로 멈춘다. 예산이 모자라 거절당한
 경우도 즉시 멈춘다 — 다시 불러도 같은 답이다.
 
+<p><b>이미 도는 체인이 있으면 시작하지 않는다.</b> 손으로 띄운 창이 돌고 있을 때 감독자가
+붙으면 같은 구간을 두 번 처리한다 — 아카이브를 두 번 받고, 같은 군집에 LLM을 두 번 부르고,
+상태 파일을 서로 덮는다. 기다리는 쪽을 고른다: 도는 체인이 없어질 때까지 보고 있다가
+시작하므로, 손으로 띄운 W1이 끝나면 감독자가 W2부터 이어 간다.
+
 <p><b>크레딧은 원장에서 다시 센다.</b> 창을 시작할 때마다 모든 원장의 `actual.credits`를
 더해 `--used-credits`로 넘긴다. 앞 창이 실제로 얼마나 썼는지가 그때 반영된다.
 """
@@ -49,9 +54,53 @@ MAX_ATTEMPTS = 8
 # 도움이 안 된다.
 RETRY_SLEEP_SECONDS = 300
 
+# 이미 도는 체인이 없어질 때까지 이 간격으로 본다. 손으로 띄운 창이 끝나기를 기다린다.
+WAIT_FOR_IDLE_SECONDS = 300
+# 그렇게 기다릴 수 있는 최대 시간. 창 하나가 스무 시간쯤이라 그보다 넉넉하게 둔다.
+MAX_WAIT_SECONDS = 36 * 3600
+
 # 예산을 넘겨 거절당했을 때 로그에 남는 문구. 다시 불러도 같은 답이라 즉시 멈춘다.
 FATAL_MARKERS = ("BudgetExceeded", "DiskInsufficient", "시작하지 않는다 — 예상 크레딧",
                  "시작하지 않는다 — HDFS", "시작하지 않는다 — 로컬")
+
+
+def running_chains(pgrep=None) -> list[str]:
+    """지금 도는 `backfill.chain` 프로세스의 명령줄. 못 확인하면 빈 목록이다.
+
+    `pgrep`이 없는 환경(테스트·다른 OS)에서는 빈 목록을 돌려준다 — 확인하지 못하는 것을
+    "돌고 있다"로 읽으면 감독자가 영영 시작하지 못한다.
+    """
+    run = pgrep or (lambda: subprocess.run(
+        ["pgrep", "-af", "backfill.chain"], capture_output=True, text=True, check=False
+    ))
+    try:
+        done = run()
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if getattr(done, "returncode", 1) != 0:
+        return []
+    mine = str(os.getpid())
+    out = []
+    for line in (done.stdout or "").splitlines():
+        parts = line.split(None, 1)
+        if len(parts) == 2 and parts[0] != mine and "backfill.supervise" not in parts[1]:
+            out.append(parts[1])
+    return out
+
+
+def wait_until_idle(pgrep=None, sleeper=time.sleep, clock=time.monotonic) -> bool:
+    """도는 체인이 없어질 때까지 기다린다. 기다리다 지치면 False."""
+    started = clock()
+    while True:
+        running = running_chains(pgrep)
+        if not running:
+            return True
+        if clock() - started > MAX_WAIT_SECONDS:
+            LOG.error("체인이 %d시간 넘게 돌고 있다 — 감독자는 시작하지 않는다: %s",
+                      MAX_WAIT_SECONDS // 3600, running[0][:120])
+            return False
+        LOG.info("이미 도는 체인이 있다 — 끝나기를 기다린다: %s", running[0][:120])
+        sleeper(WAIT_FOR_IDLE_SECONDS)
 
 
 def ledger_credits(state_root: str) -> int:
@@ -115,9 +164,13 @@ def fatal_in_log(path: str) -> str | None:
 
 
 def supervise(state_root: str, reference: date, budget_note: str = "",
-              runner=subprocess.run, sleeper=time.sleep) -> dict:
+              runner=subprocess.run, sleeper=time.sleep, pgrep=None,
+              clock=time.monotonic) -> dict:
     """창 셋을 순서대로. 앞 창이 끝나야 다음 창을 시작한다."""
     summary = {"windows": [], "note": budget_note}
+    if not wait_until_idle(pgrep, sleeper, clock):
+        summary["stopped"] = "이미 도는 체인이 있어 시작하지 않았다"
+        return summary
     for window in W.windows(reference):
         state_dir = window_state_dir(state_root, window)
         wanted = {d.isoformat() for d in window.dates()}
@@ -178,6 +231,8 @@ def main(argv: list[str] | None = None) -> int:
     reference = date.fromisoformat(args.reference) if args.reference else date.today()
     summary = supervise(args.state_root, reference)
     print(json.dumps(summary, ensure_ascii=False, indent=1))
+    if summary.get("stopped"):
+        return 1
     return 0 if all(not w["stopped"] for w in summary["windows"]) else 1
 
 

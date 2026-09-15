@@ -6,6 +6,8 @@
 2. **앞 창이 끝나야 다음을 시작한다** — 판정은 프로세스 종료 코드가 아니라 기록 파일이다.
 3. **끝없이 다시 부르지 않는다** — 진전이 없으면 멈추고, 가드가 거절했으면 즉시 멈춘다.
 4. **크레딧을 원장에서 다시 센다** — 창마다 그때까지 실제로 쓴 양을 넘긴다.
+5. **이미 도는 체인이 있으면 붙지 않는다** — 같은 구간을 두 번 처리하면 아카이브를 두 번
+   받고 같은 군집에 LLM을 두 번 부른다.
 """
 
 import json
@@ -169,3 +171,71 @@ def test_a_non_trading_day_counts_as_finished(tmp_path):
     runner = FakeRun(str(tmp_path), {(str(W.W2.start), str(W.W2.end)): _all_days(W.W2)})
     sup.supervise(str(tmp_path), REF, runner=runner, sleeper=lambda _s: None)
     assert [c[0] for c in runner.calls][0] == str(W.W2.start)
+
+
+# ── 이미 도는 체인 ─────────────────────────────────────────────────────────────
+
+
+class FakePgrep:
+    """`pgrep -af backfill.chain`의 답을 흉내 낸다. 부를 때마다 한 줄씩 줄어든다."""
+
+    def __init__(self, rounds):
+        self.rounds = list(rounds)
+        self.calls = 0
+
+    def __call__(self):
+        out = self.rounds[min(self.calls, len(self.rounds) - 1)]
+        self.calls += 1
+
+        class Done:
+            returncode = 0 if out else 1
+            stdout = out
+        return Done()
+
+
+def test_the_supervisor_waits_for_a_hand_started_window(tmp_path):
+    """손으로 띄운 창이 끝나면 감독자가 이어 간다."""
+    pgrep = FakePgrep([
+        "4161760 python3 -m backfill.chain --from 2020-02-03 --to 2020-04-26\n",
+        "4161760 python3 -m backfill.chain --from 2020-02-03 --to 2020-04-26\n",
+        "",
+    ])
+    runner = FakeRun(str(tmp_path), {(str(W.W2.start), str(W.W2.end)): _all_days(W.W2)})
+    state_dir = tmp_path / "w1"
+    state_dir.mkdir()
+    with open(state_dir / "news-backfill.jsonl", "w", encoding="utf-8") as f:
+        for day in _all_days(W.W1):
+            f.write(json.dumps({"date": day, "stages": {"report": "ok"}}) + "\n")
+
+    sup.supervise(str(tmp_path), REF, runner=runner, sleeper=lambda _s: None, pgrep=pgrep)
+
+    assert pgrep.calls == 3                       # 두 번 기다리고 세 번째에 시작했다
+    assert runner.calls[0][0] == str(W.W2.start)  # 끝난 W1은 건너뛰었다
+
+
+def test_the_supervisor_gives_up_if_a_chain_never_ends(tmp_path):
+    pgrep = FakePgrep(["9 python3 -m backfill.chain --from 2020-02-03 --to 2020-04-26\n"])
+    runner = FakeRun(str(tmp_path), {})
+    ticks = iter([0, sup.MAX_WAIT_SECONDS + 1])
+
+    summary = sup.supervise(str(tmp_path), REF, runner=runner, sleeper=lambda _s: None,
+                            pgrep=pgrep, clock=lambda: next(ticks))
+
+    assert summary["stopped"] == "이미 도는 체인이 있어 시작하지 않았다"
+    assert runner.calls == []
+
+
+def test_the_supervisor_does_not_count_itself(tmp_path):
+    """감독자 자신의 명령줄에도 `backfill.chain`이 들어 있지 않아야 한다."""
+    import os as _os
+
+    pgrep = FakePgrep([f"{_os.getpid()} python3 -m backfill.supervise --state-root /x\n"])
+    assert sup.running_chains(pgrep) == []
+
+
+def test_an_unavailable_pgrep_does_not_block_the_supervisor():
+    """확인하지 못하는 것을 '돌고 있다'로 읽으면 감독자가 영영 시작하지 못한다."""
+    def boom():
+        raise OSError("pgrep이 없다")
+
+    assert sup.running_chains(boom) == []

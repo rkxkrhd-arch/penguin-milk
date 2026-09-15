@@ -40,6 +40,11 @@ name: penguinmilk-backfill
 
 services:
   # ② ETL. 본체와 같은 이미지를 쓰되 **드라이버 포트가 다르다.**
+  #
+  # **컨테이너 포트와 호스트 포트를 같은 번호로 맞춘다.** 드라이버는 자기를
+  # `spark.driver.host:포트`로 광고하고 executor가 그 주소로 되붙는데, 안팎 번호가
+  # 다르면 광고한 포트로는 아무도 듣고 있지 않다. 그래서 `7082:7078`이 아니라
+  # `7082:7082`다. 광고할 번호는 `chain.py`가 `SPARK_DRIVER_PORT_NUM`에서 받는다.
   # 7078·7079는 새벽 배치가, 7080·7081은 상시 스트림이 이미 쓴다. 겹치면 바인드에
   # 실패한다. 새 포트는 `infra/firewall/docker-postgres-allowlist.sh`의 허용 목록에도
   # 들어가야 한다 — YARN executor가 호스트에서 돌며 드라이버에 되붙기 때문이다.
@@ -56,8 +61,8 @@ services:
       PYTHONPATH: /opt/ai
       HADOOP_USER_NAME: ${HADOOP_USER_NAME:-ubuntu}
     ports:
-      - "${BACKFILL_SPARK_DRIVER_PORT:-127.0.0.1:7082}:7078"
-      - "${BACKFILL_SPARK_BLOCKMANAGER_PORT:-127.0.0.1:7083}:7079"
+      - "${BACKFILL_SPARK_DRIVER_PORT:-127.0.0.1:7082}:7082"
+      - "${BACKFILL_SPARK_BLOCKMANAGER_PORT:-127.0.0.1:7083}:7083"
     volumes:
       - ./jobs:/opt/spark-jobs
       - ./ai:/opt/ai:ro

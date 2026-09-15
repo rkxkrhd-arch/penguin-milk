@@ -211,7 +211,7 @@ estrict` 두 줄 말고는 차이가 없었다.
   <br>**백필이 도는 동안 dev 머지와 배포를 막지 않는다.** 컨테이너가 격리돼 있으므로 90시간을 멈출 이유가 없다.
   <br>**상시 돌리되 새벽 체인(05:30~07:00)만 회피한다.** `chain.py`가 이미 그 창을 기다린다.
   <br>**드라이버 포트는 7082·7083이다.** 7078·7079는 새벽 배치가, 7080·7081은 상시 스트림이 쓴다. `infra/firewall/docker-postgres-allowlist.sh`의 허용 목록에도 넣었다.
-  <br>**실행**: `docker compose -f deploy/compose.backfill.yml --project-directory . up -d` 뒤에 `COMPOSE_PROJECT_NAME=penguinmilk-backfill python3 -m backfill.chain ...`이다. **`--project-directory .`를 빠뜨리면** compose가 프로젝트 디렉터리를 `deploy/`로 잡아 루트 `.env`를 못 찾고, 비밀번호가 빈 문자열이 되어 PostgreSQL 인증 실패로 나타난다.
+  <br>**실행**: `docker compose -f deploy/compose.backfill.yml --project-directory . up -d` 뒤에 `COMPOSE_PROJECT_NAME=penguinmilk-backfill SPARK_DRIVER_PORT_NUM=7082 SPARK_BLOCKMANAGER_PORT_NUM=7083 python3 -m backfill.chain ...`이다. **포트 두 값을 빠뜨리면 컨테이너만 나뉘고 격리가 안 된다** — 드라이버가 7078로 자기를 광고해 executor가 운영 드라이버에 붙는다. 잡은 돌고 결과만 섞이므로 오류로 드러나지 않는다. **`--project-directory .`를 빠뜨리면** compose가 프로젝트 디렉터리를 `deploy/`로 잡아 루트 `.env`를 못 찾고, 비밀번호가 빈 문자열이 되어 PostgreSQL 인증 실패로 나타난다.
   <br>**주의**: compose 밖 독립 컨테이너로 띄우고 상태 파일은 `shared/backfill/`에 둔다. 배포가 `docker exec` 배치를 죽인 전례가 있다(2026-09-08, 아카이브 7% 지점).
   <br>**완료 조건**: **확정 창 셋 전부**의 파티션이 `_SUCCESS`이고 PG에 토픽과 제목이 있으며, 창의 모든 날짜에 T011 완료 기록이 있다. 실행마다 T009 기록이 남고 예상 대비 실제 오차가 20퍼센트 이내이거나 원인이 적혀 있다(SC-009). 그리고 **창 셋의 누적이 예산 상한을 넘지 않았다**.
   <br>**창별 진행**: 하나가 끝날 때마다 실제 크레딧을 적고 다음 창을 시작하기 전에 남은 예산을 확인한다.

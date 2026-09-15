@@ -72,6 +72,29 @@ if [ -f "$ALLOW" ]; then
     done
 fi
 
+# ⑤ `chain.py`가 부르는 서비스가 백필 compose에 전부 있는가
+#
+# chain은 네 단계를 서로 다른 컨테이너에 `docker exec`로 넣는다. 사본 목록에서 하나라도
+# 빠지면 그 단계에서 `No such container`로 죽는데, **가드·예산 계산을 다 지나고 나서**
+# 죽는다. 2026-09-15에 `collector-news-gdelt`가 빠진 채로 착수해서 첫 청크에서 멈췄다.
+CHAIN="ai/backfill/chain.py"
+if [ -f "$CHAIN" ]; then
+    for svc in $(grep -oE 'docker_exec\(\s*"[a-z-]+"' "$CHAIN" | grep -oE '"[a-z-]+"' | tr -d '"' | sort -u); do
+        if ! grep -qE "^  ${svc}:" "$FILE"; then
+            echo "실패: chain.py가 부르는 '${svc}'가 $FILE 에 없다."
+            echo "       그 단계에서 'No such container'로 죽는다. 사본을 더한다."
+            fail=1
+        fi
+    done
+    # 아카이브 단계는 `docker_exec` 호출이 여러 줄에 걸쳐 있어 위 정규식에 안 잡힌다.
+    for svc in collector-news-gdelt report-generate; do
+        if grep -q "\"${svc}\"," "$CHAIN" && ! grep -qE "^  ${svc}:" "$FILE"; then
+            echo "실패: chain.py가 부르는 '${svc}'가 $FILE 에 없다."
+            fail=1
+        fi
+    done
+fi
+
 if [ "$fail" -ne 0 ]; then
     exit 1
 fi

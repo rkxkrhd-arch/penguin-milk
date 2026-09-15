@@ -433,6 +433,71 @@ def _pending_clusters(cur, country: str, occurred_on: str) -> set[str]:
     return {row[0] for row in cur.fetchall()}
 
 
+def _labeled_progress(cur, country: str, occurred_on: str) -> tuple[int, int]:
+    """(제목 대상 중 제목이 없는 수, 제목 대상 수) — 완료 판정의 두 값 (T011).
+
+    **제목 대상은 업종 라벨이 있는 행뿐이다**(FR-015). 라벨 없는 군집은 저장되되 미노출이고
+    LLM을 부르지도 않으므로 `title IS NULL`로 영영 남는다. 그것까지 세면 완료가 오지 않는다 —
+    2026-07-15 1일치 E2E에서 토픽 행 331건 중 82건이 여기에 해당했다.
+
+    `_pending_clusters`와 조건이 다른 것은 일부러다. 저쪽은 "LLM을 부를 대상"이라 라벨을 PG가
+    아니라 Parquet으로 거르고, 이쪽은 "끝났는가"를 PG만 보고 판정한다.
+    """
+    cur.execute(
+        "SELECT count(*) FILTER (WHERE title IS NULL), count(*) "
+        "FROM topic WHERE country_code = %s AND occurred_on = %s AND industry IS NOT NULL",
+        (country, occurred_on),
+    )
+    missing, total = cur.fetchone()
+    return missing, total
+
+
+def _record_day_status(
+    country: str, occurred_on: str, source: str, logger, labeled_in_parquet: int = 0
+) -> None:
+    """제목이 다 붙은 국가 × 날짜에만 완료 기록을 남긴다 (009 FR-008 · plan R7 · T011).
+
+    **판정은 "`report.run`이 0으로 끝났는가"가 아니라 "제목이 다 붙었는가"다.** 1일치 E2E에서
+    재개 실행이 종료코드 0으로 끝났는데 라벨 군집 194개 중 2개가 제목 없이 남아 있었다.
+    그 상태에 기록을 남기면 화면이 덜 채운 날을 열람 가능으로 말한다.
+
+    **PG 행이 지워진 파티션에는 남기지 않는다.** Parquet에 라벨 군집이 있는데 PG가 비어 있으면
+    `topic_count = 0`이 사실이 아니라 사고의 흔적이다(2026-09-09 T082 — 992건을 결과 없이
+    잃었다). 그때 0을 적으면 화면이 토픽 188건이던 날을 "뉴스가 없었다"로 말하게 된다.
+
+    기록하지 않은 날은 행이 없고, 행이 없는 날은 미백필로 읽힌다. 그것이 의도한 안전한 쪽이다.
+    """
+    with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
+        missing, total = _labeled_progress(cur, country, occurred_on)
+        if missing:
+            logger.info(
+                "완료 기록 안 함 %s/%s — 제목 대상 %d건 중 %d건이 아직 비었다",
+                country, occurred_on, total, missing,
+            )
+            return
+        if labeled_in_parquet and not total:
+            logger.warning(
+                "완료 기록 안 함 %s/%s — Parquet에 라벨 군집 %d개가 있는데 PG에 행이 없다. "
+                "topic 행이 지워진 상태이므로 토픽 0건으로 적지 않는다",
+                country, occurred_on, labeled_in_parquet,
+            )
+            return
+        pg.upsert_news_day_status(
+            cur,
+            {
+                "country_code": country,
+                "occurred_on": occurred_on,
+                "topic_count": total,
+                "completed_at": datetime.now(UTC),
+                "source": source,
+            },
+        )
+        conn.commit()
+    logger.info(
+        "완료 기록 %s/%s — 토픽 %d건 · source=%s", country, occurred_on, total, source
+    )
+
+
 def _emit_partition(
     country: str, occurred_on: str, titled: int, transport: int, invalid: int, requested: int
 ) -> None:
@@ -453,7 +518,16 @@ def _emit_partition(
     metrics.emit("report-generate", values, {"country": country, "date": occurred_on})
 
 
-def run(occurred_on: str, mock: bool, countries: list[str] | None = None) -> None:
+def run(
+    occurred_on: str,
+    mock: bool,
+    countries: list[str] | None = None,
+    source: str = "daily",
+) -> None:
+    """`source`는 완료 기록에 적을 출처다 (T011). 기본이 `daily`인 이유는
+    `infra/scheduler/pipeline-daily.sh`가 008 소관이라 고치지 않기 때문이다 —
+    새벽 체인은 인자 없이 그대로 돌고, 백필 체인만 `--source backfill`을 준다.
+    """
     logger = setup_logging("report-generate")
     version = prompt_version()
     root = config.WAREHOUSE_ROOT
@@ -470,18 +544,17 @@ def run(occurred_on: str, mock: bool, countries: list[str] | None = None) -> Non
         if not pending:
             # 제목이 다 붙은 정상 상태일 수도, PG 행이 없는 이상 상태일 수도 있다.
             # 후자는 Parquet에 라벨 군집이 있는데 PG가 비어 있는 경우로 갈린다.
+            # 어느 쪽인지는 `_record_day_status`가 PG를 보고 가른다 — 앞쪽이면 기록하고,
+            # 뒤쪽이면 경고만 남긴다. LLM은 어느 쪽이든 부르지 않는다.
             labeled_in_parquet = sum(
                 1 for t in read_topics_parquet(root, country, occurred_on) if t["industry_labels"]
             )
-            if labeled_in_parquet:
-                logger.warning(
-                    "건너뜀 %s/%s — Parquet에 라벨 군집 %d개가 있는데 PG에 갱신할 행이 없다. "
-                    "제목이 이미 붙었거나 topic 행이 지워진 상태다. LLM을 부르지 않는다",
-                    country, occurred_on, labeled_in_parquet,
-                )
+            _record_day_status(country, occurred_on, source, logger, labeled_in_parquet)
             continue
         requests = _build_requests(root, country, occurred_on, pending)
         if not requests:
+            # 제목이 없는 군집이 남았지만 전부 라벨이 없다 — 제목 대상이 아니므로 끝난 날이다.
+            _record_day_status(country, occurred_on, source, logger)
             continue
         total_requested += len(requests)
 
@@ -532,6 +605,7 @@ def run(occurred_on: str, mock: bool, countries: list[str] | None = None) -> Non
             country, occurred_on, titled_n, transport_n, invalid_n, len(requests),
         )
         _emit_partition(country, occurred_on, titled_n, transport_n, invalid_n, len(requests))
+        _record_day_status(country, occurred_on, source, logger)
     logger.info("report-generate done: %d requested", total_requested)
 
 
@@ -540,5 +614,11 @@ if __name__ == "__main__":
     ap.add_argument("--date", required=True)
     ap.add_argument("--country", help="생략하면 5개국 전부 (quickstart 기본)")
     ap.add_argument("--mock", action="store_true", help="로컬 검증용 결정적 목 LLM")
+    ap.add_argument(
+        "--source",
+        choices=["daily", "backfill"],
+        default="daily",
+        help="완료 기록에 적을 출처 (T011). 새벽 체인은 생략한다",
+    )
     args = ap.parse_args()
-    run(args.date, args.mock, [args.country] if args.country else None)
+    run(args.date, args.mock, [args.country] if args.country else None, args.source)

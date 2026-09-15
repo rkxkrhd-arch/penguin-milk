@@ -361,3 +361,18 @@ def test_archive_reaches_back_one_day_for_after_close_articles(tmp_path):
     _chain(tmp_path, runner, from_date=date(2026, 6, 10), to_date=date(2026, 6, 10),
            archive_lead_days=0, state_dir=str(tmp_path / "other"))
     assert runner.labels()[0] == "archive:2026-06-10~2026-06-10"
+
+
+def test_report_stage_marks_the_day_as_backfilled(tmp_path):
+    """백필이 남기는 완료 기록은 `source=backfill`이다 (T011).
+
+    새벽 체인은 `pipeline-daily.sh`가 인자 없이 부르므로 `daily`로 적힌다 — 그 스크립트는
+    008 소관이라 고치지 않는다.
+    """
+    runner = FakeRunner()
+    _chain(tmp_path, runner)
+    report_cmds = [c for c in runner.calls if "report.run" in c]
+    assert report_cmds, runner.labels()
+    for cmd in report_cmds:
+        assert cmd[cmd.index("--source") + 1] == "backfill"
+        assert cmd[-2:] == ["--date", cmd[-1]], "날짜는 마지막에 둔다"

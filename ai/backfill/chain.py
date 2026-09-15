@@ -317,7 +317,12 @@ def process_day(
         result.topics += _count(TOPIC_LINE, out)
 
     code, out = runner(
-        docker_exec("report-generate", ["python", "-m", "report.run", "--date", day]),
+        # `--source backfill` — 완료 기록이 새벽 체인이 만든 날짜와 섞이지 않게 한다(T011).
+        # 새벽 체인은 `pipeline-daily.sh`가 인자 없이 부르므로 기본값 `daily`로 적힌다.
+        docker_exec(
+            "report-generate",
+            ["python", "-m", "report.run", "--source", "backfill", "--date", day],
+        ),
         TIMEOUTS["report"],
     )
     result.stages["report"] = "ok" if code == 0 else f"fail({code})"

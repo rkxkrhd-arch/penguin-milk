@@ -110,6 +110,37 @@ def test_etl_command_carries_the_jars_the_nightly_chain_uses(monkeypatch):
     assert joined.endswith("/opt/spark-jobs/etl_news.py --date 2026-06-10")
 
 
+def test_driver_ports_follow_the_environment(monkeypatch):
+    """백필을 별도 프로젝트로 돌릴 때 드라이버가 **다른 포트로 자기를 광고**해야 한다.
+
+    컨테이너를 따로 띄우는 것만으로는 격리가 안 된다(009 T015 · S15P21E103-243).
+    드라이버는 `spark.driver.host:포트`로 자기를 알리고 executor가 그 주소로 되붙으므로,
+    포트가 운영과 같으면 **executor가 운영 드라이버에 연결된다.** 컨테이너만 나눠 놓고
+    이 값을 안 바꾸면 조용히 그렇게 된다 — 잡은 돌고 결과만 섞인다.
+    """
+    import importlib
+
+    monkeypatch.setenv("SPARK_DRIVER_PORT_NUM", "7082")
+    monkeypatch.setenv("SPARK_BLOCKMANAGER_PORT_NUM", "7083")
+    reloaded = importlib.reload(chain)
+    try:
+        env = {"SPARK_DRIVER_HOST": "172.26.6.120", "SPARK_EXECUTOR_PYTHON": "/usr/bin/python3.10"}
+
+        def runner(cmd, timeout):
+            if "printenv" in cmd:
+                return 0, env.get(cmd[-1], "")
+            return 0, ""
+
+        joined = " ".join(reloaded.spark_submit("2026-06-10", runner))
+        assert "spark.driver.port=7082" in joined
+        assert "spark.driver.blockManager.port=7083" in joined
+        assert "spark.driver.port=7078" not in joined
+    finally:
+        monkeypatch.delenv("SPARK_DRIVER_PORT_NUM", raising=False)
+        monkeypatch.delenv("SPARK_BLOCKMANAGER_PORT_NUM", raising=False)
+        importlib.reload(chain)
+
+
 def test_driver_conf_is_omitted_when_the_scheduler_has_no_address(monkeypatch):
     """주소가 없으면 아무것도 붙이지 않는다 — `local[*]`로 도는 pma에는 필요 없다."""
     monkeypatch.delenv("SPARK_DRIVER_HOST", raising=False)

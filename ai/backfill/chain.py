@@ -49,6 +49,24 @@ LOG = logging.getLogger("backfill-chain")
 
 COUNTRIES = ["kr", "us", "cn", "jp", "de"]
 PROJECT = os.environ.get("COMPOSE_PROJECT_NAME", "s15p21e103")
+
+# 드라이버가 **자기를 광고하는** 포트다. 기본값은 새벽 체인과 같은 7078·7079이고
+# `pipeline-daily.sh`가 쓰는 값과 일치해야 한다(`tests/test_backfill_chain.py`가 본다).
+#
+# **백필을 별도 프로젝트로 돌릴 때는 이 값을 바꿔야 한다**(009 T015 · S15P21E103-243).
+# 컨테이너를 따로 띄우는 것만으로는 부족하다 — 드라이버는 `spark.driver.host:이 포트`로
+# 자기를 알리고 executor가 그 주소로 되붙으므로, 두 프로젝트가 같은 포트를 광고하면
+# 바인드가 충돌하거나 executor가 **엉뚱한 드라이버에 연결된다.**
+#
+#   COMPOSE_PROJECT_NAME=penguinmilk-backfill \
+#   SPARK_DRIVER_PORT_NUM=7082 SPARK_BLOCKMANAGER_PORT_NUM=7083 \
+#   python3 -m backfill.chain --from ... --to ...
+#
+# 그 포트는 `deploy/compose.backfill.yml`이 **같은 번호로 공개**하고
+# `infra/firewall/docker-postgres-allowlist.sh`가 열어 준다. 셋 중 하나만 어긋나도
+# executor가 드라이버를 못 찾아 잡이 멈춘다.
+DRIVER_PORT = os.environ.get("SPARK_DRIVER_PORT_NUM", "7078")
+BLOCKMANAGER_PORT = os.environ.get("SPARK_BLOCKMANAGER_PORT_NUM", "7079")
 WAREHOUSE = os.environ.get("WAREHOUSE_ROOT", "/warehouse")
 HDFS_BIN = os.environ.get("HDFS_BIN", "/opt/hadoop/bin/hdfs")
 
@@ -198,8 +216,8 @@ def spark_submit(date_str: str, runner=run_command) -> list[str]:
         extra += [
             "--conf", f"spark.driver.host={driver_host}",
             "--conf", "spark.driver.bindAddress=0.0.0.0",
-            "--conf", "spark.driver.port=7078",
-            "--conf", "spark.driver.blockManager.port=7079",
+            "--conf", f"spark.driver.port={DRIVER_PORT}",
+            "--conf", f"spark.driver.blockManager.port={BLOCKMANAGER_PORT}",
         ]
     executor_python = scheduler_env("SPARK_EXECUTOR_PYTHON", runner)
     if executor_python:

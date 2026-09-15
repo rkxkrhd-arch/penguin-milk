@@ -28,6 +28,11 @@
 상태 파일을 서로 덮는다. 기다리는 쪽을 고른다: 도는 체인이 없어질 때까지 보고 있다가
 시작하므로, 손으로 띄운 W1이 끝나면 감독자가 W2부터 이어 간다.
 
+<p><b>창을 채운 뒤 마무리 한 바퀴를 돈다.</b> 체인이 날짜를 다 돌아도 근거 ID 검증에 걸린
+군집은 제목이 안 붙어 완료 기록이 남지 않는다. 창의 완료 조건이 "모든 날짜에 완료 기록"
+이므로({@link backfill.sweep}) 그대로 두면 조건이 성립하지 않는다. 마무리는 남은 군집만
+부르므로 싸고, 줄어드는 동안만 돈다.
+
 <p><b>크레딧은 원장에서 다시 센다.</b> 창을 시작할 때마다 모든 원장의 `actual.credits`를
 더해 `--used-credits`로 넘긴다. 앞 창이 실제로 얼마나 썼는지가 그때 반영된다.
 """
@@ -41,7 +46,7 @@ import sys
 import time
 from datetime import date
 
-from backfill import chain
+from backfill import chain, guards, sweep
 from backfill import windows as W
 
 LOG = logging.getLogger("backfill-supervise")
@@ -165,7 +170,8 @@ def fatal_in_log(path: str) -> str | None:
 
 def supervise(state_root: str, reference: date, budget_note: str = "",
               runner=subprocess.run, sleeper=time.sleep, pgrep=None,
-              clock=time.monotonic) -> dict:
+              clock=time.monotonic, sweeper=sweep.sweep_window,
+              budget_credits: int = guards.DEFAULT_BUDGET_CREDITS) -> dict:
     """창 셋을 순서대로. 앞 창이 끝나야 다음 창을 시작한다."""
     summary = {"windows": [], "note": budget_note}
     if not wait_until_idle(pgrep, sleeper, clock):
@@ -213,6 +219,17 @@ def supervise(state_root: str, reference: date, budget_note: str = "",
             "attempts": attempt,
             "stopped": stopped,
         }
+        # 마무리 한 바퀴 — 날짜를 다 돈 창에만 돈다. 덜 찬 창에 돌리면 아직 오지 않은
+        # 날짜를 빈 곳으로 세어 크레딧을 쓴다.
+        if not stopped:
+            try:
+                row["sweep"] = sweeper(
+                    window.start, window.end, state_dir,
+                    budget_credits, ledger_credits(state_root),
+                )
+            except Exception as e:  # noqa: BLE001 — 마무리 실패가 다음 창을 막지 않는다
+                LOG.exception("%s 마무리 실패 — 창은 채워졌다", window.key)
+                row["sweep"] = {"status": f"실패: {e}"}
         summary["windows"].append(row)
         LOG.info("%s 요약 %s", window.key, json.dumps(row, ensure_ascii=False))
         if stopped:
@@ -226,10 +243,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="확정 창 셋을 순서대로 돌린다 (009 T015)")
     ap.add_argument("--state-root", default="/home/ubuntu/penguinmilk-deploy/shared/backfill")
     ap.add_argument("--reference", default=None, help="W3의 기준일 (기본 오늘)")
+    ap.add_argument("--budget-credits", type=int, default=guards.DEFAULT_BUDGET_CREDITS)
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     reference = date.fromisoformat(args.reference) if args.reference else date.today()
-    summary = supervise(args.state_root, reference)
+    summary = supervise(args.state_root, reference, budget_credits=args.budget_credits)
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     if summary.get("stopped"):
         return 1

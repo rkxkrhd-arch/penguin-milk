@@ -4,6 +4,7 @@ import com.penguinmilk.backend.common.error.CustomError;
 import com.penguinmilk.backend.common.error.ErrorCode;
 import com.penguinmilk.backend.company.Company;
 import com.penguinmilk.backend.company.CompanyRepository;
+import com.penguinmilk.backend.company.MetricRepository;
 import com.penguinmilk.backend.fx.FxGate;
 import com.penguinmilk.backend.fx.FxQuote;
 import com.penguinmilk.backend.order.dto.ConfirmRequest;
@@ -38,17 +39,20 @@ public class OrderPlacement {
     private final PositionRepository positionRepository;
     private final OrderRepository orderRepository;
     private final CompanyRepository companyRepository;
+    private final MetricRepository metricRepository;
     private final QuoteService quoteService;
     private final FxGate fxGate;
     private final MarketHours marketHours;
 
     public OrderPlacement(WalletRepository walletRepository, PositionRepository positionRepository,
-            OrderRepository orderRepository, CompanyRepository companyRepository, QuoteService quoteService,
+            OrderRepository orderRepository, CompanyRepository companyRepository,
+            MetricRepository metricRepository, QuoteService quoteService,
             FxGate fxGate, MarketHours marketHours) {
         this.walletRepository = walletRepository;
         this.positionRepository = positionRepository;
         this.orderRepository = orderRepository;
         this.companyRepository = companyRepository;
+        this.metricRepository = metricRepository;
         this.quoteService = quoteService;
         this.fxGate = fxGate;
         this.marketHours = marketHours;
@@ -120,13 +124,24 @@ public class OrderPlacement {
             qtyAfter = qtyBefore + req.qty();
         }
 
-        // 주문 기록 — saw_* 4컬럼과 연 토픽 id는 확정 시점 값(FR-007, T031).
+        /*
+         * 체결 시점 지표 (FR-030, V5). `financial_snapshot`은 `company_id`가 PK라 조회 한 번이고,
+         * **같은 트랜잭션 안에서 읽는다** — 밖에서 읽으면 그 사이 새벽 정규화가 덮어써 체결에
+         * 실린 수와 저장된 수가 갈릴 수 있다.
+         *
+         * 행이 없는 종목은 자료가 없는 것이다. 0으로 채우지 않는다(헌법 II).
+         */
+        MetricRepository.SnapshotRow metrics = metricRepository.findSnapshot(company.getId());
+
+        // 주문 기록 — saw_* 4컬럼과 연 토픽 id는 FR-007, 지표는 FR-030. 모두 확정 시점 값이다(T031).
         // saveAndFlush로 UNIQUE 경합을 여기서 감지.
         Saw saw = req.saw();
         Order order = orderRepository.saveAndFlush(Order.record(
                 userId, wallet.getId(), company.getId(), req.side(), req.qty(),
                 quote.price(), fxRate, cost.amountKrw(), cost.feeKrw(), cost.taxKrw(),
                 saw.news(), saw.chart(), saw.volume(), saw.fin(), req.sawNewsTopicIds(),
+                metrics == null ? null : metrics.getPer(),
+                metrics == null ? null : metrics.getPbr(),
                 req.clientOrderId()));
 
         return new Placed(order, company, qtyBefore, qtyAfter, wallet.getCashKrw(), fx, cost,

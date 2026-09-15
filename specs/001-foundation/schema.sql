@@ -89,7 +89,16 @@ CREATE TABLE orders (
     -- 뉴스에서 연 토픽의 id (003 FR-007). NULL = 이 컬럼 이전 주문, 빈 배열 = 목록만 훑었다.
     -- 외래키 없음 — 배열 원소에는 걸 수 없고 topic은 파이프라인 재실행으로 사라질 수 있다. V3에서 추가.
     saw_news_topic_ids BIGINT[],
-    CHECK ((scored_at IS NULL) = (score_return IS NULL) AND (scored_at IS NULL) = (score_close_local IS NULL))
+    -- 체결 시점의 참고 지표 (003 FR-007). V5에서 추가. financial_snapshot은 종목당 한 행이라
+    -- 매일 덮어써지므로 그때 값은 여기에만 남는다. 매일 움직이는 둘만 남긴다 — 나머지 다섯은
+    -- 공시 때만 바뀌어 조회 시점 값과 같다. 업종 평균은 남기지 않는다(값만, 해석은 읽는 쪽).
+    metric_per         NUMERIC(12,4),
+    metric_pbr         NUMERIC(12,4),
+    -- NULL의 뜻이 둘이라 따로 둔다: 지표 자료가 없던 종목(그때도 NULL)과 V5 이전 주문.
+    metric_recorded    BOOLEAN       NOT NULL DEFAULT false,
+    CHECK ((scored_at IS NULL) = (score_return IS NULL) AND (scored_at IS NULL) = (score_close_local IS NULL)),
+    CONSTRAINT orders_metric_recorded_check
+        CHECK (metric_recorded OR (metric_per IS NULL AND metric_pbr IS NULL))
 );
 CREATE INDEX idx_order_user     ON orders (user_id, executed_at DESC);
 CREATE INDEX idx_order_wallet   ON orders (wallet_id, executed_at DESC);

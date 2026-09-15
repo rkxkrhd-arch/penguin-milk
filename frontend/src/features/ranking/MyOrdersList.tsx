@@ -9,7 +9,7 @@ import { DataRow } from "@/components/ui/Row";
 import { SawChecklist } from "@/components/ui/SawChecklist";
 import { SectionCard } from "@/components/ui/Surface";
 import { topicTitle } from "@/components/stock/TopicRow";
-import { formatMonthDay, formatSignedPct } from "@/lib/format";
+import { formatMetricValue, formatMonthDay, formatSignedPct } from "@/lib/format";
 import { topicHref } from "@/lib/routes";
 import { pctTone } from "@/lib/tone";
 
@@ -34,6 +34,16 @@ export const EVIDENCE_COPY = {
   volumeNone: "거래량을 보지 않았습니다",
   finSeen: "지표를 확인했습니다",
   finNone: "지표를 열어 보지 않았습니다",
+  metricsHeading: "체결 당시 지표",
+  /**
+   * V5 이전 주문 — 그때 값을 남길 방법이 없었다. `sawNewsTopics`의 `기록 이전 주문입니다`와
+   * 갈라 적는다. 두 컬럼이 들어온 시점이 달라서, 토픽은 있는데 지표는 없는 주문 구간이 있다.
+   */
+  metricsBeforeRecording: "체결 당시 지표는 기록 이전입니다",
+  /** 기록은 했는데 그 종목에 자료가 없었다. 0으로 채우지 않는다(헌법 II). */
+  metricsNone: "그때 지표 자료가 없던 종목입니다",
+  /** PER 음수 — 종목 상세와 같은 규약이다(002 FR-023). */
+  metricLoss: "적자",
 } as const;
 
 /**
@@ -168,7 +178,17 @@ function Evidence({ order }: { order: MyOrder }) {
 
   const { news, chart, volume, fin } = order.saw;
   if (!news && !chart && !volume && !fin) {
-    return <p>{EVIDENCE_COPY.sawNothing}</p>;
+    /*
+     * 아무것도 안 보고 산 주문에도 **체결 당시 지표는 붙인다.** 그 줄이 답하는 것이 다르기
+     * 때문이다 — 위 문장은 `무엇을 봤나`이고 지표는 `그때 무엇이었나`다. 오히려 아무것도 안
+     * 보고 산 주문에서 그 수가 가장 할 말이 많다.
+     */
+    return (
+      <div className="flex flex-col gap-2">
+        <p>{EVIDENCE_COPY.sawNothing}</p>
+        <MetricsLine metrics={order.metrics} />
+      </div>
+    );
   }
 
   return (
@@ -214,9 +234,67 @@ function Evidence({ order }: { order: MyOrder }) {
         no={EVIDENCE_COPY.volumeNone}
       />
       <Line label="재무" seen={fin} yes={EVIDENCE_COPY.finSeen} no={EVIDENCE_COPY.finNone} />
+
+      {/*
+        ⚠️ 위 넷과 **묻는 것이 다르다.** 넷은 `무엇을 봤나`이고 이 줄은 `그때 무엇이었나`다.
+        그래서 `재무 ✗`인 주문에도 나온다 — 안 보고 샀다는 사실과 그때 PER이 얼마였나는
+        서로 다른 사실이고, 둘을 함께 놓는 것이 이 펼침이 하려는 말이다.
+      */}
+      <MetricsLine metrics={order.metrics} />
     </dl>
   );
 }
+
+/**
+ * 체결 당시 PER·PBR (003 FR-030 · 004 FR-029, V5).
+ *
+ * <p><b>업종 평균을 옆에 두지 않는다.</b> 과거 업종 평균은 뷰라 남아 있지 않고, 지금 평균을
+ * 가져다 붙이면 <b>시점이 다른 두 수가 한 줄에 서게 된다</b> — `체결 당시 PER 8.0 · 업종 12.4`는
+ * 8.0이 그때 것이고 12.4가 지금 것이라는 사실을 감춘다. 값만 적고 해석은 읽는 사람에게 맡긴다.
+ *
+ * <p>⚠️ <b>헌법 II와 부딪힌다</b>(S15P21E103-240). 원칙 II는 *"3급 숫자는 업종 평균 없이
+ * 표시하지 않는다"*이고 PER·PBR이 그 3급에 열거되어 있다. 이 화면을 그대로 둘지, 업종 평균을
+ * 함께 저장할지, 원칙 II에 예외를 둘지는 <b>아직 정해지지 않았다.</b> 머지 전에 결론이 필요하다.
+ *
+ * <p><b>세 상태를 다르게 적는다.</b> `metrics`가 없으면 V5 이전 주문이라 기록할 방법이 없었고,
+ * 값이 {@code null}이면 그때 그 종목의 자료가 없었다. 셋을 한 문구로 뭉개면 모르는 것이
+ * "없었다"로 단언된다.
+ */
+function MetricsLine({ metrics }: { metrics: MyOrder["metrics"] }) {
+  if (metrics === null || metrics === undefined) {
+    return (
+      <div>
+        <dt className="text-ink-faint">{EVIDENCE_COPY.metricsHeading}</dt>
+        <dd className="text-ink-dim">{EVIDENCE_COPY.metricsBeforeRecording}</dd>
+      </div>
+    );
+  }
+
+  const { per, pbr } = metrics;
+  if (per === null && pbr === null) {
+    return (
+      <div>
+        <dt className="text-ink-faint">{EVIDENCE_COPY.metricsHeading}</dt>
+        <dd className="text-ink-dim">{EVIDENCE_COPY.metricsNone}</dd>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <dt className="text-ink-faint">{EVIDENCE_COPY.metricsHeading}</dt>
+      <dd className="num text-ink">
+        {/* 지표 하나가 결손이어도 나머지는 적는다 — 있는 것을 감출 이유가 없다. */}
+        PER {per === null ? NO_METRIC : per < 0 ? EVIDENCE_COPY.metricLoss : formatMetricValue(per)}
+        {" · "}
+        PBR {pbr === null ? NO_METRIC : formatMetricValue(pbr)}
+      </dd>
+    </div>
+  );
+}
+
+/** 결손 자리 — 종목 상세의 참고 지표와 같은 글자다(002 FR-023). */
+const NO_METRIC = "—";
 
 function Line({
   label,

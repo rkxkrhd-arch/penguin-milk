@@ -1890,6 +1890,12 @@ export interface components {
                 /** Format: date */
                 date: string;
             }[] | null;
+            /** @description **체결 시점**의 참고 지표 (003 FR-030 · 004 FR-029). `null`은 V5 이전에 체결되어 기록할 방법이 없던 주문이고, 객체가 있는데 `per`·`pbr`이 `null`이면 그때 그 종목의 자료가 없었다는 뜻이다 — 화면이 그 둘을 다르게 적으므로 하나로 뭉개지 않는다. 일곱 지표 중 둘뿐인 이유는 나머지 다섯이 공시 때만 바뀌어 조회 시점 값과 같아서다. **업종 평균을 함께 주지 않는다** — 과거 평균은 남아 있지 않고, 지금 평균을 실으면 시점이 다른 두 수가 한 줄에 선다. 값만 주고 해석은 읽는 쪽에 맡긴다. */
+            metrics?: {
+                /** @description 적자면 음수다 — 화면이 `적자`로 적는다(002 FR-023과 같은 규약) */
+                per: number | null;
+                pbr: number | null;
+            } | null;
             t1: {
                 /**
                  * @description pending → `채점 대기`

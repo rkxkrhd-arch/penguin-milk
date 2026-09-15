@@ -91,6 +91,34 @@ public class Order {
     @Column(name = "saw_news_topic_ids")
     private List<Long> sawNewsTopicIds;
 
+    /**
+     * 체결 시점의 PER·PBR (003 FR-030, V5).
+     *
+     * <p><b>{@code financial_snapshot}은 종목당 한 행이라 매일 덮어써진다.</b> 주가가 분자에 든
+     * 이 둘은 매일 움직이므로 어제 체결한 주문의 PER을 오늘 다시 읽으면 이미 다른 수다. 그때
+     * 값은 여기에만 남는다. 나머지 다섯 지표는 공시 때만 바뀌어 조회 시점 값과 같으므로 남기지
+     * 않는다.
+     *
+     * <p><b>업종 평균은 남기지 않는다.</b> 값만 적고 해석은 읽는 쪽에 맡긴다 — 과거 업종 평균이
+     * 없어서(뷰다) 지금 평균과 견주면 시점이 다른 두 수가 나란히 서게 된다.
+     */
+    @Column(name = "metric_per")
+    private BigDecimal metricPer;
+
+    @Column(name = "metric_pbr")
+    private BigDecimal metricPbr;
+
+    /**
+     * 체결 시점 지표를 기록했는가 (V5).
+     *
+     * <p><b>값의 {@code null}만으로는 두 경우를 가를 수 없어서 있다.</b> 지표 자료가 없는 종목은
+     * 그때도 {@code null}이었고(헌법 II — 0으로 채우지 않는다), V5 이전 주문도 {@code null}이다.
+     * V3의 {@code saw_news_topic_ids}는 배열이라 {@code null}과 빈 목록으로 갈랐지만 숫자에는
+     * 그럴 자리가 없다. 화면이 `기록 이전 주문입니다`와 `지표 자료가 없습니다`를 다르게 적는다.
+     */
+    @Column(name = "metric_recorded", nullable = false)
+    private boolean metricRecorded;
+
     @Column(name = "scored_at")
     private OffsetDateTime scoredAt;
 
@@ -110,7 +138,8 @@ public class Order {
     public static Order record(Long userId, Long walletId, Long companyId, String side, int qty,
             BigDecimal priceLocal, BigDecimal fxRate, long amountKrw, long feeKrw, long taxKrw,
             boolean sawNews, boolean sawChart, boolean sawVolume, boolean sawFin,
-            List<Long> sawNewsTopicIds, UUID clientOrderId) {
+            List<Long> sawNewsTopicIds, BigDecimal metricPer, BigDecimal metricPbr,
+            UUID clientOrderId) {
         Order o = new Order();
         o.userId = userId;
         o.walletId = walletId;
@@ -128,6 +157,14 @@ public class Order {
         o.sawFin = sawFin;
         // 체결되는 주문은 언제나 목록을 갖는다 — 컬럼의 null은 V3 이전 주문만 뜻한다.
         o.sawNewsTopicIds = sawNewsTopicIds == null ? List.of() : List.copyOf(sawNewsTopicIds);
+        /*
+         * 값이 없어도 **기록은 했다.** 지표 자료가 없는 종목이라 그때도 없었다는 사실을 남기는
+         * 것이라, 여기서 false로 두면 V5 이전 주문과 섞여 화면이 `기록 이전 주문입니다`를
+         * 잘못 적는다. 값의 null과 기록 여부는 따로 흐른다.
+         */
+        o.metricPer = metricPer;
+        o.metricPbr = metricPbr;
+        o.metricRecorded = true;
         o.clientOrderId = clientOrderId;
         o.executedAt = OffsetDateTime.now();
         return o;
@@ -204,6 +241,23 @@ public class Order {
 
     public boolean isSawFin() {
         return sawFin;
+    }
+
+    // ── 003 체결 시점 지표 (FR-030, V5) ───────────────────────────
+
+    /** 체결 시점 PER. {@code null}은 그때 자료가 없었다는 뜻이다 — {@link #isMetricRecorded()}와 함께 읽는다. */
+    public BigDecimal getMetricPer() {
+        return metricPer;
+    }
+
+    /** 체결 시점 PBR. {@code null}의 뜻은 {@link #getMetricPer()}와 같다. */
+    public BigDecimal getMetricPbr() {
+        return metricPbr;
+    }
+
+    /** 거짓이면 V5 이전 주문이라 기록할 방법이 없었다 — "자료가 없었다"와 다른 사실이다. */
+    public boolean isMetricRecorded() {
+        return metricRecorded;
     }
 
     // ── 004 T+1 채점 결과 (FR-019) ─────────────────────────────────

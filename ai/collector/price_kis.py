@@ -128,6 +128,25 @@ DOMESTIC_DAILY_TR_ID = "FHKST03010100"
 DOMESTIC_ADJUSTED_PRICE = "0"
 DOMESTIC_DAILY_FIELDS = ("stck_bsop_date", "stck_clpr", "acml_vol")  # 날짜·종가·누적거래량
 
+# 국내휴장일조회 — 미래 구간 휴장일 원천의 KR 쪽 (009 FR-001, plan R1-b).
+#
+# **`opnd_yn`으로 판정한다.** 응답에는 영업일(`bzdy_yn`)·거래일(`tr_day_yn`)·결제일
+# (`sttl_day_yn`)도 오는데, 주문을 받을 수 있는 날인지를 말하는 것은 개장일(`opnd_yn`)이다.
+# KIS 공식 샘플도 주문 가능 여부는 이 필드로 보라고 적는다.
+#
+# 한 번에 24일씩 온다. 연속 조회 키(`CTX_AREA_NK`·`CTX_AREA_FK`) 대신 **기준일을 마지막
+# 날 다음으로 미는 방식**을 쓴다 — 2026-09-14 실측에서 그 방식으로 2028-12-31까지 이어졌고,
+# 페이징 상태를 들고 다니지 않아 중간 실패에서 다시 시작하기 쉽다.
+#
+# ⚠️ KIS 공식 샘플 주석: *"국내휴장일조회 서비스는 당사 원장서비스와 연관되어 있어 단시간
+# 내 다수 호출시 서비스에 영향을 줄 수 있어 가급적 1일 1회 호출 부탁드립니다."* 그래서
+# 호출부는 하루 한 번만 부른다.
+DOMESTIC_HOLIDAY_PATH = "/uapi/domestic-stock/v1/quotations/chk-holiday"
+DOMESTIC_HOLIDAY_TR_ID = "CTCA0903R"
+# 페이지 수 상한. 한 번에 24일씩 오므로 365일이면 16페이지면 끝나지만, 응답이 같은
+# 날짜만 되돌려 주는 경우에 무한 루프가 되지 않게 못을 박는다.
+DOMESTIC_HOLIDAY_MAX_PAGES = 40
+
 
 class KisClient:
     """토큰 수명 관리 + 한도 백오프. 2026-09-03 실키 검증."""
@@ -497,6 +516,51 @@ def fetch_domestic_daily(
         cursor = oldest - timedelta(days=1)
 
     return [(day, close, volume) for day, (close, volume) in sorted(points.items())]
+
+
+def fetch_kr_holidays(client: KisClient, start: date, end: date) -> dict[date, bool]:
+    """국내 개장 여부 → `{날짜: 개장이면 True}`, `start`~`end` 양끝 포함.
+
+    **판정하지 않고 관측만 돌려준다.** 어떤 날을 휴장으로 볼지는 호출부가 정한다
+    (`batch_daily.sync_future_holidays`) — 원천이 둘이고 서로 어긋날 때의 규칙이
+    이 함수가 아니라 그쪽에 있다.
+
+    응답에 없는 날짜는 결과에도 없다. 빈 칸을 개장으로 채우면 원천이 일부만 답했을 때
+    그 구간이 통째로 거래일이 되는데, 그 방향의 오류가 되돌리기 어렵다.
+    """
+    opened: dict[date, bool] = {}
+    cursor = start
+
+    for _ in range(DOMESTIC_HOLIDAY_MAX_PAGES):
+        if cursor > end:
+            break
+        data = client.get(DOMESTIC_HOLIDAY_PATH, DOMESTIC_HOLIDAY_TR_ID, {
+            "BASS_DT": cursor.strftime("%Y%m%d"),
+            "CTX_AREA_NK": "",
+            "CTX_AREA_FK": "",
+        })
+        rows = data.get("output") or []
+        if not rows:
+            break
+
+        newest = cursor - timedelta(days=1)
+        for row in rows:
+            raw_date, raw_open = row.get("bass_dt"), row.get("opnd_yn")
+            if not raw_date or not raw_open:
+                continue
+            try:
+                observed = datetime.strptime(raw_date, "%Y%m%d").date()
+            except ValueError:
+                continue
+            newest = max(newest, observed)
+            if start <= observed <= end:
+                opened[observed] = raw_open.strip().upper() == "Y"
+
+        if newest < cursor:  # 이 페이지가 앞으로 못 갔다 - 더 불러도 같은 자리다
+            break
+        cursor = newest + timedelta(days=1)
+
+    return opened
 
 
 def fetch_daily(

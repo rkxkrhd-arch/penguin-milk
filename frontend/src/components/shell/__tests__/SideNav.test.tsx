@@ -73,6 +73,87 @@ beforeEach(() => {
   window.localStorage.clear();
 });
 
+/*
+ * 레일이 하나의 판으로 서고, 세 영역이 선으로 갈린다 (2026-09-15 오너 요청).
+ *
+ * <p>구조는 `컨트롤 ── 내비 ── 계정`이다. 그전에는 여백만 있어서 접기 버튼이 <b>첫 번째
+ * 메뉴</b>처럼 읽혔고, 계정 칸도 내비의 마지막 항목처럼 보였다.
+ */
+describe("SideNav — 판과 구분선", () => {
+  /** 선은 읽는 정보가 아니라 보이는 경계다. 보조 기술에는 `<ul>`과 `<nav>`가 묶음을 알린다. */
+  it("★ 구분선이 둘이고 보조 기술에서는 숨는다 — 컨트롤 · 내비 · 계정", () => {
+    const { container } = renderNav();
+
+    const dividers = container.querySelectorAll('[aria-hidden="true"].h-px');
+    expect(dividers).toHaveLength(2);
+  });
+
+  /** 접든 펴든 구조는 같다 — 선이 사라지면 접힌 레일에서 세 영역이 아이콘 줄 하나가 된다. */
+  it("접어도 구분선이 남는다", async () => {
+    const { container } = renderNav();
+    await userEvent.click(screen.getByRole("button", { name: RAIL_TOGGLE_LABEL.closed }));
+
+    expect(container.querySelectorAll('[aria-hidden="true"].h-px')).toHaveLength(2);
+  });
+
+  /**
+   * ★ **레일은 유리가 아니다.** 뒤가 비치면 지구본이 지나갈 때마다 레일의 밝기가 달라져,
+   * 판이 하나 서 있다는 느낌이 나지 않는다. 늘 거기 있는 구조물은 자기 색을 갖는다.
+   */
+  it("★ 레일은 자기 바탕색을 갖는다 — 카드와 같은 유리를 쓰지 않는다", () => {
+    renderNav();
+
+    expect(nav().className).toContain("bg-rail");
+    // 클래스 토큰 단위로 본다 — `border-glass-border`에도 그 글자가 들어 있다.
+    expect(nav().className.split(" ")).not.toContain("glass");
+  });
+
+  /**
+   * ★ **오른쪽 경계선은 자리를 차지하면 안 된다** (2026-09-15 오너 보고).
+   *
+   * <p>`border-r`을 주면 `box-sizing: border-box` 때문에 안쪽 폭이 1px 줄어든다. 접힌 레일은
+   * 64px이고 가로 여백 24px을 빼면 정확히 아이콘 칸 40px이라 <b>여유가 0</b>이다. 그 1px에
+   * 칸이 넘쳐 항목 목록 상자(`overflow-y-auto`)가 <b>가로 스크롤바를 띄웠고</b>, 레일 하단에
+   * 흰 막대가 가로질러 섰다. `box-shadow`는 자리를 차지하지 않으므로 같은 선을 그린다.
+   */
+  it("★ 경계선이 레이아웃 폭을 먹지 않는다 — 접힌 레일에 가로 스크롤바가 서던 자리다", () => {
+    renderNav();
+
+    const classes = nav().className.split(" ");
+    expect(classes).not.toContain("border-r");
+    expect(nav().className).toContain("shadow-[1px_0_0_0_var(--color-glass-border)]");
+  });
+});
+
+describe("SideNav — 계정 칸은 footer다 (2026-09-15 오너 요청)", () => {
+  beforeEach(() => {
+    routes.map.set("/api/auth/me", { authenticated: false, nicknameConfirmed: false, user: null });
+  });
+
+  /**
+   * 로그인은 <b>CTA가 아니다.</b> 그전에는 꽉 찬 `neon-blue` 동그라미라 레일에서 가장 센
+   * 색이었고, 계정 메뉴와 같은 자리인데도 혼자 버튼처럼 튀었다.
+   */
+  it("★ 로그인이 꽉 찬 accent 버튼이 아니다 — 가리켰을 때만 시안이 돈다", async () => {
+    renderNav();
+
+    const login = await screen.findByRole("link", { name: "로그인" });
+    const resting = login.className
+      .split(" ")
+      .filter((c) => !c.startsWith("hover:"))
+      .join(" ");
+    expect(resting).not.toContain("bg-neon-blue");
+    expect(login.className).toContain("hover:bg-neon-blue/10");
+  });
+
+  /** 아이콘이 40px이다 — `RAIL_ICON_SLOT`의 칸 폭과 같아, 접힌 레일에서 중심이 칸과 겹친다. */
+  it("로그인 아이콘이 칸을 꽉 채운다 — 접힌 레일에서 가운데에 선다", async () => {
+    renderNav();
+
+    expect((await screen.findByRole("link", { name: "로그인" })).className).toContain("size-10");
+  });
+});
+
 describe("SideNav — 항목과 활성 표시 (001 FR-010)", () => {
   beforeEach(() => {
     routes.map.set("/api/auth/me", {
@@ -539,9 +620,7 @@ describe("SideNav — 접고 펴기 (2026-09-14)", () => {
    * ★ **토글 버튼만 펼쳐도 글자를 내놓지 않는다** (2026-09-14 오너 요청 ②).
    *
    * <p>항목의 이름은 어디로 가는지를 말하지만 `사이드바 접기`는 방금 누른 것을 되풀이하는
-   * 말이라 펼친 레일 맨 위에 한 줄을 차지할 값이 없다. <b>그래서 이 버튼은 툴팁을 잃으면 안
-   * 된다</b> — 이름이 눈에 보이지 않는 유일한 줄이라, 걷으면 마우스 사용자가 이름을 받을 곳이
-   * 사라진다(`AGENTS.md §6`).
+   * 말이라 펼친 레일 맨 위에 한 줄을 차지할 값이 없다.
    */
   it("★ 펼쳐도 토글 버튼은 글자를 내놓지 않는다 — 이름은 `sr-only`에만 있다", async () => {
     renderNav();
@@ -551,13 +630,43 @@ describe("SideNav — 접고 펴기 (2026-09-14)", () => {
     expect(within(nav()).getByText(RAIL_TOGGLE_LABEL.open)).toHaveClass("sr-only");
   });
 
-  it("★ 그래서 펼친 뒤에도 토글 버튼에는 툴팁이 남는다", async () => {
+  /**
+   * ★ **툴팁도 뜨지 않는다** (2026-09-15 오너 요청 — *"버튼 토글시 사이드바 접기 문구를 없애라"*).
+   *
+   * <p>그전에는 이 버튼만 툴팁을 고정으로 켜 두어, 커서를 올릴 때마다 *"사이드바 접기"*가 옆에
+   * 떴다. 아이콘이 이미 어느 방향으로 움직이는지를 말하고 있어(`PanelLeftClose`·
+   * `PanelLeftOpen`) 그 말이 군더더기였다 — 항목의 툴팁과 달리 이 버튼은 <b>이름을 모를 수
+   * 없는</b> 자리다.
+   *
+   * <p><b>`sr-only`는 그대로다</b>(위 단언). 그것이 이 버튼의 접근 가능한 이름이고, 지우면
+   * 아이콘만 남아 보조 기술이 읽을 것이 없어진다(`AGENTS.md §6`).
+   */
+  it("★ 가리켜도 툴팁이 뜨지 않는다 — 아이콘이 이미 방향을 말한다", async () => {
     renderNav();
 
-    await userEvent.click(within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.closed }));
-    await userEvent.hover(within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.open }));
+    const toggle = within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.closed });
+    await userEvent.hover(toggle);
 
-    expect(within(tooltipRoot()).getByText(RAIL_TOGGLE_LABEL.open)).toBeInTheDocument();
+    expect(within(tooltipRoot()).queryByText(RAIL_TOGGLE_LABEL.closed)).toBeNull();
+    // 이름은 사라지지 않았다 — 보조 기술은 그대로 받는다.
+    expect(toggle).toHaveAccessibleName(RAIL_TOGGLE_LABEL.closed);
+  });
+
+  /**
+   * ★ **레일의 세 영역이 같은 기하를 쓴다** (2026-09-15 오너 요청 — *"로그인처럼 버튼의 폭
+   * 크기를 키워 달라"*).
+   *
+   * <p>접기 버튼은 40px 정사각이라 레일 맨 위에 <b>작은 조각 하나</b>가 떠 있었다. 아래 메뉴
+   * 넷과 계정 칸은 모두 줄이어서 이 버튼만 다른 종류로 보였다. 이제 셋이 같은 줄(`RAIL_ROW`)과
+   * 같은 아이콘 칸(`RAIL_ICON_SLOT`)을 쓰므로, 아이콘 중심이 왼쪽에서 32px에 나란히 선다.
+   */
+  it("★ 접기 버튼이 메뉴와 같은 줄 기하를 쓴다 — 작은 정사각이 아니다", () => {
+    renderNav();
+
+    const toggle = within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.closed });
+    expect(toggle.className).toContain("w-full");
+    // 40px 정사각으로 되돌아가면 이 단언이 잡는다.
+    expect(toggle.className).not.toContain("size-10");
   });
 
   /**

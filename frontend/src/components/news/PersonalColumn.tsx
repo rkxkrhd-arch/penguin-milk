@@ -67,8 +67,25 @@ export function PersonalColumn() {
   }
 
   if (!authenticated) {
+    /*
+     * ★ **랭킹을 부른다** (2026-09-15 오너 요청 — *"우측 탭은 실시간 인기 투자자 정보를"*).
+     *
+     * <p>이 자리는 한동안 오늘의 글로벌 집계였는데, 오너가 그 숫자가 <b>두 곳과 겹친다</b>고
+     * 지적했다: 국가별 토픽은 지구본 아래 국가 칩이, 주요 업종은 좌측 `관심도 높은 업종`
+     * 카드가 이미 같은 값을 말한다. 한 화면이 같은 것을 세 번 세는 셈이었다.
+     *
+     * <p>⚠️ <b>이 조회는 2026-09-15 아침까지 401을 냈다.</b> 그때 같은 자리에 랭킹을 붙였다가
+     * 되돌렸는데(로그인 다이얼로그가 저절로 떠서 001 FR-007을 어겼다), 그 뒤 순위표가
+     * 비로그인에게 열렸다(004 FR-005 개정 · AU-06). 실제로 호출해 확인했다 — 200이 오고
+     * `me`만 `null`이다. <b>다시 닫히면 그 다이얼로그가 돌아오므로</b>, 계약이 바뀔 때
+     * 이 자리를 함께 봐야 한다.
+     *
+     * <p>로그인 안내는 그 아래 <b>마지막</b>이다. 아무것도 누르지 않은 방문자에게 첫 화면에서
+     * 로그인부터 요구하지 않는다(001 FR-007).
+     */
     return (
       <Column order={ORDER_LAST}>
+        <RankingPreviewCard enabled />
         <SignInPromptCard />
       </Column>
     );
@@ -138,7 +155,12 @@ function Column({
   children: ReactNode;
 }) {
   return (
-    <div className={`pointer-events-auto flex w-full flex-col gap-4 xl:w-auto xl:max-w-[300px] xl:flex-1 ${order} ${className}`}>
+    /*
+     * 폭이 좌측 지표 열(300)보다 넓다(2026-09-15). 이 열은 금액·순위·종목이 줄 단위로 서는
+     * 대시보드 컬럼이라 300에서는 숫자와 이름이 한 줄에 들어가지 못하고 접혔다.
+     */
+    // 간격은 좌측 지표 열과 같은 8px이다 — 두 열이 다른 리듬으로 쌓이면 가운데가 기운다.
+    <div className={`pointer-events-auto flex w-full flex-col gap-2 xl:w-auto xl:max-w-[380px] xl:flex-1 ${order} ${className}`}>
       <TourButton />
       {children}
     </div>

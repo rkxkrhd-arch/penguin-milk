@@ -9,7 +9,7 @@ import { useLogout } from "@/lib/auth";
 import { WithdrawDialog } from "./WithdrawDialog";
 import { TOUR_LABEL } from "@/lib/tutorial/steps";
 import { useTourStore } from "@/lib/tutorial/store";
-import { RAIL_ICON_SLOT, RAIL_ROW } from "@/lib/sidenav";
+import { RAIL_FOOTER_ROW, RAIL_ICON_SLOT } from "@/lib/sidenav";
 import { LOCKED_HINT } from "./navItems";
 
 /** 트리거의 이름. 아이콘만일 때는 `aria-label`이, 펼쳤을 때는 `sr-only`가 같은 말을 쓴다. */
@@ -47,7 +47,7 @@ const WALLET_LABEL = "내 지갑";
  * 폭도 바뀌지 않는다.
  *
  * <p>⚠️ <b>펼쳐도 아바타는 그대로다</b> — 같은 36px가 같은 자리에 서고 옆에 닉네임이 붙을 뿐이다.
- * 자리를 잡는 기하(`RAIL_ROW`·`RAIL_ICON_SLOT`)는 레일 폭과 같은 파일에 있다. 크기를 줄여
+ * 자리를 잡는 기하(`RAIL_FOOTER_ROW`·`RAIL_ICON_SLOT`)는 레일 폭과 같은 파일에 있다. 크기를 줄여
  * 두었더니 접고 펼 때마다 동그라미가 커졌다 작아졌다 했다(2026-09-14).
  *
  * <p>⚠️ <b>구글 프로필 이미지를 쓰지 않는다.</b> 헌법 VII과 001 FR-005가 "실명·이메일·구글
@@ -116,17 +116,18 @@ export function AccountMenu({
         aria-label={expanded ? undefined : ACCOUNT_LABEL}
         className={
           expanded
-            ? RAIL_ROW + " text-sm text-ink-dim hover:text-ink"
-            : "flex size-9 items-center justify-center overflow-hidden rounded-full" +
-              " border border-glass-border bg-void-2 text-ink-dim hover:bg-glass-border hover:text-ink"
+            ? RAIL_FOOTER_ROW + " text-sm text-ink-dim hover:bg-neon-blue/10 hover:text-neon-blue"
+            : "flex size-10 items-center justify-center overflow-hidden rounded-full" +
+              " border border-glass-border bg-void-2 text-ink-dim transition-colors" +
+              " hover:border-neon-blue/60 hover:bg-neon-blue/10 hover:text-neon-blue"
         }
       >
         {expanded ? (
           <>
             <span className={RAIL_ICON_SLOT}>
-              {/* 접힌 레일의 트리거와 같은 36px 동그라미다 — 위 ⚠️. */}
+              {/* 접힌 레일의 트리거와 같은 40px 동그라미다 — 위 ⚠️. 2026-09-15에 한 단 커졌다. */}
               <span
-                className="flex size-9 items-center justify-center overflow-hidden rounded-full
+                className="flex size-10 items-center justify-center overflow-hidden rounded-full
                            border border-glass-border bg-void-2"
               >
                 <Avatar nickname={nickname} />
@@ -164,7 +165,7 @@ export function AccountMenu({
           )}
 
           {/*
-            화면 안내는 로그인해도 남는 유일한 입구다. `SignInPromptCard`의 버튼은 비로그인
+            화면 안내는 로그인해도 남는 유일한 입구다. `GlobalSummaryCard`의 버튼은 비로그인
             방문자에게만 보이므로(005 FR-026), 로그인하면 다시 열 길이 사라진다.
           */}
           <button

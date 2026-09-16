@@ -1,4 +1,4 @@
-import { geoPath, type GeoProjection } from "d3-geo";
+import { geoCentroid, geoDistance, geoPath, type GeoProjection } from "d3-geo";
 import type { GlobeGeo } from "./geo";
 import type { CountryCode } from "@/api/news";
 import { alphaScale, paletteVersion, readPalette } from "./palette";
@@ -124,6 +124,127 @@ function gradients(
   return baked;
 }
 
+/** 국가 코드 글자를 두르는 어두운 외곽선의 굵기(px). 대비의 근거는 `drawCountryCodes`에 있다. */
+export const CODE_OUTLINE_WIDTH = 3;
+
+/** 해안선과 국경의 굵기(CSS px). 세기는 `--color-globe-border`의 알파가 정한다. */
+export const BORDER_WIDTH = 0.6;
+
+
+/**
+ * 열람 5개국을 두르는 선의 굵기 — 상태마다 한 단씩 (2026-09-15 오너 요청).
+ *
+ * <p>일반 국경선(`BORDER_WIDTH`)보다 두껍다. 색이 이미 다르지만(`--color-globe-target`),
+ * 굵기까지 달라야 구체가 작게 그려지는 화면에서도 다섯이 먼저 보인다.
+ *
+ * <p><b>색은 세 상태가 같다.</b> 가리킴과 고름은 굵기와 번짐이 가른다 — 시안을 두 종류 쓰면
+ * 다섯 나라 위에 서로 다른 파랑이 얹혀 무엇이 무엇인지 되레 흐려진다.
+ */
+export const TARGET_LINE_WIDTH = { rest: 1.2, hovered: 1.8, selected: 2.2 } as const;
+
+/** 고른 나라의 선이 번지는 정도 — 반지름에 대한 비율. 번짐은 이 하나뿐이다. */
+const SELECTED_GLOW_BLUR = 0.022;
+
+/** 열람국 테두리의 굵기를 고른다. 고름이 가리킴을 이긴다 — 둘 다일 때 선이 두 번 두꺼워지지 않는다. */
+export function targetLineWidth(isSelected: boolean, isHovered: boolean): number {
+  if (isSelected) return TARGET_LINE_WIDTH.selected;
+  return isHovered ? TARGET_LINE_WIDTH.hovered : TARGET_LINE_WIDTH.rest;
+}
+
+/**
+ * 오늘 토픽이 <b>없는</b> 열람국의 옅은 칠 (2026-09-15 오너 요청).
+ *
+ * <p>그전에는 아무것도 칠하지 않아 일반 육지와 똑같았고, 그래서 "오늘 볼 것이 없는 나라"가
+ * 아니라 <b>고를 수 없는 땅</b>으로 보였다. 이 값은 그 나라가 열람 대상이라는 것만 말할 만큼
+ * 옅다 — 토픽색(72%)과 섞이지 않는다.
+ */
+const IDLE_COUNTRY_ALPHA = 0.18;
+
+/**
+ * 열람국을 얼마나 진하게 칠할 것인가 (2026-09-15 오너 요청).
+ *
+ * <p><b>채움은 "오늘 볼 것이 있는가"만 말한다.</b> 있으면 `countryPaint`가 정한 세기
+ * 그대로이고(호버·업종 강조가 여기로 들어온다), 없으면 <b>있다는 것만</b> 말할 만큼 옅다 —
+ * 아무것도 칠하지 않으면 일반 육지와 같아져 "고를 수 있는 곳"이 사라진다.
+ *
+ * <p><b>고른 나라를 여기서 가르지 않는다.</b> 그 신호는 전적으로 테두리가 맡는다
+ * (`targetLineWidth`의 굵기와 번짐). 채움까지 갈라 두면 0건인 나라를 골랐을 때 "골랐는데
+ * 옅은" 상태와 "오늘 볼 것이 있는" 상태가 같은 세기로 만나 서로를 지운다.
+ */
+export function countryFillAlpha(hasTopics: boolean, paintAlpha: number): number {
+  return hasTopics ? paintAlpha : IDLE_COUNTRY_ALPHA;
+}
+
+/**
+ * 이 나라에 코드를 적을 것인가 (2026-09-15 오너 요청 — *"국가 코드 라벨은 hover / selected 시에만"*).
+ *
+ * <p>다섯을 늘 적어 두면 지구본이 이름표를 단 지도가 되어, 회전하는 구체보다 글자가 먼저
+ * 읽혔다. 코드는 "지금 이 덩어리가 어디인가"에 답하는 것이므로 묻는 순간에만 있으면 된다.
+ */
+export function shouldLabelCountry(
+  code: CountryCode,
+  selected: CountryCode | null,
+  hovered: CountryCode | null,
+): boolean {
+  return code === selected || code === hovered;
+}
+
+/**
+ * 열람 5개국의 코드를 지구본 위에 적는다 (2026-09-15 오너 요청).
+ *
+ * <p>나라를 색으로 구분하던 것을 상태로 바꾼 뒤, 지구본만 보고는 **어느 덩어리가 어느 나라인지**
+ * 알 수 없어졌다. 국기와 이름은 하단 목록에 있지만 시선이 지구본에 있을 때는 멀다. 두 글자짜리
+ * 코드가 그 자리를 메운다 — 이름 전체는 좁은 나라에서 넘치고, 국기는 이 크기에서 뭉갠다.
+ *
+ * <p><b>뒷면은 건너뛴다.</b> 정사영은 구 반대편의 점도 좌표를 주므로, 그대로 그리면 지구 뒤에
+ * 있는 나라의 코드가 앞면에 겹쳐 뜬다. 회전 중심에서 90도를 넘는 점이 뒷면이다.
+ *
+ * <p>★ <b>어두운 외곽선을 먼저 두른다.</b> 이 글자가 앉는 자리는 지구본의 여섯 층 중 어디든
+ * 될 수 있고, 하필 코드가 붙는 나라가 토픽색(청록)이나 선택색(시안)으로 칠해진 가장 밝은
+ * 자리다. 실측하면 맨몸 별색은 청록 위에서 2.03:1, 시안 글자는 선택한 나라 위에서 1.90:1로
+ * 헌법 II의 4.5:1은커녕 3:1도 지나지 못한다. 색 하나로는 여섯 층을 모두 만족시킬 수 없으므로,
+ * 글자에 닿는 픽셀을 배경이 아니라 <b>이 외곽선</b>이 되게 한다(`light.test.ts`가 잰다).
+ */
+function drawCountryCodes(
+  ctx: CanvasRenderingContext2D,
+  projection: GeoProjection,
+  geo: GlobeGeo,
+  colors: Record<string, string>,
+  selected: CountryCode | null,
+  hovered: CountryCode | null,
+): void {
+  const rotate = projection.rotate();
+  const center: [number, number] = [-rotate[0], -rotate[1]];
+
+  ctx.save();
+  ctx.font = "600 11px var(--font-body), system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  // 각 방향 1.5px. 11px 글자에서 이보다 얇으면 안티앨리어싱에 섞여 배경이 글자에 닿는다.
+  ctx.lineWidth = CODE_OUTLINE_WIDTH;
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = colors["--color-void"];
+  for (const country of geo.countries) {
+    if (!shouldLabelCountry(country.code, selected, hovered)) continue;
+    const lonLat = geoCentroid(country.feature);
+    // 구 반대편이면 그리지 않는다 — 앞면에 겹쳐 뜬다.
+    if (geoDistance(lonLat, center) > Math.PI / 2) continue;
+    const point = projection(lonLat);
+    if (!point) continue;
+
+    /*
+     * **알파를 낮추지 않는다.** 0.72로 흐리면 외곽선까지 함께 흐려져 배경이 다시 글자에
+     * 스민다 — 외곽선이 하는 일이 사라진다. 세기는 글자 크기와 굵기가 맡는다.
+     */
+    ctx.fillStyle =
+      selected === country.code ? colors["--color-globe-target"] : colors["--color-star"];
+    const text = country.code.toUpperCase();
+    ctx.strokeText(text, point[0], point[1]);
+    ctx.fillText(text, point[0], point[1]);
+  }
+  ctx.restore();
+}
+
 /** 테스트·HMR 정리용. 팔레트를 버릴 때 함께 부른다. */
 export function invalidateGradients(): void {
   baked = null;
@@ -136,6 +257,10 @@ export function renderGlobe(
   hovered: CountryCode | null,
   /** 업종 통계 호버 시 밝게 그릴 국가 (FR-023). 비어 있으면 강조 없음. */
   highlighted: readonly CountryCode[] = [],
+  /** 지금 고른 나라. 시안으로 칠한다(2026-09-15). */
+  selected: CountryCode | null = null,
+  /** 오늘 토픽이 있는 나라. 청록으로 칠한다 — 나머지는 육지색 그대로 둔다. */
+  withTopics: readonly CountryCode[] = [],
 ): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -195,42 +320,105 @@ export function renderGlobe(
     ctx.fill();
     ctx.fillStyle = g.landLit;
     ctx.fill();
-    // 경계선은 글자 토큰(`line-faint`)이 아니라 자기 토큰을 쓴다 — 선이 아니라 결로 보이는 세기다.
+    /*
+     * 경계선은 글자 토큰(`line-faint`)이 아니라 자기 토큰을 쓴다 — 선이 아니라 결로 보이는 세기다.
+     *
+     * <p><b>열람 5개국이 자기 선을 갖게 되면서 이쪽은 물러났다</b>(2026-09-15 오너 요청 —
+     * *"다른 국가의 국경선은 더 어둡고 얇게 유지"*). 둘이 같은 세기면 강조한 다섯이 그물
+     * 속에 묻히고, 오너가 피하려던 *"지구본이 지나치게 복잡해 보이는"* 상태가 된다.
+     */
     ctx.strokeStyle = colors["--color-globe-border"];
-    ctx.lineWidth = 0.5;
+    ctx.lineWidth = BORDER_WIDTH;
     ctx.stroke();
     ctx.restore();
 
-    // ── 열람 5개국 — 국가 식별색 솔리드(FR-003). 의미색과 다른 축이라 섞지 않는다.
+    /*
+     * ── 열람 5개국 — **상태로 칠한다** (2026-09-15 오너 요청).
+     *
+     * 그전에는 다섯 나라가 각자 식별색을 가졌다(FR-003). 우주 위에서 그 다섯이 한꺼번에
+     * 보이면 어느 것이 지금 보는 나라인지 읽히지 않았고, 주황으로 칠한 미국이 화면에서 가장
+     * 센 색이 되어 지구본 전체가 그쪽으로 기울었다. 이제 색이 말하는 것은 이름이 아니라
+     * **오늘 볼 것이 있는가**와 **지금 보고 있는가**다. 이름은 국기와 글자가 말한다.
+     *
+     * 토픽이 없는 나라는 아예 칠하지 않는다 — 육지색 그대로 두면 "볼 것이 없다"가 된다.
+     */
     for (const country of geo.countries) {
       ctx.save();
       ctx.beginPath();
       path(country.feature);
-      ctx.fillStyle = colors[`--color-country-${country.code}`];
+      const isSelected = selected === country.code;
+      const hasTopics = withTopics.includes(country.code);
       /*
-       * **밝기 하나로 끝낸다**(FR-004·023). 테두리를 더하면 5개국이 서로 다른 두께로 보이고,
-       * 국가색이 이미 식별자라 색을 바꾸면 뜻이 갈린다.
+       * ── **채움은 그 나라의 식별색이다** (`screens.md §2-3`).
        *
-       * 업종 행에 호버 중이면(`highlighted`가 비어 있지 않으면) **그 목록의 국가만 밝고
-       * 나머지는 더 흐려진다** — 강조는 "밝게"가 아니라 "대비"로 만들어야 눈에 띈다.
+       * <h2>국기를 그려 봤고, 되돌렸다 (2026-09-15 오너 요청)</h2>
+       * <p>오너가 *"국기를 덮어씌운 느낌으로"*를 요청해 다섯 나라의 국기를 캔버스에 그렸다.
+       * 두 번 고쳤지만 <b>회전이 끝내 걸렸다</b> — 국기는 사각형 도안이고 나라는 구면에
+       * 투영된 모양이라, 구체를 돌리면 나라의 화면상 크기와 비가 계속 바뀌고 그 위에 얹은
+       * 도안도 함께 늘었다 줄었다 한다. 비율을 고정해도 <b>무늬의 굵기</b>는 상자 크기를
+       * 따라가므로, 미국의 줄무늬가 돌릴 때마다 두꺼워졌다 얇아졌다 했다.
+       *
+       * <p>제대로 하려면 국기를 경위도 격자에 매핑해 함께 투영해야 하는데, 매 프레임 픽셀
+       * 단위로 변환하는 비용이 이 화면이 감당할 것이 아니다. 오너가 대안으로 준 *"해당 국가를
+       * 대표할 색, 단 다른 국가와 헷갈리지 않도록"*을 택했다.
+       *
+       * <p><b>새 색을 만들지 않았다.</b> `--color-country-*` 다섯은 `screens.md §2-3`이 정한
+       * 국가 식별색이고 배지와 핀이 이미 쓴다. 지구본이 같은 색을 쓰면 화면 전체에서 "이 색은
+       * 이 나라"가 한 벌로 읽힌다. 다섯이 서로 채널 거리 34 이상 떨어져 있고 육지와는 115
+       * 이상이라, 나라끼리도 지형과도 헷갈리지 않는다.
+       *
+       * <p><b>상태는 색이 아니라 선이 말한다.</b> 2026-09-15 낮에 이 색들을 걷었던 이유가
+       * "다섯이 한꺼번에 보이면 어느 것이 지금 보는 나라인지 읽히지 않는다"였는데, 그때는
+       * 테두리가 없었다. 지금은 시안 선이 굵기와 번짐으로 그 답을 갖는다.
+       *
+       * <p>업종 행에 호버 중이면(`highlighted`가 비어 있지 않으면) <b>그 목록의 국가만 밝고
+       * 나머지는 더 흐려진다</b> — 강조는 "밝게"가 아니라 "대비"로 만들어야 눈에 띈다.
        */
+      ctx.fillStyle = colors[`--color-country-${country.code}`];
       /*
        * 알파와 glow는 **한 곳에서** 정한다 — `light.ts`의 `countryPaint`. 여기서 각각 계산하면
        * "흐려졌는데 번진다" 같은 어긋난 조합이 생기고, 캔버스 안이라 테스트로 잡히지도 않는다.
        */
       const paint = countryPaint(country.code, hovered, highlighted);
-      ctx.globalAlpha = paint.alpha;
+      ctx.globalAlpha = countryFillAlpha(hasTopics, paint.alpha);
       /*
        * 가리키는 나라만 자기 색으로 번진다(2026-09-14 요청). 반지름에 비례하므로 화면 크기가
        * 달라져도 같은 비율이다. 색을 바꾸지 않는 이유는 `light.ts`의 `COUNTRY_GLOW` 주석에 있다.
        */
       if (paint.glow) {
-        ctx.shadowColor = alphaScale(colors[`--color-country-${country.code}`], COUNTRY_GLOW.alpha);
+        ctx.shadowColor = alphaScale(
+          colors[`--color-country-${country.code}`],
+          COUNTRY_GLOW.alpha,
+        );
         ctx.shadowBlur = r * COUNTRY_GLOW.blur;
       }
       ctx.fill();
+
+      /*
+       * ── **다섯 나라 모두에 선을 두른다** (2026-09-15 오너 요청 — *"5개 대상 국가가 다른
+       * 국가와 명확하게 구분되도록 border/stroke"*).
+       *
+       * <p>그전에는 고른 나라에만 선이 있었고 나머지 넷은 채움뿐이었다. 그래서 오늘 토픽이
+       * 없는 나라는 일반 육지와 구분되지 않았고, 지구본이 <b>어디를 고를 수 있는지</b>를
+       * 스스로 말하지 못했다. 채움은 "오늘 볼 것이 있는가"를, 선은 "고를 수 있는가"를 말한다 —
+       * 두 물음이 다르므로 답하는 층도 둘이다.
+       *
+       * <p>채움 알파를 되돌리고 긋는다. 옅게 칠한 나라의 선까지 옅어지면 선이 있으나 마나다.
+       */
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = colors["--color-globe-target"];
+      ctx.lineWidth = targetLineWidth(isSelected, hovered === country.code);
+      // 고른 나라만 선이 번진다 — 굵기 차이만으로는 작은 나라에서 한 단계가 보이지 않는다.
+      if (isSelected) {
+        ctx.shadowColor = alphaScale(colors["--color-globe-target"], COUNTRY_GLOW.alpha);
+        ctx.shadowBlur = r * SELECTED_GLOW_BLUR;
+      }
+      ctx.stroke();
       ctx.restore();
     }
+
+    drawCountryCodes(ctx, projection, geo, colors, selected, hovered);
   }
 
   /*

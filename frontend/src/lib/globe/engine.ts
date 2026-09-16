@@ -104,11 +104,29 @@ const AUTO_SPIN_DEG_PER_SEC = 360 / 90;
 /**
  * 브리핑 패널의 가로 폭 (005 FR-033).
  *
- * ⚠️ **`BriefingPanel`의 `sm:w-[min(460px,calc(100vw-2rem))]`과 같은 값이어야 한다.**
- * Tailwind 클래스는 리터럴이어야 해서 상수를 공유할 수 없으므로 같은 수가 두 곳에 있다.
- * `BriefingPanel.test`가 클래스 문자열에 이 수들이 들어 있는지 확인해 드리프트를 잡는다.
+ * <h2>2026-09-15 — 고정 460px에서 화면의 40%로 (오너 요청)</h2>
+ * <p>*"국가를 눌렀을 경우 지구본은 왼쪽에 두고 오른쪽 화면 약 40%는 관련 뉴스, 자료들을
+ * 확인할 수 있게"*. 460px은 1920 화면에서 24%라, 기사 제목과 업종 막대가 줄마다 접혔다.
+ *
+ * <p><b>하한과 상한이 있다.</b> 640~1150 구간에서 40%는 256~460px로 <b>그전보다 좁아지므로</b>
+ * 460을 하한으로 둔다. 상한 720은 2560 같은 화면에서 패널이 1024px까지 벌어져 지구본이
+ * 구석으로 밀리는 것을 막는다.
+ *
+ * ⚠️ **`BriefingPanel`의 `sm:w-[clamp(...)]`과 같은 값이어야 한다.** Tailwind 클래스는
+ * 리터럴이어야 해서 상수를 공유할 수 없으므로 같은 수가 두 곳에 있다. `BriefingPanel.test`가
+ * 클래스 문자열에 이 수들이 들어 있는지 확인해 드리프트를 잡는다.
  */
-export const PANEL_WIDTH_PX = 460;
+export const PANEL_WIDTH_RATIO = 0.4;
+export const PANEL_MIN_WIDTH_PX = 460;
+export const PANEL_MAX_WIDTH_PX = 720;
+
+/** 그 화면에서 패널이 실제로 먹는 폭. CSS의 `clamp`와 같은 계산이다. */
+export function panelWidth(viewportWidth: number): number {
+  return Math.min(
+    PANEL_MAX_WIDTH_PX,
+    Math.max(PANEL_MIN_WIDTH_PX, viewportWidth * PANEL_WIDTH_RATIO),
+  );
+}
 /** 이 폭 미만에서 패널은 하단 시트라 가로를 먹지 않는다 — `BriefingPanel`의 `sm:`. */
 export const PANEL_SIDE_MIN_PX = 640;
 
@@ -146,15 +164,18 @@ export function asideInset(aside: boolean, viewportWidth: number): number {
 /**
  * 지구본이 짧은 변을 얼마나 채우는가 (005 FR-035).
  *
- * **기본값은 위아래 여백을 남긴다.** 1에 가까우면 1440×900에서 지름이 896이 되어 위아래
- * 여백이 2px씩만 남는다 — 지구본이 화면을 꽉 메워 답답하다. 0.86은 1440×900에서 지름 774,
- * 위아래 여백 63px씩이 된다(2026-09-03 오너 결정, 0.78에서 올렸다).
+ * <h2>2026-09-15 — 좌우 열과 겹치지 않는 크기로 (오너 요청)</h2>
+ * <p>화면이 <b>세 개의 열</b>이 되면서(좌 지표 · 중앙 지구본 · 우 컨텍스트) 지구본이 양옆 카드
+ * 뒤로 파고들면 안 된다. 1920×1080에서 0.86은 지름 925라 좌측 카드 끝(600)과 우측 카드
+ * 시작(1540)을 각각 몇십 px씩 침범했다. <b>0.78이면 지름 842</b>로 양쪽에 각각 60px 가까이
+ * 남는다 — 오너가 정한 "화면 높이의 75~80%"가 그 값이다.
  *
- * **브리핑 패널이 열렸을 때만 남는 영역을 꽉 채운다.** 그때는 지구본과 패널만 남으므로
- * 여백을 아낄 이유가 없고, 고른 나라를 크게 보는 것이 그 화면의 목적이다.
+ * <p><b>나라를 골라도 커지지 않는다.</b> 2026-09-03~09-15에는 패널이 열리면 남는 영역을 꽉
+ * 채웠는데(1.0), 그때는 좌우 카드가 사라졌기 때문이다. 이제 셋 다 남으므로 커질 자리가 없고,
+ * 고르기 전후로 크기가 같아야 지구본이 제자리에 있는 것처럼 보인다.
  */
-export const GLOBE_FILL = 0.86;
-export const GLOBE_FILL_FOCUSED = 1;
+export const GLOBE_FILL = 0.78;
+export const GLOBE_FILL_FOCUSED = 0.78;
 
 /**
  * 가라앉은 지구본이 아래쪽에 남기는 몫 — **지름의 30%** (010 FR-003a).
@@ -220,9 +241,7 @@ export function clampPhi(phi: number): number {
 
 export function panelInset(open: boolean, viewportWidth: number): number {
   if (!open || viewportWidth < PANEL_SIDE_MIN_PX) return 0;
-  // 패널 클래스의 `min(460px, 100vw-2rem)`에서 뒷항은 492px 미만에서만 작아지는데 그 폭에서는
-  // 이미 하단 시트다. 그래서 여기서는 460 하나로 충분하다 — 닿지 않는 분기를 두지 않는다.
-  return PANEL_WIDTH_PX;
+  return panelWidth(viewportWidth);
 }
 
 function prefersReducedMotion(): boolean {
@@ -433,7 +452,8 @@ function start(): void {
 function step(dtMs: number): void {
   if (!engine || dtMs <= 0) return;
   const state = useGlobeStore.getState();
-  const { hoveredCountry, selectedCountry, highlightedCountries, spotlightCountry } = state;
+  const { hoveredCountry, selectedCountry, highlightedCountries, spotlightCountry, topicCountries } =
+    state;
 
   /*
    * 렌더러가 받는 강조 목록은 **하나다**(010 FR-004). 목록에 없는 나라는 0.22로 낮춰지므로
@@ -537,7 +557,15 @@ function step(dtMs: number): void {
   resizeToHost(cssW, cssH, dpr, engine.panelInset, engine.fill, engine.sink);
   // 별을 파내는 고리도 후광과 같은 폭이어야 둘이 맞물린다.
   drawStarLayer(cssW, cssH, dpr, HALO_OUTER);
-  renderGlobe(engine.canvas, engine.projection, engine.geo, hoveredCountry, highlights);
+  renderGlobe(
+    engine.canvas,
+    engine.projection,
+    engine.geo,
+    hoveredCountry,
+    highlights,
+    selectedCountry,
+    topicCountries,
+  );
 
   /*
    * **여기가 "지구본이 준비됐다"의 정의다** (010 FR-020 · `store.ts`의 `renderReady`).

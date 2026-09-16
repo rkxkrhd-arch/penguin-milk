@@ -11,14 +11,14 @@ import { IndustryStatCard } from "@/components/news/IndustryStatCard";
 import { OverlapCard } from "@/components/news/OverlapCard";
 import { PersonalColumn } from "@/components/news/PersonalColumn";
 import { TodayHeadlineCard } from "@/components/news/TodayHeadlineCard";
-import { TodaySummaryRow } from "@/components/news/TodaySummaryRow";
+import { EmptyDayNotice } from "@/components/news/EmptyDayNotice";
 import { TrendingKeywordCard } from "@/components/news/TrendingKeywordCard";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Surface } from "@/components/ui/Surface";
 import { getEngine } from "@/lib/globe/engine";
 import { useGlobeStore } from "@/lib/globe/store";
-import { markPanelClick, markScreenReady, SCREEN_ENTRY } from "@/lib/perf";
 import { RAIL, RAIL_SHIFT, useSideNavStore } from "@/lib/sidenav";
+import { markPanelClick, markScreenReady, SCREEN_ENTRY } from "@/lib/perf";
 import {
   useNewsGlobe,
   useNewsHeadlines,
@@ -49,13 +49,6 @@ export default function NewsPage() {
    */
   const headlines = useNewsHeadlines();
 
-  /*
-   * 국가 목록이 레일을 비켜서는 거리 (`lib/sidenav`).
-   *
-   * **이 화면이 레일의 상태를 아는 유일한 이유다.** 목록이 `fixed`로 서서 뷰포트를 기준으로
-   * 붙으므로 콘텐츠 영역의 여백을 물려받지 못하고, 비켜설 거리를 스스로 적어야 한다.
-   */
-  const rail = useSideNavStore((s) => s.open) ? RAIL.open : RAIL.closed;
   const selected = useGlobeStore((s) => s.selectedCountry);
   const select = useGlobeStore((s) => s.select);
   const grabbing = useGlobeStore((st) => st.grabbing);
@@ -66,6 +59,20 @@ export default function NewsPage() {
   } | null>(null);
 
   const countries = globe.data?.countries ?? [];
+
+  /*
+   * 오늘 토픽이 있는 나라를 지구본에 알린다(2026-09-15). 엔진은 건수를 모르므로 화면이
+   * 나른다. **키로 비교한다** — `countries`는 매 렌더 새 배열이라 그대로 의존성에 넣으면
+   * 효과가 끝없이 돈다.
+   */
+  const setTopicCountries = useGlobeStore((s) => s.setTopicCountries);
+  const topicKey = countries
+    .filter((c) => (c.topicCount ?? 0) > 0)
+    .map((c) => c.code)
+    .join(",");
+  useEffect(() => {
+    setTopicCountries(topicKey === "" ? [] : (topicKey.split(",") as CountryCode[]));
+  }, [topicKey, setTopicCountries]);
   const hoveredCountry = tooltip ? countries.find((c) => c.code === tooltip.code) : undefined;
   const selectedCountry = countries.find((c) => c.code === selected) ?? null;
 
@@ -119,11 +126,15 @@ export default function NewsPage() {
     headlines.isPending || globe.isPending || overlaps.isPending || trending.isPending;
 
   /*
-   * 나라를 고른 뒤에는 **지구본과 브리핑 패널만 남긴다**(005 FR-031).
+   * 나라를 고르면 **우측 열의 내용이 바뀐다**(2026-09-15 오너 요청).
    *
-   * **흐리게 하는 것이 아니라 자리까지 비운다**(2026-09-03 오너 결정). 불투명도만 낮추면
-   * 후경이 그대로 보이고 지구본이 원래 자리에 묶여 있다. 아예 그리지 않으면 레이아웃이 다시
-   * 흘러 지구본이 화면 가운데로 오고, 포커스와 보조 기술에서도 함께 빠진다(005 FR-031).
+   * <p>2026-09-03~09-14에는 나라를 고르면 좌우 카드를 자리까지 비우고 지구본과 패널만 남겼다
+   * (005 FR-031). 그러면 같은 화면인데 고르기 전후로 구조가 통째로 바뀌어, 닫고 나서야 원래
+   * 무엇이 있었는지 알 수 있었다. 이제 **좌측 지표 열은 그대로 두고** 우측만 그 나라의 오늘로
+   * 바꾼다 — 지갑·랭킹 자리에 산업 분포와 뉴스 카드가 들어온다.
+   *
+   * <p>`focused`가 아직 쓰이는 곳은 요약 줄(나라를 고르면 그 나라 머리글이 대신한다)과
+   * 국가 목록의 좌우 정렬뿐이다.
    *
    * **국가 폴백 목록은 비우지 않는다.** 지구본에는 키보드 조작이 없으므로 그 목록이 나라를
    * 바꾸는 유일한 키보드 경로다(005 FR-007 · 005 FR-007). 패널이 열린 동안 그것을 없애면,
@@ -132,6 +143,8 @@ export default function NewsPage() {
    * 조작이라 "나머지 카드나 버튼"이 아니라 지구본 쪽에 묶는다.
    */
   const focused = selected !== null;
+  // 레일 폭은 접힘·펼침으로 둘이다. 손으로 적으면 펼칠 때 이 목록이 레일 밑으로 들어간다.
+  const rail = useSideNavStore((s) => s.open) ? RAIL.open : RAIL.closed;
 
   return (
     /*
@@ -169,14 +182,17 @@ export default function NewsPage() {
       )}
 
       {/*
-        요약 줄에 표면을 준다(005 FR-028). 지구본이 뷰포트를 채우면서 이 줄이 지형 위에 얹히므로,
-        배경 없는 글자로 두면 헌법 II의 대비 4.5:1이 무너진다. 카드는 이미 `glass`라 괜찮다.
+        ⚠️ **오늘의 집계는 여기 없다**(2026-09-15 오너 요청). `오늘 토픽 24건 · 5개국 · 6업종`이
+        이 자리에 있었는데, 같은 숫자가 우측 열의 카드에도 서면서 한 화면이 같은 말을 두 번
+        하게 됐다. 숫자는 카드가 갖는다.
+
+        남은 것은 **오늘 볼 것이 하나도 없을 때의 안내** 하나다 — 그때는 우측 카드도 그릴 것이
+        없어 조용해지므로, 이 줄마저 없으면 화면이 고장과 구분되지 않는다.
+
+        표면은 그 컴포넌트가 자기 안에 갖는다 — 여기서 씌우면 오늘 볼 것이 있는 날에 빈
+        유리 알약만 남는다.
       */}
-      {globe.data && !focused && (
-        <div className="glass pointer-events-auto w-fit rounded-full px-4 py-2">
-          <TodaySummaryRow globe={globe.data} />
-        </div>
-      )}
+      {globe.data && !focused && <EmptyDayNotice globe={globe.data} />}
 
       {/*
         좌 지표 · 우 개인 정보. **가운데는 비운다** — 지구본이 그 자리를 배경으로 채운다
@@ -192,8 +208,15 @@ export default function NewsPage() {
       <div className="flex w-full flex-col items-center gap-6 xl:flex-row xl:items-start xl:justify-between">
         {(hasIndicators || indicatorsPending) && !focused && (
           <div
+            /*
+              카드 사이가 8px이다(2026-09-15 오너 요청 — *"카드가 각각 독립적으로 둥둥 떠
+              보이지 않게 연결감 강화"*). 16px에서는 유리 카드 넷이 지구본 위에 따로 떠 있는
+              판때기로 보였다. 간격을 반으로 줄이면 넷이 **하나의 열**로 읽히고, 그래야 이
+              자리가 "오늘을 집계로 읽는 곳"이라는 역할을 갖는다. 붙여서 없애지는 않는다 —
+              카드의 경계가 사라지면 어디까지가 한 지표인지 알 수 없다.
+            */
             className={
-              "pointer-events-auto order-3 flex w-full flex-col gap-4 xl:order-1 xl:w-auto xl:max-w-[300px] xl:flex-1 " +
+              "pointer-events-auto order-3 flex w-full flex-col gap-2 xl:order-1 xl:w-auto xl:max-w-[360px] xl:flex-1 " +
               // 아직 골격뿐이면 큰 화면에서만 선다 — 이유는 `IndicatorSkeleton`에 있다.
               (hasIndicators ? "" : "hidden xl:flex")
             }
@@ -216,7 +239,18 @@ export default function NewsPage() {
           </div>
         )}
 
-        {!focused && <PersonalColumn />}
+        {/*
+          우측은 **맥락에 따라 내용이 바뀌는 한 자리**다(2026-09-15). 나라를 고르면 그 나라의
+          오늘이, 아니면 내 지갑과 랭킹이 온다. 자리와 폭이 같으므로 전환에 레이아웃이 튀지 않는다.
+
+          `BriefingPanel`은 `xl` 미만에서 스스로 `fixed`가 되어 이 흐름에서 빠진다 — 좁은 화면에는
+          열을 둘 자리가 없고, 그때는 덮는 패널이 맞다.
+        */}
+        {focused ? (
+          <BriefingPanel country={selectedCountry} onClose={() => select(null, null)} />
+        ) : (
+          <PersonalColumn />
+        )}
       </div>
 
       {/*
@@ -228,12 +262,8 @@ export default function NewsPage() {
         **높이는 선택 여부와 무관하게 같다**(005 FR-007). 예전에는 고르기 전에는 흐름 안의
         맨 아래, 고른 뒤에는 `bottom-6`이라 y가 튀었다. 이제 `sm:` 이상에서 **항상 `bottom-6`에
         고정**하고 **x만 바뀐다** — 고르기 전에는 콘텐츠 중앙, 고른 뒤에는 좌측이다.
-        우측은 패널이 차지하므로 남는 자리가 좌측이고, `contentLeft`는 레일 폭 + 콘텐츠 여백
+        우측은 패널이 차지하므로 남는 자리가 좌측이고, 왼쪽 값은 내비 폭 + 콘텐츠 여백
         16px이라 본문의 왼쪽 끝과 같은 선이다.
-
-        ⚠️ **그 값을 손으로 적지 않는다**(2026-09-14 오너 보고 ③). 레일이 접히고 펼쳐지게 되면서
-        폭이 둘이 되었는데 여기가 64px을 직접 들고 있었고, 그래서 **패널을 연 채로 레일을 펼치면
-        이 목록이 레일 밑으로 들어가 보이지 않았다.** 값은 `lib/sidenav`의 `RAIL`에서 온다.
 
         `sm:` 미만에서는 흐름 안에 둔다 — 그 폭에서 패널은 하단 시트라 고정해 두면 시트와
         탭 바 사이에 끼인다.
@@ -267,10 +297,6 @@ export default function NewsPage() {
         </AreaState>
       </div>
 
-      {/* 패널은 조작 대상이다 — 부모가 `pointer-events-none`이라 여기서 되살린다. */}
-      <div className="pointer-events-auto">
-        <BriefingPanel country={selectedCountry} onClose={() => select(null, null)} />
-      </div>
     </div>
   );
 

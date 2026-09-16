@@ -67,6 +67,14 @@ interface GlobeState {
    */
   highlightedCountries: readonly CountryCode[];
   /**
+   * 오늘 토픽이 있는 나라 (2026-09-15).
+   *
+   * <p>지구본이 나라를 **상태로** 칠하려면 이 목록이 필요한데, 건수는 `/api/news/globe`가
+   * 화면에 주는 값이라 엔진이 스스로 알 수 없다. 화면이 받아서 여기 둔다 —
+   * `highlightedCountries`가 업종 호버를 나르는 것과 같은 자리다.
+   */
+  topicCountries: readonly CountryCode[];
+  /**
    * 지구본을 누르고 있는 중인가 (005 FR-032).
    *
    * 뉴스 페이지가 이 값을 보고 콘텐츠를 반투명하게 만든다 — 지구본이 뷰포트를 채우게 되면서
@@ -122,6 +130,8 @@ interface GlobeState {
   select(country: CountryCode | null, lonLat?: [number, number] | null): void;
   hover(country: CountryCode | null): void;
   highlight(countries: readonly CountryCode[]): void;
+  /** 뉴스 화면이 지구본 응답을 받으면 부른다. */
+  setTopicCountries(countries: readonly CountryCode[]): void;
   /** 랜딩이 그 나라를 정면으로 돌리고 밝힌다. `null`이면 원래 회전으로 돌아간다. */
   spotlight(country: CountryCode | null, lonLat?: [number, number] | null): void;
   /** 랜딩 첫 칸이 지구본을 아래로 내린다. */
@@ -144,6 +154,7 @@ export const useGlobeStore = create<GlobeState>((set) => ({
   spotlightCountry: null,
   hoveredCountry: null,
   highlightedCountries: [],
+  topicCountries: [],
   grabbing: false,
   focusLonLat: null,
   globeSunken: false,
@@ -169,6 +180,8 @@ export const useGlobeStore = create<GlobeState>((set) => ({
       spotlightCountry: null,
       hoveredCountry: null,
       highlightedCountries: [],
+      // 뉴스 화면이 실어 준 값이다. 남기면 랜딩과 종목 화면의 지구본에도 청록 나라가 칠해진다.
+      topicCountries: [],
       grabbing: false,
       focusLonLat: null,
       globeSunken: false,
@@ -180,6 +193,8 @@ export const useGlobeStore = create<GlobeState>((set) => ({
   select: (selectedCountry, lonLat = null) => set({ selectedCountry, focusLonLat: lonLat }),
   hover: (hoveredCountry) => set({ hoveredCountry }),
   highlight: (highlightedCountries) => set({ highlightedCountries }),
+
+  setTopicCountries: (topicCountries) => set({ topicCountries }),
 
   /**
    * **`selectedCountry`를 건드리지 않는다.** 그것이 `select`와 이 액션을 나눈 이유 전부다

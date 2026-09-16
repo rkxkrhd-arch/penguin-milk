@@ -111,7 +111,7 @@ describe("검색 화면 (006 US1)", () => {
     expect(row).toHaveTextContent("2026-08-30");
     expect(row).toHaveTextContent("대한민국");
     expect(row).toHaveTextContent("반도체 수출 회복세");
-    expect(row).toHaveTextContent("호재");
+    expect(row).toHaveTextContent("긍정");
     // 내부 enum이 아니라 사람이 읽는 말이어야 한다
     expect(row).toHaveTextContent("반도체");
     expect(row.textContent).not.toMatch(/semiconductor/);

@@ -211,6 +211,30 @@ describe("renderReady — 준비 신호 (010 FR-020)", () => {
   });
 });
 
+/*
+ * 오늘 토픽이 있는 나라 (2026-09-15 오너 요청). 엔진은 건수를 모르므로 뉴스 화면이 실어 준다.
+ */
+describe("topicCountries — 화면이 실어 주는 오늘의 나라", () => {
+  it("기본값은 비어 있다 — 아무 화면도 말해 주지 않았으면 칠하지 않는다", () => {
+    expect(useGlobeStore.getState().topicCountries).toEqual([]);
+  });
+
+  it("실어 준 값을 그대로 갖는다", () => {
+    useGlobeStore.getState().setTopicCountries(["kr", "us"]);
+    expect(useGlobeStore.getState().topicCountries).toEqual(["kr", "us"]);
+  });
+
+  /**
+   * ★ 뉴스 화면에서만 쓰는 값이다. 남으면 랜딩과 종목 화면의 지구본에도 청록 나라가 칠해진다 —
+   * 그 화면들은 오늘의 토픽을 조회하지 않으므로 아무도 이 값을 지워 주지 않는다.
+   */
+  it("★ leaveStage가 함께 되돌린다 — 남으면 다른 화면의 지구본에 그대로 칠해진다", () => {
+    useGlobeStore.getState().setTopicCountries(["kr", "us"]);
+    useGlobeStore.getState().leaveStage();
+    expect(useGlobeStore.getState().topicCountries).toEqual([]);
+  });
+});
+
 describe("globeAside — 나라 칸에서만 왼쪽으로 비킨다 (010 FR-004 · 2026-09-11 요청 ㉕)", () => {
   it("기본값은 비키지 않은 것이다 — 22개 화면의 지구본은 화면 가운데에 있다", () => {
     expect(useGlobeStore.getState().globeAside).toBe(false);

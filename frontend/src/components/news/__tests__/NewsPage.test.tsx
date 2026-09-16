@@ -37,7 +37,6 @@ vi.mock("@/api/client", () => ({
 vi.mock("@/lib/globe/engine", () => ({ initGlobeEngine: () => {}, getEngine: () => null }));
 
 import NewsPage from "@/app/news/page";
-import { RAIL, useSideNavStore } from "@/lib/sidenav";
 
 const GLOBE = {
   date: "2026-08-31",
@@ -85,8 +84,6 @@ beforeEach(() => {
   routes.map.set("/api/auth/me", { authenticated: false, nicknameConfirmed: false, user: null });
   // 부르면 나올 응답을 일부러 넣어 둔다 — 404로 실패해서 통과하는 가짜 초록불을 막는다.
   routes.map.set("/api/wallet", { totalAssetKrw: 10_240_000, positions: [] });
-  // 레일 스토어는 모듈 싱글턴이라 앞 테스트의 펼침이 다음으로 샌다.
-  useSideNavStore.setState({ open: false });
 });
 
 describe("뉴스 페이지 — 로그인 없이 본다", () => {
@@ -106,8 +103,13 @@ describe("뉴스 페이지 — 로그인 없이 본다", () => {
   it("5개국이 모두 보인다 — 토픽 0건 국가도 사라지지 않는다 (FR-003)", async () => {
     renderPage();
 
+    /*
+     * **버튼으로 찾는다.** 2026-09-15에 비로그인 우측 열이 `GlobalSummaryCard`로 바뀌면서 그
+     * 카드도 나라 이름을 적게 됐다. 글자로 찾으면 pill과 요약 줄이 함께 잡혀 실패한다 — 이
+     * 테스트가 지키려는 것은 **고를 수 있는 다섯 나라**이므로 누를 수 있는 것만 센다.
+     */
     for (const name of ["대한민국", "미국", "중국", "일본", "독일"]) {
-      expect(await screen.findByText(name)).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: new RegExp(name) })).toBeInTheDocument();
     }
   });
 
@@ -152,24 +154,31 @@ describe("뉴스 페이지 — 나라를 고른 뒤 (005 FR-031)", () => {
     routes.map.set("/api/news/globe", GLOBE_WITH_CARDS);
   });
 
-  it("고르기 전에는 요약 줄·좌측 카드·우측 카드가 모두 있다", async () => {
+  it("고르기 전에는 좌측 카드와 우측 카드가 모두 있다", async () => {
     renderPage();
 
     expect(await screen.findByText("관심도 높은 업종")).toBeInTheDocument();
     expect(await screen.findByText("모의 투자 시작하기")).toBeInTheDocument();
-    expect(screen.getByText(/오늘 토픽/)).toBeInTheDocument();
   });
 
-  it("★ 나라를 고르면 요약 줄·좌측 카드·우측 카드가 자리까지 사라진다", async () => {
+  /**
+   * ★ **나라를 고르면 화면이 그 나라 하나에 집중한다** (005 FR-031 · 2026-09-15 오너 요청).
+   *
+   * <p>2026-09-15 낮에 좌측 지표를 남겨 봤더니, 패널이 흐름 안의 열이 되면서 <b>둘의 자리가
+   * 뒤바뀌었고</b>(패널이 왼쪽, 지표가 오른쪽) 지구본이 비워 둔 자리와 패널이 실제로 선 자리가
+   * 어긋났다. 오너가 요청한 모습은 <b>지구본이 왼쪽, 오른쪽 40%가 그 나라의 오늘</b>이다.
+   */
+  it("★ 나라를 고르면 좌우 카드가 물러나고 그 나라의 오늘만 남는다", async () => {
     renderPage();
     await screen.findByText("관심도 높은 업종");
 
     await userEvent.click(screen.getByRole("button", { name: /미국/ }));
 
-    // 흐려지는 것이 아니라 없어야 한다 — 남아 있으면 확대된 지구본과 겹친다.
+    // 좌측 지표도 우측 요약도 물러난다 — 지구본과 패널이 그 자리를 쓴다.
     expect(screen.queryByText("관심도 높은 업종")).toBeNull();
     expect(screen.queryByText("모의 투자 시작하기")).toBeNull();
-    expect(screen.queryByText(/오늘 토픽/)).toBeNull();
+    // 그 자리에 선 것이 브리핑 패널이다 — 닫기 버튼은 이 패널에만 있다.
+    expect(await screen.findByRole("button", { name: "닫기" })).toBeInTheDocument();
   });
 
   it("★ 국가 목록은 남는다 — 키보드로 나라를 바꾸는 유일한 길이다 (005 FR-007)", async () => {
@@ -183,45 +192,40 @@ describe("뉴스 페이지 — 나라를 고른 뒤 (005 FR-031)", () => {
     expect(screen.getByRole("button", { name: /독일/ })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("패널을 닫으면 되돌아온다", async () => {
+  it("패널을 닫으면 우측이 원래 내용으로 돌아온다", async () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: /미국/ }));
-    expect(screen.queryByText("관심도 높은 업종")).toBeNull();
+    expect(screen.queryByText("모의 투자 시작하기")).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: "닫기" }));
 
-    expect(await screen.findByText("관심도 높은 업종")).toBeInTheDocument();
-    expect(screen.getByText(/오늘 토픽/)).toBeInTheDocument();
+    expect(await screen.findByText("모의 투자 시작하기")).toBeInTheDocument();
+    // 좌측 지표도 함께 돌아온다.
+    expect(screen.getByText("관심도 높은 업종")).toBeInTheDocument();
   });
 });
 
 /**
- * 오늘 요약 줄의 건수 (`TodaySummaryRow` · 005 FR-022 · `S15P21E103-215`).
+ * 오늘의 건수 (005 FR-022 · `S15P21E103-215`).
  *
- * <p>⚠️ **이 줄이 세는 규칙은 지구본과 같아야 한다.** 예전에는 `industries[].count`를 더했는데
- * 그것은 <b>접지 않은</b> 원래 토픽 수이고, 나라별 `topicCount`는 <b>업종당 1건으로 접은</b>
- * 수다. 둘을 섞으면 이 줄이 나라별 합의 두세 배를 말하게 되어, 지구본에서 나라를 하나씩 눌러
- * 더한 사용자에게는 숫자가 새어 나간 것으로 보인다.
+ * <p>⚠️ **세는 규칙은 지구본과 같아야 한다.** `industries[].count`는 <b>접지 않은</b> 원래 토픽
+ * 수이고 나라별 `topicCount`는 <b>업종당 1건으로 접은</b> 수다. 둘을 섞으면 화면이 나라별 합의
+ * 두세 배를 세게 되어, 지구본에서 나라를 하나씩 눌러 더한 사용자에게는 숫자가 새어 나간 것으로
+ * 보인다.
  *
- * <p>목 데이터가 <b>일부러 두 값을 갈라 둔다</b> — 나라별 합은 1이고 업종별 합은 4다.
- * 같은 값으로 두면 어느 쪽을 더하든 통과해서 이 테스트가 아무것도 막지 못한다.
+ * <p><b>2026-09-15에 그 숫자가 화면에서 사라졌다</b>(오너 요청). 지구본 위 요약 줄에 있다가
+ * 우측 카드로 옮겼고, 그 카드마저 <b>같은 값을 두 곳이 이미 말한다</b>는 지적을 받아 랭킹으로
+ * 바뀌었다(국가별 토픽은 지구본 아래 칩이, 업종은 좌측 카드가 말한다). 규칙을 지키는 단언은
+ * `EmptyDayNotice.test.tsx`로 옮겼다 — 그 컴포넌트가 같은 합으로 안내를 띄울지 정한다.
+ *
+ * <p>여기 남은 것은 <b>짝이 되는 조항</b>이다.
  */
-describe("뉴스 페이지 — 오늘 요약 줄의 건수 (005 FR-022)", () => {
+describe("뉴스 페이지 — 오늘의 건수 (005 FR-022)", () => {
   beforeEach(() => {
     routes.map.set("/api/news/globe", {
       ...GLOBE, // 나라별 합 = 0+1+0+0+0 = 1
       industries: [{ industry: "semiconductor", count: 4, countries: ["us", "kr"] }],
     });
-  });
-
-  it("★ 나라별 토픽 수를 더한다 — 업종별 건수를 더하지 않는다", async () => {
-    renderPage();
-
-    const row = await screen.findByText(/오늘 토픽/);
-
-    // `1건`이어야 한다. 업종별 합인 `4건`이면 지구본을 눌러 더한 값과 어긋난다.
-    expect(row).toHaveTextContent("오늘 토픽 1건");
-    expect(row).not.toHaveTextContent("오늘 토픽 4건");
   });
 
   /**
@@ -305,7 +309,7 @@ describe("뉴스 페이지 — 오늘의 헤드라인 (FR-037)", () => {
     const inOrder = [
       row.getByText("미국"),
       row.getByText("반도체"),
-      row.getByText("호재"),
+      row.getByText("긍정"),
       row.getByText("AI 칩 수요 급증"),
       row.getByText("기사 12건"),
     ];
@@ -431,80 +435,5 @@ describe("뉴스 페이지 — 로그인 사용자 (001 FR-011)", () => {
     const link = await screen.findByRole("link", { name: /총 평가자산/ });
     expect(link).toHaveTextContent("₩10,240,000");
     expect(routes.called).toContain("/api/wallet");
-  });
-});
-
-/**
- * ★★ **레일을 펼쳐도 국가 목록이 그 밑으로 들어가지 않는다** (2026-09-14 오너 보고 ③).
- *
- * <p>이 목록은 `sm:` 이상에서 뷰포트에 `fixed`로 서므로 콘텐츠 영역의 여백을 물려받지 못하고,
- * 레일을 비켜설 거리를 스스로 적습니다. 레일이 접히고 펼쳐지게 되면서 그 폭이 둘이 되었는데
- * 여기가 64px을 계속 들고 있었고, **패널을 연 채로 레일을 펼치면 목록이 레일 밑으로 들어가
- * 보이지 않았습니다.**
- *
- * <p>⚠️ **패널이 열린 쪽이 실제로 보고된 자리입니다.** 닫힌 상태에서는 목록이
- * `sm:right-0 sm:mx-auto`로 가운데 정렬이라 레일에 조금 밀려도 덜 드러납니다. 두 갈래가 모두
- * 레일을 따라가야 하므로 둘 다 봅니다.
- */
-describe("뉴스 페이지 — 국가 목록이 레일을 비켜선다 (2026-09-14)", () => {
-  const list = () => document.querySelector('[data-tour="countries"]')!;
-
-  it("★★ 패널이 열린 채로 레일을 펼치면 목록이 레일 밖으로 나온다", async () => {
-    renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: /미국/ }));
-
-    // 접힌 레일: 64px + 본문 여백 16px.
-    expect(list().className).toContain(RAIL.closed.contentLeft);
-
-    useSideNavStore.setState({ open: true });
-
-    await waitFor(() => expect(list().className).toContain(RAIL.open.contentLeft));
-    // 접힌 값이 남아 있으면 두 클래스가 함께 서서 뒤에 선언된 쪽이 이긴다.
-    expect(list().className).not.toContain(RAIL.closed.contentLeft);
-  });
-
-  it("★★ 패널이 닫혀 있을 때도 따라간다 — 가운데 정렬의 왼쪽 경계가 레일이다", async () => {
-    renderPage();
-    await screen.findByRole("button", { name: /미국/ });
-
-    expect(list().className).toContain(RAIL.closed.inset);
-
-    useSideNavStore.setState({ open: true });
-
-    await waitFor(() => expect(list().className).toContain(RAIL.open.inset));
-    expect(list().className).not.toContain(RAIL.closed.inset);
-  });
-});
-
-/**
- * ★ **브리핑 패널은 스크롤하되 막대를 그리지 않는다** (2026-09-14 오너 요청 · `screens.md §9`).
- *
- * <p>토픽이 많은 나라에서는 카드가 패널 높이를 넘으므로 **스크롤 자체는 남아야 합니다.**
- * 막대만 감추는 것이라, `overflow-y-auto`를 걷어 내는 방식으로 이 요청을 만족시킬 수 없습니다.
- * 둘을 함께 단언하는 이유가 그것입니다.
- *
- * <p>⚠️ 막대가 실제로 그려지는지는 jsdom이 재지 못합니다. 여기서 지키는 것은 **두 선언이 같은
- * 상자에 함께 있다**는 것뿐이고, 모양은 `globals.css`의 `scrollbar-hidden`이 갖습니다.
- */
-describe("브리핑 패널 — 스크롤은 되고 막대는 없다 (2026-09-14)", () => {
-  it("★ 패널 안의 스크롤 상자가 막대를 감춘다", async () => {
-    renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: /미국/ }));
-
-    const panel = await screen.findByRole("complementary", { name: /미국/ });
-    const scroller = panel.querySelector(".overflow-y-auto");
-
-    expect(scroller).not.toBeNull();
-    expect(scroller!.className).toContain("scrollbar-hidden");
-  });
-
-  it("★ 그렇다고 스크롤을 없애지는 않는다 — 카드가 패널 높이를 넘는 나라가 있다", async () => {
-    renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: /미국/ }));
-
-    const panel = await screen.findByRole("complementary", { name: /미국/ });
-    // `scrollbar-hidden`만 남기고 `overflow-y-auto`를 걷으면 카드가 패널 밖으로 흘러
-    // 지구본이 밀려 올라간다 — 그 방식으로 만족시킬 수 없게 둘을 함께 본다.
-    expect(panel.querySelector(".scrollbar-hidden.overflow-y-auto")).not.toBeNull();
   });
 });

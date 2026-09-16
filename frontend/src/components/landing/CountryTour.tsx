@@ -204,7 +204,7 @@ export function CountryTour() {
         `lg` 미만에서는 보통 흐름이다 — 그 폭에서는 지구본이 비키지 않으므로(`asideInset`) 목록이
         프레임 안에 그대로 선다.
       */}
-      <div className="flex flex-col gap-4 lg:absolute lg:top-1/2 lg:left-[calc((100vw_-_400px)/2_+_0.43*min(100vw_-_400px,100svh)_+_2rem)] lg:max-w-[22rem] lg:-translate-y-1/2">
+      <div className="flex flex-col gap-4 lg:absolute lg:top-1/2 lg:left-[calc((100vw_-_400px)/2_+_0.39*min(100vw_-_400px,100svh)_+_2rem)] lg:max-w-[22rem] lg:-translate-y-1/2">
         {/*
           칸의 제목이다(`aria-labelledby`). 라벨 급으로 작지만 이 칸이 무엇을 보이는 자리인지 말하는
           것은 이 줄이다 — 나라 이름은 목록의 눌린 버튼이 말한다.

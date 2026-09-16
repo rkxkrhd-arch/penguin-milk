@@ -14,6 +14,12 @@ import {
   shadowGeometry,
   type Sphere,
 } from "../light";
+import {
+  BORDER_WIDTH,
+  CODE_OUTLINE_WIDTH,
+  TARGET_LINE_WIDTH,
+  targetLineWidth,
+} from "../render";
 import { channels } from "../palette";
 
 /**
@@ -169,9 +175,25 @@ function shadowed(under: Rgb): Rgb {
   return over(rgb(shadow), alphaOf(shadow) * SHADOW_BOTTOM, under);
 }
 
-/** 국가색을 육지의 밝은 끝에 얹은 색 — 구체에서 가장 밝은 자리다. 알파는 `render.ts`의 상태별 값. */
+/**
+ * 나라의 식별색을 육지의 밝은 끝에 얹은 색 — 구체에서 가장 밝은 자리다.
+ *
+ * <p><b>2026-09-15에 두 번 바뀌었다.</b> 아침에는 상태색(청록·시안)이었고, 낮에는 국기였으며,
+ * 지금은 다시 <b>식별색</b>이다(`screens.md §2-3`). 국기는 회전할 때마다 도안이 늘었다 줄었다
+ * 하는 것을 끝내 잡지 못해 되돌렸고, 그 경위는 `render.ts`의 채움 주석에 있다.
+ */
 function country(code: (typeof COUNTRY_CODES)[number], alpha: number): Rgb {
   return over(rgb(token(`country-${code}`)), alpha, landLit());
+}
+
+/**
+ * <b>가장 밝은 국가 식별색</b>을 육지의 밝은 끝에 얹은 색 (2026-09-15).
+ *
+ * <p>열람국의 채움은 그 나라의 식별색이다(`screens.md §2-3`). 다섯 중 한국의 은백
+ * `#e2e8f0`이 가장 밝으므로, 카드가 그 위에 얹혔을 때가 이 화면에서 가장 빡빡한 대비다.
+ */
+function brightestCountry(fill: number): Rgb {
+  return over(rgb(token("country-kr")), fill, landLit());
 }
 
 /** `glass` 카드가 그 위에 얹혔을 때의 표면색. 알파를 주지 않으면 토큰의 값이다. */
@@ -191,17 +213,18 @@ const channelDistance = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1],
 describe("토큰은 CSS에서 읽는다", () => {
   it("기본 사다리와 지구본 일곱 토큰이 `globals.css`에 리터럴로 있다", () => {
     const names = [
-      "void", "void-lit", "ink", "ink-dim", "ink-faint", "glass", "neon-blue",
+      "void", "void-2", "void-lit", "rail", "ink", "ink-dim", "ink-faint", "glass", "neon-blue",
       "globe", "globe-lit", "globe-shadow", "globe-land", "globe-land-lit",
-      "globe-border", "globe-atmosphere", "star",
+      "globe-border", "globe-atmosphere", "globe-target", "star",
+      "country-kr", "country-us", "country-cn", "country-jp", "country-de",
     ];
     for (const name of names) {
       expect(token(name)).toMatch(/^(#|rgba?\()/);
     }
   });
 
-  it("카드의 알파는 55%가 아니라 85%다 — 스펙 Dark 열과 다른 값이고 그 사유는 아래 단언이 갖는다", () => {
-    expect(GLASS_ALPHA).toBe(0.85);
+  it("카드의 알파는 55%가 아니라 90%다 — 스펙 Dark 열과 다른 값이고 그 사유는 아래 단언이 갖는다", () => {
+    expect(GLASS_ALPHA).toBe(0.9);
   });
 });
 
@@ -242,8 +265,14 @@ describe("밝은 끝은 흰빛이 아니다", () => {
     expect(token("globe-atmosphere")).not.toBe(token("globe"));
   });
 
+  /*
+   * **상한이 25%에서 45%로 올랐다** (2026-09-15 오너 요청). 그전의 20%는 "선이 아니라 결"이라는
+   * 의도에는 맞았지만, 나라를 식별색이 아니라 상태로 칠하게 되면서 경계가 유일한 지형 단서가
+   * 됐고 그 세기로는 나라가 어디서 갈리는지 보이지 않았다. 상한 자체는 남긴다 — 경계선이
+   * 불투명해지면 지구본이 지도가 되고, 위에 얹은 국가 상태색이 선 사이에 갇힌다.
+   */
   it("경계선도 글자 토큰(`line-faint`)을 빌리지 않는다 — 선이 아니라 결로 보이는 세기다", () => {
-    expect(alphaOf(token("globe-border"))).toBeLessThanOrEqual(0.25);
+    expect(alphaOf(token("globe-border"))).toBeLessThanOrEqual(0.45);
     expect(token("globe-border")).not.toBe(token("line-faint"));
   });
 });
@@ -256,20 +285,26 @@ describe("밝기 상한은 스펙이 정한 값이다", () => {
    * 대비 단언만으로는 이 역할을 못 한다 — 맨몸 `ink`는 여유가 커서 종말선을 45%에서 60%로
    * 올려도 여전히 통과한다.
    */
-  it("가장 어두운 지점이 §2-8에 적어 둔 `#07142d`이다", () => {
-    expect(hex(shadowed(sea()))).toBe("#07142d");
+  /*
+   * ⚠️ **네 값이 2026-09-15에 함께 움직였다**(오너 요청 — 레퍼런스 이미지 톤). 바탕 사다리가
+   * 중성 회색에서 네이비로 옮겨 가면서 지구본만 그대로 두면 구체가 화면에서 떠 보인다. 바다는
+   * 한 단 진한 네이비로, 육지는 에메랄드에서 <b>채도 낮은 틸</b>로 옮겼다. `screens.md §2-8`의
+   * 표가 아직 옛 값을 들고 있으므로 <b>스펙 갱신이 필요하다</b> — 이 단언들이 그 표를 가리킨다.
+   */
+  it("가장 어두운 지점이 §2-8에 적어 둔 `#08152d`이다", () => {
+    expect(hex(shadowed(sea()))).toBe("#08152d");
   });
 
-  it("바다의 밝은 끝이 §2-8에 적어 둔 `#174d8a`이다", () => {
-    expect(hex(seaLit())).toBe("#174d8a");
+  it("바다의 밝은 끝이 §2-8에 적어 둔 `#1a5296`이다", () => {
+    expect(hex(seaLit())).toBe("#1a5296");
   });
 
-  it("육지의 어두운 끝이 §2-8에 적어 둔 `#1d5c52`이다", () => {
-    expect(hex(land())).toBe("#1d5c52");
+  it("육지의 어두운 끝이 §2-8에 적어 둔 `#1b5a54`이다", () => {
+    expect(hex(land())).toBe("#1b5a54");
   });
 
-  it("육지의 밝은 끝이 §2-8에 적어 둔 `#2a735e`이다", () => {
-    expect(hex(landLit())).toBe("#2a735e");
+  it("육지의 밝은 끝이 §2-8에 적어 둔 `#23685b`이다", () => {
+    expect(hex(landLit())).toBe("#23685b");
   });
 });
 
@@ -338,9 +373,15 @@ describe("대비 — 헌법 II", () => {
    * 위가 빡빡하고 어두운 쪽이 여유롭다** — 라이트와 반대다. 카드가 얼마나 덮어 주는지는 기본
    * 사다리의 `glass` 알파가 정하고, 이 파일은 그 값에 따라 무엇이 되는지를 적어 둔다.
    */
-  it("카드가 55%였다면 국가색 위에서, 80%였다면 포커스된 한국색 위에서 `ink-dim`이 미달이다 — 85%로 올린 사유", () => {
-    expect(contrast(INK_DIM, card(country("kr", COUNTRY_FILL_ALPHA.rest), 0.55))).toBeLessThan(4.5);
-    expect(contrast(INK_DIM, card(country("kr", COUNTRY_FILL_ALPHA.focus), 0.8))).toBeLessThan(4.5);
+  /*
+   * ⚠️ **80%의 사유가 국기에서 되살아났다**(2026-09-15). 카드 알파를 85%로 올린 근거는 한국의
+   * 식별색(`#e2e8f0`)이었고, 구체가 상태색으로 칠해지던 동안에는 80%로도 4.77:1이라 그 사유가
+   * 사실이 아니게 됐었다. 국기가 채움이 된 지금 가장 밝은 자리는 <b>흰 바탕</b>이고, 거기서
+   * 80%는 다시 3.75:1이다 — 지금의 90%가 그 자리를 5.02:1로 지난다.
+   */
+  it("카드가 55%·80%였다면 식별색 위에서 `ink-dim`이 미달이다 — 알파를 올려 둔 사유", () => {
+    expect(contrast(INK_DIM, card(brightestCountry(COUNTRY_FILL_ALPHA.focus), 0.55))).toBeLessThan(4.5);
+    expect(contrast(INK_DIM, card(brightestCountry(COUNTRY_FILL_ALPHA.focus), 0.8))).toBeLessThan(4.5);
   });
 
   it("★ 카드 위 `ink-dim`은 겹친 층 전부에서 지난다 — 종말선·바다·육지와 그 밝은 끝", () => {
@@ -349,21 +390,39 @@ describe("대비 — 헌법 II", () => {
     }
   });
 
-  it("★ 카드 위 `ink-dim`은 국가색 다섯의 기본·포커스 상태 전부에서 지난다 — 포커스된 한국(4.86)이 가장 빡빡하다", () => {
-    // 한국의 국가색(`#e2e8f0`)이 다섯 중 가장 밝다. 포커스(100%)는 호버뿐 아니라 업종 행의 키보드 포커스로도
-    // 들어오는 상태라 면제할 수 없다(2026-09-11 2회차 리뷰) — 카드 알파를 85%로 올려 여기서 지나게 했다.
-    for (const code of COUNTRY_CODES) {
-      for (const alpha of [COUNTRY_FILL_ALPHA.rest, COUNTRY_FILL_ALPHA.focus]) {
-        expect(contrast(INK_DIM, card(country(code, alpha)))).toBeGreaterThanOrEqual(4.5);
-      }
+  it("★ 카드 위 `ink-dim`은 식별색의 어느 세기 위에서도 지난다 — 포커스된 한국(5.24)이 가장 빡빡하다", () => {
+    // 포커스(100%)는 호버뿐 아니라 업종 행의 키보드 포커스로도 들어오는 상태라 면제할 수 없다
+    // (2026-09-11 2회차 리뷰).
+    for (const fill of [0.18, COUNTRY_FILL_ALPHA.rest, COUNTRY_FILL_ALPHA.focus]) {
+      expect(contrast(INK_DIM, card(brightestCountry(fill)))).toBeGreaterThanOrEqual(4.5);
     }
   });
 
-  it("카드 위 `ink-faint`는 국가색 위에서 여전히 미달이다 — §2-6의 '한 단 올림'은 그대로 필요하다", () => {
-    // 국가색(기본 72%) 위에서 다섯 다 미달이다(3.8~4.37). 이 단언이 깨지면 §2-6의 규칙이 필요 없어졌다는
-    // 뜻이므로 스펙을 먼저 고쳐야 한다.
+  it("카드 위 `ink-faint`는 식별색 위에서 여전히 미달이다 — §2-6의 '한 단 올림'은 그대로 필요하다", () => {
+    // 다섯 색 전부에서 미달이고 가장 밝은 한국이 3.92:1이다. 이 단언이 깨지면 §2-6의 규칙이
+    // 필요 없어졌다는 뜻이므로 스펙을 먼저 고쳐야 한다.
     for (const code of COUNTRY_CODES) {
-      expect(contrast(INK_FAINT, card(country(code, COUNTRY_FILL_ALPHA.rest)))).toBeLessThan(4.5);
+      const under = over(rgb(token(`country-${code}`)), COUNTRY_FILL_ALPHA.focus, landLit());
+      expect(contrast(INK_FAINT, card(under))).toBeLessThan(4.5);
+    }
+  });
+
+  /**
+   * ★ 다섯 색이 <b>서로도, 지형과도</b> 갈린다 (2026-09-15 오너 요청 — *"다른 국가와 헷갈리지
+   * 않도록"*). 국기를 그리려다 회전 때문에 되돌린 자리이므로, 색만으로 나라를 구분해야 한다.
+   *
+   * <p>채널 거리는 지각 색차가 아니라 <b>승인된 팔레트의 회귀 방지용 경험값</b>이다(2026-09-11
+   * 4회차 리뷰와 같은 성격). 지금 다섯은 서로 34 이상, 육지와는 115 이상 떨어져 있다.
+   */
+  it("★ 다섯 식별색이 서로 구분되고 육지와도 갈린다", () => {
+    const painted = COUNTRY_CODES.map((code) =>
+      over(rgb(token(`country-${code}`)), COUNTRY_FILL_ALPHA.rest, landLit()),
+    );
+    for (let i = 0; i < painted.length; i++) {
+      expect(channelDistance(painted[i]!, landLit())).toBeGreaterThan(60);
+      for (let j = i + 1; j < painted.length; j++) {
+        expect(channelDistance(painted[i]!, painted[j]!)).toBeGreaterThan(25);
+      }
     }
   });
 
@@ -396,6 +455,138 @@ describe("대비 — 헌법 II", () => {
  * 업종 행 강조와 마우스 호버가 따로 들어오므로 조합이 넷이고, 그중 하나("목록 밖인데 호버됨")가
  * 2026-09-14 리뷰가 찾은 자리다.
  */
+/*
+ * 지구본 위에 직접 적는 국가 코드 (`render.ts`의 `drawCountryCodes` · 2026-09-15 오너 요청).
+ *
+ * <p>★ **이 글자는 배경을 고를 수 없다.** 코드가 붙는 자리는 그 나라의 중심이고, 코드가 붙는
+ * 나라는 대개 토픽색이나 선택색으로 칠해진 **구체에서 가장 밝은 자리**다. 실측하면 맨몸 별색은
+ * 청록 위에서 2.03:1, 시안 글자는 선택한 나라 위에서 1.90:1이다 — 색 하나로 여섯 층을 모두
+ * 만족시킬 수 없다. 그래서 어두운 외곽선을 먼저 두르고, 글자에 닿는 픽셀이 배경이 아니라 그
+ * 외곽선이 되게 한다. 아래 단언이 재는 것은 **글자와 외곽선 사이**다.
+ */
+describe("지구본 위 국가 코드", () => {
+  it("★ 글자는 자기 외곽선 위에서 4.5:1을 지난다 — 배경이 무엇이든 이 값은 변하지 않는다", () => {
+    const outline = VOID;
+    expect(contrast(rgb(token("star")), outline)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(rgb(token("globe-target")), outline)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  /*
+   * 외곽선이 얇으면 안티앨리어싱에 섞여 배경이 다시 글자에 닿는다. 11px 글자에 3px(각 방향
+   * 1.5px)이 아래 단언의 근거다 — 이 값을 줄이려면 위의 대비 계산이 성립하지 않는다.
+   */
+  it("외곽선은 각 방향 1px 이상이다 — 얇으면 위의 계산이 성립하지 않는다", () => {
+    expect(CODE_OUTLINE_WIDTH / 2).toBeGreaterThanOrEqual(1);
+  });
+
+  /*
+   * 알파를 낮추면 외곽선까지 함께 흐려져 그 아래 배경이 글자에 스민다. 2026-09-15 첫 구현이
+   * 0.72로 그렸고, 그때 위의 2.03:1이 나왔다.
+   */
+  it("맨몸 별색은 토픽색 위에서 미달이다 — 외곽선이 없으면 이 값이 화면에 그대로 나온다", () => {
+    expect(contrast(rgb(token("star")), country("kr", COUNTRY_FILL_ALPHA.rest))).toBeLessThan(4.5);
+    expect(contrast(rgb(token("globe-target")), country("kr", COUNTRY_FILL_ALPHA.focus))).toBeLessThan(4.5);
+  });
+});
+
+/*
+ * 표면 사다리 (2026-09-15 오너 요청 — *"화면 전체가 동일한 dark design system 안에 있는 것처럼"*).
+ *
+ * <p>바탕 · 레일 · 카드 · 카드 안, 네 단계가 한 계열 위에서 한 단씩 밝아진다. 그전에는 이 값들이
+ * 거의 중성 회색이라 지구본만 파랗고 레일과 카드는 검정·회색으로 따로 놀았다.
+ */
+describe("표면 사다리", () => {
+  const surfaces = () => ({
+    void: rgb(token("void")),
+    rail: rgb(token("rail")),
+    // 카드는 바탕 위에 알파로 얹힌다 — 눈에 보이는 것은 합성색이다.
+    glass: over(GLASS_RGB, GLASS_ALPHA, rgb(token("void"))),
+    void2: rgb(token("void-2")),
+  });
+
+  /**
+   * ★ **순서가 규칙이다.** 이 순서가 뒤집히면 안쪽 상자가 바깥보다 어두워져 깊이가 거꾸로
+   * 읽힌다 — 카드 안의 배지가 카드보다 어두우면 파인 자국처럼 보인다.
+   */
+  it("★ 바탕 < 레일 < 카드 < 카드 안 순으로 밝아진다", () => {
+    const s = surfaces();
+    expect(luminance(s.void)).toBeLessThan(luminance(s.rail));
+    expect(luminance(s.rail)).toBeLessThan(luminance(s.glass));
+    expect(luminance(s.glass)).toBeLessThan(luminance(s.void2));
+  });
+
+  /**
+   * 레일이 바탕과 같은 색이면 화면의 일부인지 따로 선 판인지 알 수 없다. 반대로 너무 밝으면
+   * 레일이 카드처럼 떠 보인다 — 늘 거기 있는 구조물은 떠 있으면 안 된다.
+   */
+  it("레일은 바탕과 구분되되 카드만큼 뜨지 않는다", () => {
+    const s = surfaces();
+    const fromVoid = contrast(s.rail, s.void);
+    expect(fromVoid).toBeGreaterThan(1.03);
+    expect(fromVoid).toBeLessThan(contrast(s.glass, s.void));
+  });
+
+  /** 네 단계가 모두 남색 축 위에 있다 — 하나라도 중성이면 그 면만 누렇게 떠 보인다. */
+  it("네 단계가 모두 파랑 우세다 — 중성 회색이 섞이지 않는다", () => {
+    for (const surface of Object.values(surfaces())) {
+      expect(blueDominant(surface)).toBe(true);
+    }
+  });
+
+  /** 레일 위에도 글자가 앉는다(메뉴 이름·계정). 사다리 셋 모두 헌법 II를 지나야 한다. */
+  it("레일 위 글자 셋이 모두 4.5:1을 지난다", () => {
+    for (const ink of [INK, INK_DIM, INK_FAINT]) {
+      expect(contrast(ink, rgb(token("rail")))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+/*
+ * 열람 5개국을 두르는 선 (2026-09-15 오너 요청 — *"5개 대상 국가가 다른 국가와 명확하게 구분되도록"*).
+ */
+describe("열람국 테두리", () => {
+  /**
+   * ★ **1.4.11의 3:1을 지난다.** 이 선이 앉는 자리는 그 나라의 가장자리이고, 바깥은 육지의
+   * 밝은 끝일 수 있다 — 구체에서 가장 밝은 자리다. accent `neon-blue`는 거기서 2.99:1이라
+   * 쓰지 못했고, 한 단 밝힌 시안이 자기 토큰을 갖는 이유가 그것이다.
+   */
+  it("★ 선은 지구본의 어느 층 위에서도 3:1을 지난다", () => {
+    const line = rgb(token("globe-target"));
+    for (const under of [sea(), seaLit(), land(), landLit()]) {
+      expect(contrast(line, under)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  /** accent보다 밝다 — 그러라고 토큰을 따로 뒀다. 같아지면 이 값이 존재할 이유가 없다. */
+  it("accent보다 밝다 — 육지 밝은 끝에서 accent는 3:1에 못 미친다", () => {
+    expect(luminance(rgb(token("globe-target")))).toBeGreaterThan(
+      luminance(rgb(token("neon-blue"))),
+    );
+    expect(contrast(rgb(token("neon-blue")), landLit())).toBeLessThan(3);
+  });
+
+  /** 일반 국경선보다 두껍다. 색만 다르면 구체가 작게 그려지는 화면에서 둘이 섞인다. */
+  it("일반 국경선보다 두껍다 — 세 상태 전부", () => {
+    for (const width of Object.values(TARGET_LINE_WIDTH)) {
+      expect(width).toBeGreaterThan(BORDER_WIDTH);
+    }
+  });
+
+  /** 가리킴과 고름은 굵기가 가른다. 한 단씩 두꺼워지지 않으면 상태가 보이지 않는다. */
+  it("기본 < 가리킴 < 고름 순으로 두꺼워진다", () => {
+    expect(targetLineWidth(false, false)).toBeLessThan(targetLineWidth(false, true));
+    expect(targetLineWidth(false, true)).toBeLessThan(targetLineWidth(true, false));
+  });
+
+  /**
+   * ★ 고른 나라를 가리키면 선이 두 번 두꺼워질 수 있다. 고름이 이기게 해 두지 않으면 그
+   * 조합에서만 선이 다른 값이 된다 — 캔버스 안이라 눈으로도 잡기 어렵다.
+   */
+  it("★ 고른 나라를 가리켜도 굵기는 고름 하나가 정한다", () => {
+    expect(targetLineWidth(true, true)).toBe(targetLineWidth(true, false));
+  });
+});
+
 describe("국가 칠하기", () => {
   it("아무것도 강조되지 않으면 다섯 나라가 모두 기본 알파다", () => {
     for (const code of COUNTRY_CODES) {

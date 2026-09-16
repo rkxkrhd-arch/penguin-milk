@@ -40,7 +40,7 @@ describe("TopicRow — 필드 구성", () => {
     expect(screen.getByText("미국")).toBeInTheDocument();
     expect(screen.getByText("8/31")).toBeInTheDocument();
     expect(screen.getByText("AI 칩 수요 급증")).toBeInTheDocument();
-    expect(screen.getByText("호재")).toBeInTheDocument();
+    expect(screen.getByText("긍정")).toBeInTheDocument();
     expect(screen.getByText(/직접/)).toBeInTheDocument();
     // 업종은 없다
     expect(screen.queryByText(/반도체/)).toBeNull();
@@ -73,7 +73,7 @@ describe("TopicRow — 필드 구성", () => {
 
   it("혼조에는 의미색을 칠하지 않는다 — 오른 것도 내린 것도 아니다", () => {
     render(<TopicRow topic={topic({ direction: "mixed" })} />);
-    expect(screen.getByText("혼조").className).toContain("text-ink-dim");
+    expect(screen.getByText("중립").className).toContain("text-ink-dim");
   });
 
   it("국가색 tint 클래스가 실제로 붙는다", () => {

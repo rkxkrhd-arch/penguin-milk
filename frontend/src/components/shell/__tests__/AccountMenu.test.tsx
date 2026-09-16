@@ -95,10 +95,20 @@ describe("AccountMenu — 프로필 (001 FR-005)", () => {
     await userEvent.click(screen.getByRole("button", { name: "계정 메뉴" }));
 
     expect(container.querySelectorAll("img")).toHaveLength(0);
-    // 아바타에 색을 배정하지 않는다 — 의미색·국가색과 다른 세 번째 색 축이 생긴다(AGENTS §1).
+    /*
+     * 아바타에 색을 **배정**하지 않는다 — 의미색·국가색과 다른 세 번째 색 축이 생긴다(AGENTS §1).
+     *
+     * ⚠️ **상호작용 표시는 이 규칙이 아니다**(2026-09-15). 레일 하단 컨트롤은 가리켰을 때 활성
+     * 메뉴와 같은 옅은 시안이 돈다(오너 요청). 그것까지 막으면 이 칸만 레일에서 반응하지 않는
+     * 자리가 된다. 여기서 재는 것은 **평상시 모습**이므로 `hover:` 접두가 붙은 클래스는 뺀다.
+     */
     const trigger = screen.getByRole("button", { name: "계정 메뉴" });
+    const resting = trigger.className
+      .split(" ")
+      .filter((c) => !c.startsWith("hover:"))
+      .join(" ");
     for (const tone of ["neon-blue", "neon-emerald", "neon-pink", "country-"]) {
-      expect(trigger.className).not.toContain(tone);
+      expect(resting).not.toContain(tone);
     }
   });
 

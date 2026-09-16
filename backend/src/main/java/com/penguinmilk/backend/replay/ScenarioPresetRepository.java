@@ -19,12 +19,29 @@ import org.springframework.data.repository.query.Param;
  */
 public interface ScenarioPresetRepository extends JpaRepository<ScenarioPreset, Long> {
 
+    /**
+     * 목록에 오를 수 있는가 — 검수 통과 + 구간의 <b>거래일</b>이 전부 백필됐다.
+     *
+     * <p>⚠️ <b>달력일 전부를 요구하면 어떤 프리셋도 통과하지 못한다</b>(2026-09-16 pm 실측으로 찾았다).
+     * 007 FR-004가 기사를 <b>거래일에 귀속</b>시키고, 백필 체인은 어느 시장도 열지 않은 날에는 파티션을
+     * 아예 만들지 않는다({@code ai/backfill/trading_day.py}의 주석이 그 이유를 적었다). 그래서 주말에는
+     * {@code news_day_status} 행이 <b>생길 수 없다.</b> 4주짜리 프리셋에는 주말이 반드시 여덟 날 들어가므로
+     * 달력일 기준 게이트는 백필이 완벽해도 영원히 거짓이다.
+     *
+     * <p><b>달력이 모르는 날이 하나라도 있으면 내보내지 않는다.</b> 그 날이 거래일인지 모르는 채로
+     * "요구하지 않음"으로 넘기면 게이트가 fail-open이 된다 — 달력이 안 채워진 구간의 프리셋이 통째로
+     * 통과한다. 모르면 막는 쪽이 FR-020("품질이 낮을 수 있다고 써 붙이고 내보내지 않는다")에 맞다.
+     */
     String PLAYABLE = """
             p.reviewed
             and not exists (
                 select 1
                   from generate_series(p.start_on, p.end_on, interval '1 day') d
-                 where not exists (select 1 from news_day_status s where s.occurred_on = d::date))
+                 where not exists (select 1 from market_calendar c where c.cal_date = d::date)
+                    or (exists (select 1 from market_calendar c
+                                 where c.cal_date = d::date and c.is_trading_day)
+                        and not exists (select 1 from news_day_status s
+                                         where s.occurred_on = d::date)))
             """;
 
     /** 카드 목록 — 시작일 오름차순(사건 순서), 같으면 id. 새로고침마다 순서가 바뀌지 않아야 한다. */

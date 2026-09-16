@@ -60,6 +60,46 @@ final class ReplayFixtures {
         }
     }
 
+    /**
+     * 그 구간의 거래일 달력을 만든다 — 평일은 열고 주말은 닫는다.
+     *
+     * <p><b>seed 달력은 2026년만 담는다.</b> 확정 창(2020·2022)을 쓰는 테스트는 이 헬퍼로 그 구간을
+     * 알려 주어야 한다: 목록 게이트가 <b>"달력이 모르는 날이 하나라도 있으면 내보내지 않는다"</b>이기
+     * 때문이다(fail-closed, {@code ScenarioPresetRepository.PLAYABLE}).
+     */
+    static void calendarDays(JdbcTemplate jdbc, LocalDate from, LocalDate to) {
+        jdbc.update("""
+                insert into market_calendar (market, cal_date, is_trading_day, open_at, close_at)
+                select m.market, d::date,
+                       extract(isodow from d) < 6,
+                       case when extract(isodow from d) < 6
+                            then (d::date || ' 09:30')::timestamp at time zone 'UTC' end,
+                       case when extract(isodow from d) < 6
+                            then (d::date || ' 16:00')::timestamp at time zone 'UTC' end
+                  from generate_series(?::date, ?::date, interval '1 day') d,
+                       (values ('KR'), ('US')) as m(market)
+                    on conflict do nothing
+                """, from, to);
+    }
+
+    /**
+     * <b>거래일만</b> 백필 완료로 표시한다 — 현실과 같은 모양이다.
+     *
+     * <p>기사는 거래일에 귀속되므로(007 FR-004) 주말에는 {@code news_day_status} 행이 생길 수 없다.
+     * {@link #coverDays}는 달력일 전부를 채우는데, 그것은 운영에서 도달할 수 없는 상태다 —
+     * 게이트가 거래일만 요구하는지 보려면 이쪽을 써야 한다.
+     */
+    static void coverTradingDays(JdbcTemplate jdbc, LocalDate from, LocalDate to) {
+        jdbc.update("""
+                insert into news_day_status (country_code, occurred_on, topic_count, completed_at, source)
+                select 'us', d::date, 1, now(), 'backfill'
+                  from generate_series(?::date, ?::date, interval '1 day') d
+                 where exists (select 1 from market_calendar c
+                                where c.cal_date = d::date and c.is_trading_day)
+                    on conflict do nothing
+                """, from, to);
+    }
+
     /** 검수 완료 + 구간 전체 백필 — 목록에 나오고 시작할 수 있는 프리셋. */
     static long playablePreset(JdbcTemplate jdbc, LocalDate startOn, int weeks) {
         long id = preset(jdbc, startOn, weeks, true);

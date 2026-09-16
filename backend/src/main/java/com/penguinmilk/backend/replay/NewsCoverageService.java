@@ -31,8 +31,11 @@ public class NewsCoverageService {
             return new NewsCoverage(days, List.of());
         }
         // 접는 데 필요한 것은 채워진 구간 안의 거래일뿐이다 — 양끝 밖은 볼 이유가 없다.
-        List<LocalDate> tradingDays = repository.findTradingDays(
-                days.get(0).date(), days.get(days.size() - 1).date());
+        List<LocalDate> tradingDays = repository
+                .findTradingDays(days.get(0).date(), days.get(days.size() - 1).date())
+                .stream()
+                .map(NewsDayStatusRepository.TradingDayRow::getDate)
+                .toList();
         return new NewsCoverage(days, ranges(days, tradingDays));
     }
 

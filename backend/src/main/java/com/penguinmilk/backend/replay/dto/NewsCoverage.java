@@ -18,7 +18,11 @@ public record NewsCoverage(List<Day> days, List<Range> ranges) {
     public record Day(LocalDate date, int topicCount) {
     }
 
-    /** @param days 구간의 날 수(달력일) */
+    /**
+     * @param days 구간에서 <b>실제로 열람 가능한 날 수</b>. 달력 길이가 아니다 — 주말과 양국 동시
+     *             휴장일에는 토픽이 귀속되지 않아(007 FR-004) 그 날은 세지 않는다. 구간을 끊는
+     *             기준도 같다: 거래일이 비면 끊고, 주말은 넘긴다
+     */
     public record Range(LocalDate from, LocalDate to, int days) {
     }
 }

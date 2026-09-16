@@ -82,7 +82,7 @@ export function ValueAxis({
   /** 논리 높이 — `PRICE_H` 또는 `VOLUME_H`. */
   height: number;
   pad?: number;
-  /** 플롯과 같은 높이(`h-64` · `h-24`). 이게 맞아야 백분율 자리가 줄과 겹친다. */
+  /** 플롯과 같은 높이(`h-64` · `h-12`). 이게 맞아야 백분율 자리가 줄과 겹친다. */
   className: string;
 }) {
   return (

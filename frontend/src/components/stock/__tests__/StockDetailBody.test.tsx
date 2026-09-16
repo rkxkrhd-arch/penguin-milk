@@ -32,6 +32,7 @@ vi.mock("@/api/client", () => {
   };
 });
 
+import { RETRY_MESSAGE } from "@/components/shell/RetryCard";
 import { NO_RELATED_NEWS, RELATED_NEWS_SHOWN } from "../RelatedNewsList";
 import { StockDetailBody } from "../StockDetailBody";
 
@@ -200,15 +201,19 @@ describe("관련 뉴스 — 다섯 건 + 더 보기", () => {
   /**
    * 업종은 상세 조회에서 온다. 실패했으면 **링크를 그리지 않는다** — 여기에 오류 카드를 두면
    * 상세 하나가 죽을 때 화면에 오류가 둘 뜬다(FR-028: 그 자리는 `PriceHeader`가 갖는다).
+   *
+   * <p>2026-09-16에 기댓값이 0에서 1로 바뀌었다 — 헤더가 차트와 한 카드가 되면서 <b>이 열
+   * 안으로 들어왔기</b> 때문이다. 지키는 규칙은 그대로다: <b>한 번의 실패에 오류 카드는 하나다.</b>
    */
-  it("상세 조회가 실패하면 `더 보기`를 그리지 않는다 — 오류 카드도 늘지 않는다", async () => {
+  it("상세 조회가 실패하면 `더 보기`를 그리지 않는다 — 오류 카드가 둘이 되지 않는다", async () => {
     routes.map.delete("/api/companies/5");
     renderBody();
 
     await waitFor(() => expect(screen.getByText("AI 칩 수요 급증")).toBeInTheDocument());
 
     expect(screen.queryByRole("link", { name: /더 보기/ })).toBeNull();
-    expect(screen.queryAllByRole("status")).toHaveLength(0);
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.getByText(RETRY_MESSAGE)).toBeInTheDocument();
   });
 });
 

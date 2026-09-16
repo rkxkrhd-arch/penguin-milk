@@ -165,7 +165,7 @@ describe("검색 화면 (006 US1)", () => {
     const shortcut = await screen.findByTestId("company-shortcut");
     expect(shortcut).toHaveTextContent("엔비디아");
     expect(shortcut).toHaveTextContent("₩249,090");
-    expect(shortcut).toHaveAttribute("href", "/stocks/7");
+    expect(shortcut).toHaveAttribute("href", "/stocks?company=7");
   });
 
   /** 환율 성공값이 한 번도 없으면 `priceKrw`가 null이다(001 FR-019) — 원화 자리를 비운다. */

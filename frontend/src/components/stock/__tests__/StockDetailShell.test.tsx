@@ -231,8 +231,14 @@ describe("StockDetailShell — T027 조립", () => {
     renderShell();
     await screen.findByText("₩284,916");
 
-    // 헌법 III — 환율 원천을 직접 부르지 않는다. `useFx()` 하나만 지난다.
-    expect(routes.called.filter((p) => p.startsWith("/api/fx/"))).toEqual(["/api/fx/usdkrw"]);
+    /*
+     * 헌법 III — 환율 원천을 직접 부르지 않는다.
+     *
+     * **2026-09-16에 기댓값이 한 건에서 0건으로 바뀜다.** 기준환율 줄이 헤더에서
+     * 목록 위 카드(`FxCard`)로 올라가면서 이 껍데기는 환율을 아예 부르지 않는다.
+     * 지키는 규칙은 그대로다: 여기서 환율 경로가 한 건이라도 나가면 원천이 둘로 갈린다.
+     */
+    expect(routes.called.filter((p) => p.startsWith("/api/fx/"))).toEqual([]);
 
     /*
      * 시세는 `useQuote()` 하나만 지난다. 이 화면에서 현재가를 그리는 곳은 셋인데

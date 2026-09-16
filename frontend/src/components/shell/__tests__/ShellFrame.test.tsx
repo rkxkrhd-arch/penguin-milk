@@ -18,6 +18,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const pathname = vi.hoisted(() => ({ current: "/news" }));
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname.current,
+  // 하단 탭 바가 `?company=`를 읽는다(`navItems.hidesTabBar`) — 여기서는 늘 비어 있다.
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ replace: () => {}, push: () => {} }),
 }));
 

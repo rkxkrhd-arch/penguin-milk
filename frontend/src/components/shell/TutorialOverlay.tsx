@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -64,7 +64,9 @@ const SEEK_FRAMES = 120;
  */
 function linkGoesTo(link: HTMLAnchorElement, area: TourArea): boolean {
   try {
-    return TOUR_AREA[area](new URL(link.href, window.location.origin).pathname);
+    // 쿼리까지 본다 — 종목 상세는 이제 `?company=`로 구분된다(`TOUR_AREA.stock`).
+    const url = new URL(link.href, window.location.origin);
+    return TOUR_AREA[area](url.pathname, url.searchParams);
   } catch {
     return false;
   }
@@ -233,6 +235,15 @@ export function TutorialOverlay() {
   const run = useTourStore((s) => s.run);
 
   const pathname = usePathname();
+  /*
+   * 종목 상세는 이제 경로가 아니라 `?company=`로 구분된다(`TOUR_AREA.stock`) — 4·5단계가
+   * 그 판정에 매달려 있다.
+   *
+   * ⚠️ **`Suspense` 경계는 `app/layout.tsx`가 갖는다.** 이 오버레이는 전역 셸이라 경계 없이
+   * `useSearchParams`를 쓰면 정적으로 미리 그려지던 화면이 전부 클라이언트 렌더로
+   * 내려간다(`AGENTS.md §8`).
+   */
+  const params = useSearchParams();
   const router = useRouter();
   const step = TOUR_STEPS[index];
 
@@ -285,10 +296,10 @@ export function TutorialOverlay() {
     // **지금 단계가 이 화면에 살아 있으면 건드리지 않는다.** 이 가드가 없으면 같은 구역에
     // 여러 단계가 있을 때(종목 상세의 지표·주문) 도착하자마자 그 구역의 마지막까지 밀려
     // 중간 단계를 통째로 건너뛴다. 따라가기는 **다른 화면에 발이 묶였을 때만** 하는 일이다.
-    if (TOUR_AREA[step.area](pathname)) return;
-    const ahead = TOUR_STEPS.findIndex((s, i) => i > index && TOUR_AREA[s.area](pathname));
+    if (TOUR_AREA[step.area](pathname, params)) return;
+    const ahead = TOUR_STEPS.findIndex((s, i) => i > index && TOUR_AREA[s.area](pathname, params));
     if (ahead >= 0) goTo(ahead);
-  }, [open, step, index, pathname, goTo]);
+  }, [open, step, index, pathname, params, goTo]);
 
   const upcoming = step === undefined ? undefined : TOUR_STEPS[index + 1];
   /** 다음 단계가 **다른 화면**에 사는가. 그때만 "갈 링크"라는 개념이 성립한다. */
@@ -296,7 +307,7 @@ export function TutorialOverlay() {
 
   // 단계가 사는 화면이 아니면 그리지 않는다. 도중에 딴 데로 가면 엉뚱한 곳을 가리키느니
   // 조용히 비켜서는 편이 낫다.
-  const active = open && step !== undefined && TOUR_AREA[step.area](pathname);
+  const active = open && step !== undefined && TOUR_AREA[step.area](pathname, params);
 
   /*
    * **강조한 자리가 비어 있는가.** 대상이 <b>없는</b> 것과 <b>비어 있는</b> 것은 다르다 —

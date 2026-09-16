@@ -3,7 +3,6 @@
 import type { components } from "@/api/schema";
 import type { ChartRange } from "@/api/stocks";
 import { useCompanyChart, useCompanyDetail, useCompanyTopics } from "@/lib/stocks";
-import { Surface } from "@/components/ui/Surface";
 import { AreaState } from "@/components/shell/AreaState";
 import { ChartAxisRow, DateAxis, ValueAxis } from "./ChartAxis";
 import { ChartGridOnly, PRICE_GRID_LINES, VOLUME_GRID_LINES } from "./ChartGrid";
@@ -73,9 +72,12 @@ export function ChartSection({
   const pinGroups = groupTopicsByBar(topics?.items ?? [], bars);
 
   /*
-   * 위쪽 여백을 갖지 않는다 — 이 섹션은 **본문 열의 첫 요소**이고, 그 위 간격은
-   * `StockDetailShell`의 2열 행이 `mt-6`으로 만든다. 여기에 `mt-6`을 다시 두면
-   * 차트 상단만 24px 내려가 **우측 주문 패널의 상단과 어긋난다**(2026-09-04).
+   * **표면을 갖지 않는다** (2026-09-16). 예전에는 이 섹션이 자기 `glass` 카드였고 종목
+   * 정보(`PriceHeader`)는 그 위 배경에 맨몸으로 놓여 있었다 — 같은 종목을 말하는 두 덩어리가
+   * 서로 다른 층에 있어 **경계가 하나 더 생겼다.** 이제 둘을 한 카드에 담고, 그 카드는
+   * `StockDetailBody`가 만든다.
+   *
+   * 위쪽 여백도 갖지 않는다. 헤더와의 간격은 카드 안에서 그쪽이 정한다.
    */
   return (
     /*
@@ -88,7 +90,7 @@ export function ChartSection({
       **거래량은 이 안에 있지만 따로 센다.** 판정이 `closest`로 가장 가까운 표시를 집으므로
       `VolumeChart`의 `data-saw="volume"`이 먼저 걸린다 — 거래량을 만져도 차트는 켜지지 않는다.
     */
-    <Surface as="section" data-saw="chart" aria-label="차트" radius="lg" pad="lg">
+    <section data-saw="chart" aria-label="차트">
       <div className="flex items-center justify-end">
         <RangeTabs value={range} onChange={onRangeChange} />
       </div>
@@ -152,7 +154,7 @@ export function ChartSection({
                     <ChartGridOnly
                       lines={VOLUME_GRID_LINES}
                       height={VOLUME_H}
-                      className="h-24 w-full"
+                      className="h-12 w-full"
                     />
                   </ChartAxisRow>
                 )}
@@ -173,7 +175,7 @@ export function ChartSection({
           )}
         </AreaState>
       </div>
-    </Surface>
+    </section>
   );
 }
 
@@ -184,7 +186,7 @@ export function ChartSection({
  *
  * ### 실물과 높이를 맞춘다
  *
- * 실물은 `가격 svg(h-64) + 범례(mt-2 h-4) + 거래량 라벨(mt-4 h-4) + 거래량 svg(h-24) +
+ * 실물은 `가격 svg(h-64) + 범례(mt-2 h-4) + 거래량 라벨(mt-4 h-4) + 거래량 svg(h-12) +
  * 범례(mt-2 h-4)`다. 예전 스켈레톤에는 **범례 두 줄이 빠져 있어 실물이 약 48px 더 높았고**,
  * 도착하는 순간 아래 뉴스·지표 행이 밀렸다 — 스켈레톤을 둔 목적이 바로 그걸 막는 것이다.
  * 그래서 범례 자리까지 같은 높이로 잡아 둔다.
@@ -214,7 +216,7 @@ function ChartSkeleton() {
       {/* 거래량 라벨 자리 */}
       <Skeleton className="mt-4 h-4 w-12" />
       <ChartAxisRow>
-        <ChartGridOnly lines={VOLUME_GRID_LINES} height={VOLUME_H} className="h-24 w-full" />
+        <ChartGridOnly lines={VOLUME_GRID_LINES} height={VOLUME_H} className="h-12 w-full" />
       </ChartAxisRow>
       {/* 거래량 범례 자리 */}
       <Skeleton className="mt-2 h-4 w-40" />
@@ -259,7 +261,7 @@ function VolumeAxis({ bars }: { bars: readonly Bar[] }) {
   const max = volumeMax(bars);
   return (
     <ValueAxis
-      className="h-24"
+      className="h-12"
       lines={VOLUME_GRID_LINES}
       height={VOLUME_H}
       /* 아래 끝은 언제나 0이다 — 막대 길이의 비율이 거짓이 되지 않게(`VolumeChart` 참고). */

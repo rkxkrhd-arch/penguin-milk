@@ -94,14 +94,45 @@ export const SCREEN_ENTRY = {
 export type ScreenEntry = (typeof SCREEN_ENTRY)[keyof typeof SCREEN_ENTRY];
 
 /**
+ * 이 문서를 연 주소 — **모듈이 처음 평가될 때 한 번 붙잡는다.**
+ *
+ * <p>`location.search`를 나중에 읽으면 안 된다. 화면이 조건을 바꿀 때마다 `replace`로
+ * 주소를 갈아 끼우므로(`app/stocks/page.tsx`) 그때 읽은 값은 <b>지금 보고 있는 화면</b>이지
+ * <b>이 문서를 연 주소</b>가 아니다. 아래 `markScreenReady`가 묻는 것은 뒤엣것이다.
+ */
+const ENTRY_SEARCH =
+  typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).toString();
+
+/**
  * 화면이 데이터를 처음 그린 순간 한 번 호출한다.
  *
  * ⚠️ **기준점이 navigationStart라 그 주소를 직접 열었을 때만 뜻이 있다**(`measureOnce`).
  * `/news`에서 링크를 눌러 `/stocks`로 가면 `screener:ready`는 **뉴스를 연 시각부터** 잰 값이
  * 된다. 재는 절차가 매번 주소를 직접 여는 것은 그래서다.
+ *
+ * ### `when`이 생긴 이유 (2026-09-16)
+ *
+ * 목록과 상세가 **한 주소**가 되면서(`app/stocks/page.tsx`) 한 번의 문서 로드 안에서 둘 다
+ * 그려질 수 있게 됐다. `/stocks`를 열어 목록을 훑다가 종목을 고르면 `detail:ready`가 찍히는데,
+ * 그 값에는 **사용자가 목록을 훑어본 시간이 통째로 들어 있다.** 화면은 멀쩡해 보이고 대시보드의
+ * 숫자만 조용히 부풀어 오른다 — 눈으로는 못 잡는 종류다.
+ *
+ * 그래서 부르는 쪽이 *"이 값이 지금 뜻이 있는가"*를 함께 넘긴다. 판정 자체는
+ * {@link openedWith}가 돕는다.
  */
-export function markScreenReady(entry: ScreenEntry): void {
+export function markScreenReady(entry: ScreenEntry, when = true): void {
+  if (!when) return;
   measureOnce(entry, SCREEN_NOTE);
+}
+
+/**
+ * 이 문서를 연 주소에 그 파라미터가 있었나 — `detail:ready`가 뜻을 갖는 조건이다.
+ *
+ * <p>`/stocks?company=42`를 직접 열었으면 참이고, `/stocks`를 연 뒤 종목을 고른 것이면
+ * 거짓이다. 뒤엣것에서 재면 <b>훑어본 시간까지 포함된 값</b>이 나간다(위 §`when`이 생긴 이유).
+ */
+export function openedWith(param: string): boolean {
+  return new URLSearchParams(ENTRY_SEARCH).has(param);
 }
 
 /**

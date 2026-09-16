@@ -55,7 +55,28 @@
 - [x] T018 [US2] `pm`·`pma` 상호 방화벽(`ufw`) 개방 (완료, 2026-08-31 — 절차 원본은 Cushion `runbook/hadoop-native-cluster-setup.md §1`)
 - [x] T019 [US2] `pm`에 Hadoop 네이티브 설치 — NN·SNN·DN1·RM·NM1 (완료, 2026-08-31 — 2026-09-02 재확인: 5 프로세스 기동)
 - [x] T020 [US2] `pma`에 Hadoop 네이티브 설치 — DN2·NM2 (완료, 2026-08-31 — 2026-09-02 재확인: `Live datanodes (2)`, `Total Nodes:2`)
-- [x] T021 [US2] `pma` YARN 자원 캡 — `memory-mb=2048`·`cpu-vcores=1` (완료, 2026-08-31 — 2026-09-02 `yarn-site.xml` 재확인)
+- [x] T021 [US2] YARN 노드 자원 배분 — **2026-09-16에 다시 잡았다.** 처음 값(`pma` `memory-mb=2048`·`cpu-vcores=1`, 완료 2026-08-31)이 executor를 pm에 몰아넣고 있었다.
+  <br>**증상**: 009 뉴스 백필 중 pm 부하가 **7.9**까지 올랐고(물리 4코어) pma는 **0.6**으로 놀았다. ETL executor가 전부 pm에 떴다.
+  <br>**원인 둘.** ① `pma`의 vcore가 1인데 **상시 스트림(T054)이 그 하나를 영구 점유**한다 — ETL이 pma에 들어갈 자리가 구조적으로 0이었다. ② `pm`의 `yarn-site.xml`에는 자원 설정이 **아예 없어** YARN 기본값(`cpu-vcores=8`·`memory-mb=8192`)이 그대로 걸려 있었다. 물리 4코어에 컨테이너 8개를 얹을 수 있다는 뜻이라, Kafka·PostgreSQL·백엔드와 백필 아카이브 파싱이 CPU를 얻지 못했다. **의도한 캡이 아니라 튜닝하지 않은 상태였다.**
+  <br>**바꾼 값** (둘 다 물리 4코어 중 1코어를 YARN 밖에 남긴다)
+
+| | 전 | 후 |
+| --- | --- | --- |
+| `pm` `cpu-vcores` · `memory-mb` | 8 · 8192 (기본값) | **3 · 6144** |
+| `pma` `cpu-vcores` · `memory-mb` | 1 · 2048 | **3 · 7168** |
+
+  <br>**실측 비교** (009 W1 백필의 `etl_news` 잡)
+
+| | 전 | 후 |
+| --- | --- | --- |
+| ETL 소요 | 349초 | **327초** |
+| `pma` 컨테이너 | 1 (스트림 AM만) | **3** |
+| `pm` 부하 | 7.9 | **4.5** |
+| `pma` 부하 | 0.6 | **4.0** |
+
+  <br>ETL 자체는 6퍼센트만 빨라졌다. **이득은 그쪽이 아니라 부하 분산이다** — pm이 7.9에서 4.5로 내려가면서 같은 CPU를 쓰던 아카이브 파싱·군집 단계가 숨을 쉰다.
+  <br>⚠️ **저장소 밖이라 배포로 반영되지 않는다**(T054f와 같은 성격). 값은 두 서버의 `/opt/hadoop/etc/hadoop/yarn-site.xml`에 있고 `NodeManager` 재시작이 필요하다. 되돌리려면 같은 디렉터리의 `yarn-site.xml.bak-20260916T091211`을 덮고 `yarn --daemon stop/start nodemanager`를 돌린다.
+  <br>⚠️ **NodeManager를 재시작할 때 순서가 있다.** 컨테이너 복구(`yarn.nodemanager.recovery.enabled`)가 꺼져 있어 재시작이 그 노드의 컨테이너를 전부 죽인다. 상시 스트림의 **ApplicationMaster가 있는 노드를 나중에** 재시작한다 — 먼저 죽이면 앱 시도(기본 상한 2)를 하나 태운다. 2026-09-16에는 AM이 pma에 있어 pm을 먼저 했다. 그리고 **Spark ETL이 도는 중에는 하지 않는다** — 009 백필이라면 아카이브 단계가 안전한 경계다.
 - [x] T022 [US2] Spark on YARN — `spark-client` 서비스 정의·SparkPi 제출 검증 (완료, 960cb5e·f031fa7 — 절차 `runbook/hadoop-native-cluster-setup.md §11`)
 - [x] T023 [P] [US2] `ai-batch` 컨테이너 — **(감사 정정, 완료 — 007이 구현)** 경로는 `ai/ai-batch/Dockerfile`이 아니라 `ai/Dockerfile` 단일 이미지 + `ai/batch/` 소스. `docker-compose.yml`에 `ai-batch` 서비스(data·full). 증거: pm `s15p21e103-ai-batch-1` 기동 중(잡은 수동 exec)
 - [x] T024 [P] [US2] `report-generate` 컨테이너 — **(감사 정정, 완료 — 007이 구현)** `ai/Dockerfile` + `ai/report/`, `ANTHROPIC_API_KEY`는 이 서비스에만 주입. 증거: pm `s15p21e103-report-generate-1` 기동 중

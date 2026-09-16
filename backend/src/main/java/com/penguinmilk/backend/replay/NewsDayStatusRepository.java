@@ -56,4 +56,22 @@ public interface NewsDayStatusRepository extends Repository<Company, Long> {
              order by occurred_on
             """, nativeQuery = true)
     List<DayRow> findDays();
+
+    /**
+     * 그 구간에서 <b>어느 시장이든 열린 날</b>, 오름차순.
+     *
+     * <p>구간을 접을 때 쓴다(FR-014). 주말과 양국 동시 휴장일에는 토픽이 귀속되지 않아
+     * {@code news_day_status} 행이 애초에 생기지 않으므로(007 FR-004), 그 날을 구멍으로 세면
+     * 열람 가능 구간이 주말마다 끊겨 닷새짜리 조각 수십 개가 된다.
+     *
+     * <p>두 시장 행이 같은 날짜에 둘 있으므로 {@code distinct}로 접는다.
+     */
+    @Query(value = """
+            select distinct cal_date
+              from market_calendar
+             where is_trading_day
+               and cal_date between :from and :to
+             order by cal_date
+            """, nativeQuery = true)
+    List<LocalDate> findTradingDays(@Param("from") LocalDate from, @Param("to") LocalDate to);
 }

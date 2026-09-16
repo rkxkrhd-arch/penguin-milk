@@ -24,9 +24,15 @@ import org.springframework.transaction.annotation.Transactional;
  * ({@code specs/001-foundation/contracts/openapi.yaml})이 소유하고 {@code ErrorCode}와 1:1이라 009가
  * 마음대로 더할 수 없다. 그래서 409인 기존 코드 {@link ErrorCode#MARKET_CLOSED}를 쓰고 사용자 문구와
  * {@code details}로 뜻을 전한다 — "그 상태에서는 그 행동이 닫혀 있다"는 뜻으로 읽힌다.
- * TODO(계약 정정): {@code Error.code}에 {@code CONFLICT}(또는 {@code SESSION_CONFLICT})를 더하면 이 클래스의
- * {@link #conflict}만 바꾼다. 매매 경로의 "거래일 없는 주차·종료된 세션"은 계약이 명시적으로
- * {@code MARKET_CLOSED}로 정했으므로 그쪽은 정정과 무관하다.
+ * <p><b>2026-09-16 오너 결정 — 이대로 둔다.</b> {@code CONFLICT}를 더하자는 제안을 올렸고 오너가 코드를
+ * 바꾸지 않는 쪽을 골랐다. HTTP 상태는 409로 맞고, 화면은 코드가 아니라 {@code message}를 그대로 쓰므로
+ * (001 FR-028 ④) 사용자에게 보이는 것은 달라지지 않는다.
+ *
+ * <p><b>그래서 남는 위험을 적어 둔다.</b> 화면이 {@code code}로 분기하기 시작하면 세션 충돌과 장 마감이
+ * 같은 값으로 들어와 갈라지지 않는다. 그때는 {@code details}의 {@code sessionId} 유무로 가르지 말고
+ * 계약에 코드를 더하는 쪽이 옳다 — 그 판단이 필요해지면 이 클래스의 {@link #conflict} 하나만 바꾸면 된다.
+ * 매매 경로의 "거래일 없는 주차·종료된 세션"은 계약이 명시적으로 {@code MARKET_CLOSED}로 정했으므로
+ * 이 논의와 무관하다.
  */
 @Service
 public class ReplaySessionService {

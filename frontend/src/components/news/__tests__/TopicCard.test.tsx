@@ -99,9 +99,9 @@ describe("TopicCard — 클릭은 링크만 받는다", () => {
     const user = userEvent.setup();
     renderWithPointerCss(<TopicCard card={card({ fallback: true })} />);
 
-    const direction = screen.getByText("혼조");
+    const direction = screen.getByText("중립");
     await rejectsPointer(user, direction);
-    await rejectsPointer(user, screen.getByText("직접"));
+    await rejectsPointer(user, screen.getByText("직접 영향"));
     await rejectsPointer(user, screen.getByText(SUMMARY_PENDING_LABEL));
     // 줄(배지들의 부모) 자체 — 여백을 누른 것에 해당한다
     await rejectsPointer(user, direction.parentElement!);

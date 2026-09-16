@@ -59,9 +59,18 @@ export const RAIL_SHIFT = "duration-200 ease-out motion-reduce:transition-none";
  *
  * <p>자르는 것이 이름뿐이라는 점이 중요하다 — 아이콘 칸은 `shrink-0`으로 왼쪽에 붙어 있고,
  * 잘리는 쪽은 어차피 `truncate`로 말줄임하던 오른쪽 끝이다.
+ *
+ * <h2>2026-09-15 — 줄이 하나의 행으로 읽히게 (오너 요청)</h2>
+ * <p>*"아이콘 + 텍스트가 비교적 작고 메뉴가 개별적으로 떠 있는 느낌"*이라는 지적을 받았다.
+ * 높이를 40px에서 <b>44px</b>로, 아이콘과 이름 사이를 4px에서 <b>8px</b>로 벌렸다. 44px은 손가락
+ * 타깃의 권장 하한이기도 해서 클릭 영역이 함께 넓어진다.
+ *
+ * <p>⚠️ <b>가로는 건드리지 않았다.</b> 접힌 레일의 안쪽 폭은 40px이고 아이콘 칸이 정확히 40px이라
+ * <b>여유가 0</b>이다(`RAIL_METRICS`). 간격을 벌리면 그만큼 더 넘치지만 위의 `overflow-hidden`이
+ * 자르므로 가로 스크롤바로 올라오지는 않는다. 아이콘 칸 자체를 키우면 그때는 스크롤바가 선다.
  */
 export const RAIL_ROW =
-  "flex h-10 w-full items-center gap-1 overflow-hidden rounded-2xl text-left transition-colors";
+  "flex h-11 w-full items-center gap-2 overflow-hidden rounded-2xl text-left transition-colors";
 
 /**
  * 아이콘이 서는 칸 — 레일이 접히든 펼쳐지든 **왼쪽에 붙은 40px**이다.
@@ -72,6 +81,38 @@ export const RAIL_ROW =
  * <p>레일 하단의 계정·로그인도 같은 칸을 쓴다 — 그래서 그쪽 동그라미도 제자리에 남는다.
  */
 export const RAIL_ICON_SLOT = "flex w-10 shrink-0 items-center justify-center";
+
+/**
+ * 위 값들이 px로 얼마인가 — **테스트가 짝을 맞대 보는 자리다** (2026-09-15).
+ *
+ * <p>클래스 이름만으로는 "안쪽 폭이 아이콘 칸보다 좁아졌다"를 알 수 없다. 접힌 레일 64px에서
+ * 가로 여백 24px을 빼면 정확히 40px이라 <b>여유가 0이고</b>, 레일에 1px짜리 테두리를 더하는
+ * 것만으로 칸이 넘쳐 항목 목록 상자에 가로 스크롤바가 섰다(오너 보고). 그 상자는
+ * `overflow-y-auto`인데, 한 축이 `visible`이 아니면 다른 축도 `auto`로 계산된다(CSS Overflow §3).
+ *
+ * <p>여기 숫자를 고치는 사람은 `sidenav.test.ts`가 그 관계를 다시 재는 것을 보게 된다.
+ */
+export const RAIL_METRICS = {
+  /** 접힌 레일의 바깥 폭(px) — `RAIL.closed.width`의 `w-16`. */
+  closedWidth: 64,
+  /** 항목 목록 상자의 좌우 여백 합(px) — 그 상자의 `px-3`. */
+  inlinePadding: 24,
+  /** 아이콘이 서는 칸의 폭(px) — {@link RAIL_ICON_SLOT}의 `w-10`. */
+  iconSlot: 40,
+} as const;
+
+/**
+ * 레일 <b>하단</b> 한 줄 — 계정과 로그인이 쓴다 (2026-09-15 오너 요청).
+ *
+ * <p>내비 줄(`RAIL_ROW`, 40px)보다 8px 높다. 오너가 이 자리를 *"navigation과 분리된 footer
+ * 영역"*으로 만들어 달라고 했고, 구분선만으로는 두 영역이 같은 리듬으로 읽힌다. 높이가
+ * 다르면 눈이 먼저 갈라 본다.
+ *
+ * <p>간격도 넓다(`gap-2`). 아이콘이 40px로 커지면서 칸을 꽉 채우므로, 내비 줄의 4px로는
+ * 동그라미와 글자가 붙어 보인다.
+ */
+export const RAIL_FOOTER_ROW =
+  "flex h-12 w-full items-center gap-2 overflow-hidden rounded-2xl text-left transition-colors";
 
 /*
  * ⚠️ **레일 폭을 손으로 적은 자리가 셸 밖에도 있었다**(2026-09-14 오너 보고 ③).

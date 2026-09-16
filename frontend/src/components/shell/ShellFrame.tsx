@@ -155,7 +155,7 @@ export function ShellFrame({ children }: { children: ReactNode }) {
 
             `wide`는 `globals.css`의 `--breakpoint-wide`가 만든다.
           */
-          <main className="relative z-20 mx-auto w-full max-w-[1024px] grow px-4 py-6 xl:max-w-[1200px] wide:max-w-[1440px]">
+          <main className="relative z-20 mx-auto w-full max-w-[1024px] grow px-4 py-6 xl:max-wide:max-w-[1200px] wide:max-w-[1700px]">
             {children}
           </main>
         )}

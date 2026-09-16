@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
-import { RAIL } from "../sidenav";
+import { RAIL, RAIL_FOOTER_ROW, RAIL_METRICS, RAIL_ROW } from "../sidenav";
 
 /**
  * 레일 폭을 손으로 적은 자리를 찾아낸다 (2026-09-14 오너 보고 ③).
@@ -44,6 +44,66 @@ function sourceFiles(dir: string, found: string[] = []): string[] {
   }
   return found;
 }
+
+/*
+ * ★ 접힌 레일의 안쪽 폭 (2026-09-15 오너 보고 — 레일 하단에 흰 가로 막대가 섰다).
+ *
+ * <p>항목 목록 상자는 `overflow-y-auto`이고, 한 축이 `visible`이 아니면 다른 축도 `auto`로
+ * 계산된다(CSS Overflow §3). 그래서 안쪽 내용이 <b>1px만 넘쳐도</b> 가로 스크롤바가 선다.
+ *
+ * <p>접힌 레일 64px에서 가로 여백 24px을 빼면 정확히 아이콘 칸 40px이다 — <b>여유가 0</b>이라,
+ * 레일에 `border-r`을 더하는 것만으로(`box-sizing: border-box`가 안쪽을 1px 깎는다) 칸이
+ * 넘쳤다. 경계선을 `box-shadow`로 바꿔 자리를 차지하지 않게 고쳤고, 이 테스트가 그 관계를
+ * 숫자로 지킨다.
+ */
+describe("접힌 레일의 안쪽 폭", () => {
+  it("★ 아이콘 칸이 안쪽 폭을 넘지 않는다 — 넘으면 가로 스크롤바가 선다", () => {
+    const inner = RAIL_METRICS.closedWidth - RAIL_METRICS.inlinePadding;
+    expect(RAIL_METRICS.iconSlot).toBeLessThanOrEqual(inner);
+  });
+
+  /**
+   * 숫자가 클래스와 어긋나면 위 단언이 거짓을 지킨다. `w-16`·`px-3`·`w-10`이 각각 64·24·40이라는
+   * 것이 Tailwind의 기본 사다리(4px 단위)이고, 그 짝을 여기서 맞댄다.
+   */
+  it("숫자가 클래스와 같은 값을 가리킨다", () => {
+    expect(RAIL.closed.width).toBe(`w-${RAIL_METRICS.closedWidth / 4}`);
+    expect(RAIL_METRICS.iconSlot / 4).toBe(10);
+    // `px-3`은 좌우 각각 12px이므로 합이 24다.
+    expect(RAIL_METRICS.inlinePadding).toBe(12 * 2);
+  });
+});
+
+/*
+ * 레일 한 줄의 치수 (2026-09-15 오너 요청 — *"메뉴가 개별적으로 떠 있는 느낌"*).
+ */
+describe("레일 줄의 높이", () => {
+  /**
+   * ★ **44px은 손가락 타깃의 권장 하한이다.** 40px에서는 아이콘과 이름이 작아 보이고 누를
+   * 자리도 좁았다. 이 값을 다시 내리면 두 문제가 함께 돌아온다.
+   */
+  it("★ 내비 줄이 44px 이상이다 — 클릭 영역의 하한", () => {
+    expect(RAIL_ROW).toContain("h-11");
+  });
+
+  /**
+   * 계정 칸은 마지막 메뉴가 아니라 footer다(2026-09-15 오너 요청). 구분선만으로는 두 영역이
+   * 같은 리듬으로 읽히므로 <b>높이가 달라야</b> 눈이 먼저 갈라 본다.
+   */
+  it("계정 칸이 내비 줄보다 높다 — footer는 메뉴와 다른 리듬이다", () => {
+    expect(RAIL_FOOTER_ROW).toContain("h-12");
+    expect(RAIL_ROW).not.toContain("h-12");
+  });
+
+  /**
+   * ★ **아이콘 칸은 키우지 않는다.** 접힌 레일의 안쪽 폭이 정확히 아이콘 칸과 같아 여유가
+   * 0이므로(위 describe), 칸을 한 단이라도 키우면 가로 스크롤바가 선다. 줄 안의 간격은
+   * `overflow-hidden`이 잘라 주지만 칸은 `shrink-0`이라 잘리지 않는다.
+   */
+  it("★ 줄이 자기 안에서 자른다 — 넘침이 항목 목록으로 올라가지 않는다", () => {
+    expect(RAIL_ROW).toContain("overflow-hidden");
+  });
+});
 
 describe("레일 폭은 한 곳에서만 온다", () => {
   it("★★ `sm:left-16` 같은 오프셋을 `lib/sidenav.ts` 밖에서 적지 않는다", () => {

@@ -14,7 +14,7 @@ type Headline = NewsHeadlines["items"][number];
  * 오늘의 헤드라인 — 첫 화면의 유일한 <b>기사 제목</b> (005 FR-037).
  *
  * <p><b>뉴스 서비스인데 첫 화면에 제목이 한 줄도 없었다.</b> 있던 것은 전부 집계값이다 —
- * 건수(`TodaySummaryRow`), 업종 막대(`IndustryStatCard`), 거래량 배수(`OverlapCard`),
+ * 건수(`GlobalSummaryCard`), 업종 막대(`IndustryStatCard`), 거래량 배수(`OverlapCard`),
  * 키워드 칩(`TrendingKeywordCard`). 실제 토픽은 지구본에서 나라를 눌러 브리핑 패널을 열어야
  * 처음 만났다.
  *

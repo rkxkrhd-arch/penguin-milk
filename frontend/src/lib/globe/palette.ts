@@ -25,10 +25,20 @@ export const TOKENS = [
   "--color-globe-shadow",
   "--color-globe-land",
   "--color-globe-land-lit",
+  "--color-globe-target",
+  "--color-void",
   "--color-globe-border",
   "--color-globe-atmosphere",
   "--color-star",
   "--color-line-faint",
+  /*
+   * ⚠️ **국가 식별색 다섯은 `render.ts`가 키를 조립해서 읽는다** (`--color-country-` + 나라 코드).
+   * 조립된 키는 이 목록에 있어야만 값이 실린다 — 빠지면 `readPalette`가 `undefined`를 주고
+   * `channels`가 그 자리에서 터진다(2026-09-15에 실제로 그렇게 나갔다).
+   *
+   * <p>정적으로 찾을 수 없는 참조이므로 <b>이 다섯 줄이 유일한 연결</b>이다. 나라가 늘면
+   * 여기도 늘려야 하고, `palette.test.ts`가 계약의 나라 목록과 맞대 그것을 잡는다.
+   */
   "--color-country-kr",
   "--color-country-us",
   "--color-country-cn",

@@ -122,8 +122,21 @@ export function SideNav() {
         읽으므로(`lib/globe/engine.ts`) 슬롯이 애니메이션되면 지구본도 따라 움직인다 —
         폭을 즉시 바꾸면 지구본이 한 프레임에 툭 밀린다. `motion-reduce`에서는 끈다(§3 접근성).
       */
+      /*
+        바탕은 `glass`가 아니라 `rail`이다(2026-09-15 오너 요청). 유리는 <b>뒤가 비치는</b>
+        표면이라 레일 뒤로 지구본이 지나가면 레일의 밝기가 그때그때 달라졌고, 그래서 판이
+        하나 서 있다는 느낌이 나지 않았다. 레일은 늘 같은 구조물이므로 불투명한 자기 색을
+        갖는다 — 페이지 바탕보다 한 단 밝고 카드보다 한 단 어둡다(`globals.css`의 표면 사다리).
+
+        ⚠️ **오른쪽 경계선은 `border`가 아니라 `box-shadow`다**(2026-09-15). `border-r`을 주면
+        `box-sizing: border-box` 때문에 <b>안쪽 폭이 1px 줄어든다.</b> 접힌 레일은 64px이고
+        가로 여백 24px을 빼면 정확히 아이콘 칸 40px이라, 그 1px에 칸이 넘쳐 아래 `overflow-y-auto`
+        상자가 **가로 스크롤바를 띄웠다** — 레일 하단에 흰 막대가 가로질러 섰다(오너 보고).
+        그림자는 자리를 차지하지 않으므로 같은 선을 그리면서 안쪽 폭을 건드리지 않는다.
+      */
       className={
-        "glass fixed inset-y-0 left-0 z-30 hidden flex-col py-4 transition-[width] sm:flex " +
+        "fixed inset-y-0 left-0 z-30 hidden flex-col bg-rail py-4 transition-[width] sm:flex " +
+        "shadow-[1px_0_0_0_var(--color-glass-border)] " +
         RAIL_SHIFT +
         " " +
         (open ? RAIL.open.width : RAIL.closed.width)
@@ -144,28 +157,62 @@ export function SideNav() {
       */}
       <div className="flex w-full min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3">
         {/*
-          **이름은 항상 `sr-only`다** — 펼쳐도 글자를 내놓지 않는다(위 문서 주석). 그래서 툴팁도
-          늘 씌운다(`tip` 고정). `size-10`이라 줄의 폭을 따라가지 않으므로 접고 펴는 동안에도
-          40px 정사각 그대로다.
+          **이름은 항상 `sr-only`다** — 펼쳐도 글자를 내놓지 않는다(위 문서 주석).
+
+          ⚠️ **툴팁을 씌우지 않는다**(2026-09-15 오너 요청). 그전에는 `tip`을 고정으로 켜 두어
+          커서를 올릴 때마다 *"사이드바 접기"*가 옆에 떴는데, 아이콘이 이미 방향을 말하고 있어
+          (`PanelLeftClose`·`PanelLeftOpen`) 그 말이 군더더기였다. 항목의 툴팁과 달리 이 버튼은
+          <b>이름을 모를 수 없는</b> 자리다.
+
+          `sr-only`는 남긴다 — 그것이 이 버튼의 접근 가능한 이름이고, 지우면 아이콘만 남아
+          보조 기술이 읽을 것이 없어진다(`AGENTS.md §6`).
+
+          ★ **줄 전체를 차지한다**(2026-09-15 오너 요청 — *"로그인처럼 버튼의 폭 크기를 키워
+          달라"*). 그전에는 40px 정사각이라 레일 맨 위에 <b>작은 조각 하나</b>가 떠 있었고,
+          아래 메뉴 넷과 계정 칸은 모두 줄이라 이 버튼만 다른 종류로 보였다. 이제 셋이 같은
+          기하를 쓴다: 줄은 `RAIL_ROW`, 아이콘은 왼쪽에 붙은 `RAIL_ICON_SLOT`이다.
+
+          <b>아이콘 자리가 메뉴와 정확히 겹친다.</b> 같은 칸을 쓰므로 접든 펴든 아이콘 중심이
+          왼쪽에서 32px에 선다 — 메뉴 아이콘과 세로로 한 줄이 된다.
         */}
-        <RailTip tip content={toggleLabel}>
-          <button
-            type="button"
-            onClick={toggle}
-            aria-expanded={open}
-            className="flex size-10 shrink-0 items-center justify-center rounded-2xl text-ink-dim
-                       transition-colors hover:bg-void-2 hover:text-ink"
-          >
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={open}
+          /*
+            가리켰을 때 도는 색은 레일 전체가 같다(2026-09-15 오너 요청 — *"hover는 active보다
+            약한 navy/cyan tint"*). 활성이 시안 채움이고 호버가 회색 채움이면, 같은 줄에서
+            두 반응이 서로 다른 말을 한다.
+          */
+          className={
+            RAIL_ROW + " shrink-0 text-ink-dim hover:bg-neon-blue/10 hover:text-neon-blue"
+          }
+        >
+          <span className={RAIL_ICON_SLOT}>
             {open ? (
               <PanelLeftClose aria-hidden className="size-[18px]" />
             ) : (
               <PanelLeftOpen aria-hidden className="size-[18px]" />
             )}
-            <span className="sr-only">{toggleLabel}</span>
-          </button>
-        </RailTip>
+          </span>
+          <span className="sr-only">{toggleLabel}</span>
+        </button>
 
-        <ul className="mt-2 flex w-full flex-col gap-1">
+        {/*
+          접기 컨트롤과 내비를 가르는 선 (2026-09-15 오너 요청). 그전에는 여백 8px만 있어서
+          접기 버튼이 <b>첫 번째 메뉴</b>처럼 읽혔다 — 아이콘 네 개가 같은 간격으로 늘어선
+          줄에서 맨 위 하나만 성격이 다르다는 것은 보이지 않는다.
+
+          `aria-hidden`이다. 보조 기술에는 이 선이 아니라 `<ul>`이 묶음을 알린다.
+        */}
+        <div aria-hidden className="my-2 h-px w-full shrink-0 bg-glass-border" />
+
+        {/*
+          줄 사이가 6px이다(2026-09-15 오너 요청 — *"메뉴 간 vertical gap은 너무 빽빽하지 않게"*).
+          4px에서는 44px짜리 줄 넷이 한 덩어리로 붙어 보이고, 8px이면 세로가 짧은 화면에서
+          계정 칸이 먼저 밀린다.
+        */}
+        <ul className="flex w-full flex-col gap-1.5">
           {NAV_ITEMS.map((item) => (
             <li key={item.href} className="relative flex w-full">
               <NavLink
@@ -190,7 +237,13 @@ export function SideNav() {
         중이라 동그라미가 레일 한가운데(112px)에서 32px까지 미끄러져 온다 — 항목이 겪었던 것과
         같은 문제다. 대신 아래 {@link IconSlot}이 **왼쪽에 붙은 40px 칸**으로 자리를 잡는다.
       */}
-      <div className="flex shrink-0 flex-col gap-2 px-3 pt-4">
+      {/*
+        내비와 계정 칸을 가르는 선 (2026-09-15 오너 요청 — *"navigation ── divider ── login"*).
+        레일 폭 전체를 가로지른다 — 안쪽 여백만큼 물리면 선이 짧아 "구분"이 아니라 장식으로 보인다.
+      */}
+      <div aria-hidden className="mt-2 h-px w-full shrink-0 bg-glass-border" />
+
+      <div className="flex shrink-0 flex-col gap-2 px-3 pt-3">
         {authLoading ? (
           // 로그인 버튼을 먼저 그리지 않는다 — 로그인 사용자에게 깜빡임이 보인다(AGENTS.md §3).
           <IconSlot>
@@ -381,7 +434,9 @@ function NavLink({
           aria-current={active ? "page" : undefined}
           className={
             RAIL_ROW +
-            (active ? " bg-neon-blue text-on-accent" : " text-ink-dim hover:bg-void-2 hover:text-ink")
+            (active
+              ? " bg-neon-blue text-on-accent"
+              : " text-ink-dim hover:bg-neon-blue/10 hover:text-neon-blue")
           }
         >
           <IconSlot>

@@ -120,8 +120,24 @@ describe("PersonalColumn — 비로그인 (005 FR-026 · 001 FR-007)", () => {
 
     expect(routes.called).toContain("/api/auth/me");
     expect(routes.called).not.toContain("/api/wallet");
-    // 랭킹도 보호 경로다 — 401이 나면 같은 다이얼로그가 뜬다(004 계약).
-    expect(routes.called.some((p) => p.startsWith("/api/ranking"))).toBe(false);
+  });
+
+  /**
+   * ★ **랭킹은 부른다** (2026-09-15 오너 요청). 순위표가 비로그인에게 열려 있으므로
+   * (004 FR-005 개정 · AU-06) 이 조회는 200을 받고 `me`만 `null`이다.
+   *
+   * <p>⚠️ <b>그 계약이 다시 닫히면 401이 돌아오고 `client.ts`가 로그인 다이얼로그를 띄운다.</b>
+   * 아무것도 누르지 않은 사용자에게 그게 뜨는 것이 001 FR-007이 막으려는 상황이고, 2026-09-15
+   * 아침에 실제로 그렇게 나갔다가 되돌린 자리다. 지갑과 달리 <b>부르는 것이 맞다</b>는 판단을
+   * 여기 단언으로 남긴다 — 누가 다시 막으면 이 테스트가 그 판단을 먼저 보게 한다.
+   */
+  it("★ 랭킹은 부른다 — 순위표는 비로그인에게 열려 있다 (004 FR-005 개정)", async () => {
+    renderColumn();
+    await screen.findByText(SIGN_IN_PROMPT);
+
+    await waitFor(() =>
+      expect(routes.called.some((p) => p.startsWith("/api/ranking"))).toBe(true),
+    );
   });
 
   it("열이 사라지지 않고 안내 카드가 자리를 지킨다 (005 FR-026)", async () => {
@@ -130,6 +146,13 @@ describe("PersonalColumn — 비로그인 (005 FR-026 · 001 FR-007)", () => {
     // 열이 통째로 사라지면 지구본이 좌측으로 치우친다 — 005 FR-026의 예외다.
     const login = await screen.findByRole("link", { name: "Google로 계속하기" });
     expect(login.getAttribute("href")).toContain("/oauth2/authorization/google");
+  });
+
+  /** 상위 셋이 카드에 실제로 선다 — 부르기만 하고 그리지 않으면 자리가 빈다. */
+  it("인기 투자자 상위 셋이 보인다", async () => {
+    renderColumn();
+
+    expect(await screen.findByText("랭킹")).toBeInTheDocument();
   });
 });
 

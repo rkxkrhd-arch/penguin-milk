@@ -11,11 +11,22 @@ import { lookup } from "./lookup";
  * 것은 <b>같은 코드가 같은 말·같은 색</b>이라는 사실이라 그것만 여기 둔다.
  */
 
-/** 방향 — **의미색이다**. `mixed`(혼조)에는 의미색을 쓰지 않는다(오른 것도 내린 것도 아니다). */
-const DIRECTION_LABEL: Record<string, string> = { up: "호재", down: "악재", mixed: "혼조" };
+/**
+ * 방향 — **의미색이다**. `mixed`(중립)에는 의미색을 쓰지 않는다(오른 것도 내린 것도 아니다).
+ *
+ * <p>2026-09-15에 "호재·악재·혼조"에서 **"긍정·부정·중립"**으로 바꿨다(오너 요청). 앞의 말은 이 뉴스가
+ * 주가에 좋으냐를 뜻했는데, 무엇에 대한 판단인지가 배지만 보고는 드러나지 않았다. 뒤의 말은 그 자체로
+ * 방향을 말하고 세 값이 한 축 위에 나란히 선다.
+ */
+const DIRECTION_LABEL: Record<string, string> = { up: "긍정", down: "부정", mixed: "중립" };
 
-/** 영향 — **분류다.** 직접/간접은 좋고 나쁨이 아니므로 색을 주지 않는다. */
-const IMPACT_LABEL: Record<string, string> = { direct: "직접", indirect: "간접" };
+/**
+ * 영향 — **분류다.** 직접/간접은 좋고 나쁨이 아니므로 색을 주지 않는다.
+ *
+ * <p>2026-09-15에 "직접·간접"에 **"영향"**을 붙였다(오너 요청). 한 글자짜리 분류는 무엇의 직접인지
+ * 말하지 않아, 방향 배지 옆에 서면 둘 다 판단으로 읽혔다.
+ */
+const IMPACT_LABEL: Record<string, string> = { direct: "직접 영향", indirect: "간접 영향" };
 
 /** 모르는 코드는 코드를 그대로 보여준다 — 빈 배지보다 낫다(`lib/lookup.ts`). */
 export function directionLabel(direction: string): string {

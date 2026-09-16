@@ -1,0 +1,42 @@
+package com.penguinmilk.backend.quote.stream;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+
+/**
+ * 전파 계층을 흐르는 시세 한 건 (011 FR-014).
+ *
+ * <p><b>{@code asOf}가 순서와 중복 판정의 유일한 기준이다.</b> 도착 순서를 믿지 않는다 —
+ * 수집기 재연결, 주기 조회와 실시간의 겹침, 컨슈머 재시작이 모두 늦게 출발한 값을 먼저 도착하게
+ * 만든다. 화면도 같은 값으로 판정하므로({@code frontend/src/lib/quotes/merge.ts}) 서버와
+ * 클라이언트의 판정 기준이 하나다.
+ *
+ * <p><b>{@code asOf}에는 원천이 정한 지연이 이미 반영되어 있다.</b> 미국 종목의 값이 15분 전인
+ * 것은 정상이며 이 계층은 그것을 보정하지 않는다(011 FR-001a).
+ */
+public record QuoteTick(
+        long companyId,
+        BigDecimal price,
+        BigDecimal prevClose,
+        String currency,
+        Instant asOf) {
+
+    public QuoteTick {
+        if (price == null || asOf == null) {
+            throw new IllegalArgumentException("price와 asOf는 필수다 — asOf가 없으면 순서를 판정할 수 없다");
+        }
+    }
+
+    /**
+     * 이 값이 {@code other}보다 새로운가.
+     *
+     * <p><b>같은 시각은 새롭지 않다.</b> 원천이 같은 체결을 두 번 보내거나 주기 조회와 실시간이
+     * 같은 값을 물어 오는 일이 실제로 생기는데, 그때 상태를 갈아 끼우면 아무것도 바뀌지 않은
+     * 리렌더가 구독자 전원에게 나간다.
+     *
+     * @param other 비교 대상. {@code null}이면 "가진 것이 없다"는 뜻이라 항상 새롭다
+     */
+    public boolean isNewerThan(QuoteTick other) {
+        return other == null || asOf.isAfter(other.asOf);
+    }
+}

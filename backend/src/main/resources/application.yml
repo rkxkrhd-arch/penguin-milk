@@ -43,6 +43,17 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
 
+  # 011 전파 계층이 시세 채널을 소비할 때만 쓴다. 게이트가 꺼져 있으면 컨슈머 빈 자체가 없어
+  # 이 설정은 읽히지 않는다 — 브로커가 없는 `core` 프로파일에서 기동이 실패하지 않는 이유다(FR-028).
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      # 재시작 때 밀린 체결을 재생하지 않는다. 화면은 최신 값 하나만 쓰고 지난 값은 기준 시각
+      # 판정에서 전부 버려진다 — 읽어서 버릴 것을 읽는 비용만 남는다(research R4).
+      auto-offset-reset: latest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
   # 세션: spring-session-data-redis 의존성으로 자동 구성 (Boot 3 — spring.session.store-type 없음, R-02)
   session:
     redis:
@@ -61,6 +72,19 @@ spring:
             client-id: ${GOOGLE_CLIENT_ID:unset}
             client-secret: ${GOOGLE_CLIENT_SECRET:unset}
             scope: openid           # sub만 필요 — email·profile 스코프를 요청하지 않는다(헌법 VII)
+
+
+# 011 실시간 전송 — 시세 전파 계층의 단일 게이트.
+#
+# `@Profile`이 아니라 프로퍼티다(003 `penguin.events.enabled`와 같은 결). 프로파일로 가르면
+# 같은 프로파일 안에서 끄고 켤 수 없고, 로컬에서 브로커만 빼고 나머지를 그대로 쓰는 일이 막힌다.
+#
+# **기본값이 꺼짐인 것이 중요하다.** 브로커가 없는 `core` 프로파일에서 컨슈머 빈이 아예 만들어지지
+# 않아 기동이 성공하고, 기존 조회 경로만으로 전 화면이 동작한다(FR-028 · 헌법 추가 제약).
+penguin:
+  quotes:
+    stream:
+      enabled: ${PENGUIN_QUOTES_STREAM_ENABLED:false}
 
 server:
   port: 8080

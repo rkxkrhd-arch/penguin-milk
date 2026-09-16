@@ -1,4 +1,5 @@
 import { CandlestickChart, Newspaper, Search, Trophy, type LucideIcon } from "lucide-react";
+import { selectedCompanyId } from "@/lib/routes";
 
 /**
  * 전역 내비 항목 (001 FR-003·010·033).
@@ -86,12 +87,20 @@ export function isActive(pathname: string, href: string): boolean {
  * 탭 바와 자리가 정확히 겹친다. 둘 다 z-30이라 나중에 그려지는 쪽이 위에 온다.
  * **주문 바가 그 화면의 1급 조작이므로 탭 바가 자리를 넘긴다.**
  *
- * `/stocks/`로 끝의 슬래시까지 보는 것이 의도다 — 스크리너(`/stocks`)에는 주문 바가 없다.
+ * ### 경로가 아니라 주소 전체를 본다 (2026-09-16)
+ *
+ * 예전에는 `/stocks/`로 **끝의 슬래시까지** 보아 상세만 걸러냈다. 목록과 상세가 한 주소로
+ * 합쳐지면서(`app/stocks/page.tsx`) 그 신호가 사라졌다 — 둘 다 `/stocks`다. 이제 **고른
+ * 종목이 있는가**로 판정하고, 그 질문은 `lib/routes`의 `selectedCompanyId` 하나가 답한다.
+ *
+ * ⚠️ 그래서 부르는 쪽(`MobileTabBar`)이 `useSearchParams`를 쓰게 됐고, **전역 셸에서 그것을
+ * 쓰려면 `Suspense` 경계가 있어야 한다**(`AGENTS.md §8`). 경계는 `ShellFrame`이 갖는다 —
+ * 없으면 정적으로 미리 그려지던 화면들이 통째로 클라이언트 렌더로 내려간다.
  */
-const TAB_BAR_HIDDEN_PREFIXES = ["/stocks/"] as const;
-
-export function hidesTabBar(pathname: string): boolean {
-  return hidesGlobalNav(pathname) || TAB_BAR_HIDDEN_PREFIXES.some((p) => pathname.startsWith(p));
+export function hidesTabBar(pathname: string, params: URLSearchParams): boolean {
+  return (
+    hidesGlobalNav(pathname) || (pathname === "/stocks" && selectedCompanyId(params) !== null)
+  );
 }
 
 /**

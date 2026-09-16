@@ -46,9 +46,17 @@ export function useScreener(query: ScreenerQuery = {}) {
  * 키는 `qk.companyDetail`이다 — `qk.company(id)`는 **하위 6개의 이름공간**이라
  * 거기에 응답을 담으면 체결 후 무효화·낙관적 갱신이 상세 캐시를 덮어쓴다.
  */
-export function useCompanyDetail(companyId: number) {
+export function useCompanyDetail(companyId: number | null) {
   return useQuery<CompanyDetail>({
-    queryKey: qk.companyDetail(companyId),
+    /*
+     * **고른 종목이 없으면 돌지 않는다.** 종목 목록(`ScreenerRail`)이 "보고 있는 종목의
+     * 업종"을 알려고 이 훅을 부르는데, 목록만 보고 있을 때는 그 종목이 없다. `enabled`가
+     * 없으면 `/api/companies/0`이 나가 404가 된다.
+     *
+     * 꺼져 있는 쿼리도 키는 있어야 하므로 `0`을 쓴다 — 그 키로는 아무것도 저장되지 않는다.
+     */
+    enabled: companyId !== null,
+    queryKey: qk.companyDetail(companyId ?? 0),
     /*
      * 응답이 들고 온 현재가를 시세 스토어에도 넣는다 — **REST 응답도 폴링·소켓과 같은 병합
      * 규칙을 지나게 하려는 것이다**(`lib/quotes/merge.ts`). 이 호출이 늦게 도착해서 이미
@@ -57,7 +65,7 @@ export function useCompanyDetail(companyId: number) {
      * `useEffect`로 응답을 감시하지 않는다(AGENTS.md §0) — 값이 도착하는 자리가 여기다.
      */
     queryFn: async () => {
-      const detail = await stocksApi.detail(companyId);
+      const detail = await stocksApi.detail(companyId as number);
       /*
        * 계약은 `quote`를 필수로 두었지만 없는 경우를 막아 둔다. 여기서 터지면 `queryFn`이
        * 통째로 실패해 **헤더가 오류 카드로 바뀐다** — 시세 하나 때문에 종목명·52주·업종까지

@@ -1,4 +1,5 @@
 import type { Route } from "next";
+import { selectedCompanyId } from "@/lib/routes";
 
 /**
  * 튜토리얼 단계 정의 (S15P21E103-168).
@@ -21,17 +22,26 @@ import type { Route } from "next";
 export type TourArea = "globe" | "topic" | "stock" | "ranking";
 
 /**
- * 지금 있는 화면이 그 구역인가. `/stocks`(스크리너 목록)는 `stock`이 아니다 — 상세만이다.
+ * 지금 있는 화면이 그 구역인가. 종목을 고르지 않은 `/stocks`(스크리너 목록)는 `stock`이
+ * 아니다 — 상세만이다.
  *
  * ⚠️ **`globe`는 `/news`다.** 2026-09-09까지 `/`였는데, 그 자리는 서비스를 소개하는
  * 랜딩(S12)이 갖고 지구본은 `/news`로 옮겨 갔다(010 FR-001). 여기를 고치지 않으면 첫 두
  * 단계가 **가리킬 것이 없는 화면에서** 열리고, 오버레이는 그 화면에 맞는 뒷 단계로 건너뛰어
  * 둘러보기가 3단계부터 시작한다.
  */
-export const TOUR_AREA: Record<TourArea, (pathname: string) => boolean> = {
+export const TOUR_AREA: Record<
+  TourArea,
+  (pathname: string, params: URLSearchParams) => boolean
+> = {
   globe: (p) => p === "/news",
   topic: (p) => p.startsWith("/topics/"),
-  stock: (p) => p.startsWith("/stocks/"),
+  /*
+   * **경로가 아니라 고른 종목이 있는가로 본다** (2026-09-16). 목록과 상세가 한 주소로
+   * 합쳐지면서(`app/stocks/page.tsx`) `/stocks/`라는 신호가 사라졌다 — 둘 다 `/stocks`다.
+   * 판정은 `lib/routes`의 `selectedCompanyId` 하나가 답한다.
+   */
+  stock: (p, params) => p === "/stocks" && selectedCompanyId(params) !== null,
   ranking: (p) => p === "/ranking",
 };
 

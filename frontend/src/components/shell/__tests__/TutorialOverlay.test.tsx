@@ -15,11 +15,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const auth = vi.hoisted(() => ({ state: { authenticated: false, isLoading: false } }));
-const nav = vi.hoisted(() => ({ pathname: "/news", pushed: [] as string[] }));
+const nav = vi.hoisted(() => ({ pathname: "/news", search: "", pushed: [] as string[] }));
 
 vi.mock("@/lib/session", () => ({ useAuth: () => auth.state }));
 vi.mock("next/navigation", () => ({
   usePathname: () => nav.pathname,
+  // 종목 구역은 이제 `?company=`로 판정한다(`TOUR_AREA.stock`).
+  useSearchParams: () => new URLSearchParams(nav.search),
   useRouter: () => ({ push: (href: string) => nav.pushed.push(href), replace: () => {} }),
 }));
 
@@ -51,6 +53,7 @@ beforeEach(() => {
   useTourStore.setState({ open: false, index: 0, run: 0 });
   auth.state = { authenticated: false, isLoading: false };
   nav.pathname = "/news";
+  nav.search = "";
   nav.pushed = [];
 });
 

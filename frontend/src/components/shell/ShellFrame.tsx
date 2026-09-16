@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { LandingLoader } from "@/components/landing/LandingLoader";
 import { RAIL, RAIL_SHIFT, useSideNavStore } from "@/lib/sidenav";
 import { AppBackground } from "./AppBackground";
@@ -161,8 +161,21 @@ export function ShellFrame({ children }: { children: ReactNode }) {
         )}
       </div>
 
-      {/* 640px 미만 하단 탭 바. 자기 높이만큼의 여백도 자기가 만든다. */}
-      <MobileTabBar />
+      {/*
+        640px 미만 하단 탭 바. 자기 높이만큼의 여백도 자기가 만든다.
+
+        ⚠️ **경계가 여기 있는 이유.** 탭 바는 종목 상세에서 주문 바에 자리를 넘기는데
+        (001 FR-033), 그 판정이 `?company=`를 읽는 일이 되면서 `useSearchParams`를 쓰게 됐다
+        (`navItems.hidesTabBar`). 전역 셸에서 경계 없이 그것을 쓰면 **정적으로 미리 그려지던
+        화면이 전부 클라이언트 렌더로 내려간다**(`AGENTS.md §8`). 경계를 탭 바 하나에 두면
+        나머지는 그대로 서버에서 나간다.
+
+        `fallback`이 `null`인 것은 맞다 — 탭 바는 640px 미만에서만 보이는 고정 요소라
+        한 프레임 늦게 서도 그 위 콘텐츠가 밀리지 않는다.
+      */}
+      <Suspense fallback={null}>
+        <MobileTabBar />
+      </Suspense>
     </div>
   );
 }

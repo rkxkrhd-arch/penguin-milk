@@ -5,14 +5,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * 하단 탭 바 (001 FR-031·033).
  *
- * ⚠️ **여기서 지키는 것은 "종목 상세에서 주문 바와 겹치지 않는다"다.** 판정이 경로 문자열
- * 매칭이라 오타 하나로 조용히 깨지는데, 깨지면 모바일에서 주문 바가 탭 바에 덮여
- * **매수·매도 버튼을 누를 수 없게 된다.** 렌더 결과가 아니라 경로별 동작을 직접 단언한다.
+ * ⚠️ **여기서 지키는 것은 "종목 상세에서 주문 바와 겹치지 않는다"다.** 깨지면 모바일에서
+ * 주문 바가 탭 바에 덮여 **매수·매도 버튼을 누를 수 없게 된다.** 렌더 결과가 아니라 주소별
+ * 동작을 직접 단언한다.
+ *
+ * <p>2026-09-16에 판정이 **경로에서 `?company=`로** 옮겨 갔다(목록과 상세가 한 주소가 됐다).
+ * 그래서 `/stocks` 하나로 두 경우를 다 확인한다 — 종목을 고른 주소와 고르지 않은 주소.
  */
 
 const pathname = vi.hoisted(() => ({ current: "/news" }));
+const search = vi.hoisted(() => ({ current: "" }));
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname.current,
+  // 종목 상세는 이제 `?company=`로 구분된다(`navItems.hidesTabBar`).
+  useSearchParams: () => new URLSearchParams(search.current),
   useRouter: () => ({ replace: () => {}, push: () => {} }),
 }));
 
@@ -47,6 +53,7 @@ function renderBar() {
 beforeEach(() => {
   routes.map.clear();
   pathname.current = "/news";
+  search.current = "";
   routes.map.set("/api/auth/me", {
     authenticated: true,
     nicknameConfirmed: true,
@@ -99,12 +106,22 @@ describe("MobileTabBar", () => {
   });
 
   it("★ 종목 상세에서는 아예 렌더하지 않는다 — 하단 주문 바에 자리를 넘긴다", () => {
-    pathname.current = "/stocks/42";
+    // 경로가 아니라 **고른 종목이 있는가**로 판정한다(2026-09-16 — 목록과 상세가 한 주소다).
+    pathname.current = "/stocks";
+    search.current = "company=42";
     renderBar();
 
     // 숨기는 것이 아니라 없어야 한다. 둘 다 z-30이라 남아 있으면 주문 바 위에 그려지고,
     // 그러면 매수·매도 버튼을 누를 수 없다.
     expect(screen.queryByRole("navigation", { name: "전역" })).toBeNull();
+  });
+
+  it("★ 같은 주소라도 종목을 고르지 않았으면 그대로 있다 — 목록에는 주문 바가 없다", async () => {
+    pathname.current = "/stocks";
+    search.current = "industry=auto";
+    renderBar();
+
+    expect(await screen.findByRole("navigation", { name: "전역" })).toBeInTheDocument();
   });
 
   it("★ 랜딩에서는 아예 렌더하지 않는다 — 그 화면은 자기 상단 바를 갖는다 (010 FR-016)", () => {

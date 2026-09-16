@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useLoginHref } from "@/lib/loginHref";
 import { useAuth } from "@/lib/session";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -26,10 +26,18 @@ import { NAV_ITEMS, hidesTabBar, isActive } from "./navItems";
  */
 export function MobileTabBar() {
   const pathname = usePathname() ?? "/";
+  /*
+   * 종목 상세는 이제 경로가 아니라 `?company=`로 구분된다(`navItems.hidesTabBar`).
+   *
+   * ⚠️ **`Suspense` 경계는 `ShellFrame`이 갖는다.** 여기는 전역 셸이라 경계 없이
+   * `useSearchParams`를 쓰면 정적으로 미리 그려지던 화면이 전부 클라이언트 렌더로
+   * 내려간다(`AGENTS.md §8`).
+   */
+  const params = useSearchParams();
   const { authenticated, nicknameConfirmed, user, isLoading: authLoading } = useAuth();
   const loginHref = useLoginHref();
 
-  if (hidesTabBar(pathname)) return null;
+  if (hidesTabBar(pathname, params)) return null;
 
   return (
     <>

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 // 자체 호스팅 + dynamic subset — 필요한 unicode-range 청크만 내려받는다.
 import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
@@ -54,7 +55,19 @@ export default function RootLayout({
             되살린다(§3 "z가 높다고 클릭까지 가져가면 안 된다").
           */}
           <div id="tour-root" className="pointer-events-none relative z-40" />
-          <TutorialOverlay />
+          {/*
+            ⚠️ **경계가 필요한 이유.** 안내 4·5단계는 종목 상세에 사는데, 목록과 상세가 한
+            주소로 합쳐지면서 그 판정이 `?company=`를 읽는 일이 됐다(`TOUR_AREA.stock`).
+            전역 셸에서 경계 없이 `useSearchParams`를 쓰면 **정적으로 미리 그려지던 화면이
+            전부 클라이언트 렌더로 내려간다**(`AGENTS.md §8`). 경계를 이 하나에 두면 나머지는
+            그대로 서버에서 나간다.
+
+            `fallback`이 `null`인 것은 맞다 — 오버레이는 포털로 나가고 처음에는 아무것도
+            그리지 않는다.
+          */}
+          <Suspense fallback={null}>
+            <TutorialOverlay />
+          </Suspense>
 
           {/* 다이얼로그 포털 — LoginDialog·거래 다이얼로그가 여기로 포털한다. */}
           <div id="dialog-root" className="relative z-40" />

@@ -93,7 +93,7 @@ export function VolumeChart({ bars }: { bars: readonly Bar[] }) {
           }
           viewBox={`0 0 ${VIEW_W} ${VOLUME_H}`}
           preserveAspectRatio="none"
-          className="h-24 w-full"
+          className="h-12 w-full"
         >
           {/* 격자가 도착할 때 사라지지 않게 스켈레톤과 같은 컴포넌트로 그린다 */}
           <ChartGrid lines={VOLUME_GRID_LINES} height={VOLUME_H} />

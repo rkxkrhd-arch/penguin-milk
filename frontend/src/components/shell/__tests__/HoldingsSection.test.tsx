@@ -43,7 +43,7 @@ describe("HoldingsSection — 보유 종목", () => {
     render(<HoldingsSection rows={[row()]} />);
 
     const link = screen.getByRole("link", { name: /삼성전자/ });
-    expect(link).toHaveAttribute("href", "/stocks/1");
+    expect(link).toHaveAttribute("href", "/stocks?company=1");
     expect(link).toContainElement(screen.getByText("반도체"));
   });
 

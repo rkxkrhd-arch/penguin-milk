@@ -65,13 +65,22 @@ public interface NewsDayStatusRepository extends Repository<Company, Long> {
      * 열람 가능 구간이 주말마다 끊겨 닷새짜리 조각 수십 개가 된다.
      *
      * <p>두 시장 행이 같은 날짜에 둘 있으므로 {@code distinct}로 접는다.
+     *
+     * <p>⚠️ <b>{@code List<LocalDate>}로 받지 않는다.</b> 네이티브 쿼리의 {@code date} 열은
+     * {@code java.sql.Date}로 오고, Spring Data가 그것을 {@code List<LocalDate>}로 바꾸지 못해
+     * {@code ConversionFailedException}으로 죽는다(2026-09-16 pm에서 {@code /api/news/coverage}가
+     * 500으로 나갔다). {@link DayRow}와 같은 모양의 인터페이스 프로젝션으로 받는다.
      */
+    interface TradingDayRow {
+        LocalDate getDate();
+    }
+
     @Query(value = """
-            select distinct cal_date
+            select distinct cal_date as date
               from market_calendar
              where is_trading_day
                and cal_date between :from and :to
              order by cal_date
             """, nativeQuery = true)
-    List<LocalDate> findTradingDays(@Param("from") LocalDate from, @Param("to") LocalDate to);
+    List<TradingDayRow> findTradingDays(@Param("from") LocalDate from, @Param("to") LocalDate to);
 }

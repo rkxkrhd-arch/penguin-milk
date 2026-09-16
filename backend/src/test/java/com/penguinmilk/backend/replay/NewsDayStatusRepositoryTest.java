@@ -33,6 +33,7 @@ class NewsDayStatusRepositoryTest extends PostgresRedisContainers {
 
     @Autowired private NewsDayStatusRepository repository;
     @Autowired private NewsDayStatusReader reader;
+    @Autowired private NewsCoverageService coverage;
     @Autowired private JdbcTemplate jdbc;
 
     @BeforeEach
@@ -77,6 +78,47 @@ class NewsDayStatusRepositoryTest extends PostgresRedisContainers {
         assertThat(days.get(0).getTopicCount()).isEqualTo(5);
         assertThat(days.get(1).getDate()).isEqualTo(D3);
         assertThat(days.get(1).getTopicCount()).isEqualTo(0);
+    }
+
+    /**
+     * ★ <b>2026-09-16 pm에서 {@code /api/news/coverage}가 500으로 나간 자리의 회귀 테스트다.</b>
+     *
+     * <p>{@code findTradingDays}를 {@code List<LocalDate>}로 선언했더니, 네이티브 쿼리가 돌려주는
+     * {@code java.sql.Date}를 Spring Data가 바꾸지 못해 {@code ConversionFailedException}으로 죽었다.
+     * 단위 테스트({@link NewsCoverageServiceTest})는 접기 규칙만 보고 목록 둘을 손으로 넘겨서
+     * <b>DB를 한 번도 거치지 않았고</b>, 그래서 이 자리가 비어 있었다.
+     */
+    @Test
+    @DisplayName("★ 거래일 조회가 LocalDate로 온다 — 네이티브 쿼리의 변환이 깨지면 여기서 잡는다")
+    void tradingDaysComeBackAsLocalDates() {
+        ReplayFixtures.calendarDays(jdbc, D1.minusWeeks(1), D3.plusWeeks(1));
+
+        var rows = repository.findTradingDays(D1, D3);
+
+        assertThat(rows).isNotEmpty();
+        assertThat(rows.stream().map(NewsDayStatusRepository.TradingDayRow::getDate))
+                .as("3/9(월)·3/10(화)·3/11(수)은 평일이라 셋 다 거래일이다")
+                .containsExactly(D1, D2, D3);
+    }
+
+    /** ★ 같은 자리를 서비스 쪽에서 한 번 더 막는다 — 500은 엔드포인트가 부를 때 났다. */
+    @Test
+    @DisplayName("★ coverage()가 실제 DB로 끝까지 돈다 — 주말을 건너뛴 구간 하나가 나온다")
+    void coverageRunsAgainstTheRealDatabase() {
+        ReplayFixtures.calendarDays(jdbc, D1.minusWeeks(2), D3.plusWeeks(2));
+        jdbc.update("delete from news_day_status");
+        // 3/6(금)·3/9(월)·3/10(화) — 사이에 주말이 있지만 거래일은 빠짐없이 채워져 있다.
+        insert("us", D1.minusDays(3), 4);
+        insert("us", D1, 3);
+        insert("us", D2, 2);
+
+        var result = coverage.coverage();
+
+        assertThat(result.days()).hasSize(3);
+        assertThat(result.ranges()).hasSize(1);
+        assertThat(result.ranges().get(0).from()).isEqualTo(D1.minusDays(3));
+        assertThat(result.ranges().get(0).to()).isEqualTo(D2);
+        assertThat(result.ranges().get(0).days()).as("주말은 열람 가능한 날이 아니다").isEqualTo(3);
     }
 
     @Test

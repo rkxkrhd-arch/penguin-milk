@@ -2113,14 +2113,15 @@ components:
               topicCount: { type: integer, minimum: 0, description: 다섯 나라의 합 }
         ranges:
           type: array
-          description: "`days`를 연속 구간으로 접은 것 — 화면의 `언제부터 볼 수 있는가` 목록(FR-014). 창 셋이면 셋이다"
+          description: "`days`를 연속 구간으로 접은 것 — 화면의 `언제부터 볼 수 있는가` 목록(FR-014). 창 셋이면 셋이다.
+끊는 기준은 거래일이다 — 주말과 양국 동시 휴장일에는 토픽이 귀속되지 않으므로(007 FR-004) 구간을 끊지 않는다"
           items:
             type: object
             required: [from, to, days]
             properties:
               from: { type: string, format: date }
               to: { type: string, format: date }
-              days: { type: integer, minimum: 1 }
+              days: { type: integer, minimum: 1, description: 구간에서 실제로 열람 가능한 날 수. 주말을 포함한 달력 길이가 아니다 }
 
     # ── 과거 모의투자 (009 US3~US5) ──
     ScenarioPreset:

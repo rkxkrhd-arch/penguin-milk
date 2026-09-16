@@ -11,6 +11,7 @@ import type { Quote } from "@/lib/quotes/merge";
 import { StaleQuoteBadge } from "@/components/shell/StaleQuoteBadge";
 import { formatSignedPct } from "@/lib/format";
 import { industryLabel } from "@/lib/industry";
+import { industryTintClass } from "@/lib/industryColor";
 import { markScreenReady, SCREEN_ENTRY } from "@/lib/perf";
 import { screenerHref } from "@/lib/routes";
 import { pctTone } from "@/lib/tone";
@@ -108,7 +109,10 @@ function HeaderBody({ detail }: { detail: NonNullable<ReturnType<typeof useCompa
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {/*
-          업종 칩 — 국가 배지와 같은 형태(`screens.md S2`). 업종은 의미색도 국가색도 아니다.
+          업종 칩 — 국가 배지와 같은 형태(`screens.md S2`). 업종은 의미색도 국가색도 아니고,
+          **자기 포인트 컬러를 쓴다**(2026-09-16 · `lib/industryColor.ts`). 톤이 `soft`(테두리 +
+          `void-2` 바닥)에서 tint로 바뀐 것은 국가 배지와 같은 옷을 입히기 위해서다 — 두 배지가
+          한 줄에 나란히 서는데 한쪽만 테두리를 가지면 같은 급으로 안 보인다.
 
           **누르면 그 업종의 스크리너로 돌아간다**(2026-09-08). 이 줄 위에 이미 `목록으로`가
           있지만 그것은 **떠나온 목록**이 아니라 기본 업종으로 연 `/stocks`다 —
@@ -116,7 +120,8 @@ function HeaderBody({ detail }: { detail: NonNullable<ReturnType<typeof useCompa
         */}
         <BadgeLink
           href={screenerHref(company.industry)}
-          tone="soft"
+          tone="none"
+          className={industryTintClass(company.industry)}
           size="md"
           shape="rounded"
         >

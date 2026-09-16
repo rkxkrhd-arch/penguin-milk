@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { countryFlag } from "@/lib/country";
 import { industryLabel } from "@/lib/industry";
+import { industryFillClass, industryTextClass } from "@/lib/industryColor";
 import { Meter } from "@/components/ui/Meter";
 import { useCountryTopics } from "@/lib/news";
 import { markPanelReady } from "@/lib/perf";
@@ -37,6 +38,11 @@ import { TopicCard } from "./TopicCard";
  *
  * <p>막대 길이는 <b>최다 업종 대비 비율</b>이다(`IndustryStatCard`와 같은 규칙). 전체 대비로
  * 하면 업종이 고르게 하나씩일 때 모든 막대가 짧아져 아무것도 견줄 수 없다.
+ *
+ * <p><b>색도 그 카드와 같은 규칙이다</b>(2026-09-16 · `AGENTS.md §1 ③`) — 라벨과 막대가 업종
+ * 포인트 컬러를 쓴다. 이 행만 무채색 글자 + `neon-blue` 막대로 남으면 <b>같은 '반도체'가
+ * 지구본 뒤 카드에서는 초록, 그 위에 열린 패널에서는 회색</b>이 된다 — `lib/industryColor.ts`가
+ * 존재하는 이유로 든 바로 그 어긋남이다. 파란 막대는 활성·강조의 의미색이기도 하다.
  */
 function IndustrySpread({ items }: { items: { industry: string }[] }) {
   const counts = new Map<string, number>();
@@ -50,8 +56,14 @@ function IndustrySpread({ items }: { items: { industry: string }[] }) {
       <ul className="flex flex-col gap-1.5">
         {rows.map(([industry, count]) => (
           <li key={industry} className="flex items-center gap-2">
-            <span className="w-14 shrink-0 truncate text-xs text-ink-dim">{industryLabel(industry)}</span>
-            <Meter percent={(count / max) * 100} className="flex-1" />
+            <span className={`w-14 shrink-0 truncate text-xs ${industryTextClass(industry)}`}>
+              {industryLabel(industry)}
+            </span>
+            <Meter
+              percent={(count / max) * 100}
+              fillClass={industryFillClass(industry)}
+              className="flex-1"
+            />
             <span className="num w-4 shrink-0 text-right text-xs text-ink">{count}</span>
           </li>
         ))}

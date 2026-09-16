@@ -3,6 +3,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { DataRow } from "@/components/ui/Row";
 import { formatKrw, formatPct, formatSignedPct, formatUsd } from "@/lib/format";
 import { industryLabel } from "@/lib/industry";
+import { industryTintClass } from "@/lib/industryColor";
 import { companyHref } from "@/lib/routes";
 import { pctTone } from "@/lib/tone";
 
@@ -80,7 +81,8 @@ function Row({ row }: { row: HoldingRow }) {
   return (
     <DataRow href={companyHref(row.companyId)}>
       <span className="font-semibold text-ink">{row.name}</span>
-      <Badge tone="outline" shape="rounded">
+      {/* 업종 포인트 컬러 tint (2026-09-16 · `lib/industryColor.ts`) — 업종을 가리키는 배지는 한 벌이다. */}
+      <Badge tone="none" shape="rounded" className={industryTintClass(row.industry)}>
         {industryLabel(row.industry)}
       </Badge>
       <span className="num text-sm text-ink-dim">비중 {formatPct(row.weightPct)}</span>

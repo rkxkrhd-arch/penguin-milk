@@ -13,6 +13,10 @@ export type Industry = components["schemas"]["Industry"];
  *
  * `lib/`에 둔 이유는 002 전용이 아니어서다 — 라벨의 출처는 001이 소유한 계약 enum이고,
  * 005 지구본 카드도 같은 값을 쓴다(AGENTS.md §10).
+ *
+ * **색은 옆 파일이 갖는다** — `lib/industryColor.ts`. 말과 색을 한 파일에 합치지 않은 것은
+ * 색이 `globals.css`의 토큰에 매여 있고(대비·ΔE를 그쪽 테스트가 잰다) 라벨은 계약 enum에
+ * 매여 있어서다. 업종이 늘면 **두 파일을 함께** 고친다.
  */
 export const INDUSTRY_LABEL: Record<Industry, string> = {
   semiconductor: "반도체",

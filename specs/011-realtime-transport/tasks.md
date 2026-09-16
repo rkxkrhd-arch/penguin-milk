@@ -116,23 +116,23 @@ description: "Task list for 011-realtime-transport"
       ⚠️ **Phase 1에서 여기로 옮겼다**(2026-09-16). Phase 2는 틱 소스가 전혀 필요 없어 단위 테스트로
       전부 검증했고, 목 생성기가 실제로 필요해지는 자리는 **화면을 눈으로 확인하는 quickstart §1~§4와
       부하 측정**이다. 앞당겨 만들면 왜 필요한지 모르는 채로 인자를 정하게 된다
-- [ ] T014 [P] [US1] 틱 메시지 직렬화 테스트를 `backend/src/test/java/com/penguinmilk/backend/quote/stream/TickMessageContractTest.java`에
+- [x] T014 [P] [US1] 틱 메시지 직렬화 테스트를 `backend/src/test/java/com/penguinmilk/backend/quote/stream/TickMessageContractTest.java`에
       쓴다 — 나가는 모양이 [contracts/README.md](./contracts/README.md) §①과 정확히 같다. 웹소켓은
       OpenAPI가 표현하지 못하므로 **이 테스트가 계약을 고정한다**
-- [ ] T015 [P] [US1] 연결 생명주기 통합 테스트를 `backend/src/test/java/com/penguinmilk/backend/quote/stream/QuoteStreamIT.java`에
+- [x] T015 [P] [US1] 연결 생명주기 테스트를 `backend/src/test/java/com/penguinmilk/backend/quote/stream/QuoteStreamHandlerTest.java`와 `QuoteStreamPublisherTest.java`에
       쓴다 — 구독 → 틱 수신 → 구독 변경(차이만 반영) → 연결 종료 시 장부 정리. **자격 없는 종목을
       구독해도 연결이 끊기지 않는다**(`FR-016`)
 
 ### Implementation for User Story 1
 
-- [ ] T016 [US1] 웹소켓 핸들러를 `backend/src/main/java/com/penguinmilk/backend/quote/stream/QuoteStreamHandler.java`에
+- [x] T016 [US1] 웹소켓 핸들러를 `backend/src/main/java/com/penguinmilk/backend/quote/stream/QuoteStreamHandler.java`에
       만든다 — `/api/quotes/stream`, 구독 메시지 수신. **연결 성립과 인증 확인을 다른 사건으로
       다룬다**(`FR-015`). 비로그인도 연결한다(`002 FR-027`)
-- [ ] T017 [US1] 컨플레이터 플러시를 구독자에게 내보내는 경로를 `QuoteStreamHandler`에 잇는다 —
+- [x] T017 [US1] 컨플레이터 플러시를 구독자에게 내보내는 경로를 `QuoteStreamHandler`에 잇는다 —
       아무도 보지 않는 종목은 내보내지 않는다. 종목이 늘어도 **연결은 하나**(`FR-011`)
-- [ ] T018 [US1] 구독 자격 검사를 `QuoteStreamHandler`에 더한다 — **그 구독만 거부**하고 연결은
+- [x] T018 [US1] 구독 자격 검사를 `QuoteStreamHandler`에 더한다 — **그 구독만 거부**하고 연결은
       유지한다(`FR-016`). 거부 메시지 모양은 contracts §① 참조
-- [ ] T019 [US1] 생존 확인을 `QuoteStreamHandler`에 더한다 — 주기적으로 확인 메시지를 보내고 제한
+- [x] T019 [US1] 생존 확인을 `QuoteStreamHandler`에 더한다 — 주기적으로 확인 메시지를 보내고 제한
       시간 안에 답이 없으면 정리한다(`FR-017`). 주기와 시한은 설정값으로 둔다
 - [ ] T020 [US1] 수집기에 웹소켓 실시간 수집을 `ai/collector/price_kis.py`에 더한다 — 접속키 발급,
       구독 등록, 수신 루프. **주기 조회는 지우지 않고 기동 스냅샷·대비책으로 남긴다**(`FR-001`).
@@ -143,6 +143,11 @@ description: "Task list for 011-realtime-transport"
       함께 싣는다**(`FR-004a`). 거래량 상위 **41종목**만 실시간에 등록하고 **넘치는 일곱 종목은 주기
       조회로 떨어뜨리며**, 어느 종목이 어느 경로인지 로그와 지표로 드러낸다(`FR-004`).
       ⚠️ **시장별 세션 분리를 시도하지 않는다** — 앱키 하나가 세션 하나만 연다(T001 실측)
+
+> ⚠️ **T015를 통합 테스트가 아니라 가짜 세션 단위 테스트로 썼다**(2026-09-16). `WebSocketSession`을
+> 직접 만들어 넣으면 서버도 도커도 없이 연결 수명·구독 차이 반영·거부·정리를 전부 밟을 수 있고,
+> **전송이 실패하는 상황까지 만들 수 있다**(실제 서버로는 재현이 까다롭다). 핸드셰이크와 프록시
+> 경유는 T043의 quickstart 완주가 사람 눈으로 확인한다.
 
 **Checkpoint**: US1이 독립적으로 동작한다. [quickstart.md](./quickstart.md) §1을 통과한다
 

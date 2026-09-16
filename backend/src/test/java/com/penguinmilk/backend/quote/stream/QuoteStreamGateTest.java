@@ -65,6 +65,20 @@ class QuoteStreamGateTest {
     }
 
     @Test
+    @DisplayName("게이트가 꺼지면 시세 통로도 열리지 않는다 — 게이트 하나가 소비와 전송을 함께 가른다")
+    void transportIsGatedToo() {
+        new ApplicationContextRunner()
+                .withBean(ObjectMapper.class)
+                .withBean(QuoteSubscriptions.class)
+                .withBean(CompanyRepository.class, () -> mock(CompanyRepository.class))
+                .withUserConfiguration(QuoteStreamHandler.class)
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).doesNotHaveBean(QuoteStreamHandler.class);
+                });
+    }
+
+    @Test
     @DisplayName("전파 계층의 상태 두 개는 게이트와 무관하게 늘 있다 — 전송이 얹힐 자리다")
     void fanoutStateIsAlwaysAvailable() {
         new ApplicationContextRunner()

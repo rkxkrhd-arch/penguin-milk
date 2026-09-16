@@ -2,6 +2,8 @@ package com.penguinmilk.backend.topic;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.LocalDate;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -31,7 +33,8 @@ public class NewsHeadlineController {
     @GetMapping("/api/news/headlines")
     @Operation(summary = "오늘의 헤드라인 — 기사 수가 가장 많은 토픽 (국가 무관)")
     public TopicCardService.HeadlinesView headlines(
-            @RequestParam(name = "limit", defaultValue = "3") int limit) {
-        return service.headlines(limit);
+            @RequestParam(name = "limit", defaultValue = "3") int limit,
+            @RequestParam(name = "date", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return service.headlines(limit, date);
     }
 }

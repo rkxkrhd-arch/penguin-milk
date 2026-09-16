@@ -19,4 +19,11 @@ public interface WalletRepository extends JpaRepository<Wallet, Long> {
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Wallet> findForUpdateByUserIdAndKind(Long userId, String kind);
+
+    /**
+     * 009 세션 체결이 회차 지갑을 잠근다(FR-030 · S58). 세션은 지갑을 {@code run_id}가 아니라
+     * 커서가 나르는 {@code wallet_id}로 집는다 — 커서에 없는 값으로 지갑을 찾는 경로를 두지 않기 위해서다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Wallet> findForUpdateById(Long id);
 }

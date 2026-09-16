@@ -66,3 +66,30 @@ export function searchByKeyword(term: string): string {
 export function industryNewsHref(industry: string): string {
   return `/search?${new URLSearchParams({ q: industryLabel(industry), industry })}`;
 }
+
+// ── 009 과거 뉴스 열람 · 과거 모의투자 ──────────────────────────────
+
+/**
+ * 뉴스 화면 — 날짜를 주면 그 날로 연다(009 FR-017 · S7). **날짜의 소유자는 URL 하나다.**
+ *
+ * <p>`null`·오늘이면 `date`를 싣지 않는다 — 기본값이 오늘이고 아무것도 조작하지 않으면 1차와 똑같아야
+ * 하며(FR-009), 그때 주소에 오늘 날짜가 남으면 내일 그 링크가 어제를 연다.
+ */
+export function newsHref(date: string | null = null): string {
+  return date ? `/news?${new URLSearchParams({ date })}` : "/news";
+}
+
+/** 과거 모의투자 — 시나리오 선택(FR-018·FR-019). 계정 메뉴가 만든다(S8). */
+export function replayHref(): string {
+  return "/replay";
+}
+
+/** 진행 중인 회차의 주차 화면(FR-031). 주소에 주차 번호가 없다 — 커서는 서버가 소유한다(FR-042). */
+export function replaySessionHref(sessionId: number): string {
+  return `/replay/${sessionId}`;
+}
+
+/** 회차 채점표(FR-043~049-A). 회차가 결과의 단위라 키가 `runId`다. */
+export function replayScorecardHref(runId: string): string {
+  return `/replay/runs/${encodeURIComponent(runId)}`;
+}

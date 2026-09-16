@@ -18,6 +18,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({
   usePathname: () => "/news",
   useRouter: () => ({ replace: () => {}, push: () => {} }),
+  // 날짜 없음 = 오늘(009 FR-009). 날짜를 바꾸는 흐름은 `DatePicker.test.tsx`가 본다.
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 const routes = vi.hoisted(() => ({ map: new Map<string, unknown>(), called: [] as string[] }));
@@ -84,6 +86,8 @@ beforeEach(() => {
   routes.map.set("/api/auth/me", { authenticated: false, nicknameConfirmed: false, user: null });
   // 부르면 나올 응답을 일부러 넣어 둔다 — 404로 실패해서 통과하는 가짜 초록불을 막는다.
   routes.map.set("/api/wallet", { totalAssetKrw: 10_240_000, positions: [] });
+  // 날짜 선택기가 읽는다(009 FR-008). 비어 있어도 200이다.
+  routes.map.set("/api/news/coverage", { days: [], ranges: [] });
 });
 
 describe("뉴스 페이지 — 로그인 없이 본다", () => {

@@ -59,9 +59,15 @@ public class RedisFxGate implements FxGate {
         this.clock = clock;
     }
 
-    /** at은 2차 리플레이 대비로 시그니처만 열어 둔 것 — 1차는 무시한다(헌법 VI). */
+    /**
+     * {@code at}이 있으면 <b>그 시점 이하의 최신 고시</b>다(009 FR-039 · S5). 없으면 지금 환율 —
+     * 캐시 → fx_rate 최신 → 마지막 성공값 순이다.
+     */
     @Override
     public FxQuote getUsdKrwRate(@Nullable Instant at) {
+        if (at != null) {
+            return asOf(at);
+        }
         Snapshot cached = read(FxCacheWarmer.KEY_CURRENT);
         if (cached != null) {
             metrics.fxCacheHit();
@@ -84,6 +90,32 @@ public class RedisFxGate implements FxGate {
         }
 
         throw new FxUnavailableException();
+    }
+
+    /**
+     * as-of 조회 — 캐시를 <b>거치지 않는다</b>. 캐시 두 칸은 "지금" 값이라 과거 시점의 답이 될 수
+     * 없고, 채워 넣으면 다음 실시간 호출이 2020년 환율을 읽는다.
+     *
+     * <p><b>없으면 503이다.</b> 마지막 성공값 계층으로 넘어가지 않는다 — 그 값은 오늘 환율이라
+     * 세션의 환산에 쓰면 FR-039가 막으려는 바로 그 사고다. 빈 결과로 대체하지 않고 실패한다
+     * (FR-036 fail-closed와 같은 정책). US1이 2016-08부터 환율을 소급 적재하므로 확정 창 안에서
+     * 여기까지 오는 일은 원천 결손이고, 그것은 조용히 지나갈 일이 아니다.
+     *
+     * <p>{@code stale}은 {@code false}다. 지연 판정은 "기대 고시 시각을 지났는가"인데 과거 시점의
+     * 최신 고시는 정의상 그 시점의 값이다.
+     */
+    private FxQuote asOf(Instant at) {
+        Optional<FxRate> found;
+        try {
+            found = fxRateRepository.findTopByAsOfLessThanEqualOrderByAsOfDesc(
+                    at.atZone(FxStaleRule.KST).toOffsetDateTime());
+        } catch (DataAccessException ex) {
+            log.warn("fx_rate as-of 조회 실패 — 오늘 환율로 대신하지 않는다: at={}", at, ex);
+            throw new FxUnavailableException();
+        }
+        FxRate rate = found.orElseThrow(FxUnavailableException::new);
+        Snapshot snapshot = new Snapshot(rate.getRate(), rate.getAsOf());
+        return new FxQuote(snapshot.rate(), snapshot.asOf(), false);
     }
 
     /**

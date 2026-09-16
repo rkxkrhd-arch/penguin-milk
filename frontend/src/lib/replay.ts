@@ -1,0 +1,196 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "@/api/client";
+import {
+  replayApi,
+  type FinishReason,
+  type OrderConfirm,
+  type OrderPreview,
+  type ReplaySession,
+} from "@/api/replay";
+import type { PreviewOrder } from "./trade";
+import { invalidateAfterReplayTrade, qk } from "./queryKeys";
+
+/**
+ * 009 과거 모의투자 훅 (S43 · FR-018~FR-049-A).
+ *
+ * <p><b>세션 상태는 서버가 소유한다.</b> 커서·상태·회차는 `GET /sessions/current` 응답이고 그
+ * 캐시(`qk.replaySession`) 하나만 화면이 본다 — Zustand에 사본을 두지 않는다(S43 · AGENTS.md §4).
+ * 전진에 성공하면 응답으로 그 캐시를 바로 갈아 끼우고, 409(커서 불일치)면 다시 읽는다.
+ *
+ * <p><b>보호 API는 `nicknameConfirmed`일 때만 부른다</b>(AGENTS.md §4). 전부 닉네임 확정이 필요한
+ * 경로라 그 전에 부르면 403 → 닉네임 화면으로 하드 내비게이션이 난다.
+ *
+ * <p>⚠️ <b>실시간 훅을 여기서 쓰지 않는다</b>(FR-037 · SC-011). `useFx`·`useQuote`·`useOrderPanel`은
+ * 오늘 값이다. 세션의 환율·종가는 전부 replay 응답이 들고 온다.
+ */
+
+/** 시나리오 카드 목록(FR-019). 해설은 여기 없다(FR-049-A). */
+export function useReplayPresets(enabled: boolean) {
+  return useQuery({
+    queryKey: qk.replayPresets,
+    queryFn: replayApi.presets,
+    enabled,
+  });
+}
+
+/**
+ * 진행 중인 내 세션(FR-027·FR-029). **없으면 `null`** — 204는 `api.get`이 `undefined`로 돌려주는데
+ * TanStack Query는 `undefined`를 "데이터 없음"으로 보고 에러를 내므로 여기서 `null`로 정리한다.
+ */
+export function useCurrentSession(enabled: boolean) {
+  return useQuery<ReplaySession | null>({
+    queryKey: qk.replaySession,
+    queryFn: async () => (await replayApi.currentSession()) ?? null,
+    enabled,
+  });
+}
+
+/**
+ * 409에 실린 기존 세션 id(FR-027) — 화면이 "종료할까요"를 묻는 데 쓴다. 다른 에러면 `null`.
+ * `details`는 계약이 `object`로만 적어 두어 여기서 숫자인지 확인한다.
+ */
+export function existingSessionIdOf(error: unknown): number | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const id = error.details?.sessionId;
+  return typeof id === "number" ? id : null;
+}
+
+/** 세션 시작(FR-023). 성공하면 현재 세션 캐시를 응답으로 채우고 지난 회차 목록을 낡게 한다. */
+export function useStartSession() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (presetId: number) => replayApi.startSession({ presetId }),
+    onSuccess: (session) => {
+      queryClient.setQueryData(qk.replaySession, session);
+      void queryClient.invalidateQueries({ queryKey: qk.replayRuns });
+    },
+  });
+}
+
+/** 주차 화면(FR-033). **주차가 키에 들어간다** — 전진 직후 지난 주 화면이 한 프레임도 남지 않게(SC-002). */
+export function useReplayWeek(sessionId: number, weekNo: number, enabled: boolean) {
+  return useQuery({
+    queryKey: qk.replayWeek(sessionId, weekNo),
+    queryFn: () => replayApi.week(sessionId),
+    enabled,
+  });
+}
+
+/**
+ * 한 주 전진(FR-028·FR-042). 화면이 보고 있는 `currentWeek`를 실어 보내고, 서버 커서와 다르면 409다.
+ *
+ * <p>성공 응답이 곧 새 세션이라 캐시를 바로 갈아 끼운다 — 다시 읽으러 가면 그 사이 옛 주차가 보인다.
+ * 409·그 밖의 실패는 세션을 다시 읽는다: 다른 탭이 먼저 전진했거나 이미 끝난 세션이라 화면이 아는
+ * 주차가 틀렸다는 뜻이다. 전진은 언제나 서버 커서 + 1이므로 요청을 고쳐 다시 보내지 않는다.
+ */
+export function useAdvanceWeek(sessionId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (currentWeek: number) => replayApi.advance(sessionId, { currentWeek }),
+    onSuccess: (session) => {
+      queryClient.setQueryData(qk.replaySession, session);
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: qk.replaySession });
+    },
+  });
+}
+
+/**
+ * 세션 종료(FR-025·FR-032). `skip`은 채점으로 가고 `quit`은 일반 화면으로 돌아간다 — 어디로 갈지는
+ * 화면이 정하고 여기서는 상태만 바꾼다. 끝난 뒤에는 현재 세션이 없으므로 캐시를 `null`로 둔다.
+ */
+export function useFinishSession(sessionId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (reason: FinishReason) => replayApi.finish(sessionId, { reason }),
+    onSuccess: () => {
+      queryClient.setQueryData(qk.replaySession, null);
+      void queryClient.invalidateQueries({ queryKey: qk.replayRuns });
+      // 주차 화면·주문 패널은 끝난 세션의 것이라 더 쓸 일이 없다.
+      void queryClient.removeQueries({ queryKey: ["replay", "session", sessionId] });
+    },
+  });
+}
+
+/** 세션 주문 패널(FR-030·FR-039) — 현재가 자리에 주차 종가. 주차가 키에 있어 전진하면 다시 읽는다. */
+export function useReplayOrderPanel(sessionId: number, weekNo: number, companyId: number) {
+  return useQuery({
+    queryKey: qk.replayOrderPanel(sessionId, weekNo, companyId),
+    queryFn: () => replayApi.orderPanel(sessionId, companyId),
+  });
+}
+
+/**
+ * 세션 주문 견적(FR-030·FR-034) — 1차 `useOrderPreview`와 같은 모양이라 `useOrderFlow`가 그대로
+ * 받는다.
+ *
+ * <p><b>폴링하지 않는다.</b> 1차는 창을 열어 둔 동안 시세를 따라가려고 5초마다 다시 받는데, 세션의
+ * 체결가는 그 주차 종가라 시간이 흘러도 바뀌지 않는다. 폴링하면 매번 같은 값을 받으면서
+ * `clientOrderId`만 새로 발급된다.
+ *
+ * <p>`gcTime: 0`·`attempt`가 키에 드는 이유는 1차와 같다(`qk.companyOrderPreview` 주석).
+ */
+export function useReplayOrderPreview(
+  sessionId: number,
+  companyId: number,
+  order: PreviewOrder | null,
+) {
+  return useQuery<OrderPreview>({
+    queryKey: qk.replayOrderPreview(
+      sessionId,
+      companyId,
+      order?.side ?? "buy",
+      order?.qty ?? 0,
+      order?.attempt ?? 0,
+    ),
+    queryFn: () => {
+      if (!order) throw new Error("주문 없이 견적을 부를 수 없다");
+      return replayApi.previewOrder(sessionId, { companyId, side: order.side, qty: order.qty });
+    },
+    enabled: order !== null,
+    gcTime: 0,
+  });
+}
+
+/**
+ * 세션 주문 확정(FR-030). 체결 뒤에는 **세션 이름공간만** 낡는다 — `invalidateAfterReplayTrade`가
+ * 그 목록이고, 실시간 `invalidateAfterTrade`를 부르지 않는다(FR-024 · `lib/queryKeys` 주석).
+ */
+export function usePlaceReplayOrder(sessionId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: OrderConfirm) => replayApi.placeOrder(sessionId, body),
+    onSuccess: () => invalidateAfterReplayTrade(queryClient, sessionId),
+  });
+}
+
+/**
+ * 그 주차에 연 토픽을 남긴다(FR-047). 열람 표시(`viewed`)는 다음 주차 응답이 들고 오므로 여기서
+ * 캐시를 만지지 않는다 — 같은 토픽을 다시 열어도 서버가 한 번으로 센다.
+ */
+export function useRecordView(sessionId: number) {
+  return useMutation({
+    mutationFn: (topicId: number) => replayApi.recordView(sessionId, { topicId }),
+  });
+}
+
+/** 지난 회차(FR-023·FR-025) — 본인 것만. */
+export function useReplayRuns(enabled: boolean) {
+  return useQuery({
+    queryKey: qk.replayRuns,
+    queryFn: replayApi.runs,
+    enabled,
+  });
+}
+
+/** 회차 채점표(FR-043~FR-049-A). 해설은 이 응답에만 있다. */
+export function useReplayScorecard(runId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: qk.replayScorecard(runId),
+    queryFn: () => replayApi.scorecard(runId),
+    enabled,
+  });
+}

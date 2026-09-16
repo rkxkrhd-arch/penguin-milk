@@ -54,7 +54,8 @@ class IdempotencyTest {
         UUID coid = UUID.randomUUID();
         Order original = Order.record(1L, 1L, 1L, "buy", 3, new BigDecimal("71200"), BigDecimal.ONE,
                 213_600L, 32L, 0L, true, true, true, false, List.of(7L),
-                new BigDecimal("18.2"), new BigDecimal("1.4"), coid);
+                new BigDecimal("18.2"), new BigDecimal("1.4"), coid,
+                java.time.OffsetDateTime.parse("2026-08-31T11:00:00+09:00"));
         when(orderRepository.findByClientOrderId(coid)).thenReturn(Optional.of(original));
 
         assertThat(idempotency.completedOrder(coid)).containsSame(original);

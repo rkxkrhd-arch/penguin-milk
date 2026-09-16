@@ -171,7 +171,7 @@ public class PortfolioService {
      */
     private List<PortfolioResponse.SawTopic> sawTopics(long userId) {
         List<Order> recent = orderRepository
-                .findByUserIdOrderByExecutedAtDesc(userId, PageRequest.of(0, SAW_TOPIC_SCAN))
+                .findLiveByUserIdOrderByExecutedAtDesc(userId, PageRequest.of(0, SAW_TOPIC_SCAN))
                 .getContent();
 
         // 최근 주문에서 연 것이 앞에 오도록 순서를 지킨다. `LinkedHashSet`이 중복만 접는다.
@@ -290,7 +290,7 @@ public class PortfolioService {
     private BigDecimal bestSoldSurgePct(long userId) {
         OffsetDateTime since = OffsetDateTime.now(clock).minusDays(SOLD_LOOKBACK_DAYS);
         BigDecimal best = null;
-        for (Order sold : orderRepository.findByUserIdAndSideAndExecutedAtAfter(userId, SELL, since)) {
+        for (Order sold : orderRepository.findLiveByUserIdAndSideAndExecutedAtAfter(userId, SELL, since)) {
             BigDecimal soldAt = sold.getPriceLocal();
             if (soldAt.signum() <= 0) {
                 continue;
@@ -335,7 +335,7 @@ public class PortfolioService {
 
     /** 마지막 체결의 시장. 체결이 없으면 국내({@code KR}). */
     private String lastTradedMarket(long userId) {
-        return orderRepository.findByUserIdOrderByExecutedAtDesc(userId, PageRequest.of(0, 1)).stream()
+        return orderRepository.findLiveByUserIdOrderByExecutedAtDesc(userId, PageRequest.of(0, 1)).stream()
                 .findFirst()
                 .flatMap(order -> companyRepository.findById(order.getCompanyId()))
                 .map(Company::getMarket)

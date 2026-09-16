@@ -5,10 +5,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 
 import com.penguinmilk.backend.company.Countries;
 import com.penguinmilk.backend.company.Countries.Country;
+import com.penguinmilk.backend.replay.NewsDayStatusReader;
+import com.penguinmilk.backend.replay.dto.NewsDayStatus;
 
 /**
  * 지구본 5개국 + 오늘 토픽 건수 (T023 · FR-003·004·005).
@@ -37,10 +40,12 @@ public class NewsGlobeService {
 
     private final NewsDateResolver dates;
     private final TopicQueryRepository topics;
+    private final NewsDayStatusReader dayStatus;
 
-    public NewsGlobeService(NewsDateResolver dates, TopicQueryRepository topics) {
+    public NewsGlobeService(NewsDateResolver dates, TopicQueryRepository topics, NewsDayStatusReader dayStatus) {
         this.dates = dates;
         this.topics = topics;
+        this.dayStatus = dayStatus;
     }
 
     /**
@@ -62,8 +67,12 @@ public class NewsGlobeService {
     public record IndustryCount(String industry, int count, List<String> countries) {
     }
 
-    /** 계약 {@code /api/news/globe} 200 응답. */
-    public record GlobeView(LocalDate date, List<CountryCount> countries, List<IndustryCount> industries) {
+    /**
+     * 계약 {@code /api/news/globe} 200 응답. {@code dayStatus}는 다섯 나라를 합친 그 날의 백필 상태다
+     * (009 FR-013) — 미준비와 0건을 화면이 가른다.
+     */
+    public record GlobeView(LocalDate date, List<CountryCount> countries, List<IndustryCount> industries,
+            NewsDayStatus dayStatus) {
     }
 
     /**
@@ -74,7 +83,12 @@ public class NewsGlobeService {
      * 지구본은 돌아야 하고, "오늘 뉴스가 없습니다"는 화면이 0건을 보고 판단한다.
      */
     public GlobeView view() {
-        Optional<LocalDate> resolved = dates.resolve();
+        return view(null);
+    }
+
+    /** @param requested 009 FR-009 열람 날짜. {@code null}이면 종전과 같이 적재된 최신 날짜 */
+    public GlobeView view(@Nullable LocalDate requested) {
+        Optional<LocalDate> resolved = dates.resolve(requested);
         LocalDate date = resolved.orElseGet(LocalDate::now);
 
         Map<String, Integer> counts = new HashMap<>();
@@ -102,6 +116,6 @@ public class NewsGlobeService {
                                 splitCodes(row.getCountryCodes())))
                         .toList();
 
-        return new GlobeView(date, countries, industries);
+        return new GlobeView(date, countries, industries, dayStatus.forDate(date));
     }
 }

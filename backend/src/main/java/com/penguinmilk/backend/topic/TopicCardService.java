@@ -7,9 +7,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 
 import com.penguinmilk.backend.company.Countries;
+import com.penguinmilk.backend.replay.NewsDayStatusReader;
+import com.penguinmilk.backend.replay.dto.NewsDayStatus;
 import com.penguinmilk.backend.topic.calc.IndustryChange;
 
 /**
@@ -39,10 +42,12 @@ public class TopicCardService {
 
     private final NewsDateResolver dates;
     private final TopicQueryRepository topics;
+    private final NewsDayStatusReader dayStatus;
 
-    public TopicCardService(NewsDateResolver dates, TopicQueryRepository topics) {
+    public TopicCardService(NewsDateResolver dates, TopicQueryRepository topics, NewsDayStatusReader dayStatus) {
         this.dates = dates;
         this.topics = topics;
+        this.dayStatus = dayStatus;
     }
 
     /** 계약 {@code KeywordChip}. */
@@ -63,8 +68,12 @@ public class TopicCardService {
             List<KeywordChip> keywords) {
     }
 
-    /** 계약 {@code /api/news/topics} 200 응답. */
-    public record CountryTopicsView(LocalDate date, Countries.Country country, List<TopicCard> items) {
+    /**
+     * 계약 {@code /api/news/topics} 200 응답. {@code dayStatus}는 <b>그 나라</b>의 그 날 상태다(009 FR-013) —
+     * 계약이 "국가별 경로는 그 나라의 행"으로 정했다.
+     */
+    public record CountryTopicsView(LocalDate date, Countries.Country country, List<TopicCard> items,
+            NewsDayStatus dayStatus) {
     }
 
     /**
@@ -99,23 +108,30 @@ public class TopicCardService {
         }
     }
 
-    /** 계약 {@code /api/news/headlines} 200 응답. */
-    public record HeadlinesView(LocalDate date, List<Headline> items) {
+    /** 계약 {@code /api/news/headlines} 200 응답. {@code dayStatus}는 다섯 나라 합산(009 FR-013). */
+    public record HeadlinesView(LocalDate date, List<Headline> items, NewsDayStatus dayStatus) {
     }
 
     public CountryTopicsView view(String countryCode) {
-        Optional<LocalDate> resolved = dates.resolve();
+        return view(countryCode, null);
+    }
+
+    /** @param requested 009 FR-009 열람 날짜. {@code null}이면 종전과 같이 적재된 최신 날짜 */
+    public CountryTopicsView view(String countryCode, @Nullable LocalDate requested) {
+        Optional<LocalDate> resolved = dates.resolve(requested);
         LocalDate date = resolved.orElseGet(LocalDate::now);
         Countries.Country country = Countries.of(countryCode);
+        NewsDayStatus status = dayStatus.forCountry(country.code(), date);
 
         if (resolved.isEmpty()) {
-            return new CountryTopicsView(date, country, List.of());
+            return new CountryTopicsView(date, country, List.of(), status);
         }
 
         List<TopicQueryRepository.TopicCardRow> rows = topics.findCards(date, countryCode, MAX_CARDS);
         if (rows.isEmpty()) {
             // 토픽 0건은 정상 상태다 — 빈 배열을 주고 화면이 "오늘 확인된 뉴스가 없습니다"를 그린다.
-            return new CountryTopicsView(date, country, List.of());
+            // 미준비(백필 전)와 0건은 dayStatus가 가른다(009 FR-013).
+            return new CountryTopicsView(date, country, List.of(), status);
         }
 
         Map<Long, List<KeywordChip>> keywords = keywordsByTopic(rows);
@@ -125,7 +141,7 @@ public class TopicCardService {
         for (TopicQueryRepository.TopicCardRow row : rows) {
             cards.add(card(row, keywords.getOrDefault(row.getId(), List.of()), markets, date));
         }
-        return new CountryTopicsView(date, country, cards);
+        return new CountryTopicsView(date, country, cards, status);
     }
 
     /**
@@ -140,17 +156,23 @@ public class TopicCardService {
      * 감수한다.
      */
     public HeadlinesView headlines(int limit) {
-        Optional<LocalDate> resolved = dates.resolve();
+        return headlines(limit, null);
+    }
+
+    /** @param requested 009 FR-009 열람 날짜. {@code null}이면 종전과 같이 적재된 최신 날짜 */
+    public HeadlinesView headlines(int limit, @Nullable LocalDate requested) {
+        Optional<LocalDate> resolved = dates.resolve(requested);
         LocalDate date = resolved.orElseGet(LocalDate::now);
+        NewsDayStatus status = dayStatus.forDate(date);
         if (resolved.isEmpty()) {
-            return new HeadlinesView(date, List.of());
+            return new HeadlinesView(date, List.of(), status);
         }
 
         List<TopicQueryRepository.HeadlineRow> rows =
                 topics.findHeadlines(date, Math.max(MIN_HEADLINES, Math.min(MAX_HEADLINES, limit)));
         if (rows.isEmpty()) {
             // 0건은 정상 상태다 — 화면이 카드를 통째로 숨긴다(005 FR-026).
-            return new HeadlinesView(date, List.of());
+            return new HeadlinesView(date, List.of(), status);
         }
 
         Map<Long, List<KeywordChip>> keywords = keywordsByTopic(rows);
@@ -162,7 +184,7 @@ public class TopicCardService {
                     marketsFor(row.getCountryCode()), date);
             items.add(Headline.of(card, country, row.getArticleCount()));
         }
-        return new HeadlinesView(date, items);
+        return new HeadlinesView(date, items, status);
     }
 
     /** 카드 한 장. <b>두 경로의 단일 조립 지점이다</b> — 여기 밖에서 {@code TopicCard}를 만들지 않는다. */

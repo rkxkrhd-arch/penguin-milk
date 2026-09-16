@@ -119,6 +119,18 @@ public class Order {
     @Column(name = "metric_recorded", nullable = false)
     private boolean metricRecorded;
 
+    /**
+     * 어느 주차의 매매인가 (009 FR-047, V7). 실시간 주문은 {@code null}이다.
+     *
+     * <p>체결 시각이 주차 종료일로 박히므로 역산할 수는 있다. 그러나 타임라인·기여도·확인율
+     * 쿼리마다 세션 조인과 날짜 산술이 붙고, 이 엔티티가 {@code @Immutable}이라 나중에 채워 넣을
+     * 수도 없다. nullable 컬럼 하나가 그 반복을 없앤다(plan-serving §데이터 모델).
+     */
+    // 컬럼은 SMALLINT다(주차는 26 이하). ddl-auto=validate가 JDBC 타입까지 대조하므로 int2로 못 박는다.
+    @JdbcTypeCode(SqlTypes.SMALLINT)
+    @Column(name = "replay_week")
+    private Integer replayWeek;
+
     @Column(name = "scored_at")
     private OffsetDateTime scoredAt;
 
@@ -133,14 +145,33 @@ public class Order {
 
     /**
      * 003 체결 1건(FR-002·005·007·008, research.md R-03·R-04).
-     * {@code id}·{@code executed_at}은 DB가, {@code scored_*}는 004가 채운다.
+     * {@code id}는 DB가, {@code scored_*}는 004가 채운다.
+     *
+     * <p><b>{@code executedAt}은 인자다</b>(009 FR-030 · S5). 종전에는 여기서 벽시계를 읽었는데,
+     * 그대로 두면 2020년 주차에 넣은 플레이 주문의 체결 시각이 오늘로 박혀 주차별 판단 이력이
+     * 어느 주의 매매인지 말하지 못한다. 실시간 체결은 주입 시계({@code Clock})의 지금을, 세션은
+     * 주차 종료일을 넘긴다 — 시각을 정하는 것은 체결 코어의 호출자다.
      */
     public static Order record(Long userId, Long walletId, Long companyId, String side, int qty,
             BigDecimal priceLocal, BigDecimal fxRate, long amountKrw, long feeKrw, long taxKrw,
             boolean sawNews, boolean sawChart, boolean sawVolume, boolean sawFin,
             List<Long> sawNewsTopicIds, BigDecimal metricPer, BigDecimal metricPbr,
-            UUID clientOrderId) {
+            UUID clientOrderId, OffsetDateTime executedAt) {
+        return record(userId, walletId, companyId, side, qty, priceLocal, fxRate, amountKrw, feeKrw, taxKrw,
+                sawNews, sawChart, sawVolume, sawFin, sawNewsTopicIds, metricPer, metricPbr, clientOrderId,
+                executedAt, null);
+    }
+
+    /**
+     * 세션 체결 — {@code replayWeek}가 어느 주차의 매매인지 남긴다(009 FR-047). 실시간은 {@code null}.
+     */
+    public static Order record(Long userId, Long walletId, Long companyId, String side, int qty,
+            BigDecimal priceLocal, BigDecimal fxRate, long amountKrw, long feeKrw, long taxKrw,
+            boolean sawNews, boolean sawChart, boolean sawVolume, boolean sawFin,
+            List<Long> sawNewsTopicIds, BigDecimal metricPer, BigDecimal metricPbr,
+            UUID clientOrderId, OffsetDateTime executedAt, Integer replayWeek) {
         Order o = new Order();
+        o.replayWeek = replayWeek;
         o.userId = userId;
         o.walletId = walletId;
         o.companyId = companyId;
@@ -166,7 +197,7 @@ public class Order {
         o.metricPbr = metricPbr;
         o.metricRecorded = true;
         o.clientOrderId = clientOrderId;
-        o.executedAt = OffsetDateTime.now();
+        o.executedAt = java.util.Objects.requireNonNull(executedAt, "executedAt");
         return o;
     }
 
@@ -258,6 +289,11 @@ public class Order {
     /** 거짓이면 V5 이전 주문이라 기록할 방법이 없었다 — "자료가 없었다"와 다른 사실이다. */
     public boolean isMetricRecorded() {
         return metricRecorded;
+    }
+
+    /** 어느 주차의 세션 매매인가. 실시간 주문은 {@code null}(009 FR-047). */
+    public Integer getReplayWeek() {
+        return replayWeek;
     }
 
     // ── 004 T+1 채점 결과 (FR-019) ─────────────────────────────────

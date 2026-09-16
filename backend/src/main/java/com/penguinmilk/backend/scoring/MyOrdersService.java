@@ -56,7 +56,8 @@ public class MyOrdersService {
 
     @Transactional(readOnly = true)
     public MyOrdersResponse myOrders(long userId, int page) {
-        Slice<Order> slice = orderRepository.findByUserIdOrderByExecutedAtDesc(
+        // live 지갑 주문만 — 플레이 주문이 섞이면 목록이 과거 주문으로 덮인다(009 FR-024).
+        Slice<Order> slice = orderRepository.findLiveByUserIdOrderByExecutedAtDesc(
                 userId, PageRequest.of(page, PAGE_SIZE));
         List<Order> shown = slice.getContent();
 

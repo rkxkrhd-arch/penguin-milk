@@ -2,6 +2,8 @@ package com.penguinmilk.backend.topic;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.LocalDate;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -23,7 +25,8 @@ public class NewsTopicController {
 
     @GetMapping("/api/news/topics")
     @Operation(summary = "브리핑 패널 — 국가의 오늘 토픽 카드 (업종당 1건, 최대 6장)")
-    public TopicCardService.CountryTopicsView topics(@RequestParam("country") String country) {
-        return service.view(country);
+    public TopicCardService.CountryTopicsView topics(@RequestParam("country") String country,
+            @RequestParam(name = "date", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return service.view(country, date);
     }
 }

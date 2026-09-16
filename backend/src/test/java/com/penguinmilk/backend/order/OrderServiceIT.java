@@ -246,7 +246,7 @@ class OrderServiceIT extends PostgresRedisContainers {
                 .isEqualTo(9_786_368L); // 두 번 빠지지 않았다
         assertThat(positionRepository.findByWalletIdAndCompanyId(penguin2WalletId, samsungId)
                 .map(Position::getQty).orElseThrow()).isEqualTo(3);
-        assertThat(orderRepository.findByUserIdOrderByExecutedAtDesc(penguin2Id,
+        assertThat(orderRepository.findLiveByUserIdOrderByExecutedAtDesc(penguin2Id,
                 org.springframework.data.domain.Pageable.ofSize(10))).hasSize(1);
     }
 

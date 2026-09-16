@@ -122,7 +122,7 @@ public enum CutInRule {
      * {@code null}은 "판정 데이터 없음" — 그 조건은 불충족으로 본다.
      *
      * @param sell              매도면 {@code true}
-     * @param firstBuy          ① 계정의 첫 매수 체결인가({@code OrderRepository.countByUserId})
+     * @param firstBuy          ① 계정의 첫 매수 체결인가({@code OrderRepository.countLiveByUserId} — live 지갑만, 009 FR-024)
      * @param fiveDayChangePct  ② 직전 5거래일 등락률(%). 일봉 6개 미만이면 {@code null}
      * @param realizedGainPct   ④ 매도 익절률(%) = (체결가 − 평단) / 평단 × 100. 매수면 {@code null}
      * @param holdingWeightPct  ⑧ 체결 후 그 종목 비중(%). 총 평가자산 0이면 {@code null}

@@ -14,6 +14,9 @@ import java.util.UUID;
  * @param fx           미국만. 국내는 {@code null}. {@code stale}이면 다이얼로그에 ⚠
  * @param marketInfo   매수만 3줄(상수). 매도는 빈 배열
  * @param capitalGains 미국 매도만. 표시 전용(FR-026). 그 외 {@code null}
+ *
+ * <p>통화 필드가 따로 없다 — 계약 {@code OrderPreview}(allOf {@code Costs})에 없고 화면은 {@code company.currency}를
+ * 읽는다. 009 {@code ReplayContractTest}가 이 스키마를 계약과 속성 단위로 대조하면서 드러나 걷어냈다(헌법 I).
  */
 public record OrderPreviewResponse(
         UUID clientOrderId,
@@ -21,7 +24,6 @@ public record OrderPreviewResponse(
         String side,
         int qty,
         BigDecimal priceLocal,
-        String currency,
         long amountKrw,
         List<FeeLine> fees,
         long feeKrw,

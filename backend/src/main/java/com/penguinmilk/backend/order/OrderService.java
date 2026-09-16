@@ -143,7 +143,6 @@ public class OrderService {
                 side,
                 req.qty(),
                 quote.price(),
-                company.getCurrency(),
                 cost.amountKrw(),
                 feeLines(side, us, cost.feeKrw(), cost.taxKrw()),
                 cost.feeKrw(),
@@ -202,7 +201,8 @@ public class OrderService {
         try {
             boolean sell = "sell".equals(o.getSide());
             // ① 이번 체결이 계정의 첫 주문이면 첫 매수다(매도가 첫 주문일 수 없다). 체결 직후라 1.
-            boolean firstBuy = !sell && orderRepository.countByUserId(userId) == 1L;
+            // live 지갑 주문만 센다(009 FR-024) — 과거 플레이에서 산 적이 있어도 실시간 첫 매수다.
+            boolean firstBuy = !sell && orderRepository.countLiveByUserId(userId) == 1L;
 
             BigDecimal realizedGainPct = null;
             BigDecimal avgBefore = p.avgPriceLocalBefore();
@@ -266,7 +266,6 @@ public class OrderService {
                 o.getSide(),
                 o.getQty(),
                 o.getPriceLocal(),
-                p.company().getCurrency(),
                 p.cost().amountKrw(),
                 feeLines(o.getSide(), us, p.cost().feeKrw(), p.cost().taxKrw()),
                 p.cost().feeKrw(),
@@ -303,7 +302,7 @@ public class OrderService {
 
         return new OrderResultResponse(
                 o.getId(), o.getExecutedAt(), CompanyRef.of(company), o.getSide(), o.getQty(),
-                o.getPriceLocal(), company.getCurrency(), o.getAmountKrw(),
+                o.getPriceLocal(), o.getAmountKrw(),
                 feeLines(o.getSide(), us, o.getFeeKrw(), o.getTaxKrw()),
                 o.getFeeKrw(), o.getTaxKrw(), settleKrw, wallet.getCashKrw(), fx, qtyBefore, qtyAfter,
                 Saw.of(o), null);
@@ -337,8 +336,11 @@ public class OrderService {
     /**
      * 비용 줄(SC-011) — 매수: 위탁수수료 1줄. 매도: 위탁수수료 + 국내 증권거래세 / 미국 SEC 수수료 2줄.
      * 라벨 정교화·미국 매도 양도소득세 블록은 US5(T061).
+     *
+     * <p>{@code public}인 것은 009 세션 주문({@code replay/ReplayOrderService})이 같은 줄을 만들기
+     * 때문이다 — 라벨 문구가 두 벌이면 같은 요율이 화면에 다르게 적힌다.
      */
-    private static List<FeeLine> feeLines(String side, boolean us, long feeKrw, long taxKrw) {
+    public static List<FeeLine> feeLines(String side, boolean us, long feeKrw, long taxKrw) {
         List<FeeLine> lines = new ArrayList<>();
         BigDecimal commission = us ? TradingCostRates.US_COMMISSION : TradingCostRates.KR_COMMISSION;
         lines.add(new FeeLine("commission", "위탁수수료 " + pct(commission), feeKrw));

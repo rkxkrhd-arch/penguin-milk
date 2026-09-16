@@ -10,9 +10,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 
 import com.penguinmilk.backend.company.calc.VolumeRatio;
+import com.penguinmilk.backend.replay.NewsDayStatusReader;
+import com.penguinmilk.backend.replay.dto.NewsDayStatus;
 
 /**
  * 오늘의 겹침 — 뉴스와 거래량이 같이 튄 종목 (T069 · FR-024).
@@ -37,10 +40,12 @@ public class NewsOverlapService {
 
     private final NewsDateResolver dates;
     private final TopicQueryRepository topics;
+    private final NewsDayStatusReader dayStatus;
 
-    public NewsOverlapService(NewsDateResolver dates, TopicQueryRepository topics) {
+    public NewsOverlapService(NewsDateResolver dates, TopicQueryRepository topics, NewsDayStatusReader dayStatus) {
         this.dates = dates;
         this.topics = topics;
+        this.dayStatus = dayStatus;
     }
 
     /** 계약 {@code CompanyRef}. */
@@ -51,8 +56,8 @@ public class NewsOverlapService {
     public record Overlap(CompanyRef company, double changePct, double volumeRatio, int topicCount) {
     }
 
-    /** 계약 {@code /api/news/overlaps} 200 응답. */
-    public record OverlapView(LocalDate date, List<Overlap> items) {
+    /** 계약 {@code /api/news/overlaps} 200 응답. {@code dayStatus}는 다섯 나라 합산(009 FR-013). */
+    public record OverlapView(LocalDate date, List<Overlap> items, NewsDayStatus dayStatus) {
     }
 
     /**
@@ -60,16 +65,22 @@ public class NewsOverlapService {
      * {@code 0건} 카드를 그리지 않는 것이 규칙이라 여기서 자리표시를 만들지 않는다.
      */
     public OverlapView view() {
-        Optional<LocalDate> resolved = dates.resolve();
+        return view(null);
+    }
+
+    /** @param requested 009 FR-009 열람 날짜. {@code null}이면 종전과 같이 적재된 최신 날짜 */
+    public OverlapView view(@Nullable LocalDate requested) {
+        Optional<LocalDate> resolved = dates.resolve(requested);
         LocalDate date = resolved.orElseGet(LocalDate::now);
+        NewsDayStatus status = dayStatus.forDate(date);
         if (resolved.isEmpty()) {
-            return new OverlapView(date, List.of());
+            return new OverlapView(date, List.of(), status);
         }
 
         Map<Long, Integer> topicCounts = new LinkedHashMap<>();
         topics.countTopicsByCompany(date).forEach(r -> topicCounts.put(r.getCompanyId(), r.getTopicCount()));
         if (topicCounts.isEmpty()) {
-            return new OverlapView(date, List.of());
+            return new OverlapView(date, List.of(), status);
         }
 
         // 종목별 거래 이력을 모은다. 쿼리가 (company_id, trade_date) 오름차순이라
@@ -112,7 +123,7 @@ public class NewsOverlapService {
         found.sort(Comparator.comparingDouble(Overlap::volumeRatio).reversed()
                 .thenComparing(o -> o.company().id()));
 
-        return new OverlapView(date, found.size() > MAX_ITEMS ? found.subList(0, MAX_ITEMS) : found);
+        return new OverlapView(date, found.size() > MAX_ITEMS ? found.subList(0, MAX_ITEMS) : found, status);
     }
 
     /** 마지막 두 거래일 종가로 당일 등락률(%). {@code daily_price}에 컬럼이 없다. */

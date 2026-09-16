@@ -1,14 +1,43 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { api, ApiError } from "@/api/client";
 import type { components } from "@/api/schema";
 import { useOrderPreview, type PreviewOrder } from "@/lib/trade";
 
 type OrderPreview = components["schemas"]["OrderPreview"];
 type OrderResult = components["schemas"]["OrderResult"];
+type OrderConfirm = components["schemas"]["OrderConfirm"];
 type Side = components["schemas"]["Side"];
 type Saw = components["schemas"]["Saw"];
+
+/**
+ * 견적과 확정이 어디로 가는가 (009 FR-034 · S63).
+ *
+ * <p>1차 주문과 세션 주문은 <b>경로가 다르고 흐름은 같다</b> — 패널 → 확인 → 확정 → 결과.
+ * 계약이 두 경로를 나눈 이유는 세션 경로가 실시간 현재가·현재 환율을 읽지 않게 하려는 것이고
+ * (`openapi.yaml` replay 배너), 화면 쪽에서는 그 차이가 "어느 URL을 부르나"뿐이다. 그래서 흐름을
+ * 두 벌로 만들지 않고 <b>목적지만 주입</b>한다. 주지 않으면 1차 그대로다.
+ *
+ * <p>`usePreview`가 훅인 이유: 1차 견적은 창을 열어 둔 동안 5초 폴링이고 세션 견적은 폴링하지
+ * 않는다 — 그 차이는 쿼리 옵션에 있어 함수 하나로는 갈 수 없다. 이름이 `use`로 시작하는 것은
+ * 규칙(rules-of-hooks)이 그 호출을 훅으로 보게 하려는 것이고, 실제로도 렌더마다 조건 없이 불린다.
+ */
+export interface OrderEndpoints {
+  usePreview: (
+    companyId: number,
+    order: PreviewOrder | null,
+    options: { paused: boolean },
+  ) => UseQueryResult<OrderPreview, Error>;
+  place: (companyId: number, body: OrderConfirm) => Promise<OrderResult>;
+}
+
+/** 1차 주문 — `POST /api/orders/preview` · `POST /api/orders`. 기본값이다. */
+const LIVE_ENDPOINTS: OrderEndpoints = {
+  usePreview: useOrderPreview,
+  place: (_companyId, body) => api.post<OrderResult>("/api/orders", body),
+};
 
 /**
  * 주문 흐름 한 사이클(T036, FR-008·009) —
@@ -56,7 +85,12 @@ export interface OrderFlow {
   dismissError: () => void;
 }
 
-export function useOrderFlow(companyId: number, onExecuted?: () => void): OrderFlow {
+export function useOrderFlow(
+  companyId: number,
+  onExecuted?: () => void,
+  /** 견적·확정의 목적지. 생략하면 1차 주문 경로다(009 FR-034 — 세션이 자기 경로를 넘긴다). */
+  endpoints: OrderEndpoints = LIVE_ENDPOINTS,
+): OrderFlow {
   const [order, setOrder] = useState<PreviewOrder | null>(null);
   const [result, setResult] = useState<OrderResult | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -64,7 +98,7 @@ export function useOrderFlow(companyId: number, onExecuted?: () => void): OrderF
 
   // 확정이 날아가는 동안에는 견적을 멈춘다 — `처리 중…` 위에서 금액이 바뀌면 사용자는
   // 무엇이 체결되는지 알 수 없다.
-  const query = useOrderPreview(companyId, order, { paused: confirming });
+  const query = endpoints.usePreview(companyId, order, { paused: confirming });
   const preview = order === null ? null : (query.data ?? null);
   const previewError = query.error instanceof ApiError ? query.error : null;
 
@@ -84,7 +118,7 @@ export function useOrderFlow(companyId: number, onExecuted?: () => void): OrderF
       setConfirming(true);
       setConfirmError(null);
       try {
-        const placed = await api.post<OrderResult>("/api/orders", {
+        const placed = await endpoints.place(companyId, {
           companyId,
           side: current.side,
           qty: current.qty,
@@ -103,7 +137,7 @@ export function useOrderFlow(companyId: number, onExecuted?: () => void): OrderF
         setConfirming(false);
       }
     },
-    [companyId, query.data, onExecuted],
+    [companyId, query.data, onExecuted, endpoints],
   );
 
   const cancel = useCallback(() => {

@@ -40,10 +40,7 @@ description: "Task list for 011-realtime-transport"
       열려 있다 ② 상한은 세션당도 계정당도 아니다 — **앱키당 세션 하나에 41종목**이고 두 번째 세션은
       `ALREADY IN USE appkey`로 거부된다 ③ 접속키는 조회 토큰과 별개 엔드포인트라 수집기에 영향이
       없다. 결과는 research R1·R2에 반영했고 `FR-004`·`FR-004a`를 그에 맞게 고쳤다
-- [ ] T002 [P] 목 틱 생성기를 `ai/collector/mock_price.py`에 더한다 — `--rate N`(초당 건수)와
-      `--all`(전 종목) 인자. 출력 형식은 `ai/common/kafka.py`의 기존 시세 메시지와 **완전히 같아야
-      한다**(`FR-003`). 부하 측정(US4)에도 이것을 쓰므로 T001 결과와 무관하게 만든다
-- [ ] T003 [P] 실시간 경로 게이트를 `backend/src/main/resources/application.yml`에 더한다 —
+- [x] T003 [P] 실시간 경로 게이트를 `backend/src/main/resources/application.yml`에 더한다 —
       기존 `penguin.events.enabled`와 같은 결의 속성으로, **기본값은 꺼짐**. 브로커 주소·컨슈머 설정도
       여기 둔다
 - [ ] T004 [P] `docker-compose.yml`의 **백엔드 서비스 블록에만** 게이트 환경변수를 더한다.
@@ -65,31 +62,38 @@ description: "Task list for 011-realtime-transport"
 
 **⚠️ CRITICAL**: 이 단계가 끝나기 전에는 어떤 사용자 스토리도 시작할 수 없다
 
-- [ ] T006 [P] 기준 시각 판정 단위 테스트를 `backend/src/test/java/com/penguinmilk/backend/quote/stream/TickOrderingTest.java`에
+- [x] T006 [P] 기준 시각 판정 단위 테스트를 `backend/src/test/java/com/penguinmilk/backend/quote/stream/TickOrderingTest.java`에
       쓴다 — 기준 시각이 작은 값이 큰 값을 덮지 않는다, 같은 값은 무시한다, 기준 시각이 없는 값은
       버린다 (`FR-014`)
-- [ ] T007 [P] 컨플레이션 단위 테스트를 `backend/src/test/java/com/penguinmilk/backend/quote/stream/QuoteConflatorTest.java`에
+- [x] T007 [P] 컨플레이션 단위 테스트를 `backend/src/test/java/com/penguinmilk/backend/quote/stream/QuoteConflatorTest.java`에
       쓴다 — N건을 넣고 플러시하면 **1건만** 나온다, 그 값은 **마지막 것**이다, 버퍼가 종목 수를 넘지
       않는다 (`FR-006`·`SC-003`)
-- [ ] T008 [P] 구독 장부 단위 테스트를 `backend/src/test/java/com/penguinmilk/backend/quote/stream/QuoteSubscriptionsTest.java`에
+- [x] T008 [P] 구독 장부 단위 테스트를 `backend/src/test/java/com/penguinmilk/backend/quote/stream/QuoteSubscriptionsTest.java`에
       쓴다 — 같은 연결이 같은 종목을 두 번 넣어도 한 번, **차이만 반영**(유지되는 구독은 객체가
       그대로), 연결 종료 시 전부 정리, 아무도 안 보는 종목은 대상에서 빠짐 (`FR-007`·`FR-013`)
-- [ ] T009 구독 장부를 `backend/src/main/java/com/penguinmilk/backend/quote/stream/QuoteSubscriptions.java`에
+- [x] T009 구독 장부를 `backend/src/main/java/com/penguinmilk/backend/quote/stream/QuoteSubscriptions.java`에
       만든다 — 종목 → 연결 집합. **프로세스 메모리에만 둔다**(`FR-032`·research R8). 동시 접근에
       안전해야 하고, 팬아웃 도중 연결이 끊겨도 깨지지 않아야 한다
-- [ ] T010 컨플레이터를 `backend/src/main/java/com/penguinmilk/backend/quote/stream/QuoteConflator.java`에
+- [x] T010 컨플레이터를 `backend/src/main/java/com/penguinmilk/backend/quote/stream/QuoteConflator.java`에
       만든다 — 종목 → 최신 틱 맵에 덮어쓰기, 주기 플러시. **큐가 아니라 맵이다**(생산이 소비보다
       빨라도 자라지 않는다). 플러시 주기는 상수로 박지 말고 설정값으로 두고 **기본값은 T038의 측정
       뒤에 정한다**
-- [ ] T011 시세 틱 소비를 `backend/src/main/java/com/penguinmilk/backend/quote/stream/QuoteTickConsumer.java`에
+- [x] T011 시세 틱 소비를 `backend/src/main/java/com/penguinmilk/backend/quote/stream/QuoteTickConsumer.java`에
       만든다 — **인스턴스마다 고유한 컨슈머 그룹**(`FR-033`), 시작 지점 latest, **오프셋을 커밋하지
       않는다**(research R4). 왜 `order.placed`와 정책이 반대인지 클래스 주석에 남긴다
-- [ ] T012 게이트와 No-Op 폴백을 `backend/src/main/java/com/penguinmilk/backend/quote/stream/`에 붙인다 —
-      `KafkaOrderPlacedProducer`/`NoOpOrderPlacedProducer`와 **같은 패턴**. 게이트가 꺼졌거나 브로커가
-      없으면 전파 계층이 뜨지 않고, **기동은 성공한다**(`FR-028`)
-- [ ] T013 브로커 없는 환경 통합 테스트를 `backend/src/test/java/com/penguinmilk/backend/quote/stream/NoBrokerBootIT.java`에
-      쓴다 — `core` 프로파일로 기동 성공, 기존 조회 경로 전부 정상, 실시간 엔드포인트는 503
-      (`SC-008`, 헌법 추가 제약)
+- [x] T012 게이트를 `penguin.quotes.stream.enabled` 하나로 두고 컨슈머에 `@ConditionalOnProperty`를
+      건다. 기본값은 꺼짐이고 `application.yml`이 그 값을 갖는다. 게이트가 꺼지면 컨슈머 빈이 아예
+      만들어지지 않아 **기동이 성공한다**(`FR-028`).
+      ⚠️ **No-Op 대체 구현은 만들지 않았다.** `NoOpOrderPlacedProducer`가 필요했던 이유는 주문 경로가
+      프로듀서를 **주입받아 부르기** 때문이다 — 빈이 없으면 주문이 기동하지 못한다. 전파 계층은 반대
+      방향이라 **아무도 컨슈머를 부르지 않는다.** 없으면 그냥 값이 안 들어올 뿐이다. 구현 하나짜리
+      인터페이스를 세우지 않는다(헌법 V)
+- [x] T013 게이트 검증을 `backend/src/test/java/com/penguinmilk/backend/quote/stream/QuoteStreamGateTest.java`에
+      쓴다 — 기본값·명시적 꺼짐·켜짐 세 경우와, 전파 계층 상태 두 개가 게이트와 무관하게 늘 있는 것.
+      ⚠️ **전체 기동 통합 테스트 대신 `ApplicationContextRunner`로 좁혔다.** 검증 대상이 조건 하나인데
+      전체 기동은 Postgres·Redis 컨테이너를 요구해 도커 없이는 아예 돌지 않고, 도커가 있어도 수십 초를
+      쓴다. **"브로커 없이 기동한다"는 사실은 기존 통합 테스트 전부가 이미 브로커 없이 돌며 매일
+      증명하고 있어**, 여기서는 그 사실의 근거인 조건만 고정한다 (`SC-008`, 헌법 추가 제약)
 
 **Checkpoint**: 틱이 들어와 종목별 최신 값으로 모이고, 구독자 목록을 알 수 있다. 아직 내보낼 통로는 없다
 
@@ -106,6 +110,12 @@ description: "Task list for 011-realtime-transport"
 
 > **먼저 쓰고, 실패하는 것을 확인한 뒤 구현한다**
 
+- [ ] T002 [P] [US1] 목 틱 생성기를 `ai/collector/mock_price.py`에 더한다 — `--rate N`(초당 건수)와
+      `--all`(전 종목) 인자. 출력 형식은 `ai/common/kafka.py`의 기존 시세 메시지와 **완전히 같아야
+      한다**(`FR-003`). 부하 측정(US4)에도 쓴다.
+      ⚠️ **Phase 1에서 여기로 옮겼다**(2026-09-16). Phase 2는 틱 소스가 전혀 필요 없어 단위 테스트로
+      전부 검증했고, 목 생성기가 실제로 필요해지는 자리는 **화면을 눈으로 확인하는 quickstart §1~§4와
+      부하 측정**이다. 앞당겨 만들면 왜 필요한지 모르는 채로 인자를 정하게 된다
 - [ ] T014 [P] [US1] 틱 메시지 직렬화 테스트를 `backend/src/test/java/com/penguinmilk/backend/quote/stream/TickMessageContractTest.java`에
       쓴다 — 나가는 모양이 [contracts/README.md](./contracts/README.md) §①과 정확히 같다. 웹소켓은
       OpenAPI가 표현하지 못하므로 **이 테스트가 계약을 고정한다**

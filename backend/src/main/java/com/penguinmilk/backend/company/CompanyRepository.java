@@ -1,9 +1,20 @@
 package com.penguinmilk.backend.company;
 
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface CompanyRepository extends JpaRepository<Company, Long> {
+
+    /**
+     * 011 전파 계층 — 수집 채널의 시세는 종목 번호가 아니라 <b>시장과 원천 코드</b>로 온다
+     * ({@code {"market":"KR","code":"005930",…}}). 화면과 구독 장부는 종목 번호로 말하므로
+     * 들어오는 자리에서 한 번 바꿔 준다.
+     *
+     * <p>{@code (market, code)}에는 스키마에 유니크 제약이 있어 한 건이거나 없다.
+     * 없으면 우리가 다루지 않는 종목이므로 그 값은 버린다.
+     */
+    Optional<Company> findByMarketAndCode(String market, String code);
 
     List<Company> findByIndustryAndMarketOrderByCode(String industry, String market);
 

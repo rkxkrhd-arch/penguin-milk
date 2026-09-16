@@ -3,8 +3,11 @@
  *
  * 여기 있는 것은 전부 랜딩의 여섯 칸과 가림막만 쓴다: 노을빛 구름(`landing-glow`), 지구본
  * 스크림(`landing-globe-scrim`), 가림막이 걷히는 것과 안전 밸브(`animate-loader-out`·`-bail`), 절
- * 진입 연출(`data-reveal`), 한 칸씩 넘기는 스크롤(`data-landing-snap`), 스크롤 막대 감추기
- * (`data-hide-scrollbar`), 아래로 내리라는 안내(`animate-bounce-hint`).
+ * 진입 연출(`data-reveal`), 한 칸씩 넘기는 스크롤(`data-landing-snap`), 아래로 내리라는
+ * 안내(`animate-bounce-hint`).
+ *
+ * **스크롤 막대 감추기(`data-hide-scrollbar`)는 2026-09-16에 `globals.css`로 나갔다** —
+ * 주식 화면이 같은 장치를 쓰게 되면서 랜딩 전용이 아니게 됐다(`shell/HideScrollbar`).
  *
  * **`globals.css`와 갈라 둔 이유는 수명이 다르기 때문이다.** 이 규칙들은 `LandingRoot`·`LandingLoader`가
  * 켜는 표시(`data-*`) 안쪽에서만 발동하거나 `components/landing/`만 부르는 유틸이라, 22개 앱 화면에는
@@ -238,21 +241,6 @@ html[data-landing-snap] {
   }
 }
 
-/*
- * 랜딩의 스크롤 막대는 `LandingLoader`가 **마운트하는 순간부터** 감춘다(2026-09-10 오너
- * 요청 — 가로·세로 둘 다). `scrollbar-width`(Firefox)는 그 컴포넌트가 인라인 스타일로 직접
- * 주므로 여기 없다 — WebKit 계열(Chrome·Safari·최신 Edge)만 가상 요소라 인라인으로 못 주고
- * `::-webkit-scrollbar`를 스타일시트에서 없애야 한다. 표시(`data-hide-scrollbar`)는
- * `LandingLoader`와 같은 수명이라 22개 다른 화면에는 새지 않는다.
- *
- * ⚠️ **가림막이 걷힌 뒤에야 감추는 방식으로 두지 않는다.** 그 사이에 잠그던 것(`overflow:
- * hidden`)을 되돌리면서 막대 자리를 메우던 오른쪽 여백(`gutter`)도 함께 지우면, 감추는
- * CSS가 그제야 켜져도 이미 폭이 한 번 넓어진 뒤다(2026-09-10 실측 — 사이드바처럼 있다가
- * 사라지는 것으로 보였다). **마운트할 때부터 감춰 두면 그 여백 자체가 필요 없다.**
- */
-html[data-hide-scrollbar]::-webkit-scrollbar {
-  display: none;
-}
 
 /*
  * 인디케이터의 앵커로 갈 때 부드럽게 움직인다. **동작 줄이기에서는 즉시 이동한다** —

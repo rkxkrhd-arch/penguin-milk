@@ -247,6 +247,76 @@ describe("주식 화면 — 기준환율 카드", () => {
   });
 });
 
+/**
+ * ★ 화면을 0.8배로 줄인다 (2026-09-16 오너 요청 — *"80%일 때 가장 예쁘다"*).
+ *
+ * <p>1440에서 콘텐츠가 최대 폭 1700에 못 미쳐 본문 열이 681px로 눌린다. 줌을 내리면 CSS
+ * 뷰포트가 넓어져 1700이 걸리고 본문 열이 1020px이 된다 — 그 그림을 `zoom`으로 재현한다.
+ *
+ * <p><b>`wide`에서만이다.</b> 글자도 0.8배가 되어 캡션 12px이 9.6px이 되는데 좁은 화면에서는
+ * 그것을 읽을 수 없고, 그 폭은 1열이라 눌릴 것도 없다. 크기는 jsdom이 재 주지 않으므로
+ * 클래스로 잡는다.
+ */
+describe("주식 화면 — wide에서 0.8배", () => {
+  it("화면 뿌리에 wide 한정 줌이 걸린다", async () => {
+    setViewport(true);
+    const { container } = renderPage();
+
+    await waitFor(() => expect(list()).toBeInTheDocument());
+    const root = container.firstElementChild!;
+    expect(root.className).toContain("wide:[zoom:0.8]");
+  });
+
+  /** 좁은 화면에서도 클래스는 붙어 있지만 `wide:`라 걸리지 않는다 — 조건 없는 `zoom`이면 깨진다. */
+  it("조건 없는 줌이 아니다", async () => {
+    setViewport(false);
+    const { container } = renderPage();
+
+    await waitFor(() => expect(list()).toBeInTheDocument());
+    expect(container.firstElementChild!.className).not.toMatch(/(^|\s)\[zoom:/);
+  });
+});
+
+/**
+ * ★ 스크롤 막대를 감춘다 (2026-09-16 오너 요청).
+ *
+ * <p><b>감추는 것과 스크롤을 없애는 것은 다르다</b>(`screens.md §9`). 막대만 사라지고 스크롤은
+ * 그대로 되어야 한다 — `overflow: hidden`으로 때우면 긴 화면에서 아래를 볼 수 없게 된다.
+ */
+describe("주식 화면 — 스크롤 막대", () => {
+  it("문서 막대를 감춘다", async () => {
+    setViewport(true);
+    renderPage();
+
+    await waitFor(() => expect(list()).toBeInTheDocument());
+    const root = document.documentElement;
+    expect(root.getAttribute("data-hide-scrollbar")).toBe("true");
+    expect(root.style.getPropertyValue("scrollbar-width")).toBe("none");
+  });
+
+  /** ★ 스크롤 자체는 살아 있다 — 문서에 `overflow: hidden`을 걸지 않는다. */
+  it("스크롤까지 잠그지는 않는다", async () => {
+    setViewport(true);
+    renderPage();
+
+    await waitFor(() => expect(list()).toBeInTheDocument());
+    expect(document.documentElement.style.overflow).not.toBe("hidden");
+    expect(document.body.style.overflow).not.toBe("hidden");
+  });
+
+  /** ★ 떠나면 되돌린다 — 남기면 다른 화면의 막대가 사라진 채로 굳는다. */
+  it("화면을 떠나면 되돌린다", async () => {
+    setViewport(true);
+    const { unmount } = renderPage();
+
+    await waitFor(() => expect(list()).toBeInTheDocument());
+    unmount();
+
+    expect(document.documentElement.getAttribute("data-hide-scrollbar")).toBeNull();
+    expect(document.documentElement.style.getPropertyValue("scrollbar-width")).toBe("");
+  });
+});
+
 describe("주식 화면 — 주소를 읽는 규칙", () => {
   beforeEach(() => setViewport(true));
 

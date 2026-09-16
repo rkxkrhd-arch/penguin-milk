@@ -1,0 +1,49 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { ReplayDisclaimer } from "@/components/replay/ReplayDisclaimer";
+import { SessionGlow } from "@/components/replay/SessionGlow";
+import { WeekScreen } from "@/components/replay/WeekScreen";
+import { RequireAuth } from "@/components/shell/RequireAuth";
+import { buttonClass } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Surface } from "@/components/ui/Surface";
+import { replayHref } from "@/lib/routes";
+
+/**
+ * 진행 중인 회차의 주차 화면 (009 FR-026·FR-031 · S44·S61).
+ *
+ * <p><b>세션 글로우는 이 페이지만 마운트한다</b>(FR-026). 세션은 들어갔다 나오는 기능이라(FR-018·FR-025)
+ * `/replay/[sessionId]`를 벗어나면 흔적이 없어야 하고, 라우트에 묶어 두면 끄는 조건을 따로 관리할 일이
+ * 없다 — 페이지가 내려가면 띠도 함께 내려간다.
+ *
+ * <p>주소에 주차 번호가 없다 — 커서는 서버가 소유한다(FR-042). 그래서 주소를 고쳐 다른 주차를 열 방법도 없다.
+ */
+export default function ReplaySessionPage() {
+  const params = useParams<{ sessionId: string }>();
+  const sessionId = Number(params.sessionId);
+
+  return (
+    <RequireAuth>
+      <SessionGlow />
+      <section className="mx-auto flex max-w-4xl flex-col gap-5">
+        {Number.isInteger(sessionId) && sessionId > 0 ? (
+          <WeekScreen sessionId={sessionId} />
+        ) : (
+          <Surface radius="lg" pad="xl">
+            <EmptyState
+              message="찾을 수 없는 회차입니다"
+              actions={
+                <Link href={replayHref()} className={buttonClass({ variant: "outline", size: "sm" })}>
+                  과거 모의투자로
+                </Link>
+              }
+            />
+          </Surface>
+        )}
+        <ReplayDisclaimer />
+      </section>
+    </RequireAuth>
+  );
+}

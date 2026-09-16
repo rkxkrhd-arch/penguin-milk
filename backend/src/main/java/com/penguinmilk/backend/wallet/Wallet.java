@@ -17,6 +17,9 @@ public class Wallet {
 
     public static final String KIND_LIVE = "live";
 
+    /** 009 플레이 지갑. 회차({@code run_id})마다 하나씩 새로 만들고 시드로 시작한다(FR-023). */
+    public static final String KIND_REPLAY = "replay";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -41,6 +44,21 @@ public class Wallet {
 
     public Wallet(Long userId, long cashKrw) {
         this.userId = userId;
+        this.cashKrw = cashKrw;
+    }
+
+    /**
+     * 009 S37 — 회차 지갑. {@code kind='replay'}와 {@code run_id}를 함께 받는다.
+     *
+     * <p>live 생성자에 {@code kind}만 덧붙이지 않은 이유: {@code run_id} 없는 replay 지갑은
+     * 어느 회차의 것인지 말할 수 없고, {@code UNIQUE NULLS NOT DISTINCT (user_id, kind, run_id)}가
+     * 그런 지갑을 사용자당 하나로 묶어 두 번째 회차 시작이 DB에서 막힌다. 둘을 한 생성자로
+     * 받아야 그 조합이 빠지지 않는다.
+     */
+    public Wallet(Long userId, String kind, String runId, long cashKrw) {
+        this.userId = userId;
+        this.kind = kind;
+        this.runId = runId;
         this.cashKrw = cashKrw;
     }
 

@@ -151,6 +151,38 @@ describe("AccountMenu — 프로필 (001 FR-005)", () => {
   });
 
   /**
+   * 과거 모의투자 진입점 (009 FR-018 · S8 · S41). **레일이 아니라 여기다** — 레일에 두면
+   * `SideNav.test`의 모드 토글 가드(`/과거/` 없음)가 깨지고, FR-018의 "들어갔다 나오는 기능"과도
+   * 어긋난다. 잠금 규칙은 지갑과 같다(replay 경로는 전부 닉네임 확정이 필요하다).
+   */
+  it("과거 모의투자 항목이 시나리오 선택 화면으로 간다 (009 FR-018)", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountMenu nickname="펭귄왕" />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "계정 메뉴" }));
+
+    const item = screen.getByRole("menuitem", { name: "과거 모의투자" });
+    expect(item.tagName).toBe("A");
+    expect(item).toHaveAttribute("href", "/replay");
+  });
+
+  it("닉네임이 없으면 과거 모의투자 항목도 지갑과 같은 이유로 잠긴다", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountMenu />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "계정 메뉴" }));
+
+    expect(screen.queryByRole("menuitem", { name: "과거 모의투자" })).toBeNull();
+    const locked = screen.getByRole("menuitem", { name: /과거 모의투자 · 닉네임을 정한 뒤에/ });
+    expect(locked).toHaveAttribute("aria-disabled", "true");
+    expect(locked.tagName).not.toBe("A");
+  });
+
+  /**
    * ⚠️ 001 FR-003이 "내비 항목은 <b>비활성으로 두되</b> 없애지 않는다"고 정했고 레일은 그렇게
    * 하는데, 이 메뉴만 빠져 있었다. 눌리기는 하고 누르면 `RequireAuth`가 닉네임 화면으로
    * 되돌려서, 사용자는 왜 튕겼는지 모른 채 두 번 이동했다.

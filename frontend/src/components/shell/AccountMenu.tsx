@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { Compass } from "lucide-react";
-import { UserRound, Wallet } from "lucide-react";
+import { History, UserRound, Wallet } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useLogout } from "@/lib/auth";
+import { replayHref } from "@/lib/routes";
 import { WithdrawDialog } from "./WithdrawDialog";
 import { TOUR_LABEL } from "@/lib/tutorial/steps";
 import { useTourStore } from "@/lib/tutorial/store";
@@ -21,6 +22,18 @@ const ACCOUNT_LABEL = "계정 메뉴";
  * 눌러 보던 그 화면과 같은 말이 되어 무엇이 열릴지 흐려진다.
  */
 const WALLET_LABEL = "내 지갑";
+
+/**
+ * 과거 모의투자 진입점의 이름 (009 FR-018 · S8 · S41).
+ *
+ * <p><b>좌측 레일이 아니라 여기다.</b> FR-018이 "전역 모드 전환이 아니라 들어갔다 나오는 기능"이라
+ * 적었고, 상시 레일은 모드처럼 읽힌다. `navItems.ts`의 "네 개다" 결정도 그대로 둔다 — 지갑이 레일을
+ * 늘리지 않고 이 메뉴로 들어온 것과 같은 길이다. `SideNav.test`의 모드 토글 가드(`/과거/` 없음)도
+ * 그래서 그대로 통과한다.
+ *
+ * <p>표기는 용어집(§8 · 2026-09-16)대로 `과거 모의투자`다 — `실시간 모의투자`와 짝을 맞춘다.
+ */
+const REPLAY_LABEL = "과거 모의투자";
 
 /**
  * 내비 하단 계정 메뉴 — 지갑 · 로그아웃 · 탈퇴 (T073, 001 FR-008·009 · 001 FR-012).
@@ -211,6 +224,31 @@ export function AccountMenu({
             >
               <Wallet aria-hidden className="size-4" />
               {`${WALLET_LABEL} · ${LOCKED_HINT}`}
+            </span>
+          )}
+          {/*
+            과거 모의투자(009 FR-018). 지갑과 같은 잠금 규칙이다 — replay 경로는 전부 닉네임 확정이
+            필요해서(계약 `NicknameRequired`), 미확정 사용자가 누르면 지갑과 똑같이 두 번 튕긴다.
+          */}
+          {hasNickname ? (
+            <Link
+              href={replayHref()}
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2 px-3 py-2 text-left text-sm text-ink-dim hover:bg-glass-border hover:text-ink"
+            >
+              <History aria-hidden className="size-4" />
+              {REPLAY_LABEL}
+            </Link>
+          ) : (
+            <span
+              role="menuitem"
+              aria-disabled="true"
+              className="flex cursor-not-allowed items-center gap-2 px-3 py-2 text-left text-sm
+                         text-ink-faint opacity-50"
+            >
+              <History aria-hidden className="size-4" />
+              {`${REPLAY_LABEL} · ${LOCKED_HINT}`}
             </span>
           )}
           <button

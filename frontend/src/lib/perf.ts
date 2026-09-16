@@ -4,6 +4,7 @@
  * - **`shell:ready`** — 화면 진입 → 내비가 인증·기준환율을 반영 (001 SC-009 ①)
  * - **`asset:ready`** — 화면 진입 → 지갑 요약 카드가 금액 표시, p95 1초 (001 SC-009 ② · 001 SC-009)
  * - **`panel:ready`** — 국가 클릭 → 브리핑 패널 표시 p95 1초 (005 SC-001 · T079)
+ * - **`news-date:ready`** — 날짜 변경 → 그 날짜의 토픽 건수가 지구본에 보이기까지 p95 1초 (009 SC-004 · S32)
  * - **`news:ready`·`screener:ready`·`detail:ready`·`topic:ready`** — 화면 진입 → 그 화면이
  *   데이터를 처음 그린 순간. **예산이 아니라 전후 비교용이다** (S15P21E103-226)
  *
@@ -24,6 +25,14 @@ const ASSET_ENTRY = "asset:ready";
 /** 005 SC-001 — 국가 클릭에서 패널이 카드를 그리기까지. */
 const PANEL_START = "panel:click";
 const PANEL_ENTRY = "panel:ready";
+
+/** 009 SC-004 — 날짜를 바꾼 순간에서 그 날짜의 답이 지구본에 그려지기까지. 005 SC-001과 같은 예산이다. */
+const DATE_START = "news-date:change";
+const DATE_ENTRY = "news-date:ready";
+
+/** 009 SC-016 — 주차 전진에서 그 주차 화면 네 가지가 보이기까지. */
+const WEEK_START = "replay-week:advance";
+const WEEK_ENTRY = "replay-week:ready";
 
 function enabled(): boolean {
   if (typeof window === "undefined" || typeof performance === "undefined") return false;
@@ -189,6 +198,78 @@ export function markPanelReady(): void {
     performance.measure(PANEL_ENTRY, PANEL_START);
     const ms = performance.getEntriesByName(PANEL_ENTRY, "measure")[0]?.duration ?? 0;
     console.info(`[perf] ${PANEL_ENTRY} ${ms.toFixed(0)}ms (예산 1000ms · 005 SC-001)`);
+  } catch {
+    // 같은 이유
+  }
+}
+
+/**
+ * 날짜를 바꾼 순간 (009 SC-004 · S32). `◀ ▶`·달력·`오늘로`·구간 칩 어느 쪽으로 바꿔도 같은
+ * 지점에서 잰다 — 화면의 `go()` 하나가 부른다. `markPanelClick`과 같은 이유로 바꿀 때마다 다시 잰다.
+ */
+export function markDateChange(): void {
+  if (!enabled()) return;
+  try {
+    performance.clearMarks(DATE_START);
+    performance.clearMeasures(DATE_ENTRY);
+    performance.mark(DATE_START);
+  } catch {
+    // User Timing이 없는 환경에서 화면을 깨뜨릴 이유가 없다.
+  }
+}
+
+/**
+ * 그 날짜의 답이 지구본에 실제로 그려진 순간. **임시로 보이던 직전 날짜 값이 물러난 시점**이다 —
+ * 날짜를 바꾼 직후에도 화면에는 값이 있지만(`keepPreviousData`) 그것은 아직 답이 아니다.
+ *
+ * 예산을 넘으면 `◀ ▶`의 양옆 날짜를 `prefetchQuery`로 미리 받는 것이 다음 수단이다. 지금 걸지
+ * 않는 이유는 `markPanelReady`와 같다 — 실측이 예산 안이면 그건 순수한 낭비다.
+ */
+export function markDateReady(): void {
+  if (!enabled()) return;
+  try {
+    if (performance.getEntriesByName(DATE_START, "mark").length === 0) return;
+    performance.measure(DATE_ENTRY, DATE_START);
+    const ms = performance.getEntriesByName(DATE_ENTRY, "measure")[0]?.duration ?? 0;
+    console.info(`[perf] ${DATE_ENTRY} ${ms.toFixed(0)}ms (예산 1000ms · 009 SC-004)`);
+  } catch {
+    // 같은 이유
+  }
+}
+
+/**
+ * `다음 주로`를 누른 순간 (009 SC-016 · S70).
+ *
+ * <p><b>날짜 전환과 같은 모양이고 이유도 같다</b>(`markDateChange`) — 여러 번 일어나는 동작이라
+ * 누를 때마다 다시 잰다. 재는 구간은 <b>전진 요청부터 그 주차 화면 네 가지가 그려지기까지</b>이고,
+ * 전진 응답만 오면 끝이 아니다 — 주차 화면은 그 뒤 `GET .../week`를 한 번 더 받는다.
+ */
+export function markWeekAdvance(): void {
+  if (!enabled()) return;
+  try {
+    performance.clearMarks(WEEK_START);
+    performance.clearMeasures(WEEK_ENTRY);
+    performance.mark(WEEK_START);
+  } catch {
+    // User Timing이 없는 환경에서 화면을 깨뜨릴 이유가 없다.
+  }
+}
+
+/**
+ * 그 주차의 네 가지가 실제로 그려진 순간.
+ *
+ * <p>예산(1초)을 넘으면 다음 수단은 <b>토픽 조회를 미리 만드는 것</b>이다(plan-serving S3 — 넷 중 셋은
+ * 인덱스 있는 범위 조회라 여유가 있다고 보고 롤업 표를 만들지 않았다). 지금 만들지 않는 이유는
+ * `markPanelReady`와 같다 — 실측이 예산 안이면 그 표는 순수한 중복이고, 원천이 바뀌었을 때
+ * 어느 쪽이 진실인지 판정할 자리가 없어진다.
+ */
+export function markWeekReady(): void {
+  if (!enabled()) return;
+  try {
+    if (performance.getEntriesByName(WEEK_START, "mark").length === 0) return;
+    performance.measure(WEEK_ENTRY, WEEK_START);
+    const ms = performance.getEntriesByName(WEEK_ENTRY, "measure")[0]?.duration ?? 0;
+    console.info(`[perf] ${WEEK_ENTRY} ${ms.toFixed(0)}ms (예산 1000ms · 009 SC-016)`);
   } catch {
     // 같은 이유
   }

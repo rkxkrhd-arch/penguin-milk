@@ -100,4 +100,26 @@ class NewsDateResolverTest extends PostgresRedisContainers {
 
         assertThat(resolved).isEmpty();
     }
+
+    // ── 009 S21 · FR-009·FR-011 — 요청이 날짜를 주면 그 날짜 그대로 ──
+
+    @Test
+    @DisplayName("009 — 요청한 날짜는 토픽이 없어도 그대로다 (미생성 날짜도 404가 아니라 그 날짜)")
+    void requestedDateIsReturnedAsIs() {
+        deleteAllTopics();
+        LocalDate requested = LocalDate.of(2020, 3, 13);
+        insertTopic(LocalDate.now(), "semiconductor"); // 최신 적재일이 따로 있어도 요청이 이긴다
+
+        assertThat(resolver.resolve(requested)).contains(requested);
+    }
+
+    @Test
+    @DisplayName("009 — 날짜를 주지 않으면(null) 종전과 같이 적재된 최신 날짜다")
+    void nullRequestFallsBackToLatest() {
+        deleteAllTopics();
+        insertTopic(LocalDate.now().minusDays(2), "auto");
+
+        assertThat(resolver.resolve(null)).contains(LocalDate.now().minusDays(2));
+        assertThat(resolver.resolve(null)).isEqualTo(resolver.resolve());
+    }
 }

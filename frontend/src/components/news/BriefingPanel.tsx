@@ -10,6 +10,7 @@ import { industryFillClass, industryTextClass } from "@/lib/industryColor";
 import { Meter } from "@/components/ui/Meter";
 import { useCountryTopics } from "@/lib/news";
 import { markPanelReady } from "@/lib/perf";
+import { NOT_PREPARED_MESSAGE } from "./DayNotReadyNotice";
 import { TopicCard } from "./TopicCard";
 
 /**
@@ -74,12 +75,15 @@ function IndustrySpread({ items }: { items: { industry: string }[] }) {
 
 export function BriefingPanel({
   country,
+  date = null,
   onClose,
 }: {
   country: { code: CountryCode; name: string } | null;
+  /** 보는 날짜(009 FR-011). `null`이 오늘이다 — 지구본과 같은 값을 받아야 둘이 같은 날을 말한다. */
+  date?: string | null;
   onClose: () => void;
 }) {
-  const topics = useCountryTopics(country?.code ?? null);
+  const topics = useCountryTopics(country?.code ?? null, date);
   const drawn = country !== null && !topics.isPending;
 
   // 카드를 실제로 그린 순간에 잰다 — 패널이 열린 순간이 아니다(스켈레톤은 아직 답이 아니다).
@@ -90,6 +94,12 @@ export function BriefingPanel({
   if (!country) return null;
 
   const items = topics.data?.items ?? [];
+  /*
+   * 미생성 날짜(009 FR-013). 카드 목록은 직전에 보던 날짜 것이 그대로 남고(`useCountryTopics`가 든다)
+   * 그 위에 안내가 선다. **빈 상태 문구는 이때 띄우지 않는다**(SC-005) — "이 국가·업종에는 확인된
+   * 뉴스가 없습니다"는 그 날이 준비됐을 때만 참이다.
+   */
+  const notPrepared = topics.dayStatus?.prepared === false;
 
   return (
     <aside
@@ -123,6 +133,12 @@ export function BriefingPanel({
         </button>
       </header>
 
+      {notPrepared && (
+        <p role="status" className="shrink-0 border-b border-glass-border px-5 py-3 text-sm text-ink-dim">
+          {NOT_PREPARED_MESSAGE}
+        </p>
+      )}
+
       {items.length > 0 && <IndustrySpread items={items} />}
 
       {/*
@@ -139,7 +155,7 @@ export function BriefingPanel({
           onRetry={() => void topics.refetch()}
           // 문구는 `screens.md §7`이 정한 것을 그대로 쓴다 — 화면이 다시 쓰지 않는다.
           empty={{
-            when: items.length === 0,
+            when: !notPrepared && items.length === 0,
             message: "이 국가·업종에는 오늘 확인된 뉴스가 없습니다",
           }}
           skeleton={

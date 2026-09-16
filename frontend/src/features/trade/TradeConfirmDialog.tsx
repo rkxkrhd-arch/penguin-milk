@@ -27,12 +27,17 @@ type OrderPreview = components["schemas"]["OrderPreview"];
  * 스크린리더에도 일어나야 한다(AGENTS.md §6).
  *
  * <p>`취소`·바깥 클릭·ESC는 아무것도 바꾸지 않는다(SC-010).
+ *
+ * <p><b>세션 주문은 같은 창에 주차 표기만 더한다</b>(009 FR-034 · S63). `weekLabel`이 오면 시세
+ * 갱신 안내 자리에 그 말이 선다 — 세션의 체결가는 그 주차 종가라 시간이 흘러도 바뀌지 않으므로
+ * "5초마다 시세를 다시 받습니다"가 거짓이 되기 때문이다. 없으면 1차와 한 글자도 다르지 않다.
  */
 export function TradeConfirmDialog({
   preview,
   pending,
   error,
   refreshFailed = false,
+  weekLabel,
   onCancel,
   onConfirm,
 }: {
@@ -40,6 +45,8 @@ export function TradeConfirmDialog({
   pending: boolean;
   error: ApiError | null;
   refreshFailed?: boolean;
+  /** `3주차 · 2020-03-13 체결` — 세션 주문만 넘긴다(009 FR-034). */
+  weekLabel?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -88,9 +95,11 @@ export function TradeConfirmDialog({
        * 다만 금액이 살아 있으므로 실패를 카드째 에러로 바꾸지는 않는다(FR-029).
        */}
       <p className="text-xs text-ink-faint">
-        {refreshFailed
-          ? "시세를 갱신하지 못했습니다 · 위 금액은 마지막으로 받은 값입니다"
-          : "창을 열어 두면 5초마다 시세를 다시 받습니다 · 체결가는 확정 시점 시세로 정해집니다"}
+        {weekLabel !== undefined
+          ? `${weekLabel} · 체결가는 그 주차 종가입니다`
+          : refreshFailed
+            ? "시세를 갱신하지 못했습니다 · 위 금액은 마지막으로 받은 값입니다"
+            : "창을 열어 두면 5초마다 시세를 다시 받습니다 · 체결가는 확정 시점 시세로 정해집니다"}
       </p>
 
       {preview.fx && (

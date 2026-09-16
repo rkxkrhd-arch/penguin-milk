@@ -1,0 +1,232 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReplayWeek } from "@/api/replay";
+import { SESSION, WEEK } from "./fixtures";
+
+/**
+ * 주차 화면 (009 S65 · FR-029·FR-030·FR-042 · SC-012·SC-018).
+ *
+ * ⚠️ **렌더 결과가 아니라 실제로 일어난 일을 단언한다**(`AGENTS.md §9`). 주차를 바꾸는 요청은
+ * `POST /advance` 하나여야 하고, 그 몸통에 화면이 보고 있던 주차가 실려야 한다. 호출 목록을 직접 본다.
+ */
+
+const nav = vi.hoisted(() => ({ replaced: [] as string[], pushed: [] as string[] }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/replay/1",
+  useRouter: () => ({
+    replace: (href: string) => nav.replaced.push(href),
+    push: (href: string) => nav.pushed.push(href),
+  }),
+}));
+
+const routes = vi.hoisted(() => ({
+  map: new Map<string, unknown>(),
+  gets: [] as string[],
+  posts: [] as { path: string; body: unknown }[],
+  onPost: null as null | ((path: string, body: unknown) => unknown),
+}));
+vi.mock("@/api/client", () => ({
+  ApiError: class ApiError extends Error {
+    status = 500;
+    retryable = false;
+    details?: Record<string, unknown>;
+  },
+  AUTH_REQUIRED_EVENT: "auth:required",
+  api: {
+    get: async (path: string) => {
+      routes.gets.push(path);
+      if (!routes.map.has(path)) throw new Error(`404 ${path}`);
+      return routes.map.get(path);
+    },
+    post: async (path: string, body: unknown) => {
+      routes.posts.push({ path, body });
+      return routes.onPost?.(path, body);
+    },
+  },
+}));
+
+import { WeekScreen } from "../WeekScreen";
+
+const WEEK_PATH = "/api/replay/sessions/1/week";
+
+/*
+ * **주차 응답에는 해설 필드가 없다**(FR-049-A · S82). 계약이 바뀌어 `commentary`가 `ReplayWeek`에
+ * 들어오면 이 줄이 컴파일에서 깨진다 — 런타임 단언(아래)보다 먼저 잡는 장치다.
+ */
+type NoCommentaryInWeek = "commentary" extends keyof ReplayWeek ? never : true;
+const weekHasNoCommentary: NoCommentaryInWeek = true;
+
+/** 서버가 실수로 해설을 실어 보내도 화면이 그리지 않아야 한다(SC-018 진행 중 노출 0건). */
+const LEAKED_COMMENTARY = "이 해설은 진행 중에 보이면 안 된다";
+
+function renderScreen() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <WeekScreen sessionId={1} />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  routes.map.clear();
+  routes.gets.length = 0;
+  routes.posts.length = 0;
+  routes.onPost = null;
+  nav.replaced.length = 0;
+  nav.pushed.length = 0;
+  routes.map.set("/api/auth/me", {
+    authenticated: true,
+    nicknameConfirmed: true,
+    user: { id: 1, nickname: "펭귄왕" },
+  });
+  routes.map.set("/api/replay/sessions/current", SESSION);
+  routes.map.set(WEEK_PATH, { ...WEEK, commentary: LEAKED_COMMENTARY });
+});
+
+describe("WeekScreen — 네 가지와 기준 시점 (FR-033·FR-040)", () => {
+  it("네 구획과 as-of 배지·진행 표시를 그린다", async () => {
+    renderScreen();
+
+    expect(await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /② 이 주에 발생한 토픽/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /③ 최신 공시 재무/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /④ 내 포트폴리오 변화/ })).toBeInTheDocument();
+
+    // 배지 값은 응답 그대로다 — 화면이 조합하지 않는다(S62)
+    expect(screen.getByText(/3주차 · 2020-03-13 기준/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("3주차 / 12주");
+    expect(screen.getByRole("img", { name: "진행 3주차 / 12주" })).toBeInTheDocument();
+
+    // 토픽·주가·재무·포트폴리오의 내용이 실제로 있다
+    expect(screen.getByText("WHO, 코로나19 팬데믹 선언")).toBeInTheDocument();
+    expect(screen.getByText("-3.83%")).toBeInTheDocument();
+    expect(screen.getByText("₩9,800,000")).toBeInTheDocument();
+  });
+
+  it("업종 평균이 없는 지표는 그리지 않는다 (헌법 II)", async () => {
+    renderScreen();
+    await screen.findByRole("heading", { name: /③ 최신 공시 재무/ });
+
+    expect(screen.getByText("PER")).toBeInTheDocument();
+    // `debtRatio`의 업종 평균이 null이다 — 값이 있어도 자리를 만들지 않는다
+    expect(screen.queryByText("부채")).toBeNull();
+  });
+
+  it("★ 주차 응답에 해설이 실려 와도 화면에 나오지 않는다 (FR-049-A · SC-018)", async () => {
+    expect(weekHasNoCommentary).toBe(true);
+    renderScreen();
+    await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ });
+
+    expect(screen.queryByText(LEAKED_COMMENTARY)).toBeNull();
+    expect(document.body.textContent).not.toContain(LEAKED_COMMENTARY);
+  });
+});
+
+describe("WeekScreen — 되돌릴 수 없다 (FR-029 · FR-042 · SC-012)", () => {
+  it("★ 화면 어디에도 이전 주로 가는 조작이 없다", async () => {
+    renderScreen();
+    await screen.findByRole("button", { name: "다음 주로" });
+
+    const controls = [...screen.getAllByRole("button"), ...screen.getAllByRole("link")];
+    const rewinding = controls.filter((el) =>
+      /이전 주|이전|되돌|뒤로/.test(el.getAttribute("aria-label") ?? el.textContent ?? ""),
+    );
+    expect(rewinding).toHaveLength(0);
+  });
+
+  it("★ `다음 주로`는 화면이 보던 주차를 실어 POST /advance 하나만 보내고, 응답으로 다음 주가 그려진다", async () => {
+    const SESSION4 = { ...SESSION, currentWeek: 4, weekEndOn: "2020-03-20" };
+    const WEEK4 = { ...WEEK, session: SESSION4, asOf: { weekNo: 4, totalWeeks: 12, weekEndOn: "2020-03-20" } };
+    routes.onPost = (path) => {
+      if (path === "/api/replay/sessions/1/advance") {
+        routes.map.set(WEEK_PATH, WEEK4);
+        return SESSION4;
+      }
+      return undefined;
+    };
+    renderScreen();
+
+    await userEvent.click(await screen.findByRole("button", { name: "다음 주로" }));
+
+    await waitFor(() =>
+      expect(routes.posts).toEqual([{ path: "/api/replay/sessions/1/advance", body: { currentWeek: 3 } }]),
+    );
+    expect(await screen.findByText(/4주차 · 2020-03-20 기준/)).toBeInTheDocument();
+    // 주차를 바꾼 쓰기는 이 하나뿐이다 — 되돌리는 요청도, 다른 주차를 고르는 GET도 없다
+    expect(routes.posts.map((p) => p.path)).toEqual(["/api/replay/sessions/1/advance"]);
+    expect(routes.gets.filter((p) => p.startsWith("/api/replay/sessions/1/week"))).toEqual([WEEK_PATH, WEEK_PATH]);
+  });
+
+  it("`남은 기간 건너뛰고 결과 보기`는 finish(skip)를 보내고 채점표로 간다 (FR-032)", async () => {
+    routes.onPost = () => ({ ...SESSION, status: "ended", endedAt: "2026-09-16T02:00:00Z" });
+    renderScreen();
+
+    await userEvent.click(await screen.findByRole("button", { name: "남은 기간 건너뛰고 결과 보기" }));
+
+    await waitFor(() =>
+      expect(routes.posts).toEqual([{ path: "/api/replay/sessions/1/finish", body: { reason: "skip" } }]),
+    );
+    await waitFor(() => expect(nav.replaced).toEqual(["/replay/runs/run-1"]));
+  });
+
+  it("`종료`는 finish(quit)를 보내고 뉴스로 돌아간다 (FR-025)", async () => {
+    routes.onPost = () => ({ ...SESSION, status: "ended", endedAt: "2026-09-16T02:00:00Z" });
+    renderScreen();
+
+    await userEvent.click(await screen.findByRole("button", { name: "종료" }));
+
+    await waitFor(() =>
+      expect(routes.posts).toEqual([{ path: "/api/replay/sessions/1/finish", body: { reason: "quit" } }]),
+    );
+    await waitFor(() => expect(nav.replaced).toEqual(["/news"]));
+  });
+});
+
+describe("WeekScreen — 매매 (FR-030·FR-037·FR-047)", () => {
+  it("거래일이 없는 주차에는 매매 버튼이 없고 그 이유가 적힌다", async () => {
+    routes.map.set(WEEK_PATH, { ...WEEK, tradable: false });
+    renderScreen();
+    await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ });
+
+    expect(screen.getByText("이 주에는 거래일이 없어 매매할 수 없습니다")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /매매/ })).toBeNull();
+  });
+
+  it("★ 매매 상자는 세션 주문 패널만 읽고 실시간 경로는 부르지 않는다 (FR-037 · SC-011)", async () => {
+    routes.map.set("/api/replay/sessions/1/order-panel?companyId=10", {
+      asOf: WEEK.asOf,
+      tradable: true,
+      company: WEEK.prices[0].company,
+      closeLocal: 277.97,
+      fx: { rate: 1219.3, asOf: "2020-03-13T00:00:00Z", stale: false },
+      cashKrw: 6_500_000,
+      holdingQty: 10,
+      maxBuyQty: 19,
+    });
+    renderScreen();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Apple 매매" }));
+
+    expect(await screen.findByRole("region", { name: "Apple 주문" })).toBeInTheDocument();
+    expect(screen.getByText("₩1,219.30")).toBeInTheDocument();
+    expect(routes.gets).toContain("/api/replay/sessions/1/order-panel?companyId=10");
+    expect(routes.gets.some((p) => p.startsWith("/api/companies") || p.startsWith("/api/quotes") || p.startsWith("/api/fx"))).toBe(
+      false,
+    );
+  });
+
+  it("토픽을 열면 그 주차의 열람을 남긴다 (FR-047)", async () => {
+    renderScreen();
+
+    await userEvent.click(await screen.findByRole("link", { name: /WHO, 코로나19 팬데믹 선언/ }));
+
+    await waitFor(() =>
+      expect(routes.posts).toEqual([{ path: "/api/replay/sessions/1/views", body: { topicId: 501 } }]),
+    );
+  });
+});

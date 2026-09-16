@@ -18,12 +18,18 @@ type OrderResult = components["schemas"]["OrderResult"];
  *
  * <p>{@link CutInLayer}는 <b>여기에만</b> 붙는다(확인 다이얼로그엔 안 붙음, screens.md S7 ②).
  * 이미지가 없어도 이 다이얼로그는 정상 동작한다(FR-018).
+ *
+ * <p><b>세션 주문은 같은 창에 주차 표기만 더한다</b>(009 FR-034 · S63). `weekLabel`이 오면 종목 줄
+ * 아래에 한 줄 선다 — 컷인도 그대로 붙는다. 없으면 1차와 한 글자도 다르지 않다.
  */
 export function TradeResultDialog({
   result,
+  weekLabel,
   onClose,
 }: {
   result: OrderResult;
+  /** `3주차 · 2020-03-13 체결` — 세션 주문만 넘긴다(009 FR-034). */
+  weekLabel?: string;
   onClose: () => void;
 }) {
   const currency = result.company.currency;
@@ -43,6 +49,7 @@ export function TradeResultDialog({
           <span className="font-semibold text-ink">{result.company.name}</span>{" "}
           {result.qty}주 × {price(result.priceLocal, currency)}
         </p>
+        {weekLabel !== undefined && <p className="text-xs text-ink-faint">{weekLabel}</p>}
 
         <FeeBreakdown costs={result} side={result.side} currency={currency} />
 

@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import type { CountryCode } from "@/api/news";
 import { AreaState } from "@/components/shell/AreaState";
 import { BriefingPanel } from "@/components/news/BriefingPanel";
 import { CountryFallbackList } from "@/components/news/CountryFallbackList";
 import { CountryTooltip } from "@/components/news/CountryTooltip";
+import { DatePicker } from "@/components/news/DatePicker";
+import { DayNotReadyNotice } from "@/components/news/DayNotReadyNotice";
 import { GlobeStage } from "@/components/news/GlobeStage";
 import { IndustryStatCard } from "@/components/news/IndustryStatCard";
 import { OverlapCard } from "@/components/news/OverlapCard";
@@ -18,13 +21,21 @@ import { Surface } from "@/components/ui/Surface";
 import { getEngine } from "@/lib/globe/engine";
 import { useGlobeStore } from "@/lib/globe/store";
 import { RAIL, RAIL_SHIFT, useSideNavStore } from "@/lib/sidenav";
-import { markPanelClick, markScreenReady, SCREEN_ENTRY } from "@/lib/perf";
+import {
+  markDateChange,
+  markDateReady,
+  markPanelClick,
+  markScreenReady,
+  SCREEN_ENTRY,
+} from "@/lib/perf";
 import {
   useNewsGlobe,
   useNewsHeadlines,
   useNewsOverlaps,
   useTrendingKeywords,
 } from "@/lib/news";
+import { dateOrNull, todayIsoKst } from "@/lib/newsDate";
+import { newsHref } from "@/lib/routes";
 
 /**
  * 뉴스 페이지 — 지구본 + 오늘 요약 + 개인 정보 (005 US1·US5 · 009 US2·US3·US4).
@@ -36,18 +47,94 @@ import {
  * 우측은 내 지갑이다(001 FR-011). 예전에는 겹침과 키워드가 우측에 있었는데, 개인 정보가
  * 들어올 자리를 만들면서 좌측으로 모았다 — 성격이 같은 것끼리 한 열에 있어야 눈이 좌우로
  * 오가지 않는다.
+ *
+ * ### 날짜는 URL에 있다 (009 US2 · FR-017 · `plan-serving.md §S7`)
+ *
+ * `?date=YYYY-MM-DD`가 보는 날짜이고 **소유자는 URL 하나다** — `useState` 사본이 없다(AGENTS.md §8 —
+ * 사본을 들면 뒤로 가기가 주소만 되돌리고 화면은 그대로인 어긋남이 생긴다). 없으면 오늘이고 그때
+ * 요청에도 `date`가 실리지 않아 1차와 글자 하나까지 같다(FR-009). 형식이 틀리면 `dateOrNull`이
+ * 오늘로 떨어뜨린다 — 낡은 링크 하나가 네 조회를 400으로 죽이지 않게.
+ *
+ * **국가는 여전히 URL에 두지 않는다**(FR-017은 날짜만 요구한다). 국가는 조작이 잦고 공유 요구가 없다
+ * — `lib/globe/store.ts`의 결정 그대로다. 그래서 날짜를 바꾸면 고른 나라는 그대로 남고 패널이 그
+ * 나라의 그 날짜로 바뀐다(FR-011 — 지구본과 패널이 함께).
+ *
+ * ⚠️ `useSearchParams`는 Suspense 경계를 요구한다(AGENTS.md §8). 이 화면은 원래 전부 `"use client"`라
+ * 잃을 SSR이 없고, 경계 안에서 파라미터를 읽는 것이 `app/stocks/page.tsx`와 같은 형태다.
  */
 export default function NewsPage() {
-  const globe = useNewsGlobe();
-  const overlaps = useNewsOverlaps();
+  return (
+    /*
+     * fallback은 조회 중과 같은 골격이다(§3 — 로딩 자리는 `Skeleton`). 화면 전체가 파라미터에
+     * 매여 있어 자리만 잡아 둔다 — 국가 목록이 서는 자리와 높이를 맞춰, 경계가 풀리는 순간
+     * 지구본 아래가 튀지 않게 한다.
+     */
+    <Suspense
+      fallback={
+        <div className="-mx-4 -my-6 flex min-h-[70vh] flex-col px-4 py-6" aria-busy="true">
+          <span className="sr-only">뉴스 화면을 불러오는 중</span>
+          <Skeleton radius="full" className="mt-auto h-8 w-64 self-center" />
+        </div>
+      }
+    >
+      <NewsScreen />
+    </Suspense>
+  );
+}
+
+/**
+ * 날짜를 URL에서 읽어 화면을 그린다 — 위 §날짜는 URL에 있다.
+ */
+function NewsScreen() {
+  const router = useRouter();
+  const params = useSearchParams();
+  /*
+   * 오늘과 같은 날짜가 실려 왔으면 `null`로 본다 — 그래야 `date=오늘`과 `date` 없음이 같은 캐시 칸을
+   * 쓰고, 요청도 1차와 같다. 주소를 고쳐 쓰지는 않는다(들어온 링크를 사용자 몰래 바꾸지 않는다).
+   */
+  const requested = dateOrNull(params.get("date"));
+  const date = requested === todayIsoKst() ? null : requested;
+
+  /**
+   * 날짜를 바꾸는 유일한 길(FR-010·FR-012·FR-014). 주소는 `newsHref`가 만들고 화면은 문자열을 잇지
+   * 않는다(S29). **`replace`이지 `push`가 아니다** — `◀`를 열 번 누른 사용자가 뒤로 가기를 열 번
+   * 눌러야 오던 화면으로 돌아가게 두지 않는다(스크리너의 칩과 같은 판단). 주소창에는 그대로
+   * 반영되므로 공유는 된다. `scroll: false`인 것은 같은 화면의 날짜만 갈리는 이동이라서다.
+   */
+  function go(next: string | null) {
+    const normalized = next === todayIsoKst() ? null : next;
+    markDateChange();
+    router.replace(newsHref(normalized), { scroll: false });
+  }
+
+  const globe = useNewsGlobe(date);
+  const overlaps = useNewsOverlaps(date);
+  // 급증 키워드는 날짜를 받지 않는다 — "최근 7일"은 오늘 기준의 창이다(`useTrendingKeywords`).
   const trending = useTrendingKeywords();
   /*
-   * 오늘의 헤드라인 — **기사가 가장 많이 붙은 토픽 3건**이다(005 FR-037).
+   * 그 날의 헤드라인 — **기사가 가장 많이 붙은 토픽 3건**이다(005 FR-037).
    *
    * 국가로 좁히지 않으므로 지구본 응답을 기다리지 않고 곧바로 나간다. 예전에는 "토픽이 가장
    * 많은 나라"를 먼저 골라야 해서 `useNewsGlobe`에 매여 있었다.
    */
-  const headlines = useNewsHeadlines();
+  const headlines = useNewsHeadlines(3, date);
+
+  /*
+   * 미생성 날짜(009 FR-013). 세 응답 중 하나라도 "아직 안 채웠다"고 하면 안내를 세운다 — 지구본이
+   * 실패한 날에도 헤드라인이 그 사실을 알 수 있다. 화면의 값은 지우지 않는다: 훅이 직전에 보던
+   * 준비된 응답을 그대로 내놓는다(`useKeepPrepared`).
+   */
+  const notPrepared = [globe, headlines, overlaps].some((q) => q.dayStatus?.prepared === false);
+
+  /*
+   * 날짜를 바꾼 뒤 **그 날짜의 답**이 지구본에 그려진 순간을 잰다(009 SC-004 · S32). 임시로 보이는
+   * 직전 날짜 값(`isPlaceholderData`)은 아직 답이 아니다. `markDateReady`는 시작 표시가 없으면
+   * 아무 일도 하지 않으므로 첫 진입에서는 기록되지 않는다 — 그건 `news:ready`가 잰다.
+   */
+  const dateAnswered = globe.dayStatus !== undefined && !globe.isPlaceholderData;
+  useEffect(() => {
+    if (dateAnswered) markDateReady();
+  }, [dateAnswered, date]);
 
   const selected = useGlobeStore((s) => s.selectedCountry);
   const select = useGlobeStore((s) => s.select);
@@ -191,8 +278,21 @@ export default function NewsPage() {
 
         표면은 그 컴포넌트가 자기 안에 갖는다 — 여기서 씌우면 오늘 볼 것이 있는 날에 빈
         유리 알약만 남는다.
+
+        **날짜 선택기가 그 위에 선다**(009 FR-009). 날짜는 화면 전체의 조건이라 좌우 어느 열에도
+        속하지 않는다 — 지구본 위 가운데가 "이 화면이 말하는 날"을 두는 자리다. 나라를 골라도
+        남는다: 날짜를 바꾸면 지구본과 패널이 **함께** 바뀌어야 하므로(FR-011) 패널이 열린 동안
+        치우면 그 조작을 잃는다.
+
+        **미생성 안내와 빈 날 안내는 같은 자리에 서고 둘이 함께 서지 않는다**(FR-013·SC-005).
+        준비되지 않은 날은 "볼 것이 없는 날"이 아니다 — 그 날의 `globe.data`는 직전 날짜 것이라
+        `EmptyDayNotice`에 넘기면 엉뚱한 날을 세게 된다.
       */}
-      {globe.data && !focused && <EmptyDayNotice globe={globe.data} />}
+      <div className="flex flex-col items-center gap-2 self-center">
+        <DatePicker date={date} onChange={go} />
+        {notPrepared && <DayNotReadyNotice />}
+        {!notPrepared && globe.data && !focused && <EmptyDayNotice globe={globe.data} />}
+      </div>
 
       {/*
         좌 지표 · 우 개인 정보. **가운데는 비운다** — 지구본이 그 자리를 배경으로 채운다
@@ -247,7 +347,7 @@ export default function NewsPage() {
           열을 둘 자리가 없고, 그때는 덮는 패널이 맞다.
         */}
         {focused ? (
-          <BriefingPanel country={selectedCountry} onClose={() => select(null, null)} />
+          <BriefingPanel country={selectedCountry} date={date} onClose={() => select(null, null)} />
         ) : (
           <PersonalColumn />
         )}

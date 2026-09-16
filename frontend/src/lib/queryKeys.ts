@@ -73,22 +73,30 @@ export const qk = {
   rankingSuggest: (q: string) => ["ranking", "suggest", q] as const,
   portfolio: (userId: number) => ["portfolio", userId] as const,
 
-  newsGlobe: ["news", "globe"] as const,
-  /** 오늘의 겹침 (005 FR-024). `["news"]` 무효화로 지구본과 함께 갱신된다. */
-  newsOverlaps: ["news", "overlaps"] as const,
   /**
-   * 오늘의 헤드라인 (005 FR-022). **`limit`이 키에 들어간다** — 빼면 3건짜리와 10건짜리가
-   * 캐시 한 칸을 공유해서, 먼저 도착한 쪽의 길이가 그대로 남는다(`trendingKeywords`와 같은 함정).
+   * 지구본 (005 FR-003). **날짜가 키에 들어간다**(009 S26) — 인자는 `lib/news.ts`의 `newsQuery()`가
+   * 만든 쿼리 문자열이고 **요청 URL과 같은 값**이라 키와 URL이 갈릴 수 없다(`search`와 같은 형태).
+   * 빠뜨리면 어제 캐시가 오늘 탭에 나온다 — `◀`를 눌러 3월 12일을 본 뒤 `오늘로`를 눌렀는데
+   * 지구본 건수는 3월 12일 것이 그대로 남는다. 오늘은 빈 문자열이다(`date`를 싣지 않으므로).
    */
-  newsHeadlines: (limit: number) => ["news", "headlines", limit] as const,
-  /** 급증 키워드 (005 FR-025 · 006 소유 데이터). 뉴스가 아니라 키워드 아래 둔다. */
+  newsGlobe: (query: string) => ["news", "globe", query] as const,
+  /** 그 날의 겹침 (005 FR-024). 날짜 축은 `newsGlobe`와 같은 이유·같은 값이다. `["news"]` 무효화로 함께 갱신된다. */
+  newsOverlaps: (query: string) => ["news", "overlaps", query] as const,
+  /**
+   * 그 날의 헤드라인 (005 FR-022). **`limit`이 키에 들어간다** — 빼면 3건짜리와 10건짜리가
+   * 캐시 한 칸을 공유해서, 먼저 도착한 쪽의 길이가 그대로 남는다(`trendingKeywords`와 같은 함정).
+   * 009부터 날짜까지 함께 든 쿼리 문자열(`limit=3&date=…`)을 받는다 — 빠뜨리면 어제 캐시가 오늘 탭에 나온다.
+   */
+  newsHeadlines: (query: string) => ["news", "headlines", query] as const,
+  /** 급증 키워드 (005 FR-025 · 006 소유 데이터). 뉴스가 아니라 키워드 아래 둔다. 날짜를 받지 않는다 — 최근 7일은 오늘 기준이다. */
   trendingKeywords: (limit: number) => ["keywords", "trending", limit] as const,
   /**
-   * 국가별 오늘의 토픽. **국가가 키에 들어가야 한다** — 상수로 두면 5개국이 캐시 한 칸을
+   * 국가별 그 날의 토픽. **국가가 키에 들어가야 한다** — 상수로 두면 5개국이 캐시 한 칸을
    * 공유해서, 독일을 열어 둔 채 미국을 누르면 미국 응답이 오기 전까지 독일 카드가 그대로 보인다.
+   * 009부터 **날짜도 함께** 든 쿼리 문자열(`country=us&date=…`)이다 — 빠뜨리면 어제 캐시가 오늘 탭에 나온다.
    * `["news"]`를 무효화하면 지구본 건수와 5개국 패널이 함께 갱신된다.
    */
-  newsTopics: (country: string) => ["news", "topics", country] as const,
+  newsTopics: (query: string) => ["news", "topics", query] as const,
   topic: (id: number) => ["topic", id] as const,
   /**
    * 검색. **필터가 키에 들어가야 한다** — 검색어만 넣으면 기간·국가·업종을 바꿔도 캐시 한 칸을
@@ -98,7 +106,38 @@ export const qk = {
    * 같은 값</b>이라 키와 URL이 갈릴 수 없다.
    */
   search: (query: string) => ["search", query] as const,
+
+  // ── 009 과거 모의투자 ─────────────────────────────────────────
+  /** 열람 가능한 날짜(009 FR-008). 날짜 선택기와 시나리오 목록이 이것 하나만 읽는다. `["news"]` 아래다. */
+  newsCoverage: ["news", "coverage"] as const,
+  replayPresets: ["replay", "presets"] as const,
+  /** 진행 중인 내 세션. 서버가 소유하고 화면은 이 캐시만 본다 — Zustand에 사본을 두지 않는다(S43). */
+  replaySession: ["replay", "session", "current"] as const,
+  /**
+   * 주차 화면. **주차가 키에 들어간다** — 전진하면 다른 캐시 칸이다. 빼면 전진 직후 한 프레임 동안
+   * 지난 주 화면이 그대로 보이고, 그 한 프레임이 "커서 이후 데이터"로 읽힌다(SC-001·SC-002).
+   */
+  replayWeek: (sessionId: number, weekNo: number) => ["replay", "session", sessionId, "week", weekNo] as const,
+  replayOrderPanel: (sessionId: number, weekNo: number, companyId: number) =>
+    ["replay", "session", sessionId, "week", weekNo, "orderPanel", companyId] as const,
+  /** 세션 주문 견적 — 003 `companyOrderPreview`와 같은 이유로 방향·수량·시도 횟수가 키에 들어간다. */
+  replayOrderPreview: (sessionId: number, companyId: number, side: string, qty: number, attempt: number) =>
+    ["replay", "session", sessionId, "preview", companyId, side, qty, attempt] as const,
+  replayRuns: ["replay", "runs"] as const,
+  replayScorecard: (runId: string) => ["replay", "scorecard", runId] as const,
 } as const;
+
+/**
+ * 세션 체결 후 낡는 것들 (009 FR-030·FR-033 ④). 실시간 `invalidateAfterTrade`와 **갈라 둔 것이 의도다** —
+ * 플레이 체결은 live 지갑·랭킹·내 주문 목록에 닿지 않아야 하고(FR-024), 그 키를 무효화하면 화면이
+ * 그것들을 다시 읽어 "닿은 것처럼" 보인다. 세션 이름공간 하나만 쓸어 간다.
+ */
+export function invalidateAfterReplayTrade(
+  queryClient: { invalidateQueries: (f: { queryKey: readonly unknown[] }) => unknown },
+  sessionId: number,
+) {
+  queryClient.invalidateQueries({ queryKey: ["replay", "session", sessionId] });
+}
 
 /**
  * 체결 후 낡는 것들 (003 매매 · FR-026 · NF-01).

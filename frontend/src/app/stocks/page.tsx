@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { FxCard } from "@/components/stock/FxCard";
+import { HideScrollbar } from "@/components/shell/HideScrollbar";
 import { ScreenerRail } from "@/components/stock/ScreenerRail";
 import { StockDetailShell } from "@/components/stock/StockDetailShell";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -57,9 +58,44 @@ import { selectedCompanyId } from "@/lib/routes";
  */
 export default function StocksPage() {
   return (
-    <Suspense fallback={<EntrySkeleton />}>
-      <StocksScreen />
-    </Suspense>
+    /*
+      **`wide`에서 화면을 0.8배로 줄인다** (2026-09-16 오너 요청 — *"80%일 때 가장 예쁘다"*).
+
+      1440에서 콘텐츠가 최대 폭 1700에 못 미쳐(1361) 본문 열이 681px로 눌렸다. 브라우저 줌을
+      80%로 내리면 CSS 뷰포트가 1.25배가 되어 1700이 비로소 걸리고 본문 열이 1020px이 된다 —
+      그 그림이 이 줌이 재현하는 것이다. 읽히는 폭 1361 → 1700, 차지하는 폭은 1360 그대로다.
+
+      **`transform: scale`이 아니라 `zoom`이다.** `scale`은 자리를 그대로 두고 그리기만 줄여
+      옆에 빈 띠를 남기지만, `zoom`은 레이아웃을 다시 흘려 실제로 폭이 넓어진다.
+
+      ⚠️ **`wide`로 한정한다.** 글자도 함께 0.8배가 되어 캡션 12px이 9.6px이 되는데, 이미 좁은
+      화면에서는 그것을 읽을 수가 없다. 그 폭은 1열이라 눌릴 것도 없다.
+
+      ⚠️ 미디어쿼리는 뷰포트를 보므로 `wide:` 판정 자체는 줌과 무관하다. 안쪽 컨테이너 쿼리는
+      줌이 적용된 좌표계(1700)를 보므로 뉴스·지표가 나란히 서는 판정이 넓은 쪽으로 간다 —
+      그래서 1440에서도 지표가 380px(화면에서는 304px)로 돌아온다.
+
+      ⚠️ **글자가 다른 화면보다 작아진다.** `AGENTS.md §2`의 타이포 사다리에서 벗어나는
+      자리이고, 주식 화면에만 적용된다. 오너 결정이므로 스펙 정정에 올렸다.
+    */
+    <div className="wide:[zoom:0.8]">
+      {/*
+        **막대를 감춘다** (2026-09-16 오너 요청). 스크롤은 그대로 되고 자리만 사라진다.
+
+        ⚠️ `screens.md §9`가 *"예외를 늘리지 않는다 — 막대를 없애면 **아래에 더 있다**는 신호도
+        함께 사라지므로, 내용이 잘려 보이는 다른 장치가 있는 자리에만 쓴다"*고 정해 두었다.
+        랜딩(인디케이터)·브리핑 패널(마지막 카드가 잘려 보인다)과 달리 **이 화면에는 대신할
+        장치가 없다** — 목록도 본문도 아래가 잘린 채로만 끝난다. 오너 결정이라 그대로 두고
+        그 절에 세 번째 줄로 올렸다.
+
+        감추면 막대가 차지하던 15px이 콘텐츠로 돌아가므로 위 줌과 방향이 같다.
+      */}
+      <HideScrollbar />
+
+      <Suspense fallback={<EntrySkeleton />}>
+        <StocksScreen />
+      </Suspense>
+    </div>
   );
 }
 

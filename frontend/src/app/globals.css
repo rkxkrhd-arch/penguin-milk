@@ -756,3 +756,20 @@ body {
     radial-gradient(circle 1px at 178px 244px, rgb(255 255 255 / 0.6) 0 55%, transparent 100%);
   background-size: 263px 263px, 191px 191px, 317px 317px, 149px 149px, 421px 421px, 227px 227px;
 }
+
+/*
+ * 스크롤 막대를 감추는 자리 (`screens.md §9`) — **표시를 켜는 쪽은 `shell/HideScrollbar`다.**
+ *
+ * WebKit 계열은 막대가 가상 요소라 인라인 스타일로 못 준다. 그래서 컴포넌트가
+ * `html[data-hide-scrollbar]`를 켜고 이 규칙이 받는다. Firefox 쪽(`scrollbar-width: none`)은
+ * 그 컴포넌트가 인라인으로 준다.
+ *
+ * <b>`landing.css`에서 옮겨 왔다</b>(2026-09-16). 랜딩만 쓰던 동안에는 거기 있었는데 주식
+ * 화면이 같은 장치를 쓰게 되면서 한 화면의 파일에 두기 어려워졌다 — 규칙이 두 벌이 되면
+ * 한쪽만 고쳐진다.
+ *
+ * 표시가 없으면 아무 일도 하지 않으므로 나머지 화면에는 닿지 않는다.
+ */
+html[data-hide-scrollbar]::-webkit-scrollbar {
+  display: none;
+}

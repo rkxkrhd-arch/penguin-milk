@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useHideScrollbar } from "@/components/shell/HideScrollbar";
 import { useGlobeStore } from "@/lib/globe/store";
 import { LOADER } from "./copy";
 import { countUpSpring } from "./countUpSpring";
@@ -226,6 +227,20 @@ export function LandingLoader() {
    */
   const countRef = useRef<HTMLSpanElement>(null);
 
+  /*
+   * **막대는 이 컴포넌트가 사는 동안 내내 감춘다** — 가림막이 그려지는 동안이 아니다.
+   * 지구본이 이미 준비돼 있으면 가림막은 아무것도 그리지 않지만(`phase === "gone"`) 랜딩에
+   * 머무는 내내 막대는 없어야 한다. 그래서 JSX가 아니라 훅이다(`shell/HideScrollbar`).
+   *
+   * **마운트하는 순간부터다.** 나중에 감추면 막대가 차지하던 자리가 사라지면서 콘텐츠 폭이
+   * 한 번 넓어지는 것이 보인다(2026-09-10 실측 15px — 사이드바가 있다가 사라지는 것으로
+   * 읽혔다). 아래 `locked` 이펙트가 여백을 잴 때 이미 막대가 없는 것도 그 덕이다.
+   *
+   * 이 DOM 조작을 여기 직접 두지 않는 이유는 주식 화면이 같은 것을 쓰기 때문이다 — 두 곳이
+   * 각자 `documentElement`를 만지면 한쪽만 고쳐진다.
+   */
+  useHideScrollbar();
+
   useEffect(() => {
     // 가릴 것이 없으면 세지도 않는다. 여기서 마감을 걸면 위 초기값이 "gone"인 상자가 되살아난다.
     if (!needsGate) return;
@@ -318,33 +333,6 @@ export function LandingLoader() {
     return () => window.clearTimeout(timer);
   }, [phase]);
 
-  /*
-   * **스크롤 막대는 마운트하는 순간부터 끝까지 감춘다**(2026-09-10 오너 요청).
-   *
-   * <p>⚠️ <b>처음에는 "걷힌 뒤에" 감추려고 했는데, 그러면 그 순간 폭이 바뀐다.</b> 잠그는
-   * 동안 쓰던 `gutter`(막대 자리를 메우는 오른쪽 여백)를 걷히면서 지우면, 막대를 감추는 CSS가
-   * 그제야 켜져도 <b>이미 폭이 한 번 넓어진 뒤</b>다 — 사용자가 본 것이 이 여백이다(사이드바
-   * 처럼 있다가 사라지는 것으로 읽힌다). <b>막대를 처음부터 감춰 두면 애초에 자리를 메울
-   * 일도, 그 여백을 나중에 지울 일도 없다</b>(2026-09-10 실측 — 이 이펙트를 아래
-   * `locked` 이펙트와 합쳐 두었을 때 폭이 15px 바뀌는 것을 확인했다).
-   *
-   * <p>`scrollbar-width`(Firefox)는 인라인 스타일로 준다. WebKit 계열(Chrome·Safari·최신
-   * Edge)은 가상 요소라 인라인으로 못 주므로 `data-hide-scrollbar`를 붙이고 `landing.css`가
-   * `::-webkit-scrollbar`를 없앤다. **`-ms-overflow-style`(레거시 Edge·IE)은 넣지 않는다** —
-   * 둘 다 지원이 끝난 브라우저이고, jsdom도 이 속성을 모른다(`CSSStyleDeclaration.setProperty`가
-   * 조용히 무시한다) — 테스트로 확인할 수 없는 값을 남겨 두지 않는다.
-   *
-   * <p>**자바스크립트가 오지 않으면 감춰지지 않는다** — 이 이펙트가 유일한 주인이다.
-   */
-  useEffect(() => {
-    const root = document.documentElement;
-    root.style.setProperty("scrollbar-width", "none");
-    root.setAttribute("data-hide-scrollbar", "true");
-    return () => {
-      root.style.removeProperty("scrollbar-width");
-      root.removeAttribute("data-hide-scrollbar");
-    };
-  }, []);
 
   /*
    * **가리는 동안 문서가 흘러가지 않게 잡는다.**

@@ -41,6 +41,10 @@ dependencies {
     // 003: order.placed 프로듀서. classpath에만 — core 프로파일은 NoOpOrderPlacedProducer로 기동
     // (penguin.events.enabled 미설정/false). Kafka 기동 의존 없음(헌법 추가 제약, research.md R-10).
     implementation("org.springframework.kafka:spring-kafka")
+    // 011: 시세 전송. 상위 메시징 프로토콜(STOMP)은 쓰지 않는다 — 그 라우팅이 프로토콜 안에서만
+    // 돌아 자산 SSE와 팬아웃이 갈리기 때문이다(research.md R6). 이 스타터에서 쓰는 것은 핸들러와
+    // 핸드셰이크뿐이고, 구독 규약은 `contracts/README.md §①`이 정한 JSON 세 가지다.
+    implementation("org.springframework.boot:spring-boot-starter-websocket")
     implementation("org.flywaydb:flyway-core")
     implementation("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")

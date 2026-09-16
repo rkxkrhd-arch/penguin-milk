@@ -1,5 +1,5 @@
 import { Tooltip } from "./Tooltip";
-import { assetColorClass, CASH_KEY } from "@/lib/assetColor";
+import { CASH_KEY, industryFillClass } from "@/lib/industryColor";
 import { formatKrw, formatPct } from "@/lib/format";
 import { industryLabel } from "@/lib/industry";
 
@@ -25,6 +25,7 @@ export function Meter({
   percent,
   label,
   size = "sm",
+  fillClass = "bg-neon-blue",
   className = "",
 }: {
   /** 0~100. 범위를 벗어난 값은 여기서 자른다 — 막대가 트랙을 넘으면 모양이 깨진다. */
@@ -32,6 +33,18 @@ export function Meter({
   /** 없으면 장식으로 보고 접근성 트리에서 뺀다. */
   label?: string;
   size?: keyof typeof SIZE;
+  /**
+   * 채움색. 기본은 **활성·강조의 `neon-blue`**다 — 하나뿐인 값을 읽는 막대(진행률·비중)가
+   * 그 자리다.
+   *
+   * <p><b>업종을 가리키는 막대는 업종 포인트 컬러를 받는다</b>(2026-09-16 · `AGENTS.md §1`) —
+   * `news/IndustryStatCard`가 `industryFillClass()`를 넘긴다. 여섯 업종이 전부 파랑이면
+   * 막대가 어느 업종인지를 말하지 못하고, 그 말은 왼쪽 라벨 혼자 지고 있었다.
+   *
+   * <p><b>완성된 클래스를 받는다</b> — 여기서 `` `bg-${...}` ``로 조립하면 Tailwind가 빌드 때
+   * 못 보고 채움이 통째로 빠진다(§1).
+   */
+  fillClass?: string;
   className?: string;
 }) {
   const width = Math.max(0, Math.min(100, percent));
@@ -43,7 +56,7 @@ export function Meter({
       className={`${SIZE[size]} overflow-hidden rounded-full bg-line-faint/25 ${className}`}
     >
       {/* 데이터가 정하는 기하는 인라인 style이다 — Tailwind JIT는 빌드 때 이 값을 못 본다. */}
-      <div className="h-full rounded-full bg-neon-blue" style={{ width: `${width}%` }} />
+      <div className={`h-full rounded-full ${fillClass}`} style={{ width: `${width}%` }} />
     </div>
   );
 }
@@ -57,8 +70,13 @@ export function Meter({
  * 통째로 줄어 화면이 사용자 정보 + 보유 종목 두 장이 된다.
  *
  * <p>⚠️ <b>조각 색은 세 번째 색 축이다</b> — `AGENTS.md §1`이 허용한 두 축(의미색·국가색)
- * 밖이다. 경위와 색 고른 기준은 `lib/assetColor.ts`와 `globals.css`에 있고, <b>스펙 정정이
+ * 밖이다. 경위와 색 고른 기준은 `lib/industryColor.ts`와 `globals.css`에 있고, <b>스펙 정정이
  * 필요하다</b>. 색만으로 말하지 않도록 범례가 이름과 비율을 글자로 함께 준다(§6).
+ *
+ * <p><b>범례의 업종 이름은 2급 글자 그대로 둔다</b>(업종색으로 칠하지 않는다) — 바로 왼쪽
+ * 색 점이 이미 그 색이고, 같은 정보를 두 번 칠하면 여섯 줄이 전부 유채색 글자가 되어
+ * 오른쪽의 비율 숫자(1급)가 묻힌다. 색 점이 없는 자리에서만 글자가 색을 받는다
+ * (`industryTextClass` · `AGENTS.md §1`).
  *
  * <p><b>보유가 없는 업종은 조각도 범례도 없다.</b> 계약 enum 여섯 개를 미리 깔면 폭 0짜리
  * 조각과 `0%` 범례가 남는다 — `screens.md §7`이 금지하는 `0`으로 채우기다.
@@ -129,7 +147,7 @@ export function AssetMix({
               <span
                 tabIndex={0}
                 aria-label={reading}
-                className={`h-2.5 w-full ${assetColorClass(segment.key)} ${
+                className={`h-2.5 w-full ${industryFillClass(segment.key)} ${
                   index === 0 ? "rounded-l-full" : ""
                 } ${index === segments.length - 1 ? "rounded-r-full" : ""}`}
               />
@@ -143,7 +161,7 @@ export function AssetMix({
           <li key={segment.key} className="flex items-center gap-1.5 text-xs">
             <span
               aria-hidden
-              className={`size-2 shrink-0 rounded-full ${assetColorClass(segment.key)}`}
+              className={`size-2 shrink-0 rounded-full ${industryFillClass(segment.key)}`}
             />
             <span className="text-ink-dim">{segment.label}</span>
             <span className="num text-ink">{formatPct(segment.percent)}</span>

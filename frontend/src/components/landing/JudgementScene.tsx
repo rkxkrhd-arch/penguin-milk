@@ -9,6 +9,7 @@ import { Surface } from "@/components/ui/Surface";
 import { FeeBreakdown } from "@/features/trade/FeeBreakdown";
 import { formatKrw, formatPct, formatSignedPct } from "@/lib/format";
 import { industryLabel } from "@/lib/industry";
+import { industryTintClass } from "@/lib/industryColor";
 import { SAW_ITEMS, type Saw } from "@/lib/saw";
 import { pctTone } from "@/lib/tone";
 import { CardHead } from "./CardHead";
@@ -88,11 +89,14 @@ export function JudgementScene() {
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2">
               {/*
-                업종은 분류라 무채색이고, 방향은 의미색이다 — 둘은 다른 축이라 섞지 않는다
+                업종은 자기 포인트 컬러, 방향은 의미색이다 — 둘은 다른 축이라 섞지 않는다
                 (`AGENTS.md §1`). `news/badges`의 `IndustryBadge`는 스크리너로 가는 링크라
-                여기서 쓰지 않는다: 이 종목은 가상이므로 목록에 존재하지 않는다.
+                여기서 쓰지 않는다: 이 종목은 가상이므로 목록에 존재하지 않는다. 색만 그쪽과
+                같은 표에서 받아 **랜딩의 예시 배지와 서비스의 배지가 갈리지 않게** 한다.
               */}
-              <Badge tone="outline">{industryLabel(DEMO_COMPANY.industry)}</Badge>
+              <Badge tone="none" className={industryTintClass(DEMO_COMPANY.industry)}>
+                {industryLabel(DEMO_COMPANY.industry)}
+              </Badge>
               <DirectionBadge direction={DEMO_TOPIC.direction} />
             </div>
 

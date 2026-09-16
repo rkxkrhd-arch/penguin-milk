@@ -1,0 +1,328 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { COUNTRY_FILL_ALPHA } from "../globe/light";
+import { channels } from "../globe/palette";
+import { INDUSTRY_LABEL } from "../industry";
+import { CASH_KEY, industryFillClass, industryTextClass, industryTintClass } from "../industryColor";
+
+/**
+ * 업종 포인트 컬러 — **세 번째 색 축의 조건을 실행 가능한 단언으로 바꾼다.**
+ *
+ * <p>2026-09-16에 이 축이 `asset-*`(채움 전용 색)에서 `industry-*`(글자도 되는 밝은 색)로
+ * 넓어졌다. 값을 고른 근거는 `globals.css`의 토큰 주석에 문장으로 있고, <b>여기서는 그 문장을
+ * 숫자로 붙잡는다</b> — 다음에 누가 색 하나를 "더 예쁘게" 바꿀 때 무엇이 깨지는지 알려면
+ * 문장이 아니라 빨간 테스트가 필요하다.
+ *
+ * <p><b>색은 `globals.css`에서 읽는다.</b> 토큰 값을 여기 베껴 두면 CSS만 고쳐도 통과한다 —
+ * `globe/__tests__/light.test.ts`가 2026-09-11 리뷰에서 같은 지적을 받고 택한 방식이고,
+ * 합성·휘도·ΔE 계산도 그 파일과 같은 규칙이다.
+ */
+const THEME = readFileSync(resolve(__dirname, "../../app/globals.css"), "utf8");
+
+function token(name: string): string {
+  const match = THEME.match(new RegExp(`--color-${name}:\\s*([^;]+);`));
+  if (!match) throw new Error(`globals.css에 --color-${name} 토큰이 없다`);
+  return match[1].trim();
+}
+
+type Rgb = [number, number, number];
+
+function rgb(value: string): Rgb {
+  const [r, g, b] = channels(value);
+  return [r, g, b];
+}
+
+const alphaOf = (value: string) => channels(value)[3];
+const over = (top: Rgb, alpha: number, bottom: Rgb): Rgb =>
+  [0, 1, 2].map((i) => top[i] * alpha + bottom[i] * (1 - alpha)) as Rgb;
+
+function luminance([r, g, b]: Rgb): number {
+  const channel = (value: number) => {
+    const s = value / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+function contrast(a: Rgb, b: Rgb): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/**
+ * CIE L*a*b* (D65). <b>RGB 채널 거리로 "색이 닮았다"를 재지 않는다</b> — 그 값은 사람 눈과
+ * 어긋나서, 눈에 또렷이 다른 초록 둘이 가깝게 나오고 구별 안 되는 보라 둘이 멀게 나온다.
+ */
+function lab([r, g, b]: Rgb): Rgb {
+  const linear = (value: number) => {
+    const s = value / 255;
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const [R, G, B] = [linear(r), linear(g), linear(b)];
+  const x = (R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047;
+  const y = R * 0.2126 + G * 0.7152 + B * 0.0722;
+  const z = (R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883;
+  const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
+}
+
+/** 색상환의 각(0~360, 빨강이 0°). 붉은 계열을 가려내는 데만 쓴다 — 닮음은 ΔE가 잰다. */
+function hue([r, g, b]: Rgb): number {
+  const [max, min] = [Math.max(r, g, b), Math.min(r, g, b)];
+  if (max === min) return 0;
+  const d = max - min;
+  const angle =
+    max === r ? ((g - b) / d) * 60 : max === g ? ((b - r) / d + 2) * 60 : ((r - g) / d + 4) * 60;
+  return (angle + 360) % 360;
+}
+
+/** CIE76 색차. 10 남짓이면 "다른 색으로 보인다", 30을 넘으면 계열이 갈린다. */
+function deltaE(a: Rgb, b: Rgb): number {
+  const [A, B] = [lab(a), lab(b)];
+  return Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]);
+}
+
+const INDUSTRIES = Object.keys(INDUSTRY_LABEL);
+const SEMANTIC = ["neon-blue", "neon-pink", "neon-emerald"];
+const COUNTRIES = ["kr", "us", "cn", "jp", "de"];
+
+const VOID = rgb(token("void"));
+const GLASS = rgb(token("glass"));
+const GLASS_ALPHA = alphaOf(token("glass"));
+const industry = (code: string) => rgb(token(`industry-${code}`));
+
+/*
+ * 뉴스 첫 화면의 카드가 앉는 바닥 — **바다 한 겹이 아니다.** 지구본은 바다 → 하이라이트 →
+ * 육지 → 국가색 순으로 얹고(`globe/render.ts`), 카드는 그 위에 `glass` 85%로 얹힌다.
+ * 업종 배지·업종 라벨이 서는 자리가 전부 이 목록 안에 있다.
+ */
+const seaLit = rgb(token("globe-lit"));
+const landLit = rgb(token("globe-land-lit"));
+const card = (under: Rgb) => over(GLASS, GLASS_ALPHA, under);
+
+/**
+ * 배지가 <b>실제로 칠하는 바닥</b> — 표면 위에 자기 색 10%(`industryTintClass`)가 한 겹 더 깔린다.
+ *
+ * <p>★ <b>이 합성을 빼먹으면 테스트가 초록인데 화면이 AA 미달이다.</b> 2026-09-16 리뷰가 잡았다:
+ * tint는 어두운 바닥의 휘도를 올리므로 <b>대비를 깎는다</b>(통신 5.20 → 4.43, 반도체 5.56 → 4.68).
+ * 표면만 재던 동안 통신 배지가 미달인 채로 통과했고, 그래서 값을 두 개 다시 잡았다.
+ * `globe/__tests__/light.test.ts`가 `over(NEON_BLUE, 0.1, VOID_LIT)`로 하는 것과 같은 계산이다.
+ */
+const tinted = (color: Rgb, surface: Rgb) => over(color, TINT_ALPHA, surface);
+
+/** `industryTintClass`가 내는 `/10`. 국가 배지와 같은 농도다(`screens.md §2-8`). */
+const TINT_ALPHA = 0.1;
+
+const SURFACES: [string, Rgb][] = [
+  ["void", VOID],
+  ["void 위 카드", card(VOID)],
+  ["바다 밝은 끝 위 카드", card(seaLit)],
+  ["육지 밝은 끝 위 카드", card(landLit)],
+  ...COUNTRIES.map(
+    (code) =>
+      [
+        `${code} 100% 위 카드`,
+        card(over(rgb(token(`country-${code}`)), COUNTRY_FILL_ALPHA.focus, landLit)),
+      ] as [string, Rgb],
+  ),
+];
+
+describe("토큰은 CSS에서 읽는다", () => {
+  it("업종 여섯과 현금이 `globals.css`에 리터럴로 있다", () => {
+    for (const code of INDUSTRIES) expect(token(`industry-${code}`)).toMatch(/^#/);
+    expect(token("cash")).toMatch(/^#/);
+  });
+
+  it("★ `asset-*`은 사라졌다 — 같은 축의 이름이 둘이면 화면마다 다른 색이 된다", () => {
+    expect(THEME).not.toMatch(/--color-asset-[a-z]+:/);
+  });
+});
+
+/*
+ * ── 대비 — 헌법 II(4.5:1)를 업종색에 적용한다.
+ *
+ * **채움이 아니라 글자가 기준이다.** 옛 `asset-*`은 누적 막대의 조각으로만 쓰여 `void` 위
+ * 1.6~2.3:1로도 됐다. 업종 배지와 업종 라벨이 이 색으로 글자를 쓰게 된 순간부터 그 값들은
+ * 쓸 수 없다 — 이 묶음이 어두운 값으로 되돌아가는 것을 막는다.
+ */
+describe("업종색은 글자로 쓸 수 있다", () => {
+  /**
+   * 하한에 못 미친 짝만 모은다. **반올림으로 견주지 않는다** — `x.toFixed(0)`을 양쪽에 걸면
+   * ΔE 29.5가 "30 이상"을 통과한다(2026-09-16 리뷰). 목록으로 모으면 어느 짝이 몇인지도 남는다.
+   */
+  function below(pairs: [string, number][], floor: number): string[] {
+    return pairs.filter(([, value]) => value < floor).map(([name, value]) => `${name}: ${value.toFixed(2)}`);
+  }
+
+  it("★ 여섯 업종이 뉴스 첫 화면의 모든 표면에서 4.5:1을 넘는다", () => {
+    const pairs: [string, number][] = [];
+    for (const code of INDUSTRIES) {
+      for (const [name, surface] of SURFACES) {
+        pairs.push([`${code}/${name}`, contrast(industry(code), surface)]);
+      }
+    }
+    expect(below(pairs, 4.5)).toEqual([]);
+  });
+
+  /*
+   * ★ **배지는 자기 색 10% 위에 선다.** 위 단언은 맨 표면을 재므로 배지를 지키지 못한다 —
+   * 정작 이 축을 가장 많이 쓰는 자리가 배지다(`news/badges`·`PriceHeader`·`HoldingsSection`).
+   */
+  it("★ 배지 tint(자기 색 10%)를 합성해도 4.5:1을 넘는다", () => {
+    const pairs: [string, number][] = [];
+    for (const code of INDUSTRIES) {
+      for (const [name, surface] of SURFACES) {
+        const color = industry(code);
+        pairs.push([`${code}/${name}+tint`, contrast(color, tinted(color, surface))]);
+      }
+    }
+    expect(below(pairs, 4.5)).toEqual([]);
+  });
+
+  /*
+   * 가장 빡빡한 자리를 따로 적어 둔다 — **한국이 100%로 켜진 위의 카드**다. 다섯 국가색 중
+   * 가장 밝고(2026-09-16 딥 네이비 체계에서 흰색 `#e2e8f0`에서 노랑 `#facc15`로 바뀌었는데
+   * **여전히 가장 밝다**), 호버뿐 아니라 업종 행의 키보드 포커스로도 그 상태가 된다
+   * (`IndustryStatCard`의 `onFocus` → `highlight`). "호버 중에만"은 면제 사유가 못 된다.
+   */
+  it("가장 밝은 바닥(한국 100% 위 카드)에서 tint까지 얹어도 여유가 남는다", () => {
+    const worst = card(over(rgb(token("country-kr")), COUNTRY_FILL_ALPHA.focus, landLit));
+    for (const code of INDUSTRIES) {
+      const color = industry(code);
+      expect(contrast(color, tinted(color, worst))).toBeGreaterThanOrEqual(4.8);
+    }
+  });
+
+  /*
+   * 현금은 **채움 전용**이라 이 요구를 지지 않는다. 대신 그 사실이 흐려지지 않게 단언으로
+   * 못 박는다 — 누가 현금 이름을 `text-cash`로 칠하려 하면 이 줄이 먼저 눈에 띈다.
+   */
+  it("현금은 글자로 쓰지 않는다 — 밝히지 않았고 `industryTextClass`도 색을 주지 않는다", () => {
+    expect(contrast(rgb(token("cash")), VOID)).toBeLessThan(4.5);
+    expect(industryTextClass(CASH_KEY)).toBe("text-ink-dim");
+  });
+});
+
+/*
+ * ── 색끼리의 거리 — **분류가 판단으로 읽히지 않게 한다.**
+ *
+ * `TodayHeadlineCard` 1행은 국가·업종·방향 배지가 나란히 선다. 업종색이 에메랄드(호재)나
+ * 진홍(악재)을 닮으면 "어느 업종인가"가 "좋은 소식인가"로 읽힌다 — `AGENTS.md §1`이 금지하는
+ * 거짓말이다. 아래 숫자는 지금 팔레트의 실측이고, 여유가 아니라 **하한**이다.
+ */
+describe("축이 섞이지 않는다", () => {
+  it("★ 업종색은 의미색 셋과 ΔE 30 이상 떨어져 있다", () => {
+    const tight: string[] = [];
+    for (const code of INDUSTRIES) {
+      for (const name of SEMANTIC) {
+        const d = deltaE(industry(code), rgb(token(name)));
+        if (d < 30) tight.push(`${code}↔${name}: ${d.toFixed(1)}`);
+      }
+    }
+    expect(tight).toEqual([]);
+  });
+
+  /*
+   * **붉은 계열을 넣지 않는다**(2026-09-08부터의 규칙). 손익 막대가 아닌데 붉은 조각이 크면
+   * "손실이 크다"로 읽힌다. `neon-pink`(악재)와의 거리로 재면 위 단언과 겹치므로, 여기서는
+   * **색상환에서 빨강(0°)까지의 각**으로 본다 — 빨강은 주식 화면 전체에서 하락의 색이다.
+   *
+   * <p>2026-09-16 딥 네이비 체계에서 <b>악재색 자체가 붉은색이 되었다</b>(`#f472d0` 분홍 →
+   * `#d36565`). 그전에는 이 각도 단언이 위 ΔE 단언과 다른 것을 재고 있었는데, 이제는 같은
+   * 방향을 두 방식으로 잰다 — 그래도 남겨 둔다. ΔE는 <b>그 한 값</b>과의 거리이고 이 각은
+   * <b>빨강 구간 전체</b>를 막는다.
+   *
+   * <p>가장 가까운 것이 자동차(`#f2a86b`, 27°)다. 주황은 빨강의 이웃이라 여유가 얇고,
+   * 더 붉히면 이 줄이 빨개진다.
+   */
+  it("업종색에 붉은 계열이 없다 — 색상환에서 빨강과 20° 이상 떨어져 있다", () => {
+    const tight: string[] = [];
+    for (const code of INDUSTRIES) {
+      const angle = Math.min(hue(industry(code)), 360 - hue(industry(code)));
+      if (angle < 20) tight.push(`${code}: ${angle.toFixed(1)}°`);
+    }
+    expect(tight).toEqual([]);
+  });
+
+  /*
+   * 여섯이 한자리에 모이는 곳은 **자산 누적 막대**뿐이다(`ui/Meter`의 `AssetMix`). 조각이
+   * 서로 붙어 있으므로 거기서 갈리지 않으면 조각 경계가 사라진다. 옛 팔레트의 최솟값은
+   * 28.4였고(반도체↔금융), 지금은 그보다 넓다.
+   */
+  it("업종끼리 ΔE 29 이상 — 누적 막대에서 조각이 갈린다", () => {
+    const tight: string[] = [];
+    for (let i = 0; i < INDUSTRIES.length; i += 1) {
+      for (let j = i + 1; j < INDUSTRIES.length; j += 1) {
+        const [a, b] = [INDUSTRIES[i], INDUSTRIES[j]];
+        const d = deltaE(industry(a), industry(b));
+        if (d < 29) tight.push(`${a}↔${b}: ${d.toFixed(1)}`);
+      }
+    }
+    expect(tight).toEqual([]);
+  });
+
+  /*
+   * ⚠️ **국가색과는 가까운 짝이 남는다** — 가장 가까운 둘이 <b>자동차↔미국</b>과
+   * <b>석유↔한국</b>이다(둘 다 난색끼리). 밝은 구간을 의미색 셋과 국가색 다섯이 이미 차지해
+   * 색상환에 자리가 모자랐다. 그래서 이 하한은 낮고, **그 자리를 메우는 것은 색이 아니라
+   * 이름이다** — 업종 배지도 국가 배지도 자기 이름을 글자로 갖는다(`AGENTS.md §6`).
+   *
+   * <p>⚠️ <b>모양으로 갈린다고 적지 않는다.</b> 한때 "국가는 `rounded`, 업종은 `pill`"이라고
+   * 써 두었는데 사실이 아니다 — `PriceHeader`·`HoldingsSection`은 업종 배지를 `rounded`로
+   * 그리고, `SearchResults`는 배지 모양이 아예 없는 맨 글자다(2026-09-16 리뷰).
+   *
+   * 단언을 두는 이유는 "더 나빠지지 않게"다 — 업종색을 국가색 쪽으로 더 밀면 빨개진다.
+   */
+  it("국가색과 ΔE 20 이상 — 좁은 하한이고, 나머지는 이름이 맡는다", () => {
+    const tight: string[] = [];
+    for (const code of INDUSTRIES) {
+      for (const country of COUNTRIES) {
+        const d = deltaE(industry(code), rgb(token(`country-${country}`)));
+        if (d < 20) tight.push(`${code}↔${country}: ${d.toFixed(1)}`);
+      }
+    }
+    expect(tight).toEqual([]);
+  });
+});
+
+/*
+ * ── 표 — **클래스를 문자열로 조립하지 않는다**(`AGENTS.md §1`).
+ *
+ * `` `bg-industry-${code}` ``는 Tailwind가 빌드 때 못 보고 색이 통째로 빠진다. 세 표가 계약
+ * enum을 따라오는지, 그리고 `MAP[key] ?? fallback`의 함정(`lib/lookup`)을 지나는지를 본다.
+ */
+describe("클래스 표", () => {
+  it("계약 업종 여섯이 세 표에 다 있고, 토큰 이름과 짝이 맞는다", () => {
+    for (const code of INDUSTRIES) {
+      expect(industryFillClass(code)).toBe(`bg-industry-${code}`);
+      expect(industryTextClass(code)).toBe(`text-industry-${code}`);
+      expect(industryTintClass(code)).toBe(`bg-industry-${code}/10 text-industry-${code}`);
+    }
+  });
+
+  it("현금은 채움만 갖는다 — 업종이 아니라 아직 아무 데도 안 들어간 몫이다", () => {
+    expect(industryFillClass(CASH_KEY)).toBe("bg-cash");
+  });
+
+  /*
+   * 계약이 업종을 늘렸는데 표가 안 따라온 경우다. **색이 빠져 요소가 사라지는 것보다
+   * 무채색으로라도 보이는 편이 낫다** — 채움은 회색 조각, 글자는 2급, 배지는 분류 무채색.
+   */
+  it("모르는 업종은 무채색으로 떨어진다", () => {
+    expect(industryFillClass("biotech")).toBe("bg-line-faint");
+    expect(industryTextClass("biotech")).toBe("text-ink-dim");
+    expect(industryTintClass("biotech")).toBe("bg-void-2 text-ink-dim");
+  });
+
+  /*
+   * ★ `MAP[key] ?? fallback`을 쓰지 않는 이유(`lib/lookup.ts`). 객체 리터럴은
+   * `Object.prototype`을 상속해 `MAP["constructor"]`가 **함수**를 돌려주고, 함수는 nullish가
+   * 아니라 `??`가 발동하지 않는다 — 클래스 자리에 함수가 들어가 색이 통째로 안 붙는다.
+   */
+  it("★ `constructor`가 와도 상속된 함수가 아니라 폴백이 나온다", () => {
+    expect(industryFillClass("constructor")).toBe("bg-line-faint");
+    expect(industryTextClass("constructor")).toBe("text-ink-dim");
+    expect(industryTintClass("constructor")).toBe("bg-void-2 text-ink-dim");
+  });
+});

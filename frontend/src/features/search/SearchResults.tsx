@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Surface } from "@/components/ui/Surface";
 import { Chip } from "@/components/ui/Chip";
 import { industryLabel } from "@/lib/industry";
+import { industryTextClass } from "@/lib/industryColor";
 import { formatSignedPct } from "@/lib/format";
 import { companyHref, topicHref } from "@/lib/routes";
 import { pctTone } from "@/lib/tone";
@@ -189,8 +190,12 @@ function ResultRow({ item, ref }: {
         <span className="flex flex-wrap items-center gap-2 text-xs text-ink-dim">
           <span className="num">{item.date}</span>
           <CountryBadge code={item.country.code} name={item.country.name} shape="pill" />
-          {/* 내부 enum(semiconductor)이 아니라 사람이 읽는 말로 — 공용 변환을 쓴다 */}
-          <span>{industryLabel(item.industry)}</span>
+          {/*
+            내부 enum(semiconductor)이 아니라 사람이 읽는 말로 — 공용 변환을 쓴다.
+            색은 업종 포인트 컬러다(2026-09-16 · `AGENTS.md §1`) — 이 줄은 국가 배지와 방향
+            배지 사이라, 가운데 하나만 2급 무채색이면 업종이 메타 텍스트로 가라앉는다.
+          */}
+          <span className={industryTextClass(item.industry)}>{industryLabel(item.industry)}</span>
           <Badge tone={directionTone(item.direction)}>{directionLabel(item.direction)}</Badge>
         </span>
 

@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/link", () => ({
   default: ({ children, href }: { children: React.ReactNode; href: string }) => (
@@ -40,6 +40,8 @@ vi.mock("@/api/client", () => {
   };
 });
 
+import { createPollingTransport } from "@/lib/quotes/transport";
+import { resetQuotes, setQuoteTransportFactory } from "@/lib/quotes/quoteStore";
 import { StockDetailShell } from "../StockDetailShell";
 
 /**
@@ -122,6 +124,20 @@ beforeEach(() => {
   routes.map.set("/api/fx/usdkrw", FX);
   routes.map.set("/api/companies/5/order-panel", ORDER_PANEL);
   routes.map.set("/api/quotes/5", QUOTE);
+  /*
+   * **전송을 폴링으로 못 박는다.** 기본값은 웹소켓인데(011) jsdom에는 붙을 서버가 없어서
+   * 시세 요청이 아예 나가지 않는다. 그러면 아래의 "출처가 갈리지 않는다"가 0건을 보고 조용히
+   * 통과해 버린다 — 규칙은 살아 있는데 검사가 죽는다.
+   *
+   * 여기서 보려는 것은 전송 방식이 아니라 **한 화면의 세 컴포넌트가 각자 부르지 않는가**이고,
+   * 그것은 요청이 실제로 나가는 전송으로 봐야 보인다. 소켓 자체는
+   * `lib/quotes/__tests__/socketTransport.test.ts`가 따로 잠근다.
+   */
+  setQuoteTransportFactory(createPollingTransport);
+});
+
+afterEach(() => {
+  resetQuotes();
 });
 
 describe("StockDetailShell — T027 조립", () => {

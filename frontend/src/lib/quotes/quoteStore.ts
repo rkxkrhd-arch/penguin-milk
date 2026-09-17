@@ -2,7 +2,8 @@
 
 import { create } from "zustand";
 import { mergeQuote, type Quote, type StoredQuote } from "./merge";
-import { createPollingTransport, type QuoteTransport, type QuoteTransportOptions } from "./transport";
+import { createSocketTransport } from "./socketTransport";
+import type { QuoteTransport, QuoteTransportOptions } from "./transport";
 
 /**
  * 현재가의 단일 소유자 (`AGENTS.md §4` — 푸시로 오는 것의 소유자는 Zustand다).
@@ -41,7 +42,7 @@ export const useQuoteStore = create<QuoteState>((set, get) => ({
   stale: false,
 
   /**
-   * 어디에서 왔든 현재가는 이 문 하나를 지난다 — REST 응답도, 폴링도, 나중의 소켓도.
+   * 어디에서 왔든 현재가는 이 문 하나를 지난다 — REST 응답도, 소켓도, 폴백으로 내려간 폴링도.
    *
    * <p><b>물리친 값은 스토어를 건드리지 않는다.</b> `mergeQuote`가 기존 참조를 그대로
    * 돌려주므로 여기서 참조만 비교하면 된다. 중복 이벤트가 리렌더를 부르지 않는 지점이 여기다.
@@ -78,8 +79,14 @@ export function ingestQuote(quote: Quote): void {
 const counts = new Map<number, number>();
 let transport: QuoteTransport | null = null;
 
-/** 기본 공장은 폴링이다. 테스트는 `setQuoteTransportFactory`로 갈아 끼운다. */
-let makeTransport: (options: QuoteTransportOptions) => QuoteTransport = createPollingTransport;
+/**
+ * 기본 공장은 웹소켓이다. 테스트는 `setQuoteTransportFactory`로 갈아 끼운다.
+ *
+ * <p><b>폴링이 사라진 것이 아니다.</b> 서버의 게이트가 꺼져 있으면 시세 통로가 아예 없는데,
+ * 그때 소켓 전송이 스스로 폴링으로 내려간다(`socketTransport.ts`의 `FALLBACK_AFTER_FAILURES`).
+ * 화면은 어느 쪽으로 받고 있는지 알 필요가 없다.
+ */
+let makeTransport: (options: QuoteTransportOptions) => QuoteTransport = createSocketTransport;
 
 /**
  * 이 종목의 현재가를 받기 시작한다. `useQuote`가 마운트할 때 부른다.
@@ -142,8 +149,7 @@ function sync(): void {
 /**
  * 전송 계층을 갈아 끼운다 — **테스트 전용이다.**
  *
- * 소켓이 생기면 이 자리에서 바꾸는 것이 아니라 `makeTransport`의 기본값을 바꾼다.
- * 화면이 실행 중에 전송 방식을 고르는 일은 없어야 한다.
+ * 전송 방식을 고르는 것은 `makeTransport`의 기본값이다. 화면이 실행 중에 고르는 일은 없어야 한다.
  */
 export function setQuoteTransportFactory(
   factory: (options: QuoteTransportOptions) => QuoteTransport,
@@ -156,6 +162,6 @@ export function resetQuotes(): void {
   transport?.stop();
   transport = null;
   counts.clear();
-  makeTransport = createPollingTransport;
+  makeTransport = createSocketTransport;
   useQuoteStore.setState({ quotes: new Map(), stale: false });
 }

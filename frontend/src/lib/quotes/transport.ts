@@ -28,6 +28,37 @@ export interface QuoteTransport {
   setSubscriptions(companyIds: readonly number[]): void;
 }
 
+/**
+ * 지금 값을 한 번 받아 온다 — 재연결 직후에 쓴다(FR-025).
+ *
+ * <p><b>끊긴 구간을 재생하지 않고 현재 상태를 한 번 받는다.</b> `/api/quotes/{id}`에는 `since`가
+ * 없어서 놓친 구간을 되받을 방법이 아예 없다. 현재가는 누적이 아니라 최신 값 하나면 되는 값이라
+ * 이것으로 충분하다 — 체결 내역이었다면 모자랐을 것이다.
+ *
+ * <p>여기서 받은 값이 그사이 도착한 것보다 오래되었어도 문제가 되지 않는다. 전부 `mergeQuote`를
+ * 지나므로 `asOf`가 큰 쪽이 남는다.
+ *
+ * @returns 다시 물어도 같은 답이 오는 종목들. 부르는 쪽이 구독에서 내린다
+ */
+export async function fetchSnapshots(
+  companyIds: readonly number[],
+  onQuote: (quote: Quote) => void,
+): Promise<number[]> {
+  const settled = await Promise.allSettled(
+    companyIds.map((id) => api.get<Quote>(`/api/quotes/${id}`)),
+  );
+  const gone: number[] = [];
+  settled.forEach((result, i) => {
+    if (result.status === "fulfilled") {
+      onQuote(result.value);
+      return;
+    }
+    // 판정은 서버가 준 `retryable`을 그대로 따른다. 네트워크 끊김은 참이라 여기 걸리지 않는다.
+    if (result.reason instanceof ApiError && !result.reason.retryable) gone.push(companyIds[i]);
+  });
+  return gone;
+}
+
 export interface QuoteTransportOptions {
   /** 값이 하나 도착할 때마다. 순서는 보장하지 않는다 — 정리는 `mergeQuote`가 한다. */
   onQuote(quote: Quote): void;

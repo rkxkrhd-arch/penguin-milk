@@ -63,6 +63,9 @@ public class AssetPushService implements QuoteTickListener {
 
     private volatile long pushed;
 
+    /** 자산을 실제로 다시 계산한 횟수. 대상 선별이 얼마나 걸러 냈는지는 이 값과 틱 수를 비교해 본다. */
+    private volatile long valuated;
+
     public AssetPushService(AssetStreamRegistry registry, PositionRepository positionRepository,
             WalletService walletService) {
         this.registry = registry;
@@ -114,6 +117,7 @@ public class AssetPushService implements QuoteTickListener {
             AssetValuationService.Valuation valuation;
             try {
                 valuation = walletService.myWallet(connections.iterator().next().userId());
+                valuated++;
             } catch (Exception e) {
                 log.warn("자산 평가 실패 wallet={} — 이번 주기는 건너뛴다", walletId, e);
                 continue;
@@ -132,5 +136,15 @@ public class AssetPushService implements QuoteTickListener {
     /** 지표용 — 지금까지 내보낸 자산 갱신 수(FR-030). */
     public long pushedCount() {
         return pushed;
+    }
+
+    /**
+     * 지표용 — 지금까지 자산을 다시 계산한 횟수(FR-030).
+     *
+     * <p><b>푸시 건수보다 작아야 한다.</b> 한 사람이 탭을 둘 열면 계산은 한 번이고 전송은 두 번이다.
+     * 이 둘이 같아지면 지갑마다 계산을 되풀이하고 있다는 뜻이다.
+     */
+    public long valuatedCount() {
+        return valuated;
     }
 }

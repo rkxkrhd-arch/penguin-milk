@@ -58,6 +58,32 @@
 | 탭·네트워크가 돌아오면 주기를 기다리지 않고 스냅샷을 받는다 | `lib/quotes/__tests__/transport.test.ts` |
 | 한 화면의 현재가는 헤더와 주문 바가 같다 | `components/stock/__tests__/StockDetailShell.test.tsx` |
 
+### 2026-09-17 — 전송이 주기 조회에서 상시 연결로 바뀐다 (011)
+
+**계약은 바뀌지 않는다.** 위의 *"시세는 `useQuote()` 하나만 지난다"*가 그대로이고, `GET /api/quotes/{id}`도
+그대로 남는다. 바뀐 것은 **그 아래 전송 구현**이다.
+
+| | 전 | 후 |
+| --- | --- | --- |
+| 값이 오는 길 | 5초마다 `GET /api/quotes/{id}` | `WebSocket /api/quotes/stream` |
+| `GET /api/quotes/{id}`의 쓰임 | 주기 조회 | **첫 스냅샷과 재연결 복구**, 그리고 전송이 없을 때의 폴백 |
+| 화면 코드 | — | **바뀌지 않았다** |
+
+화면이 바뀌지 않은 이유는 `frontend/src/lib/quotes/transport.ts`의 `QuoteTransport`가 이미 전송을
+가려 두었기 때문이다. 구현을 하나 더하고 `quoteStore`의 공장만 갈았다.
+
+**폴링이 사라진 것은 아니다.** 서버의 전파 게이트(`PENGUIN_QUOTES_STREAM_ENABLED`)는 기본값이
+꺼짐이고, 그때는 시세 통로가 존재하지 않는다. 소켓이 한 번도 열리지 못하면 스스로 폴링으로
+내려간다 — 통로가 없어도 전 화면이 동작해야 한다(011 FR-028).
+
+**잠근 곳이 하나 늘었다.**
+
+| 규칙 | 테스트 |
+| --- | --- |
+| 연결 하나를 유지하고 종목이 바뀌어도 재연결하지 않는다 | `lib/quotes/__tests__/socketTransport.test.ts` |
+| 통로가 없으면 폴링으로 내려간다 | 같은 파일 |
+
+
 ---
 
 ### 검증

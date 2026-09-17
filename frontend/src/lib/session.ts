@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import type { paths } from "@/api/schema";
+import { useAssetStream } from "./assetStream";
 import { qk } from "./queryKeys";
 
 export type AuthStatus = paths["/api/auth/me"]["get"]["responses"]["200"]["content"]["application/json"];
@@ -31,6 +32,12 @@ export function useAuth() {
  * 아무것도 누르지 않은 사용자에게 로그인 다이얼로그가 뜬다. FR-007은 "필요할 때" 띄우라고 한다.
  */
 export function useWallet(enabled: boolean) {
+  /*
+   * 011 — 시세가 움직이면 서버가 자산을 다시 계산해 밀어 준다. 받은 값은 아래 쿼리와 같은 키에
+   * 들어가므로 **여기서 읽는 방식은 바뀌지 않는다.** 부르는 곳이 셋이어도 통로는 하나다.
+   */
+  useAssetStream(enabled);
+
   const { data, error, isLoading, refetch } = useQuery({
     queryKey: qk.wallet,
     queryFn: () => api.get<Wallet>("/api/wallet"),

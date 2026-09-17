@@ -160,11 +160,28 @@ data: { "totalAssetKrw": 10342000, "cashKrw": 4200000,
 
 ## 3. 켜고 끄기
 
-**기본값은 꺼짐입니다.** 환경변수 하나로 켭니다.
+**기본값은 꺼짐입니다.** 켜려면 **셋이 맞아야 합니다.**
+
+```bash
+# ① 백엔드 — 전파 계층과 두 통로를 연다
+PENGUIN_QUOTES_STREAM_ENABLED=true
+
+# ② 수집기 — 국내 상위 종목을 실시간 웹소켓으로 받는다 (값이 있으면 켜짐)
+PRICE_REALTIME=1
+```
 
 ```
-PENGUIN_QUOTES_STREAM_ENABLED=true
+③ nginx — /api/quotes/stream 과 /api/me/asset-stream 이 상시 연결로 통과해야 합니다.
+   nginx/*/*.conf 에 전용 location 이 들어 있습니다. 이것이 없으면 웹소켓은 핸드셰이크
+   자체가 안 되고, SSE 는 nginx 가 버퍼링해서 실시간이 아니게 됩니다.
 ```
+
+⚠️ **①만 켜고 ②를 빼면 통로는 열리지만 값이 60초마다 옵니다.** 원천이 여전히 주기 조회입니다.
+
+⚠️ **②를 켜면 되돌릴 방법을 알고 계셔야 합니다.** 실시간으로 받는 41종목은 주기 조회 목록에서
+빠집니다. KIS 웹소켓이 오래 살아나지 못하면 **그 종목들은 값이 아예 오지 않습니다.** 그때는
+서버의 `.env`에서 `PRICE_REALTIME`만 지우고 수집기를 다시 띄우면 48종목 전부가 예전처럼
+60초 조회로 돌아옵니다.
 
 꺼져 있으면 관련 빈이 아예 만들어지지 않습니다. **브로커가 없는 환경에서도 서버가 뜨고, 기존 조회
 경로만으로 모든 화면이 그대로 동작합니다.** 로컬에서 Kafka를 띄우지 않고 개발하실 수 있습니다.
@@ -179,6 +196,11 @@ PENGUIN_QUOTES_STREAM_ENABLED=true
 | `PENGUIN_ASSET_INTERVAL_MS` | 1000 | 자산을 내보내는 주기. 아직 잠정값입니다 |
 | `PENGUIN_ASSET_RETRY_MS` | 5000 | 재접속 간격의 기준값 |
 | `PENGUIN_QUOTES_ALLOWED_ORIGINS` | (비움) | 비우면 같은 출처만 허용합니다 |
+| `PENGUIN_QUOTES_MAX_CONNECTIONS` | 200 | 인스턴스당 시세 연결 상한. 넘으면 오래된 것부터 끊습니다 |
+| `PENGUIN_QUOTES_MAX_PER_USER` | 4 | 한 사람의 시세 연결 상한 |
+| `PENGUIN_ASSET_MAX_CONNECTIONS` | 200 | 인스턴스당 자산 통로 상한 |
+| `PENGUIN_ASSET_MAX_PER_USER` | 4 | 한 사람의 자산 통로 상한 |
+| `PRICE_REALTIME` | (비움) | 수집기를 실시간으로 켭니다 |
 
 ### ⚠️ 알고 계셔야 하는 제약
 
@@ -241,7 +263,7 @@ PENGUIN_QUOTES_STREAM_ENABLED=true
 
 | 무엇 | 왜 아직인가 |
 | --- | --- |
-| 게이트 켜기 (`PENGUIN_QUOTES_STREAM_ENABLED=true`) | 배포 환경에서 전 구간을 한 번 돌려 본 뒤에 켭니다 |
+| 게이트 켜기 (위 셋) | 배포 환경에서 전 구간을 한 번 돌려 본 뒤에 켭니다 |
 | 사용자당 연결 상한 | 부하 측정이 소켓과 직렬화를 빼고 잰 값이라, 상한은 배포 환경에서 다시 재야 정합니다 |
 | 복구·인증 만료 통합 테스트 | Testcontainers가 필요합니다 |
 | 미국 종목 실시간 전환 | 미국 장중(한국 시각 22:30~05:00)에 프레임을 한 번 받아 필드 위치를 확인해야 합니다 |

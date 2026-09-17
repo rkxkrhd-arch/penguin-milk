@@ -452,9 +452,28 @@ services:
       KIS_APP_KEY: ${KIS_APP_KEY:-}
       KIS_APP_SECRET: ${KIS_APP_SECRET:-}
       KIS_ACCOUNT_NO: ${KIS_ACCOUNT_NO:-}
+      PRICE_POLL_INTERVAL: ${PRICE_POLL_INTERVAL:-60}
+      # 값이 있으면 국내 상위 종목을 실시간으로 받는다. 비우면 전부 주기 조회다(011).
+      PRICE_REALTIME: ${PRICE_REALTIME:-}
     volumes:
       - ./ai:/app
-    command: ["python", "-m", "collector.price_kis", "--interval", "${PRICE_POLL_INTERVAL:-60}"]
+    # 011 — `PRICE_REALTIME`에 아무 값이나 넣으면 국내 상위 종목을 실시간 웹소켓으로 받는다.
+    # 상한(41종목)을 넘는 종목과 해외는 그대로 주기 조회로 남는다.
+    #
+    # **환경변수로 가른 이유는 되돌릴 수 있어야 하기 때문이다.** 실시간 연결이 오래 살아나지
+    # 못하면 그 41종목은 주기 조회 목록에서 빠져 있어 **값이 아예 오지 않는다.** 그때 서버의
+    # `.env`에서 이 값만 지우고 다시 띄우면 48종목 전부가 예전처럼 60초 조회로 돌아온다.
+    #
+    # `sh -c`를 쓰는 이유는 셸이 있어야 플래그를 넣고 뺄 수 있어서다. 빈 문자열을 인자로 그냥
+    # 넘기면 argparse가 "unrecognized arguments"로 죽는다.
+    #
+    # **`$$`로 적어 compose가 아니라 컨테이너 셸이 풀게 한다.** `${VAR:+...}` 확장은 compose
+    # 버전에 따라 지원이 갈리는데, 셸은 어디서나 같게 동작한다. 그래서 값도 `environment`로
+    # 넘긴다. `exec`는 컨테이너 중지 신호가 셸에 막히지 않고 파이썬에 닿게 한다.
+    command:
+      - sh
+      - -c
+      - exec python -m collector.price_kis --interval "$$PRICE_POLL_INTERVAL" $${PRICE_REALTIME:+--realtime}
     mem_limit: 512m
 
   # 수출입은행 고시환율 — 매 영업일 11:00 KST 데몬. 일 1,000회 제한이라 폴링이 아니다.

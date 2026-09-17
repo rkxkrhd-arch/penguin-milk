@@ -157,7 +157,7 @@ UPDATE replay_session
 | 주차 화면의 네 가지 | 만드는 방법 | as-of 조건 |
 | --- | --- | --- |
 | 그 주의 주가 변화 | `daily_price` 조회 | `trade_date <= week_end_on` |
-| 그 주에 발생한 토픽 | `topic`·`topic_company` 조회 | `occurred_on <= week_end_on` |
+| 그 주에 발생한 토픽 | `topic`·`topic_company`·`daily_price` 조회(정렬 점수, FR-033-A) | `occurred_on <= week_end_on`, 가격 반응은 `occurred_on` 이후 첫 종가까지만 |
 | **그 시점 최신 공시 재무** | **`replay_week_metric` 미리 적재**(S4) | 키가 이미 주차다 |
 | 내 포트폴리오 변화 | 세션 지갑의 `position`·`orders` | 평가는 주차 종가 |
 
@@ -165,6 +165,15 @@ UPDATE replay_session
 plan이 정한다"라고 넘겨 준 결정이다. 셋은 인덱스가 이미 있는 단순 범위 조회라 1초 예산에 여유가
 있다(`idx_topic_occurred`·`idx_topic_company`·`daily_price` PK). **재무만 다르다** — 종목 48개의
 공시 팩트를 주차마다 다시 접어야 하고 그 산식이 Java에 없다(S4).
+
+**토픽 정렬 점수도 조회로 낸다(FR-033-A, 2026-09-17).** `topic_company`에 연결된 종목이 있으면
+`daily_price`에서 `occurred_on` 이후 첫 종가와 그 전날 종가의 등락률(절댓값) × `topic.confidence`를
+쓴다. 연결이 없으면 **`topic.confidence`를 그대로 쓴다** — `macro_daily`를 다시 조회하지 않는다.
+간접 토픽의 `confidence`는 이미 007 `ai/batch/mapping.py`의 `map_indirect`가 `macro_daily`
+변동을 σ₂₀로 정규화하고 `ai/dictionaries/sensitivity.csv`의 업종별 민감도를 곱해 만든 값이라,
+여기서 같은 계산을 다시 하면 007과 009에 산식이 두 벌 생긴다(S4와 같은 이유, 헌법 V). `topic_id`
+인덱스 범위 안의 단순 조회라 별도 표를 만들지 않는다 — S3의 "표로 만들지 않는다" 원칙을 그대로
+따른다.
 
 롤업 전체를 표로 만들면 프리셋 × 주차 × **사용자**만큼 늘고, 원천이 바뀌었을 때 어느 쪽이 진실인지
 판정할 자리가 없다. 헌법 V의 "하지 않는 것"에 해당한다.

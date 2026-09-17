@@ -156,6 +156,36 @@
 - [X] **S69** [US4] 되돌리기 차단을 **요청으로** 확인한다 — 주소·API를 통틀어 0개(SC-012)
 - [X] **S70** [US4] SC-016(주차 전진 → 네 가지 표시 1초, 95백분위)을 잰다. 못 지키면 토픽 조회부터 미리 만든다(S3)
 
+**토픽 정렬 (FR-033-A, 2026-09-17 추가)**
+
+> **2026-09-17 교차 검증 결과 (갱신)** — `replay/ReplayQueryRepositoryTest`는 실제 조회 결과가
+> 아니라 리플렉션으로 메서드 시그니처·SQL 문자열만 보는 **아키텍처 테스트**라(FR-036 가드) 정렬
+> 동작 검증에는 못 쓴다 — 새 통합 테스트가 필요하다(S91). `macro_daily`도 다시 조인할 필요가
+> 없다 — 간접 토픽의 `confidence`가 이미 그 계산의 결과값이다(spec.md FR-033-A 참고).
+>
+> **뱃지 태스크(구 S93~S96)를 없앤다.** `WeekScreen.tsx:321`이 이미 `<ImpactBadge
+> impact={topic.impact} />`를 그리고 있고, `topic.impact`(`direct`/`indirect`)는
+> `topic_company` 연결 유무와 007 파이프라인에서부터 1:1로 대응한다. `ReplayWeek.Topic`에
+> `impact` 필드도 이미 있다(DTO 기존 필드). 즉 **뱃지 요구사항은 이미 충족되어 있다** — 새 필드도
+> 새 컴포넌트도 새 라벨도 필요 없다. 남는 일은 정렬 순서(S91·S92)뿐이다.
+
+- [X] **S91** [US4] `replay/ReplayWeekTopicSortIT`(신규, `WeekCursorIT` 패턴 — `@SpringBootTest`
+  `@AutoConfigureMockMvc` `@ActiveProfiles("seed")` `@Transactional`, `PostgresRedisContainers`
+  상속) — `GET .../week` 응답의 `topics` 배열로 검증 — ① `impact=direct`(종목 매핑 있음)
+  토픽은 `daily_price` 등락률(절댓값) × `confidence` 내림차순 ② `impact=indirect`(매핑 없음)
+  토픽은 `confidence` 그대로 내림차순 ③ 두 종류가 섞여도 **점수 하나로 합쳐 한 배열**로
+  정렬(그룹 분리 없음) ④ 종목이 여러 개면 최댓값을 대표로 쓴다. ✅ 2026-09-17, `pma`에 임시
+  JDK 21 + 기존 Docker로 검증(로컬 워크스테이션엔 Docker·JDK21 둘 다 없음). 토픽 5건(직접
+  영향 3·간접 영향 2)으로 기대 순서 `C(0.95) > E(0.27=30%×0.9 최댓값) > A(0.072=8%×0.9) >
+  D(0.05) > B(0.009=1%×0.9)`가 정확히 나옴 — 3 tests, 0 failures
+- [X] **S92** [US4] `replay/ReplayQueryRepository.findWeekTopics` SQL 교체 (S91) — `topic_company`·
+  `daily_price`만 조인한다(`macro_daily` 조인 없음). `impact=direct`면 `abs(등락률) *
+  confidence`, `impact=indirect`면 `confidence` 그대로를 정렬 점수로 써서 `order by score
+  desc`로 바꾼다. **`tone`·기사 수는 정렬에 쓰지 않는다**(FR-033-A) — 조회는 그대로 두되
+  정렬 키에서 뺀다. `TopicRow`·`ReplayWeek.Topic` 필드는 바꾸지 않는다(`impact`로 이미 충분).
+  ✅ 2026-09-17 — S91과 함께 초록. `replay` 패키지 전체(계산 유틸 포함 18개 테스트 클래스,
+  `ReplayAsOfLeakIT`·`ReplayQueryRepositoryTest` 포함)도 회귀 없이 전부 통과 확인
+
 **Checkpoint**: 커서 이후 데이터가 새지 않고, 그 사실을 빌드가 지킨다.
 
 ---

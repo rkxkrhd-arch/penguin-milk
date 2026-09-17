@@ -84,6 +84,15 @@ public interface ReplayQueryRepository extends Repository<Order, Long> {
     /**
      * 그 주에 발생한 토픽(FR-033 ②) — 발생일이 주차 첫날 이상 <b>커서 이하</b>. 업종 라벨 없는 토픽은
      * 미노출(007 FR-014). {@code viewed}는 이 세션의 열람 기록(어느 주차든)에 있는가다(FR-047).
+     *
+     * <p><b>정렬은 보도량이 아니라 실현된 가격 반응이다</b>(FR-033-A, 2026-09-17). {@code direct}
+     * 토픽은 연결된 종목의 {@code occurred_on} 이후 첫 종가(커서 이하로 이미 관측된 값만) 등락률의
+     * 절댓값 × {@code confidence} — 종목이 여럿이면 최댓값. {@code indirect} 토픽은 {@code confidence}
+     * 그대로를 쓴다 — 그 값이 이미 007 {@code map_indirect}가 거시 변수 변동을 σ₂₀로 정규화하고
+     * {@code sensitivity.csv} 민감도를 곱해 낸 결과라, {@code macro_daily}를 여기서 다시 조회하지
+     * 않는다(헌법 V, 같은 계산 두 벌 금지). 아직 관측된 가격 반응이 없는 {@code direct} 토픽(관측
+     * 창의 마지막 날 발생)은 {@code confidence}로 떨어진다 — coalesce의 기본값일 뿐 새 규칙이 아니다.
+     * {@code tone}·기사 수는 정렬에 쓰지 않는다.
      */
     @Query(value = """
             select t.id,
@@ -105,7 +114,25 @@ public interface ReplayQueryRepository extends Repository<Order, Long> {
              where t.occurred_on >= :weekStart
                and t.occurred_on <= :#{#cursor.weekEndOn()}
                and t.industry is not null
-             order by t.occurred_on desc, t.confidence desc, t.id desc
+             order by
+               coalesce(
+                 (select max(abs((p2.close_local - p1.close_local) / nullif(p1.close_local, 0)) * t.confidence)
+                    from topic_company tc
+                    join lateral (
+                          select close_local from daily_price
+                           where company_id = tc.company_id and trade_date <= t.occurred_on
+                           order by trade_date desc limit 1
+                         ) p1 on true
+                    join lateral (
+                          select close_local from daily_price
+                           where company_id = tc.company_id and trade_date > t.occurred_on
+                             and trade_date <= :#{#cursor.weekEndOn()}
+                           order by trade_date asc limit 1
+                         ) p2 on true
+                   where tc.topic_id = t.id),
+                 t.confidence
+               ) desc,
+               t.id desc
             """, nativeQuery = true)
     List<TopicRow> findWeekTopics(@Param("cursor") AsOfCursor cursor, @Param("weekStart") LocalDate weekStart);
 

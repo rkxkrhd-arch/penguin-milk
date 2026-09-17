@@ -123,12 +123,19 @@ final class ReplayFixtures {
     }
 
     static long topic(JdbcTemplate jdbc, LocalDate occurredOn, String country, String industry, String title) {
+        return topic(jdbc, occurredOn, country, industry, title, "direct", "0.9");
+    }
+
+    /** {@code impact}·{@code confidence}를 고르는 자리 — FR-033-A 정렬 테스트가 {@code indirect}를 쓴다. */
+    static long topic(JdbcTemplate jdbc, LocalDate occurredOn, String country, String industry, String title,
+            String impact, String confidence) {
         return jdbc.queryForObject("""
                 insert into topic (cluster_id, country_code, occurred_on, industry, direction, impact, confidence,
                                    title, summary, prompt_version, generated_at)
-                values (?, ?, ?, ?, 'down', 'direct', 0.9, ?, '요약', 'v1', now())
+                values (?, ?, ?, ?, 'down', ?, ?::numeric, ?, '요약', 'v1', now())
                 returning id
-                """, Long.class, "fx-" + occurredOn + "-" + System.nanoTime(), country, occurredOn, industry, title);
+                """, Long.class, "fx-" + occurredOn + "-" + System.nanoTime(), country, occurredOn, industry, impact,
+                confidence, title);
     }
 
     static void topicCompany(JdbcTemplate jdbc, long topicId, long companyId, LocalDate occurredOn) {

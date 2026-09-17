@@ -158,12 +158,19 @@ final class ReplayFixtures {
                 """, presetId, weekNo, companyId, asOfOn, per, pbr, ocfSign);
     }
 
-    /** 미국 시장이 통째로 쉬는 주 — 그 주차는 {@code tradable=false}여야 한다(FR-030). */
-    static void closeUsMarket(JdbcTemplate jdbc, LocalDate from, LocalDate to) {
+    /**
+     * 그 시장이 통째로 쉬는 주. 한국·미국 둘 다 닫아야 그 주차가 {@code tradable=false}다
+     * (2026-09-17, FR-030 개정 — 한쪽만 닫으면 다른 쪽으로 여전히 거래 가능이다).
+     */
+    static void closeMarket(JdbcTemplate jdbc, String market, LocalDate from, LocalDate to) {
         jdbc.update("""
                 update market_calendar set is_trading_day = false, open_at = null, close_at = null
-                 where market = 'US' and cal_date between ? and ?
-                """, from, to);
+                 where market = ? and cal_date between ? and ?
+                """, market, from, to);
+    }
+
+    static void closeUsMarket(JdbcTemplate jdbc, LocalDate from, LocalDate to) {
+        closeMarket(jdbc, "US", from, to);
     }
 
     /** 커서 종료일 이하 마지막 미국 거래일의 종가 — 기대값을 seed에서 읽는다. */

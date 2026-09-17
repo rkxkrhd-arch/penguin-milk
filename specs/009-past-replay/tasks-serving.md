@@ -216,6 +216,40 @@
   `Wallet.KIND_LIVE`만 읽어 replay 지갑을 보지 않는다. **코드 변경 없음** — spec.md
   Clarifications에 확인 결과만 기록
 
+- [X] **S96** [US4] **거래 시장을 한국·미국 둘 다로 넓힌다**(FR-022 개정, 2026-09-17, 오너
+  요청) — 시장 데이터(`market_calendar`·`daily_price`·`replay_week_metric`)는 원래부터
+  한국·미국을 가리지 않고 이미 백필돼 있었고(`week_metrics.py`의 `SOURCE_BY_MARKET`이
+  `KR`·`US` 둘 다 다룸), `topic_company`도 한국 연결이 이미 3,987건 있어(실측) 새 백필은
+  필요 없었다. 애플리케이션 계층의 미국 전용 제한 다섯 곳을 걷었다:
+  - `ReplayOrderService.usCompany()`(주문 거부) → `requireCompany()`로 이름을 바꾸고 시장
+    검사를 없앤다
+  - `ReplayOrderService.panel()` — `MaxQuantity.forBuy`에 항상 `US_COMMISSION`·환율을
+    넘기던 것을, 1차 `OrderPanelService`와 같은 분기(`us ? US_COMMISSION : KR_COMMISSION`,
+    `us ? fx.rate() : ONE`)로 바꾼다. 국내 종목은 환율을 곱하면 안 된다
+  - `ReplayOrderService.preview()` — `CapitalGains.of` 호출을 `sell && us`로 가둔다
+    (FR-026, 1차 `OrderService`와 같은 분기) — 국내 매도에 미국 양도소득세 안내가 뜨던
+    것을 막는다
+  - `ReplayWeekService.week()` — "이 주의 주가 변화"에서 국내 종목을 지우던
+    `priceIds.removeIf(...)`를 없앤다
+  - `ReplayQueryRepository.findTopicCompanyIds` — `c.market = 'US'` 필터를 없앤다
+  - `ReplayQueryRepository.countUsTradingDays` → `countTradingDays`로 이름을 바꾸고
+    `c.market = 'US'`를 `c.market in ('US', 'KR')`로 넓힌다(FR-030 개정) — 한국·미국 어느
+    한쪽이라도 그 주에 거래일이 있으면 거래 가능. 종목별 체결가는 원래 있던 폴백(그 종목
+    시장의 커서 이하 마지막 종가)을 그대로 쓴다(오너 결정 — 시장별로 요일 단위까지 정확히
+    맞추지 않는다)
+  - `ReplayOrderIT.domesticCompanyIsRejected`(국내 종목 400 검증)를
+    `domesticCompanyTradesWithoutFx`로 교체 — 국내 종목이 거래되고, 환율을 안 곱하고,
+    국내 수수료율을 쓰고, 매도에 양도소득세 안내가 안 뜨는 것을 검증
+  - `weekWithoutTradingDaysIsMarketClosed`를 둘로 나눔 — 한쪽 시장만 쉬면 여전히 거래
+    가능(`weekWithOnlyOneMarketClosedStaysTradable`, 신규)·양쪽 다 쉬어야 409
+    (`weekWithoutAnyTradingDaysIsMarketClosed`)
+  - `ReplayFixtures.closeUsMarket`를 시장을 인자로 받는 `closeMarket(market, from, to)`로
+    일반화(기존 호출부는 유지)
+  - spec.md FR-022·FR-030·Out of Scope·Clarifications 갱신
+  ✅ 2026-09-17, pma에서 검증 — `replay` 패키지 78 tests 0 failures, **백엔드 전체 스위트
+  1028 tests 0 failures**(계약 테스트 6개는 처음엔 스크래치 클론에 `specs/`를 안 옮겨서
+  난 `NoSuchFileException`이었고 — 내 코드와 무관 — `specs/`를 옮긴 뒤 전부 통과)
+
 **Checkpoint**: 커서 이후 데이터가 새지 않고, 그 사실을 빌드가 지킨다.
 
 ---

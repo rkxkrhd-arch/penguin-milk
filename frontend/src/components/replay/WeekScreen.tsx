@@ -353,7 +353,7 @@ function IndustryFilterChips({
   );
 }
 
-/** ① 그 주의 주가 변화 — 보유 종목 + 그 주차 토픽에 연결된 종목. 미국 종목만 온다(FR-022). */
+/** ① 그 주의 주가 변화 — 보유 종목 + 그 주차 토픽에 연결된 종목. 한국·미국 둘 다 온다(2026-09-17, FR-022 개정). */
 function PricesSection({
   prices,
   tradable,

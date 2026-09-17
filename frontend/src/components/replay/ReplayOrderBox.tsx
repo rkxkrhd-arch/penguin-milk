@@ -1,17 +1,13 @@
 "use client";
 
-import { X } from "lucide-react";
 import { useState } from "react";
 import type { components } from "@/api/schema";
 import { ApiError } from "@/api/client";
+import type { OrderResult } from "@/api/replay";
 import { Button } from "@/components/ui/Button";
 import { AmountRow } from "@/components/ui/Stat";
-import { Surface } from "@/components/ui/Surface";
-import { TradeConfirmDialog } from "@/features/trade/TradeConfirmDialog";
-import { TradeResultDialog } from "@/features/trade/TradeResultDialog";
-import { useOrderFlow, type OrderEndpoints } from "@/features/trade/useOrderFlow";
 import { price, rate, won } from "@/features/trade/format";
-import { usePlaceReplayOrder, useReplayOrderPanel, useReplayOrderPreview } from "@/lib/replay";
+import { useExecuteReplayOrder, useReplayOrderPanel } from "@/lib/replay";
 import type { Saw } from "@/lib/saw";
 
 type CompanyRef = components["schemas"]["CompanyRef"];
@@ -26,11 +22,21 @@ export const NOT_TRADABLE_MESSAGE = "이 주에는 거래일이 없어 매매할
  * <p><b>1차 `features/trade/OrderPanel`을 그대로 쓰지 못했다.</b> 그 패널은 안에서 실시간 주문 패널
  * (`useOrderPanel` → `/api/companies/{id}/order-panel`)과 실시간 시세 스토어(`useQuote`)를 읽는다 —
  * 세션이 부르면 안 되는 바로 그 열일곱 곳 중 둘이다(FR-037 · SC-011). 그래서 조작(매수/매도·수량·MAX)은
- * 같은 모양으로 다시 세우고, <b>확인·결과 다이얼로그와 컷인은 1차 것을 그대로 쓴다</b>(FR-034) —
- * `useOrderFlow`에 세션 경로를 주입하고 다이얼로그에 주차 표기(`weekLabel`)만 더한다.
+ * 같은 모양으로 다시 세운다.
  *
  * <p>현재가 자리에 <b>주차 종가</b>가 오고 환율도 <b>주차 시점 환율</b>이다(FR-039). 둘 다 응답이
- * 들고 오고 화면은 곱하기 하나도 하지 않는다 — 예상 금액은 견적(`OrderPreview`)이 통째로 준다.
+ * 들고 온다.
+ *
+ * <h2>확인 다이얼로그가 없다 (2026-09-17 오너 요청)</h2>
+ * <b>`매수`·`매도`를 누르면 그 자리에서 체결된다.</b> 1차 주문이 확인 단계를 두는 이유는 체결가가
+ * 5초마다 움직이기 때문인데(`useOrderFlow`), 세션의 체결가는 그 주차 종가 하나로 고정이라 값이
+ * 달라질 수 없는 것을 한 번 더 묻는 단계가 된다. 주차마다 여러 종목을 사고파는 화면에서 클릭만
+ * 두 배가 되어 걷어냈다.
+ *
+ * <p>견적 자체는 여전히 부른다 — 확정에 필요한 멱등 키가 거기서 나온다(`useExecuteReplayOrder`).
+ *
+ * <p><b>체결 결과는 이 상자가 그리지 않는다.</b> 성공하면 {@link onExecuted}로 넘기고, 부르는 쪽이
+ * 오버레이를 닫은 뒤 결과를 띄운다 — 닫히는 상자 안에서 다이얼로그를 열면 그 상자와 함께 사라진다.
  *
  * <p>거래일이 없는 주차(`tradable=false`)는 상자를 열 수 없다 — 부르는 쪽이 `매매` 버튼을 내리고
  * {@link NOT_TRADABLE_MESSAGE}를 적는다. 여기서도 한 번 더 막는 것은 응답이 그 사이 바뀌었을 때다.
@@ -39,41 +45,30 @@ export function ReplayOrderBox({
   sessionId,
   weekNo,
   company,
-  weekLabel,
   saw,
-  onClose,
+  onExecuted,
 }: {
   sessionId: number;
   weekNo: number;
   company: CompanyRef;
-  /** `3주차 · 2020-03-13 체결` — 다이얼로그가 그대로 그린다(FR-034). */
-  weekLabel: string;
   /** 이 주차에서 확인한 것(FR-046). 뉴스는 열어 본 토픽이 있으면 참이다 — `WeekScreen` 참고. */
   saw: Saw;
-  onClose: () => void;
+  /** 체결 성공. 부르는 쪽이 오버레이를 닫고 결과를 띄운다. */
+  onExecuted: (result: OrderResult) => void;
 }) {
   const [side, setSide] = useState<Side>("buy");
   const [qty, setQty] = useState(1);
 
   const { data: panel, error } = useReplayOrderPanel(sessionId, weekNo, company.id);
   const panelError = error instanceof ApiError ? error : null;
-  const place = usePlaceReplayOrder(sessionId);
-
-  /*
-   * 세션 경로 주입(FR-034). `usePreview`는 훅이라 이름이 `use`로 시작한다 — 렌더마다 조건 없이 불린다.
-   * 무효화는 `usePlaceReplayOrder`가 성공 시 `invalidateAfterReplayTrade`로 한다(실시간 것과 갈라 둔다).
-   */
-  const endpoints: OrderEndpoints = {
-    usePreview: (companyId, order) => useReplayOrderPreview(sessionId, companyId, order),
-    place: (_companyId, body) => place.mutateAsync(body),
-  };
-  const flow = useOrderFlow(company.id, undefined, endpoints);
+  const execute = useExecuteReplayOrder(sessionId);
+  const executeError = execute.error instanceof ApiError ? execute.error : null;
 
   if (!panel) {
     return (
-      <Surface as="section" className="text-sm text-ink-faint">
+      <p className="text-sm text-ink-faint">
         {panelError ? panelError.message : "주문 정보를 불러오는 중…"}
-      </Surface>
+      </p>
     );
   }
 
@@ -84,19 +79,7 @@ export function ReplayOrderBox({
   const canSubmit = tradable && qty >= 1 && limit >= qty;
 
   return (
-    <Surface as="section" aria-label={`${company.name} 주문`} className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-semibold text-ink">{company.name}</p>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="주문 닫기"
-          className="rounded-lg p-1 text-ink-dim hover:bg-void-2 hover:text-ink"
-        >
-          <X aria-hidden className="size-4" />
-        </button>
-      </div>
-
+    <div className="flex flex-col gap-4">
       {/* 매수 / 매도 — 배경색만으로 선택을 알리지 않는다(AGENTS.md §6) */}
       <div className="grid grid-cols-2 gap-1 rounded-xl bg-void-2 p-1">
         {(["buy", "sell"] as const).map((s) => (
@@ -159,38 +142,39 @@ export function ReplayOrderBox({
         />
       </dl>
 
+      {/*
+        누르면 그 자리에서 체결된다 — 확인 다이얼로그가 없다(위 문서 주석). 연타는 서버의 멱등
+        키가 막지만, 요청이 도는 동안에는 눌러도 아무 일이 없게 잠가 둔다.
+
+        ⚠️ **이름이 위 토글과 달라야 한다.** 토글도 `매수`·`매도`라 같은 이름을 쓰면 한 창에 같은
+        이름의 버튼이 둘이 되고, 보조 기술로는 구분할 방법이 없다. 확인 창이 있던 동안에는 잘못
+        눌러도 한 번 더 물었지만 이제는 그대로 체결되므로, **누르면 돈이 움직이는 쪽**에 동사를
+        붙여 가른다.
+      */}
       <Button
         variant={side === "sell" ? "danger" : "primary"}
         size="lg"
-        onClick={() => flow.open(side, qty)}
-        disabled={!canSubmit || flow.pending}
+        onClick={() =>
+          execute.mutate(
+            { companyId: company.id, side, qty, saw },
+            { onSuccess: onExecuted },
+          )
+        }
+        disabled={!canSubmit || execute.isPending}
       >
-        {side === "buy" ? "매수" : "매도"}
+        {execute.isPending ? "체결 중…" : side === "buy" ? "매수하기" : "매도하기"}
       </Button>
 
       {!panel.tradable && <p className="text-center text-sm text-ink-faint">{NOT_TRADABLE_MESSAGE}</p>}
       {panel.tradable && panel.closeLocal === null && (
         <p className="text-center text-sm text-ink-faint">이 주차의 종가가 없어 매매할 수 없습니다</p>
       )}
-      {flow.error && !flow.preview && <p className="text-center text-sm text-neon-pink">{flow.error.message}</p>}
-
-      {flow.preview && (
-        <TradeConfirmDialog
-          preview={flow.preview}
-          pending={flow.pending}
-          error={flow.error}
-          refreshFailed={flow.refreshFailed}
-          weekLabel={weekLabel}
-          onCancel={flow.cancel}
-          // 세션에는 `SawScope`가 없다 — 이 주차에서 본 것은 부르는 쪽이 넘긴다. 연 토픽 id는 서버가
-          // `views`로 이미 갖고 있어 여기서 다시 보내지 않는다.
-          onConfirm={() => void flow.confirm(saw, [])}
-        />
-      )}
-      {flow.result && (
-        <TradeResultDialog result={flow.result} weekLabel={weekLabel} onClose={flow.closeResult} />
-      )}
-    </Surface>
+      {/*
+        확정 시점 재검사에서 막힌 경우(현금 소진·수량 초과 등). 상자를 닫지 않고 사유만 적는다 —
+        수량을 고쳐 다시 누를 수 있어야 한다.
+      */}
+      {executeError && <p className="text-center text-sm text-neon-pink">{executeError.message}</p>}
+    </div>
   );
 }
 

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -86,6 +86,8 @@ beforeEach(() => {
   });
   routes.map.set("/api/replay/sessions/current", SESSION);
   routes.map.set(WEEK_PATH, { ...WEEK, commentary: LEAKED_COMMENTARY });
+  // 주문 창과 결과 창이 `#dialog-root`로 포털한다(`shell/DialogShell`). 없으면 아무것도 안 그려진다.
+  document.body.innerHTML = '<div id="dialog-root"></div>';
 });
 
 describe("WeekScreen — 네 가지와 기준 시점 (FR-033·FR-040)", () => {
@@ -197,7 +199,8 @@ describe("WeekScreen — 매매 (FR-030·FR-037·FR-047)", () => {
     expect(screen.queryByRole("button", { name: /매매/ })).toBeNull();
   });
 
-  it("★ 매매 상자는 세션 주문 패널만 읽고 실시간 경로는 부르지 않는다 (FR-037 · SC-011)", async () => {
+  /** 주문 패널을 응답에 넣어 둔다 — 창이 열리면 이 값으로 그린다. */
+  function setOrderPanel() {
     routes.map.set("/api/replay/sessions/1/order-panel?companyId=10", {
       asOf: WEEK.asOf,
       tradable: true,
@@ -208,16 +211,99 @@ describe("WeekScreen — 매매 (FR-030·FR-037·FR-047)", () => {
       holdingQty: 10,
       maxBuyQty: 19,
     });
+  }
+
+  it("★ 매매 창은 세션 주문 패널만 읽고 실시간 경로는 부르지 않는다 (FR-037 · SC-011)", async () => {
+    setOrderPanel();
     renderScreen();
 
     await userEvent.click(await screen.findByRole("button", { name: "Apple 매매" }));
 
-    expect(await screen.findByRole("region", { name: "Apple 주문" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Apple 주문" })).toBeInTheDocument();
     expect(screen.getByText("₩1,219.30")).toBeInTheDocument();
     expect(routes.gets).toContain("/api/replay/sessions/1/order-panel?companyId=10");
     expect(routes.gets.some((p) => p.startsWith("/api/companies") || p.startsWith("/api/quotes") || p.startsWith("/api/fx"))).toBe(
       false,
     );
+  });
+
+  /**
+   * ★★ **매매 창은 떠 있는 층이다** (2026-09-17 오너 요청).
+   *
+   * <p>흐름 안의 상자로 두면 `매매`를 누른 자리와 상자가 선 자리가 멀어 눌러 놓고 찾아 내려가야
+   * 한다. 바깥을 눌러 닫는 것도 그 자리에서 되어야 한다.
+   */
+  it("★★ 매매 창이 떠 있고 바깥을 누르면 아무것도 바꾸지 않고 닫힌다", async () => {
+    setOrderPanel();
+    renderScreen();
+    await userEvent.click(await screen.findByRole("button", { name: "Apple 매매" }));
+    const dialog = await screen.findByRole("dialog", { name: "Apple 주문" });
+
+    await userEvent.click(dialog.parentElement!);
+
+    expect(screen.queryByRole("dialog", { name: "Apple 주문" })).toBeNull();
+    // 닫기만 한 것이라 주문이 나가지 않는다(FR-022와 같은 판단).
+    expect(routes.posts.some((p) => p.path.includes("/orders"))).toBe(false);
+  });
+
+  /**
+   * ★★ **확인 창 없이 그 자리에서 체결한다** (2026-09-17 오너 요청).
+   *
+   * <p>1차 주문이 확인 단계를 두는 이유는 체결가가 5초마다 움직이기 때문인데, 세션의 체결가는 그
+   * 주차 종가 하나로 고정이라 값이 달라질 수 없는 것을 한 번 더 묻는 단계가 된다.
+   *
+   * <p><b>견적은 여전히 부른다</b> — 확정에 실을 멱등 키가 거기서 나온다. 두 요청이 순서대로
+   * 나가는 것까지 본다: 견적을 건너뛰면 `clientOrderId` 없이 확정이 나간다.
+   */
+  it("★★ 매수를 누르면 확인 창 없이 견적→확정이 나가고, 창이 닫히며 결과가 뜬다", async () => {
+    setOrderPanel();
+    routes.onPost = (path) => {
+      if (path === "/api/replay/sessions/1/orders/preview") {
+        return { side: "buy", qty: 1, clientOrderId: "cid-1", companyId: 10 };
+      }
+      if (path === "/api/replay/sessions/1/orders") {
+        // `saw`까지 넣는다 — 결과 창이 확인 4항목을 그린다(`TradeResultDialog`).
+        return {
+          orderId: 77,
+          side: "buy",
+          qty: 1,
+          company: WEEK.prices[0].company,
+          filledAt: "2020-03-13T20:00:00Z",
+          saw: { news: true, chart: false, volume: false, fin: false },
+        };
+      }
+      return undefined;
+    };
+    renderScreen();
+    await userEvent.click(await screen.findByRole("button", { name: "Apple 매매" }));
+    await screen.findByRole("dialog", { name: "Apple 주문" });
+
+    // 토글도 `매수`라 이름이 겹치면 안 된다 — 체결 버튼은 동사가 붙어 있다(`ReplayOrderBox`).
+    await userEvent.click(screen.getByRole("button", { name: "매수하기" }));
+
+    // 확인 다이얼로그를 거치지 않는다 — 거치면 이 두 요청 사이에 사람이 한 번 눌러야 한다.
+    await waitFor(() =>
+      expect(routes.posts.map((p) => p.path)).toEqual([
+        "/api/replay/sessions/1/orders/preview",
+        "/api/replay/sessions/1/orders",
+      ]),
+    );
+    // 견적이 준 멱등 키를 그대로 실어 보낸다.
+    expect(routes.posts[1].body).toMatchObject({ clientOrderId: "cid-1", qty: 1, side: "buy" });
+    // 체결되면 주문 창은 사라지고 그 자리를 결과 창이 받는다.
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Apple 주문" })).toBeNull());
+    expect(await screen.findByRole("dialog", { name: /체결/ })).toBeInTheDocument();
+  });
+
+  /** ★ 토글과 체결 버튼의 이름이 겹치면 보조 기술로 구분할 방법이 없다(`AGENTS.md §6`). */
+  it("★ 방향 토글과 체결 버튼의 이름이 겹치지 않는다", async () => {
+    setOrderPanel();
+    renderScreen();
+    await userEvent.click(await screen.findByRole("button", { name: "Apple 매매" }));
+    const dialog = await screen.findByRole("dialog", { name: "Apple 주문" });
+
+    expect(within(dialog).getByRole("button", { name: "매수" })).toHaveAttribute("aria-pressed");
+    expect(within(dialog).getByRole("button", { name: "매수하기" })).toBeEnabled();
   });
 
   it("토픽을 열면 그 주차의 열람을 남긴다 (FR-047)", async () => {

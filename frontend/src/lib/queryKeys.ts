@@ -120,9 +120,12 @@ export const qk = {
   replayWeek: (sessionId: number, weekNo: number) => ["replay", "session", sessionId, "week", weekNo] as const,
   replayOrderPanel: (sessionId: number, weekNo: number, companyId: number) =>
     ["replay", "session", sessionId, "week", weekNo, "orderPanel", companyId] as const,
-  /** 세션 주문 견적 — 003 `companyOrderPreview`와 같은 이유로 방향·수량·시도 횟수가 키에 들어간다. */
-  replayOrderPreview: (sessionId: number, companyId: number, side: string, qty: number, attempt: number) =>
-    ["replay", "session", sessionId, "preview", companyId, side, qty, attempt] as const,
+  /*
+   * ⚠️ **세션 주문 견적 키는 없다**(2026-09-17). 확인 다이얼로그를 걷으면서 세션 견적이 쿼리가
+   * 아니라 **확정과 한 뮤테이션 안에서 이어지는 한 번의 호출**이 되었다(`useExecuteReplayOrder`).
+   * 캐시에 담을 것이 없으므로 키도 없다 — 1차 주문의 `companyOrderPreview`는 폴링하는 쿼리라
+   * 그대로 남는다.
+   */
   replayRuns: ["replay", "runs"] as const,
   replayScorecard: (runId: string) => ["replay", "scorecard", runId] as const,
 } as const;

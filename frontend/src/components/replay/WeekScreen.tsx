@@ -4,9 +4,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { components } from "@/api/schema";
-import type { ReplayMetricValues, ReplayWeek, ReplayWeekMetric, ReplayWeekTopic } from "@/api/replay";
+import type {
+  OrderResult,
+  ReplayMetricValues,
+  ReplayWeek,
+  ReplayWeekMetric,
+  ReplayWeekTopic,
+} from "@/api/replay";
 import { DirectionBadge, ImpactBadge, IndustryBadge } from "@/components/news/badges";
 import { AreaState } from "@/components/shell/AreaState";
+import { DialogShell } from "@/components/shell/DialogShell";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
@@ -16,6 +23,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Stat } from "@/components/ui/Stat";
 import { SectionCard, Surface } from "@/components/ui/Surface";
 import { price } from "@/features/trade/format";
+import { TradeResultDialog } from "@/features/trade/TradeResultDialog";
 import { formatKrw, formatMetricValue, formatPct, formatSignedKrw, formatSignedPct } from "@/lib/format";
 import { INDUSTRY_LABEL, industryLabel } from "@/lib/industry";
 import type { Industry } from "@/lib/industry";
@@ -166,8 +174,10 @@ function WeekBody({
 }) {
   const { asOf, tradable } = week;
   const recordView = useRecordView(sessionId);
-  /** 주문 상자를 연 종목. 종목이 바뀌면 상자를 새로 세운다(`key`). */
+  /** 주문 창을 연 종목. 종목이 바뀌면 상자를 새로 세운다(`key`). */
   const [ordering, setOrdering] = useState<CompanyRef | null>(null);
+  /** 방금 체결된 것. 주문 창이 닫힌 뒤에 결과를 띄우므로 이 화면이 들고 있는다. */
+  const [result, setResult] = useState<OrderResult | null>(null);
   const busy = advancing || finishing;
 
   const progressLabel = `${asOf.weekNo}주차 / ${asOf.totalWeeks}주`;
@@ -186,7 +196,16 @@ function WeekBody({
 
   return (
     <div className="flex flex-col gap-5">
-      {/* 머리 — 어디쯤 왔는지(FR-031)와 기준 시점(FR-040). 둘 다 응답 값 그대로다. */}
+      {/*
+        머리 — 어디쯤 왔는지(FR-031)와 기준 시점(FR-040). 둘 다 응답 값 그대로다.
+
+        ⚠️ **진행 조작이 이 상자 안으로 들어왔다**(2026-09-17 오너 요청). 그전에는 화면 맨 아래
+        별도 상자였는데, 네 구획을 다 읽고 스크롤을 내려야 `다음 주로`에 닿았다. 주차를 넘기는 일은
+        이 화면에서 가장 자주 하는 조작이라 **어디쯤 왔는지를 말하는 상자**가 함께 갖는 것이 맞다.
+
+        `다음 주로`가 왼쪽 아래, `종료`가 오른쪽 아래다 — 앞으로 가는 길과 나가는 길을 양끝으로
+        갈라 둔다. 되돌리는 조작은 여전히 없다(FR-029 · SC-012).
+      */}
       <Surface as="header" radius="lg" pad="md" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="text-lg font-bold text-ink">
@@ -197,6 +216,22 @@ function WeekBody({
         </div>
         {/* 진행 바 — 값은 주차 번호 대 총 주 수의 비율이고 `Meter`가 라벨로 읽어 준다(S86) */}
         <Meter percent={(asOf.weekNo / asOf.totalWeeks) * 100} size="md" label={`진행 ${progressLabel}`} />
+
+        <nav aria-label="진행" className="flex flex-wrap items-center gap-2 pt-1">
+          <Button size="lg" onClick={() => onAdvance(asOf.weekNo)} disabled={busy}>
+            {advancing ? "넘어가는 중…" : "다음 주로"}
+          </Button>
+          <Button variant="outline" onClick={onSkip} disabled={busy}>
+            남은 기간 건너뛰고 결과 보기
+          </Button>
+          {/* `ml-auto`가 이 버튼만 오른쪽 끝으로 민다 — 나가는 길은 앞으로 가는 길과 붙지 않는다. */}
+          <Button variant="outline" onClick={onQuit} disabled={busy} className="ml-auto">
+            종료
+          </Button>
+          {(advanceError ?? finishError) && (
+            <p className="w-full text-sm text-neon-pink">{advanceError ?? finishError}</p>
+          )}
+        </nav>
       </Surface>
 
       <div className="grid gap-5 lg:grid-cols-2">
@@ -210,33 +245,38 @@ function WeekBody({
         <PortfolioSection portfolio={week.portfolio} />
       </div>
 
+      {/*
+        주문은 **떠 있는 창이다**(2026-09-17 오너 요청). 그전에는 네 구획 아래 흐름 안에 상자가
+        생겼는데, `매매`를 누른 자리와 상자가 선 자리가 멀어 **눌러 놓고 찾아 내려가야 했다.**
+
+        `key`가 종목 id인 것은 그대로다 — 다른 종목을 고르면 방향·수량을 처음부터 세운다.
+      */}
       {ordering && tradable && (
-        <ReplayOrderBox
-          key={ordering.id}
-          sessionId={sessionId}
-          weekNo={asOf.weekNo}
-          company={ordering}
-          weekLabel={weekLabel}
-          saw={saw}
-          onClose={() => setOrdering(null)}
-        />
+        <DialogShell
+          title={`${ordering.name} 주문`}
+          onDismiss={() => setOrdering(null)}
+        >
+          <ReplayOrderBox
+            key={ordering.id}
+            sessionId={sessionId}
+            weekNo={asOf.weekNo}
+            company={ordering}
+            saw={saw}
+            /*
+              체결되면 **창을 닫고 결과를 띄운다.** 결과를 상자 안에서 그리지 않는 이유가 이것이다 —
+              닫히는 상자와 함께 사라진다. 결과 창을 닫으면 아무것도 열려 있지 않은 처음 상태다.
+            */
+            onExecuted={(placed) => {
+              setOrdering(null);
+              setResult(placed);
+            }}
+          />
+        </DialogShell>
       )}
 
-      {/* 조작 — 앞으로 가는 길 하나와 나가는 길 둘. 되돌리는 조작은 없다(FR-029). */}
-      <Surface as="nav" aria-label="진행" radius="lg" pad="md" className="flex flex-wrap items-center gap-2">
-        <Button size="lg" onClick={() => onAdvance(asOf.weekNo)} disabled={busy}>
-          {advancing ? "넘어가는 중…" : "다음 주로"}
-        </Button>
-        <Button variant="outline" onClick={onSkip} disabled={busy}>
-          남은 기간 건너뛰고 결과 보기
-        </Button>
-        <Button variant="outline" onClick={onQuit} disabled={busy} className="ml-auto">
-          종료
-        </Button>
-        {(advanceError ?? finishError) && (
-          <p className="w-full text-sm text-neon-pink">{advanceError ?? finishError}</p>
-        )}
-      </Surface>
+      {result && (
+        <TradeResultDialog result={result} weekLabel={weekLabel} onClose={() => setResult(null)} />
+      )}
     </div>
   );
 }

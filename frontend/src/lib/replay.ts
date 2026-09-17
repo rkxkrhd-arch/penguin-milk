@@ -6,10 +6,8 @@ import {
   replayApi,
   type FinishReason,
   type OrderConfirm,
-  type OrderPreview,
   type ReplaySession,
 } from "@/api/replay";
-import type { PreviewOrder } from "./trade";
 import { invalidateAfterReplayTrade, qk } from "./queryKeys";
 
 /**
@@ -123,46 +121,57 @@ export function useReplayOrderPanel(sessionId: number, weekNo: number, companyId
   });
 }
 
-/**
- * 세션 주문 견적(FR-030·FR-034) — 1차 `useOrderPreview`와 같은 모양이라 `useOrderFlow`가 그대로
- * 받는다.
- *
- * <p><b>폴링하지 않는다.</b> 1차는 창을 열어 둔 동안 시세를 따라가려고 5초마다 다시 받는데, 세션의
- * 체결가는 그 주차 종가라 시간이 흘러도 바뀌지 않는다. 폴링하면 매번 같은 값을 받으면서
- * `clientOrderId`만 새로 발급된다.
- *
- * <p>`gcTime: 0`·`attempt`가 키에 드는 이유는 1차와 같다(`qk.companyOrderPreview` 주석).
- */
-export function useReplayOrderPreview(
-  sessionId: number,
-  companyId: number,
-  order: PreviewOrder | null,
-) {
-  return useQuery<OrderPreview>({
-    queryKey: qk.replayOrderPreview(
-      sessionId,
-      companyId,
-      order?.side ?? "buy",
-      order?.qty ?? 0,
-      order?.attempt ?? 0,
-    ),
-    queryFn: () => {
-      if (!order) throw new Error("주문 없이 견적을 부를 수 없다");
-      return replayApi.previewOrder(sessionId, { companyId, side: order.side, qty: order.qty });
-    },
-    enabled: order !== null,
-    gcTime: 0,
-  });
-}
+/** 체결에 필요한 것 — 계약의 확정 몸통에서 그대로 떼어 온다. */
+export type ExecuteReplayOrder = Pick<OrderConfirm, "companyId" | "side" | "qty" | "saw">;
 
 /**
- * 세션 주문 확정(FR-030). 체결 뒤에는 **세션 이름공간만** 낡는다 — `invalidateAfterReplayTrade`가
- * 그 목록이고, 실시간 `invalidateAfterTrade`를 부르지 않는다(FR-024 · `lib/queryKeys` 주석).
+ * 세션 주문 — <b>견적과 확정을 한 번에</b> (FR-030 · 2026-09-17 오너 요청).
+ *
+ * <p><b>1차와 갈라지는 자리다.</b> 1차 주문은 패널 → 확인 다이얼로그 → 확정 → 결과로 가고, 그
+ * 확인 단계가 있는 이유는 <b>체결가가 계속 움직이기 때문</b>이다: 5초마다 새 시세가 오므로 사용자가
+ * 마지막으로 본 금액과 같은 것을 체결하려면 그 금액을 한 번 내보이고 동의를 받아야 한다
+ * (`useOrderFlow`의 문서 주석).
+ *
+ * <p><b>세션에는 그 이유가 없다.</b> 체결가는 그 주차의 종가 하나로 고정이라 시간이 흘러도 바뀌지
+ * 않는다. 그래서 확인 창은 값이 달라질 수 없는 것을 한 번 더 묻는 단계가 되고, 주차마다 여러 종목을
+ * 사고파는 이 화면에서는 클릭만 두 배가 된다. 오너가 그 단계를 걷으라고 요청했다.
+ *
+ * <p><b>그래도 견적은 부른다.</b> 확정에는 `clientOrderId`가 필요하고 그것을 발급하는 곳이 견적이기
+ * 때문이다. 그 값이 멱등 키라(R-02) 같은 값으로 두 번 도착하면 서버가 한 번만 체결한다 — 버튼 연타가
+ * 안전한 것은 그 보장 덕이고, 확인 창을 걷었다고 그 보장이 사라지지는 않는다.
+ *
+ * <p>둘을 <b>한 뮤테이션 안에서</b> 잇는 것이 요점이다. 견적을 쿼리로 두고 도착을 기다렸다가 확정하면
+ * 그 사이를 이펙트가 이어야 하는데, 이펙트 안의 `setState`는 렌더를 한 번 더 돌리고 lint가 잡는다
+ * (`AGENTS.md §8`).
+ *
+ * <p>체결 뒤에는 <b>세션 이름공간만</b> 낡는다 — `invalidateAfterReplayTrade`가 그 목록이고, 실시간
+ * `invalidateAfterTrade`를 부르지 않는다(FR-024 · `lib/queryKeys` 주석).
  */
-export function usePlaceReplayOrder(sessionId: number) {
+export function useExecuteReplayOrder(sessionId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: OrderConfirm) => replayApi.placeOrder(sessionId, body),
+    mutationFn: async (input: ExecuteReplayOrder) => {
+      const preview = await replayApi.previewOrder(sessionId, {
+        companyId: input.companyId,
+        side: input.side,
+        qty: input.qty,
+      });
+      /*
+       * 견적이 돌려준 방향·수량·주문 id를 그대로 실어 보낸다. 화면의 값을 다시 적지 않는 것은
+       * 서버가 방금 계산한 것과 확정하는 것이 같아야 하기 때문이다.
+       *
+       * `sawNewsTopicIds`는 빈 배열이다 — 세션에서 연 토픽은 서버가 `views`로 이미 갖고 있다
+       * (FR-047). 여기서 다시 보내면 같은 사실의 출처가 둘이 된다.
+       */
+      return replayApi.placeOrder(sessionId, {
+        companyId: input.companyId,
+        side: preview.side,
+        qty: preview.qty,
+        clientOrderId: preview.clientOrderId,
+        saw: input.saw,
+        sawNewsTopicIds: [],
+      });
+    },
     onSuccess: () => invalidateAfterReplayTrade(queryClient, sessionId),
   });
 }

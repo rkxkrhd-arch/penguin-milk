@@ -24,7 +24,15 @@ import { Stat } from "@/components/ui/Stat";
 import { SectionCard, Surface } from "@/components/ui/Surface";
 import { price } from "@/features/trade/format";
 import { TradeResultDialog } from "@/features/trade/TradeResultDialog";
-import { formatKrw, formatMetricValue, formatPct, formatSignedKrw, formatSignedPct } from "@/lib/format";
+import {
+  formatIndustryAverage,
+  formatKrw,
+  formatMetric,
+  formatPct,
+  formatSignedKrw,
+  formatSignedPct,
+} from "@/lib/format";
+import type { MetricKind } from "@/lib/format";
 import { INDUSTRY_LABEL, industryLabel } from "@/lib/industry";
 import type { Industry } from "@/lib/industry";
 import {
@@ -478,22 +486,27 @@ function TopicsSection({
 }
 
 /**
- * 지표 7종의 라벨과 표기 — 1차 `stock/MetricStrip`의 약어를 그대로 쓴다. 서버가 `Metric.label`을
- * 주는 1차와 달리 세션 응답은 값만 실어 여기서 붙인다.
+ * 지표 7종의 라벨과 계약 키 대응 — 1차 `stock/MetricStrip`의 약어를 그대로 쓴다. 서버가
+ * `Metric.label`을 주는 1차와 달리 세션 응답은 값만 실어 여기서 붙인다.
+ *
+ * <p><b>표기는 `lib/format`의 `formatMetric`·`formatIndustryAverage`가 한다</b> — 1차와 같은
+ * 함수다. 이 화면이 따로 `formatSignedPct`를 걸던 동안 비율 지표 넷에 100이 곱해지지 않아
+ * `+17%`가 `+0.17%`로 나왔고, 현금흐름 업종 평균은 양수 비율을 부호로 눌러 언제나 `+`였다
+ * (S15P21E103-275). 그래서 `kind`를 둔다 — 세션 응답 키는 캐멀케이스인데 그 함수들은 1차
+ * 계약의 이름(`revenue_yoy`)을 받기 때문이다.
  */
 const METRICS: ReadonlyArray<{
   key: keyof ReplayMetricValues;
+  kind: MetricKind;
   label: string;
-  format: (value: number) => string;
 }> = [
-  { key: "per", label: "PER", format: formatMetricValue },
-  { key: "pbr", label: "PBR", format: formatMetricValue },
-  { key: "revenueYoy", label: "매출", format: (v) => formatSignedPct(v) },
-  { key: "opYoy", label: "영익", format: (v) => formatSignedPct(v) },
-  { key: "opMargin", label: "영익률", format: (v) => formatPct(v) },
-  { key: "debtRatio", label: "부채", format: (v) => formatPct(v) },
-  // 부호 지표. `−`(U+2212)는 `—`(없음)와 다른 글자다 — 1차 스트립과 같은 구분이다.
-  { key: "ocfSign", label: "현금흐름", format: (v) => (v > 0 ? "+" : "−") },
+  { key: "per", kind: "per", label: "PER" },
+  { key: "pbr", kind: "pbr", label: "PBR" },
+  { key: "revenueYoy", kind: "revenue_yoy", label: "매출" },
+  { key: "opYoy", kind: "op_yoy", label: "영익" },
+  { key: "opMargin", kind: "op_margin", label: "영익률" },
+  { key: "debtRatio", kind: "debt_ratio", label: "부채" },
+  { key: "ocfSign", kind: "ocf_sign", label: "현금흐름" },
 ];
 
 /** ③ 그 시점 최신 공시 재무 — 공시일 ≤ 커서(SC-013). 직전 주차 값이 있으면 함께 적는다(FR-033 ③). */
@@ -513,7 +526,8 @@ function MetricsSection({ metrics }: { metrics: readonly ReplayWeekMetric[] }) {
                 <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
                   <span className="font-semibold text-ink">{row.company.name}</span>
                   <span className="text-xs text-ink-faint">{industryLabel(row.company.industry)}</span>
-                  <span className="num ml-auto text-xs text-ink-faint">공시 {row.asOfOn}</span>
+                  {/* 그 주차 종료일이다 — 이 종목이 그날 공시했다는 뜻이 아니다(`as_of_on` = 공시일 상한) */}
+                  <span className="num ml-auto text-xs text-ink-faint">기준 {row.asOfOn}</span>
                 </p>
                 {cells.length === 0 ? (
                   <p className="mt-2 text-xs text-ink-faint">업종 비교 불가</p>
@@ -521,15 +535,19 @@ function MetricsSection({ metrics }: { metrics: readonly ReplayWeekMetric[] }) {
                   <dl className="mt-3 grid grid-cols-3 gap-x-3 gap-y-3 sm:grid-cols-4">
                     {cells.map((m) => {
                       const value = row.values[m.key] as number;
-                      const average = row.industry[m.key].average as number;
+                      const stat = row.industry[m.key];
                       const prev = row.prev?.[m.key] ?? null;
                       return (
                         <div key={m.key} className="min-w-0">
                           <dt className="truncate text-xs text-ink-faint">{m.label}</dt>
-                          <dd className="num text-sm text-ink">{m.format(value)}</dd>
-                          <dd className="num text-xs text-ink-faint">업종 {m.format(average)}</dd>
+                          <dd className="num text-sm text-ink">{formatMetric(m.kind, value)}</dd>
+                          <dd className="num text-xs text-ink-faint">
+                            {formatIndustryAverage(m.kind, stat.average as number, stat.count)}
+                          </dd>
                           {prev !== null && prev !== value && (
-                            <dd className="num text-xs text-ink-faint">지난주 {m.format(prev)}</dd>
+                            <dd className="num text-xs text-ink-faint">
+                              지난주 {formatMetric(m.kind, prev)}
+                            </dd>
                           )}
                         </div>
                       );

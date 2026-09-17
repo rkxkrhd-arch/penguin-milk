@@ -556,6 +556,7 @@ useOrderDialog.open({ company: {…시세·재무 전부} })    // ✗ 쿼리가
 | `formatSignedPct` · `formatPct` · `roundedPct` | `+2.40%` · `66.67%`(방향 없는 값) |
 | `formatRate` · `formatUsd` | `₩1,384.20` · `$412.30` |
 | `formatMultiple` · `formatMetricValue` | `3.2×`(**버림**) · `17.4` |
+| `formatMetric` · `formatIndustryAverage` | **지표 7종 전용** — `58.2` · `+17%` · `적자` · `업종 3/5 +`. 비율 넷은 서버가 0~1 소수로 준다. **1차 참고 지표 스트립과 009 주차 재무가 같이 쓴다** — 각자 구현하던 동안 주차 화면이 100을 곱하지 않았다(S15P21E103-275) |
 | `formatCount` · `formatCompactCount` | `42,812,000`(주식 수) · `4,281만`·`1.2억`(**축 눈금 전용**) |
 | `formatLocalPrice` | `$412.30` · `₩71,200` — **종목 통화 그대로**. 차트 축·읽음창이 쓴다 |
 | `formatHhmm` · `formatMonthDay` · `formatYmd` | `14:30`(**Asia/Seoul 고정**) · `8/31` · `2026.08.31` |

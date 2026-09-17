@@ -86,17 +86,37 @@ export const WEEK: ReplayWeek = {
     {
       company: APPLE,
       asOfOn: "2020-01-28",
-      values: { per: 24.1, pbr: 14.2, revenueYoy: 8.9, opYoy: 12.1, opMargin: 28.3, debtRatio: 41.2, ocfSign: 1 },
-      prev: { per: 25.0, pbr: 14.2, revenueYoy: 8.9, opYoy: 12.1, opMargin: 28.3, debtRatio: 41.2, ocfSign: 1 },
+      // 비율 넷은 서버가 0~1 소수로 준다(`financial_snapshot`·`replay_week_metric` 그대로).
+      // 여기 8.9처럼 퍼센트 값을 적어 두었던 동안에는 화면이 100을 곱하지 않던 것과 맞아떨어져
+      // 표기 오류가 드러나지 않았다(S15P21E103-275).
+      values: {
+        per: 24.1,
+        pbr: 14.2,
+        revenueYoy: 0.089,
+        opYoy: 0.121,
+        opMargin: 0.283,
+        debtRatio: 0.412,
+        ocfSign: 1,
+      },
+      prev: {
+        per: 25.0,
+        pbr: 14.2,
+        revenueYoy: 0.089,
+        opYoy: 0.121,
+        opMargin: 0.283,
+        debtRatio: 0.412,
+        ocfSign: 1,
+      },
       industry: {
         per: STAT(22.5),
         pbr: STAT(6.1),
-        revenueYoy: STAT(4.2),
-        opYoy: STAT(3.3),
-        opMargin: STAT(19.8),
+        revenueYoy: STAT(0.042),
+        opYoy: STAT(0.033),
+        opMargin: STAT(0.198),
         // 업종 평균이 없는 지표는 화면이 그리지 않는다(헌법 II)
         debtRatio: STAT(null),
-        ocfSign: STAT(1),
+        // 양수 비율이다 — 다섯 종목 중 셋. 화면은 `업종 3/5 +` 분수로 쓴다
+        ocfSign: STAT(0.6),
       },
     },
   ],

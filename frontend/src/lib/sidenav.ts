@@ -78,7 +78,8 @@ export const RAIL_ROW =
  * <p>레일의 가로 여백 12px과 더해 아이콘 중심이 언제나 왼쪽에서 32px에 온다. 접힌 폭 64px의
  * 가운데와 같은 값이라 접힌 모습은 그대로이고, 폭이 바뀌는 동안에도 움직일 이유가 없다.
  *
- * <p>레일 하단의 계정·로그인도 같은 칸을 쓴다 — 그래서 그쪽 동그라미도 제자리에 남는다.
+ * <p>⚠️ <b>높이가 없다</b> — 이 칸이 사는 곳(`RAIL_ROW`)이 높이를 갖기 때문이다. 하단 칸은
+ * 그 줄이 없어서 {@link RAIL_FOOTER_SLOT}을 따로 쓴다. 그 사정은 그쪽에 적어 두었다.
  */
 export const RAIL_ICON_SLOT = "flex w-10 shrink-0 items-center justify-center";
 
@@ -113,6 +114,26 @@ export const RAIL_METRICS = {
  */
 export const RAIL_FOOTER_ROW =
   "flex h-12 w-full items-center gap-2 overflow-hidden rounded-2xl text-left transition-colors";
+
+/**
+ * 레일 <b>하단</b>의 아이콘 칸 — 접힌 레일에서 계정·로그인이 서는 자리다.
+ *
+ * <p>⚠️ <b>높이가 {@link RAIL_FOOTER_ROW}와 같아야 한다</b>(2026-09-17 오너 보고 — *"토글할 때
+ * 푸터에서 사용자 이름이 들어오며 푸터 높이가 달라지며 레이아웃이 깨진다"*).
+ *
+ * <p>그전에는 이 자리가 {@link RAIL_ICON_SLOT}이라 <b>높이를 안에 든 것이 정했다.</b> 접히면
+ * 40px 동그라미 하나라 40px이고, 펼치면 그 동그라미가 `h-12` 줄 안으로 들어가 48px이 된다.
+ * 레일은 세로 flex라 하단 칸이 8px 자라면 <b>구분선과 그 위의 모든 것이 그만큼 밀린다.</b>
+ * 게다가 폭은 200ms에 걸쳐 움직이는데 높이는 그 자리에서 바뀌므로, 미끄러지는 레일 위에서
+ * 한 칸만 툭 뛴다.
+ *
+ * <p>그래서 <b>칸이 높이를 갖고 안에 든 것은 그 안에서 가운데에 선다.</b> 조회 중 스켈레톤도
+ * 같은 칸을 쓰므로 인증 응답이 도착하는 순간에도 높이가 움직이지 않는다.
+ *
+ * <p>가로는 {@link RAIL_ICON_SLOT}과 같은 40px이다 — 동그라미의 중심이 접힘·펼침 모두
+ * 왼쪽에서 32px에 서야 한다.
+ */
+export const RAIL_FOOTER_SLOT = "flex h-12 w-10 shrink-0 items-center justify-center";
 
 /*
  * ⚠️ **레일 폭을 손으로 적은 자리가 셸 밖에도 있었다**(2026-09-14 오너 보고 ③).

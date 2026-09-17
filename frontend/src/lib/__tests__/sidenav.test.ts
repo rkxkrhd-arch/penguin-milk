@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
-import { RAIL, RAIL_FOOTER_ROW, RAIL_METRICS, RAIL_ROW } from "../sidenav";
+import { RAIL, RAIL_FOOTER_ROW, RAIL_FOOTER_SLOT, RAIL_METRICS, RAIL_ROW } from "../sidenav";
 
 /**
  * 레일 폭을 손으로 적은 자리를 찾아낸다 (2026-09-14 오너 보고 ③).
@@ -93,6 +93,28 @@ describe("레일 줄의 높이", () => {
   it("계정 칸이 내비 줄보다 높다 — footer는 메뉴와 다른 리듬이다", () => {
     expect(RAIL_FOOTER_ROW).toContain("h-12");
     expect(RAIL_ROW).not.toContain("h-12");
+  });
+
+  /**
+   * ★★ **접힌 하단 칸과 펼친 하단 줄의 높이가 같아야 한다** (2026-09-17 오너 보고 —
+   * *"토글할 때 푸터에서 사용자 이름이 들어오며 푸터 높이가 달라지며 레이아웃이 깨진다"*).
+   *
+   * <p>레일은 세로 flex라 하단이 자라면 <b>구분선과 그 위의 모든 것이 그만큼 밀린다.</b>
+   * 게다가 폭은 200ms에 걸쳐 움직이는데 높이는 그 자리에서 바뀌므로, 미끄러지는 레일 위에서
+   * 한 칸만 툭 뛴다. 접힌 쪽에 높이가 없던 동안 그 차이가 8px이었다.
+   *
+   * <p>한쪽만 고치는 것을 막는 것이 이 단언의 일이다 — 값을 세는 것이 아니라 <b>짝</b>을 본다.
+   */
+  it("★★ 하단은 접힘과 펼침의 높이가 같다 — 다르면 토글할 때 레일이 밀린다", () => {
+    const height = (classes: string) => classes.split(" ").find((c) => /^h-\d+$/.test(c));
+
+    expect(height(RAIL_FOOTER_SLOT)).toBe(height(RAIL_FOOTER_ROW));
+    expect(height(RAIL_FOOTER_SLOT)).toBeDefined();
+  });
+
+  /** 접힌 하단의 동그라미도 왼쪽에서 32px에 서야 한다 — 칸의 폭이 아이콘 칸과 같은 값이다. */
+  it("하단 칸의 폭이 아이콘 칸과 같다", () => {
+    expect(RAIL_FOOTER_SLOT).toContain(`w-${RAIL_METRICS.iconSlot / 4}`);
   });
 
   /**

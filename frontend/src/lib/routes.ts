@@ -154,7 +154,7 @@ export function newsHref(date: string | null = null): string {
   return date ? `/news?${new URLSearchParams({ date })}` : "/news";
 }
 
-/** 과거 모의투자 — 시나리오 선택(FR-018·FR-019). 계정 메뉴가 만든다(S8). */
+/** 과거 모의투자 — 시나리오 선택(FR-018·FR-019). 전역 내비의 항목이 만든다(S8 · `navItems.ts`). */
 export function replayHref(): string {
   return "/replay";
 }

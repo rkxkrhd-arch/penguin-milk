@@ -2,13 +2,9 @@
 
 import type { ReactNode } from "react";
 import { useEffect } from "react";
-import { CircleAlert } from "lucide-react";
 import { RetryCard } from "@/components/shell/RetryCard";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { Tooltip } from "@/components/ui/Tooltip";
 import { Surface } from "@/components/ui/Surface";
-import { TOUR_LABEL } from "@/lib/tutorial/steps";
-import { useTourStore } from "@/lib/tutorial/store";
 import { markAssetReady } from "@/lib/perf";
 import { useAuth, useWallet } from "@/lib/session";
 import { HoldingsMiniCard } from "./HoldingsMiniCard";
@@ -161,55 +157,14 @@ function Column({
      */
     // 간격은 좌측 지표 열과 같은 8px이다 — 두 열이 다른 리듬으로 쌓이면 가운데가 기운다.
     <div className={`pointer-events-auto flex w-full flex-col gap-2 xl:w-auto xl:max-w-[380px] xl:flex-1 ${order} ${className}`}>
-      <TourButton />
+      {/*
+        ⚠️ **화면 안내 입구가 여기 있었다**(S15P21E103-168 → 2026-09-17 오너 요청). 열 맨 위의
+        작은 동그라미였는데, 전역 내비로 옮겼다(`SideNav`의 `TourRow` · `MobileTabBar`).
+        이 자리는 **뉴스 화면에만** 있어서 다른 화면에서는 안내를 다시 열 길이 계정 메뉴
+        하나뿐이었다. 되살리지 않는다 — 입구가 둘이 되면 묻는 자리가 가리킬 `data-tour`도
+        둘이 되고, 오버레이는 먼저 찾은 쪽을 가리킨다(`TutorialOverlay`의 `findTarget`).
+      */}
       {children}
-    </div>
-  );
-}
-
-/**
- * 화면 안내 입구 (S15P21E103-168).
- *
- * <p><b>카드 안이 아니라 카드 위에 둔다.</b> 아래 카드는 로그인 여부에 따라 갈리는데
- * (안내 · 닉네임 · 지갑 · 재시도) 그중 하나에 넣으면 나머지 상태에서 입구가 사라진다.
- * 열 껍데기가 그 넷을 모두 감싸므로 여기가 유일하게 항상 서는 자리다.
- *
- * <p><b>아이콘 하나다 — 열 폭을 쓰는 알약이 아니다.</b> 이 안내는 처음 온 사람이 한 번 열고,
- * 두 번째부터는 찾을 사람만 찾는다. 그런데 알약은 <b>열 전체 폭을 상시로</b> 물고 있었고,
- * 이 열의 1급 행동(로그인·내 지갑) 위에 같은 크기로 앉아 어느 쪽이 본론인지 흐렸다.
- * 자리를 줄이면서도 있던 곳에 그대로 두어, 찾는 사람은 같은 자리에서 찾는다.
- *
- * <p><b>이름은 `sr-only`와 툴팁이 함께 준다</b>(`AGENTS.md §6` · `SideNav`와 같은 배선).
- * 아이콘만 두면 보조 기술은 `sr-only`로 이름을 받지만 <b>마우스 사용자는 받을 곳이 없다.</b>
- * {@link Tooltip}이 호버와 <b>포커스</b> 둘 다에 열리므로 키보드도 같은 것을 읽는다 —
- * 호버만으로 만들면 그 두 부류가 무엇인지 모르는 동그라미를 보게 된다.
- *
- * <p>누르면 바로 열리므로 터치에서는 툴팁을 거치지 않는다. 툴팁은 <b>이름을 눈에 보이게</b>
- * 하는 장치이고 여는 조작은 버튼이 갖는다.
- */
-function TourButton() {
-  const start = useTourStore((t) => t.start);
-  return (
-    // 오른쪽 끝에 붙인다 — 아래 카드들의 오른쪽 선과 맞아야 떠 있는 것으로 보이지 않는다.
-    <div className="flex justify-end">
-      <Tooltip content={TOUR_LABEL.entry}>
-        <button
-          type="button"
-          onClick={start}
-          /*
-            화면 안내가 스스로를 가리키는 자리다(FR-043a · `steps.ts`의 `gate`).
-            **감싸는 열이 아니라 이 버튼에 붙인다** — 열은 폭을 다 쓰므로 스포트라이트가
-            아이콘이 아니라 열 전체를 뚫어 무엇을 보라는 것인지 사라진다.
-          */
-          data-tour="tour-entry"
-          className="flex size-7 items-center justify-center rounded-full text-ink-faint transition-colors hover:bg-void-2 hover:text-ink"
-        >
-          {/* 아이콘이 이미 동그라미다 — 테두리를 더하면 원이 둘이 된다. */}
-          <CircleAlert aria-hidden className="size-[18px]" />
-          {/* 아이콘만 있는 버튼의 이름 — `aria-label`로 덮지 않고 내용으로 준다. */}
-          <span className="sr-only">{TOUR_LABEL.entry}</span>
-        </button>
-      </Tooltip>
     </div>
   );
 }

@@ -73,6 +73,33 @@ function linkGoesTo(link: HTMLAnchorElement, area: TourArea): boolean {
 }
 
 /**
+ * 가리킬 요소를 찾는다 — **같은 이름이 둘이면 화면에 실제로 서 있는 쪽이다.**
+ *
+ * <p>`data-tour` 하나가 <b>DOM에 두 번 있는 것이 정상인 경우</b>가 있다. 폭에 따라 한쪽만
+ * 보이는 짝이 그렇다: 화면 안내 입구는 좌측 레일(`hidden sm:flex`)과 하단 탭 바(`sm:hidden`)에
+ * 하나씩 있고, 주문 패널(`hidden lg:block`)과 모바일 주문 바(`lg:hidden`)도 그 관계다.
+ *
+ * <p><b>`querySelector` 하나로는 그 짝을 가릴 수 없다.</b> 숨긴 쪽도 DOM에는 남아 있으므로
+ * 문서 순서로 먼저 나온 것이 잡히고, `display:none`인 요소의 좌표는 전부 0이다 — 스포트라이트가
+ * 화면 왼쪽 위 구석의 0×0을 뚫는다. 대비책(`fallback`)도 이때는 돌지 않는다. 주 대상이
+ * "없는" 것이 아니라 "안 보이는" 것이기 때문이다.
+ *
+ * <p>그래서 <b>레이아웃이 있는 것</b>(`getClientRects()`가 비지 않은 것)을 먼저 고르고, 주
+ * 대상과 대비책을 한 줄로 이어 같은 기준으로 본다.
+ *
+ * <p>⚠️ <b>아무것도 배치되지 않았으면 첫 번째를 돌려준다.</b> jsdom에는 레이아웃 엔진이 없어
+ * 모든 요소의 `getClientRects()`가 비어 있다 — 여기서 `null`을 돌려주면 테스트에서는 이 오버레이가
+ * 영영 대상을 못 찾는다. 브라우저에서는 보이는 것이 하나라도 있으면 이 가지로 오지 않는다.
+ */
+function findTarget(target: string, fallback?: string): HTMLElement | null {
+  const named = (name: string) => [
+    ...document.querySelectorAll<HTMLElement>(`[data-tour="${name}"]`),
+  ];
+  const all = fallback === undefined ? named(target) : [...named(target), ...named(fallback)];
+  return all.find((el) => el.getClientRects().length > 0) ?? all[0] ?? null;
+}
+
+/**
  * 대상의 위치가 몇 프레임 같아야 "자리를 잡았다"로 보나.
  *
  * 3프레임(60fps에서 50ms)이면 늦게 오는 쿼리가 밀어내는 것과 진짜 정지를 가른다. 1로 두면
@@ -252,7 +279,7 @@ export function TutorialOverlay() {
    *
    * 로그인하지 않은 방문자가 그 대상이다 — 계정을 만들지 정하기 전에 무엇을 하는 곳인지
    * 먼저 보여 준다. 로그인한 사람은 이미 한 바퀴 돈 사람이므로 열지 않고, 다시 보고 싶으면
-   * 계정 메뉴나 우측 열의 "화면 안내"로 연다.
+   * 전역 내비의 "화면 안내"로 연다 — 레일 아래쪽의 줄과 하단 탭 바다.
    *
    * ⚠️ **여는 것과 보이는 것이 갈린다.** 2026-09-09부터 첫 화면은 랜딩(S12)이고 1단계가 사는
    * 구역은 `/news`다(010 FR-001). 그래서 방문자가 도착하는 순간 이 투어는 <b>열리지만 아무것도
@@ -332,9 +359,9 @@ export function TutorialOverlay() {
       return () => cancelAnimationFrame(clear);
     }
     const area = upcoming.area;
-    const selector = `[data-tour="${step.target}"]`;
     const look = () => {
-      const scope = document.querySelector(selector);
+      // 보이는 쪽을 본다 — 숨은 짝 안의 링크를 세면 "갈 곳이 있다"가 거짓이 된다(`findTarget`).
+      const scope = findTarget(step.target, step.fallback);
       // 대상이 아직 없으면 "비었다"가 아니다 — 그건 `fallback`과 탐색 루프가 맡는다.
       if (scope === null) return;
       const links = [...scope.querySelectorAll<HTMLAnchorElement>("a[href]")];
@@ -416,9 +443,7 @@ export function TutorialOverlay() {
     const tick = () => {
       id = requestAnimationFrame(tick);
 
-      const el =
-        document.querySelector(`[data-tour="${target}"]`) ??
-        (fallback === undefined ? null : document.querySelector(`[data-tour="${fallback}"]`));
+      const el = findTarget(target, fallback);
       const spot = el?.getBoundingClientRect();
       const panel = bubbleRef.current?.getBoundingClientRect();
       if (!spot || !panel) return;
@@ -460,9 +485,7 @@ export function TutorialOverlay() {
      * 주 대상이 없으면 대비책을 찾는다. 랭킹의 "내 순위" 줄은 로그인해야 생기므로,
      * 비로그인 방문자에게는 표 전체가 대신 강조된다.
      */
-    const find = () =>
-      document.querySelector(`[data-tour="${target}"]`) ??
-      (fallback === undefined ? null : document.querySelector(`[data-tour="${fallback}"]`));
+    const find = () => findTarget(target, fallback);
 
     let frame = 0;
     let tries = 0;
@@ -764,7 +787,7 @@ export function TutorialOverlay() {
       next();
       return;
     }
-    const scope = document.querySelector(`[data-tour="${step.target}"]`);
+    const scope = findTarget(step.target, step.fallback);
 
     /*
      * **다음 단계로 가는 링크를 고른다.** 그냥 첫 링크를 누르면 엉뚱한 데로 간다 — 브리핑

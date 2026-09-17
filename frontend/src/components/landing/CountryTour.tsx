@@ -189,6 +189,36 @@ export function CountryTour() {
   /** 칸을 떠나면 비추기를 끝낸다 — 남기면 다음 화면에서 지구본이 멈춘 채로 굳는다. */
   useEffect(() => () => spotlight(null), [spotlight]);
 
+  /*
+   * ★ **오늘 토픽이 있는 나라를 지구본에 알린다** (2026-09-17 오너 보고 — *"랜딩 페이지에는
+   * 국기가 연하게 보이던데"*).
+   *
+   * <p>이 목록이 비어 있으면 `render.ts`의 `countryFillAlpha`가 다섯 나라를 모두 18%로
+   * 떨어뜨린다. 그 값은 <b>"열람 대상이지만 오늘 볼 것이 없다"</b>는 뜻인데, 랜딩은 이 줄이
+   * 없어서 <b>토픽이 있는 날에도 전부 그 상태로 그려지고 있었다.</b> 국기를 얹기 전에는 옅은
+   * 국가색이라 티가 덜 났고, 국기가 들어오면서 흐린 얼룩으로 드러났다.
+   *
+   * <p><b>그래서 FR-004의 "그 나라만 밝힌다"도 함께 죽어 있었다.</b> 비추는 나라는
+   * `countryPaint`가 100%를 주는데 `countryFillAlpha`가 토픽이 없다는 이유로 18%로 덮었다.
+   * 다섯이 같은 세기라 목록에서 나라를 넘겨도 지구본은 가만히 있었다.
+   *
+   * <p><b>뉴스 화면과 같은 방식이다</b>(`app/news/page.tsx`). 엔진은 건수를 모르므로 화면이
+   * 나르고, <b>키로 비교한다</b> — `countries`는 매 렌더 새 배열이라 그대로 의존성에 넣으면
+   * 효과가 끝없이 돈다.
+   *
+   * <p><b>떠날 때 비운다.</b> `spotlight(null)`과 같은 이유다. 남겨 두면 뉴스 화면이 자기 값을
+   * 넣기 전 한 프레임 동안 랜딩의 목록으로 그려진다.
+   */
+  const setTopicCountries = useGlobeStore((s) => s.setTopicCountries);
+  const topicKey = (globe.data?.countries ?? [])
+    .filter((c) => (c.topicCount ?? 0) > 0)
+    .map((c) => c.code)
+    .join(",");
+  useEffect(() => {
+    setTopicCountries(topicKey === "" ? [] : (topicKey.split(",") as CountryCode[]));
+    return () => setTopicCountries([]);
+  }, [topicKey, setTopicCountries]);
+
   const country = globe.data?.countries.find((c) => c.code === picked);
   /* 조회 실패는 `—`다. `0`으로 채우면 "오늘 뉴스가 없다"는 거짓말이 된다. */
   const topicCount = globe.isError ? null : (country?.topicCount ?? null);

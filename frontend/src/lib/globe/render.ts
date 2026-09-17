@@ -2,6 +2,7 @@ import { geoCentroid, geoDistance, geoPath, type GeoProjection } from "d3-geo";
 import type { GlobeGeo } from "./geo";
 import type { CountryCode } from "@/api/news";
 import { alphaScale, paletteVersion, readPalette } from "./palette";
+import { flagImage, flagSpanDeg, flagTransform } from "./flags";
 import {
   COUNTRY_GLOW,
   countryPaint,
@@ -139,11 +140,31 @@ export const BORDER_WIDTH = 0.6;
  *
  * <p><b>색은 세 상태가 같다.</b> 가리킴과 고름은 굵기와 번짐이 가른다 — 시안을 두 종류 쓰면
  * 다섯 나라 위에 서로 다른 파랑이 얹혀 무엇이 무엇인지 되레 흐려진다.
+ *
+ * <p><b>세 값을 모두 얇게 내렸다</b>(2026-09-17 오너 요청 — *"테두리도 모두 얇은 테두리로"*).
+ * 가장 두꺼운 `selected`가 예전 `rest`와 같다. 영토를 국기가 채우게 되면서 선이 하던 일이
+ * 줄었기 때문이다 — 예전에는 선이 <b>"이 나라가 열람 대상이다"</b>까지 말해야 해서 굵어야
+ * 했는데, 지금은 국기가 그것을 먼저 말한다. 굵은 시안 테두리를 국기 위에 그대로 두면 다섯
+ * 나라가 시안 윤곽으로 먼저 읽혀 국기가 그 안의 무늬로 밀린다.
+ *
+ * <p><b>그래도 한 단씩은 남긴다.</b> 얇아진 만큼 굵기만으로는 상태가 잘 안 보이므로 번짐이
+ * 그 몫을 더 크게 받는다(아래 두 상수).
  */
-export const TARGET_LINE_WIDTH = { rest: 1.2, hovered: 1.8, selected: 2.2 } as const;
+export const TARGET_LINE_WIDTH = { rest: 0.8, hovered: 1.0, selected: 1.2 } as const;
 
-/** 고른 나라의 선이 번지는 정도 — 반지름에 대한 비율. 번짐은 이 하나뿐이다. */
+/** 고른 나라의 선이 번지는 정도 — 반지름에 대한 비율. */
 const SELECTED_GLOW_BLUR = 0.022;
+
+/**
+ * 가리킨 나라의 선이 번지는 정도 (2026-09-17).
+ *
+ * <p><b>호버 번짐이 채움에서 선으로 옮겨 왔다.</b> 예전에는 `ctx.fill()`의 그림자였는데,
+ * 국기는 영토 path로 <b>잘라내어</b> 그리므로 그 안에서 만든 그림자는 함께 잘려 나간다.
+ * 선은 잘라내기 밖에서 긋기 때문에 번짐이 예전처럼 바다 쪽으로 퍼진다.
+ *
+ * <p>고른 나라보다 약하다 — 가리킴은 손이 지나가는 동안의 상태라 고름을 이기면 안 된다.
+ */
+const HOVERED_GLOW_BLUR = 0.012;
 
 /** 열람국 테두리의 굵기를 고른다. 고름이 가리킴을 이긴다 — 둘 다일 때 선이 두 번 두꺼워지지 않는다. */
 export function targetLineWidth(isSelected: boolean, isHovered: boolean): number {
@@ -333,86 +354,101 @@ export function renderGlobe(
     ctx.restore();
 
     /*
-     * ── 열람 5개국 — **상태로 칠한다** (2026-09-15 오너 요청).
+     * ── 열람 5개국 — **영토를 국기로 덮는다** (2026-09-17 오너 결정).
      *
-     * 그전에는 다섯 나라가 각자 식별색을 가졌다(FR-003). 우주 위에서 그 다섯이 한꺼번에
-     * 보이면 어느 것이 지금 보는 나라인지 읽히지 않았고, 주황으로 칠한 미국이 화면에서 가장
-     * 센 색이 되어 지구본 전체가 그쪽으로 기울었다. 이제 색이 말하는 것은 이름이 아니라
-     * **오늘 볼 것이 있는가**와 **지금 보고 있는가**다. 이름은 국기와 글자가 말한다.
+     * 식별색 → 상태색(2026-09-15) → 국기로 왔다. 색이 말하던 "어느 나라인가"를 이제 국기가
+     * 말하므로, 채움에 남은 물음은 **오늘 볼 것이 있는가**(알파)뿐이고 **지금 보고 있는가**는
+     * 선이 맡는다. 국기를 회전에 흔들리지 않게 얹는 방법은 `flags.ts`의 파일 주석에 있다.
      *
-     * 토픽이 없는 나라는 아예 칠하지 않는다 — 육지색 그대로 두면 "볼 것이 없다"가 된다.
+     * 토픽이 없는 나라도 국기는 나온다 — 옅게. 아예 안 그리면 일반 육지와 같아져 "고를 수
+     * 있는 곳"이 지구본에서 사라진다(`countryFillAlpha`).
      */
     for (const country of geo.countries) {
       ctx.save();
       ctx.beginPath();
       path(country.feature);
       const isSelected = selected === country.code;
+      const isHovered = hovered === country.code;
       const hasTopics = withTopics.includes(country.code);
-      /*
-       * ── **채움은 그 나라의 식별색이다** (`screens.md §2-3`).
-       *
-       * <h2>국기를 그려 봤고, 되돌렸다 (2026-09-15 오너 요청)</h2>
-       * <p>오너가 *"국기를 덮어씌운 느낌으로"*를 요청해 다섯 나라의 국기를 캔버스에 그렸다.
-       * 두 번 고쳤지만 <b>회전이 끝내 걸렸다</b> — 국기는 사각형 도안이고 나라는 구면에
-       * 투영된 모양이라, 구체를 돌리면 나라의 화면상 크기와 비가 계속 바뀌고 그 위에 얹은
-       * 도안도 함께 늘었다 줄었다 한다. 비율을 고정해도 <b>무늬의 굵기</b>는 상자 크기를
-       * 따라가므로, 미국의 줄무늬가 돌릴 때마다 두꺼워졌다 얇아졌다 했다.
-       *
-       * <p>제대로 하려면 국기를 경위도 격자에 매핑해 함께 투영해야 하는데, 매 프레임 픽셀
-       * 단위로 변환하는 비용이 이 화면이 감당할 것이 아니다. 오너가 대안으로 준 *"해당 국가를
-       * 대표할 색, 단 다른 국가와 헷갈리지 않도록"*을 택했다.
-       *
-       * <p><b>새 색을 만들지 않았다.</b> `--color-country-*` 다섯은 `screens.md §2-3`이 정한
-       * 국가 식별색이고 배지와 핀이 이미 쓴다. 지구본이 같은 색을 쓰면 화면 전체에서 "이 색은
-       * 이 나라"가 한 벌로 읽힌다. 다섯이 서로 채널 거리 34 이상 떨어져 있고 육지와는 115
-       * 이상이라, 나라끼리도 지형과도 헷갈리지 않는다.
-       *
-       * <p><b>상태는 색이 아니라 선이 말한다.</b> 2026-09-15 낮에 이 색들을 걷었던 이유가
-       * "다섯이 한꺼번에 보이면 어느 것이 지금 보는 나라인지 읽히지 않는다"였는데, 그때는
-       * 테두리가 없었다. 지금은 시안 선이 굵기와 번짐으로 그 답을 갖는다.
-       *
-       * <p>업종 행에 호버 중이면(`highlighted`가 비어 있지 않으면) <b>그 목록의 국가만 밝고
-       * 나머지는 더 흐려진다</b> — 강조는 "밝게"가 아니라 "대비"로 만들어야 눈에 띈다.
-       */
-      ctx.fillStyle = colors[`--color-country-${country.code}`];
       /*
        * 알파와 glow는 **한 곳에서** 정한다 — `light.ts`의 `countryPaint`. 여기서 각각 계산하면
        * "흐려졌는데 번진다" 같은 어긋난 조합이 생기고, 캔버스 안이라 테스트로 잡히지도 않는다.
        */
       const paint = countryPaint(country.code, hovered, highlighted);
-      ctx.globalAlpha = countryFillAlpha(hasTopics, paint.alpha);
+      const fillAlpha = countryFillAlpha(hasTopics, paint.alpha);
+
       /*
-       * 가리키는 나라만 자기 색으로 번진다(2026-09-14 요청). 반지름에 비례하므로 화면 크기가
-       * 달라져도 같은 비율이다. 색을 바꾸지 않는 이유는 `light.ts`의 `COUNTRY_GLOW` 주석에 있다.
+       * ── **채움은 그 나라의 국기다** (2026-09-17 오너 결정 — *"영토에 색상을 넣는 대신
+       * 국기 이미지를 겹쳐서"*).
+       *
+       * <p><b>2026-09-15에 한 번 되돌렸던 기능이고, 그때 막힌 것은 붙이는 기준이었다.</b>
+       * 국기를 나라의 <b>화면상 상자</b>에 맞추면 구체를 돌릴 때마다 상자가 비선형으로
+       * 찌그러져 미국 줄무늬 굵기가 출렁인다. 지금은 국기를 <b>경위도에 붙인다</b> — 중심점
+       * 한 곳의 야코비안으로 아핀 행렬 하나를 만들어 이미지를 한 번 그린다. 근거와 수식은
+       * `flags.ts`에 있다.
+       *
+       * <p><b>영토 path로 잘라낸다.</b> 국기는 영토보다 크게 잡혀 있으므로(`FLAG_SPAN_DEG`)
+       * 넘치는 부분은 여기서 잘린다 — 그래서 "국기를 덮어씌운" 모습이 된다.
+       *
+       * <p><b>국기가 아직 없으면 식별색으로 칠한다.</b> 이미지는 첫 페인트 뒤에 오고 404가 날
+       * 수도 있는데, 그때 아무것도 안 칠하면 그 나라만 일반 육지가 되어 고를 수 있다는 사실이
+       * 사라진다. `--color-country-*` 다섯은 배지와 핀이 계속 쓰므로 토큰은 그대로 살아 있다.
+       *
+       * <p>⚠️ <b>"국기가 없다"와 "국기를 얹을 수 없다"는 다르다.</b> 중심점이 구 뒤쪽이면
+       * `flagTransform`이 `null`을 주는데(`flags.ts`), 그때 식별색 분기로 떨어뜨리면 <b>중심은
+       * 뒤에 있고 가장자리만 앞에 걸친 나라가 색 덩어리로 칠해진다.</b> 실제로 미국을 정면에
+       * 뒀을 때 중국 동북쪽 끝(정면에서 76도)이 rim에 빨간 띠로 떴다(2026-09-17). 그런 조각은
+       * <b>칠하지 않고</b> 테두리만 남긴다 — 열람국이라는 사실은 선이 이미 말한다.
+       *
+       * <p>업종 행에 호버 중이면(`highlighted`가 비어 있지 않으면) <b>그 목록의 국가만 밝고
+       * 나머지는 더 흐려진다</b> — 강조는 "밝게"가 아니라 "대비"로 만들어야 눈에 띈다.
        */
-      if (paint.glow) {
-        ctx.shadowColor = alphaScale(
-          colors[`--color-country-${country.code}`],
-          COUNTRY_GLOW.alpha,
-        );
-        ctx.shadowBlur = r * COUNTRY_GLOW.blur;
+      const flag = flagImage(country.code);
+      ctx.globalAlpha = fillAlpha;
+      if (flag) {
+        const matrix = flagTransform(projection, country.centroid, flagSpanDeg(country.code), {
+          width: flag.naturalWidth,
+          height: flag.naturalHeight,
+        });
+        // `null`이면 중심이 뒷면이다. 아무것도 칠하지 않는다 — 위 ⚠️ 참고.
+        if (matrix) {
+          ctx.save();
+          // 잘라내기는 **변환 전에** 건다 — `path`가 그린 영토는 CSS 픽셀 좌표계에 있다.
+          ctx.clip();
+          // `setTransform`이 아니다. 렌더러가 걸어 둔 DPR 배율 위에 얹어야 한다(`flags.ts`).
+          ctx.transform(matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f);
+          ctx.drawImage(flag, 0, 0, flag.naturalWidth, flag.naturalHeight);
+          ctx.restore();
+        }
+      } else {
+        ctx.fillStyle = colors[`--color-country-${country.code}`];
+        ctx.fill();
       }
-      ctx.fill();
 
       /*
        * ── **다섯 나라 모두에 선을 두른다** (2026-09-15 오너 요청 — *"5개 대상 국가가 다른
        * 국가와 명확하게 구분되도록 border/stroke"*).
        *
-       * <p>그전에는 고른 나라에만 선이 있었고 나머지 넷은 채움뿐이었다. 그래서 오늘 토픽이
-       * 없는 나라는 일반 육지와 구분되지 않았고, 지구본이 <b>어디를 고를 수 있는지</b>를
-       * 스스로 말하지 못했다. 채움은 "오늘 볼 것이 있는가"를, 선은 "고를 수 있는가"를 말한다 —
-       * 두 물음이 다르므로 답하는 층도 둘이다.
+       * <p>채움은 "어느 나라이고 오늘 볼 것이 있는가"를, 선은 "고를 수 있는가·가리키는가·
+       * 골랐는가"를 말한다 — 물음이 다르므로 답하는 층도 둘이다.
        *
        * <p>채움 알파를 되돌리고 긋는다. 옅게 칠한 나라의 선까지 옅어지면 선이 있으나 마나다.
+       *
+       * <p><b>번짐 두 단이 여기로 모였다</b>(2026-09-17). 선이 얇아진 만큼 굵기가 상태를 덜
+       * 말하게 되었고, 호버 번짐은 채움이 잘라내기 안으로 들어가면서 갈 곳이 없어졌다. 색은
+       * 둘이 다르다 — 가리킴은 <b>그 나라의 식별색</b>, 고름은 시안이다. 가리킴을 시안으로
+       * 두면 고름과 같은 색이 굵기만 달리해 겹쳐 무엇이 무엇인지 흐려진다.
        */
       ctx.globalAlpha = 1;
       ctx.shadowBlur = 0;
       ctx.strokeStyle = colors["--color-globe-target"];
-      ctx.lineWidth = targetLineWidth(isSelected, hovered === country.code);
-      // 고른 나라만 선이 번진다 — 굵기 차이만으로는 작은 나라에서 한 단계가 보이지 않는다.
+      ctx.lineWidth = targetLineWidth(isSelected, isHovered);
       if (isSelected) {
         ctx.shadowColor = alphaScale(colors["--color-globe-target"], COUNTRY_GLOW.alpha);
         ctx.shadowBlur = r * SELECTED_GLOW_BLUR;
+      } else if (paint.glow) {
+        ctx.shadowColor = alphaScale(colors[`--color-country-${country.code}`], COUNTRY_GLOW.alpha);
+        ctx.shadowBlur = r * HOVERED_GLOW_BLUR;
       }
       ctx.stroke();
       ctx.restore();

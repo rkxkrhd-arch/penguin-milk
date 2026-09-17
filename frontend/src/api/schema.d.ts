@@ -2498,7 +2498,7 @@ export interface components {
                 open: boolean;
                 /**
                  * Format: date-time
-                 * @description 닫혀 있을 때 `장 마감 · 다음 개장 HH:MM (한국시간)`
+                 * @description 닫혀 있을 때 패널이 적는 `다음 개장 HH:MM (한국시간)`. 체결 기준은 `priceBasis`가 말한다
                  */
                 nextOpenAt: string | null;
                 /** Format: date-time */
@@ -2516,6 +2516,11 @@ export interface components {
             holdingQty: number | null;
             /** @description 위탁수수료 포함 최대 정수 수량. 0이면 `잔고가 부족합니다` */
             maxBuyQty: number | null;
+            /**
+             * @description `quote`가 현재가인가 종가인가 (003 FR-004). 마감 중에도 매매하므로 개폐만으로는 체결 기준을 알 수 없다 — `market.open`은 "지금 장이 열렸나"이고 이 값은 "이 값으로 체결된다"이다. 화면이 개폐에서 기준을 다시 유도하지 않게 따로 내린다
+             * @enum {string}
+             */
+            priceBasis: "live" | "close";
         };
         Wallet: {
             totalAssetKrw: components["schemas"]["Money"];
@@ -2621,6 +2626,11 @@ export interface components {
                 taxKrw: number | null;
                 notes: string[];
             } | null;
+            /**
+             * @description `priceLocal`이 현재가인가 종가인가 (003 FR-004). 확인 다이얼로그가 이 값으로 종가 문구를 띄운다 — 값만 보내고 안 띄우면 사용자는 확정 직전 화면에서 자기가 보는 숫자가 실시간인 줄 안다(SC-013). 세션 매매(009)는 언제나 `close`다
+             * @enum {string}
+             */
+            priceBasis: "live" | "close";
         };
         OrderResult: components["schemas"]["Costs"] & {
             /** Format: int64 */
@@ -2919,12 +2929,13 @@ export interface components {
                 /** @description 다섯 나라의 합 */
                 topicCount: number;
             }[];
-            /** @description `days`를 연속 구간으로 접은 것 — 화면의 `언제부터 볼 수 있는가` 목록(FR-014). 창 셋이면 셋이다 */
+            /** @description `days`를 연속 구간으로 접은 것 — 화면의 `언제부터 볼 수 있는가` 목록(FR-014). 창 셋이면 셋이다. 끊는 기준은 거래일이다 — 주말과 양국 동시 휴장일에는 토픽이 귀속되지 않으므로(007 FR-004) 구간을 끊지 않는다 */
             ranges: {
                 /** Format: date */
                 from: string;
                 /** Format: date */
                 to: string;
+                /** @description 구간에서 실제로 열람 가능한 날 수. 주말을 포함한 달력 길이가 아니다 */
                 days: number;
             }[];
         };

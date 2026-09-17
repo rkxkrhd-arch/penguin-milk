@@ -40,8 +40,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * spec Edge Cases 모음(T068, Phase 9). 각 스토리 테스트가 다루지 않는 <b>경계·비정상 입력</b>만 여기 둔다.
  *
- * <p>확인 다이얼로그 중 장 마감·현금 소진(둘 다 {@code 409})은 이미 {@code OrderServiceIT}가
- * 확정 경로로 덮는다 — 여기서는 그 밖의 것:
+ * <p>확인 다이얼로그 중 현금 소진({@code 409})과 <b>마감 중 종가 체결</b>(2026-09-17 개정 — 더 이상
+ * {@code 409}가 아니다)은 이미 {@code OrderServiceIT}가 확정 경로로 덮는다 — 여기서는 그 밖의 것:
  * 현재가 실패({@code 503}) · 소수점/0 수량({@code 400}) · 매도 총 입금액 ≤ 0 · 원 단위 미만 비용.
  */
 @SpringBootTest
@@ -91,6 +91,24 @@ class OrderEdgeCaseIT extends PostgresRedisContainers {
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("QUOTE_UNAVAILABLE"))
                 .andExpect(jsonPath("$.retryable").value(true));
+    }
+
+    /**
+     * 마감 중에도 <b>시세가 없으면 체결하지 않는다</b> (003 FR-031, US3 시나리오 6).
+     *
+     * <p>이 자리가 새로 생겼다. 종전에는 마감이면 그 앞에서 {@code 409}로 끊겨 현재가를 읽을 일이
+     * 없었는데, 이제 마감 중에도 현재가 계약을 지나므로 <b>파이프라인이 멈춘 마감 시간대</b>가
+     * 그대로 드러난다. 마지막으로 알던 값을 어딘가에 들고 있다가 쓰지 않는다 — 그것은 서버가
+     * 모르는 가격으로 체결하는 일이다.
+     */
+    @Test
+    void after_hours_without_quote_still_returns_503() throws Exception {
+        clock.set("2026-08-31T20:00:00+09:00"); // KR 15:30 마감 이후
+        redis.delete(SAMSUNG_KEY);
+
+        mvc.perform(preview(penguin2(), "buy", "3"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("QUOTE_UNAVAILABLE"));
     }
 
     // ── 수량 검증 → 400 VALIDATION ─────────────────────────────────

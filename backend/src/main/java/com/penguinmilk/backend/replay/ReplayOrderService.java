@@ -12,6 +12,7 @@ import com.penguinmilk.backend.order.Idempotency;
 import com.penguinmilk.backend.order.MaxQuantity;
 import com.penguinmilk.backend.order.OrderPlacement;
 import com.penguinmilk.backend.order.OrderService;
+import com.penguinmilk.backend.order.PriceBasis;
 import com.penguinmilk.backend.order.TradingCost;
 import com.penguinmilk.backend.order.dto.CapitalGainsView;
 import com.penguinmilk.backend.order.dto.CompanyRef;
@@ -134,7 +135,11 @@ public class ReplayOrderService {
                 quote.priceLocal(), cost.amountKrw(),
                 OrderService.feeLines(req.side(), true, cost.feeKrw(), cost.taxKrw()), cost.feeKrw(), cost.taxKrw(),
                 cost.settleKrw(), cashAfter, quote.fx(),
-                sell ? List.<String>of() : MarketInfoText.buyInfo(company.getMarket()), capitalGains);
+                sell ? List.<String>of() : MarketInfoText.buyInfo(company.getMarket()), capitalGains,
+                // 세션의 가격은 언제나 그 주차의 종가다(FR-039) — 실시간 개폐와 무관하게 `close`다.
+                // 주차 표기(`weekLabel`)가 이미 "언제의 값인가"를 말하므로 화면은 이 값으로 문구를
+                // 또 띄우지 않는다(`TradeConfirmDialog`).
+                PriceBasis.CLOSE);
     }
 
     // ── 확정(place) ───────────────────────────────────────────────
@@ -152,7 +157,7 @@ public class ReplayOrderService {
         requireTradable(session, cursor);
         Quote quote = quoteAt(cursor, company);
         BigDecimal[] metric = weekMetric(cursor, session.getPresetId(), company.getId());
-        OrderPlacement.Fill fill = new OrderPlacement.Fill(quote.priceLocal(), quote.fx(),
+        OrderPlacement.Fill fill = OrderPlacement.Fill.replay(quote.priceLocal(), quote.fx(),
                 WeekTime.executedAt(cursor.weekEndOn()), metric[0], metric[1], cursor.weekNo());
 
         OrderPlacement.Placed placed;

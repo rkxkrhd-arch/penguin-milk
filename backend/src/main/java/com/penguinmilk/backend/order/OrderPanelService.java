@@ -72,7 +72,10 @@ public class OrderPanelService {
                 }
             }
         }
-        return new OrderPanelResponse(market, quote, fx, cashKrw, holdingQty, maxBuyQty);
+        // `maxBuyQty`는 개폐와 무관하게 채워진다 — 마감 중에도 매매하므로(FR-004) 여기서 막으면
+        // 종가 체결 화면의 `MAX`가 빈다. 조건은 예나 지금이나 "현재가와 (미국이면) 환율이 있는가"다.
+        return new OrderPanelResponse(market, quote, fx, cashKrw, holdingQty, maxBuyQty,
+                PriceBasis.of(market.open()));
     }
 
     /** 현재가 조회 실패는 {@code quote: null} → 주문 버튼 비활성(계약). 폴링 엔드포인트라 매번 503을 내지 않는다. */

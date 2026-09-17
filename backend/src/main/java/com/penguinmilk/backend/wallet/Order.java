@@ -131,6 +131,21 @@ public class Order {
     @Column(name = "replay_week")
     private Integer replayWeek;
 
+    /**
+     * 마감 중에 종가로 체결됐는가 (003 FR-032, V8).
+     *
+     * <p><b>역산할 수 있는데도 남기는 이유는 캘린더가 고쳐지기 때문이다.</b> 체결 시각과
+     * {@code market_calendar}로 판정을 다시 만들 수는 있지만, 공휴일이 뒤늦게 반영되거나
+     * 서머타임 전환이 정정되면 <b>같은 주문의 답이 달라진다.</b> 체결가가 무엇이었는지를 설명하는
+     * 값이라 그때의 판정 그대로 굳혀 둔다.
+     *
+     * <p><b>1차에서는 이 값으로 아무것도 가르지 않는다.</b> 랭킹·채점·확인율은 마감 중 체결을
+     * 장중 체결과 똑같이 센다(003 spec Clarifications 2026-09-17). 기록은 나중의 선택지를 위한
+     * 것이고, 그 선택을 하지 않기로 한 것이 지금의 결정이다.
+     */
+    @Column(name = "after_hours", nullable = false)
+    private boolean afterHours;
+
     @Column(name = "scored_at")
     private OffsetDateTime scoredAt;
 
@@ -170,8 +185,26 @@ public class Order {
             boolean sawNews, boolean sawChart, boolean sawVolume, boolean sawFin,
             List<Long> sawNewsTopicIds, BigDecimal metricPer, BigDecimal metricPbr,
             UUID clientOrderId, OffsetDateTime executedAt, Integer replayWeek) {
+        return record(userId, walletId, companyId, side, qty, priceLocal, fxRate, amountKrw, feeKrw, taxKrw,
+                sawNews, sawChart, sawVolume, sawFin, sawNewsTopicIds, metricPer, metricPbr, clientOrderId,
+                executedAt, replayWeek, false);
+    }
+
+    /**
+     * 마감 중 체결 — {@code afterHours}가 그 주문이 종가로 체결됐음을 남긴다(003 FR-032, V8).
+     *
+     * <p>세션 체결은 언제나 {@code false}다. 주차 종가로 체결하는 것은 맞지만 그쪽은 지갑 자체가
+     * 과거를 사는 곳이라(`kind='replay'`) 장 개폐라는 개념이 없다 — 이 값은 <b>실시간 지갑의
+     * 주문이 실제 시장의 마감 중에 났는가</b>만 뜻한다.
+     */
+    public static Order record(Long userId, Long walletId, Long companyId, String side, int qty,
+            BigDecimal priceLocal, BigDecimal fxRate, long amountKrw, long feeKrw, long taxKrw,
+            boolean sawNews, boolean sawChart, boolean sawVolume, boolean sawFin,
+            List<Long> sawNewsTopicIds, BigDecimal metricPer, BigDecimal metricPbr,
+            UUID clientOrderId, OffsetDateTime executedAt, Integer replayWeek, boolean afterHours) {
         Order o = new Order();
         o.replayWeek = replayWeek;
+        o.afterHours = afterHours;
         o.userId = userId;
         o.walletId = walletId;
         o.companyId = companyId;
@@ -294,6 +327,11 @@ public class Order {
     /** 어느 주차의 세션 매매인가. 실시간 주문은 {@code null}(009 FR-047). */
     public Integer getReplayWeek() {
         return replayWeek;
+    }
+
+    /** 마감 중에 종가로 체결됐는가 (003 FR-032). 세션 매매는 언제나 {@code false}. */
+    public boolean isAfterHours() {
+        return afterHours;
     }
 
     // ── 004 T+1 채점 결과 (FR-019) ─────────────────────────────────

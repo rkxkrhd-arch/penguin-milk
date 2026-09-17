@@ -99,6 +99,10 @@ CREATE TABLE orders (
     -- 어느 주차의 매매인가 (009 FR-047). 실시간 주문은 NULL. V7에서 추가. 체결 시각(주차 종료일)에서
     -- 역산할 수 있지만 타임라인·기여도 쿼리마다 세션 조인이 붙고 Order가 @Immutable이라 나중에 채울 수 없다.
     replay_week        SMALLINT,
+    -- 마감 중에 종가로 체결됐는가 (003 FR-032). V8에서 추가. 체결 시각과 market_calendar로 역산할 수
+    -- 있지만 캘린더가 고쳐지면 과거 체결의 답이 조용히 뒤집힌다 — 판정을 체결과 함께 굳혀 둔다.
+    -- 1차에서는 이 값으로 랭킹·채점을 가르지 않는다(spec Clarifications 2026-09-17).
+    after_hours        BOOLEAN       NOT NULL DEFAULT false,
     CHECK ((scored_at IS NULL) = (score_return IS NULL) AND (scored_at IS NULL) = (score_close_local IS NULL)),
     CONSTRAINT orders_metric_recorded_check
         CHECK (metric_recorded OR (metric_per IS NULL AND metric_pbr IS NULL))

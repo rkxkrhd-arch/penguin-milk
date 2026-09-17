@@ -168,7 +168,7 @@ export function shadowGeometry(s: Sphere): { x: number; y: number; r0: number; r
  */
 export function haloGeometry(
   s: Sphere,
-  /** 바깥 반지름 비율. 기본은 `HALO_OUTER`이고, 별 마스크가 같은 값을 준다(`starfield.ts`). */
+  /** 바깥 반지름 비율. 기본은 `HALO_OUTER`이다. */
   outer: number = HALO_OUTER,
 ): {
   x0: number;

@@ -4,11 +4,9 @@ import { geoOrthographic, type GeoProjection } from "d3-geo";
 import { loadGlobeGeo, type GlobeGeo } from "./geo";
 import { createFocus, type Focus } from "./focus";
 import { createInertia, type Inertia } from "./inertia";
-import { HALO_OUTER } from "./light";
 import { useGlobeStore, type GlobeDensity, type GlobePlacement } from "./store";
-import { readPalette } from "./palette";
 import { renderGlobe } from "./render";
-import { createStars, drawStars, parallaxTarget, type Star } from "./starfield";
+import { prefersReducedMotion } from "@/lib/motion";
 import { reportFrame } from "@/lib/perf";
 
 /**
@@ -28,36 +26,6 @@ import { reportFrame } from "@/lib/perf";
 
 interface Engine {
   canvas: HTMLCanvasElement;
-  /**
-   * 별 배경의 캔버스 (005 FR-036 · `screens.md §2-8` ②).
-   *
-   * **지구본 캔버스와 따로 두는 이유는 셋이다.** ① 지구본 캔버스에는 `blur(5px)`가 걸리는데
-   * 1px 별은 그 흐림에 통째로 사라진다 ② 화면마다 걸리는 진하기가 다르다 ③ 별을 그린 뒤
-   * `destination-out`으로 지구본 자리를 파내야 하는데, 같은 캔버스면 지구본까지 지워진다.
-   *
-   * **슬롯에 이 캔버스를 먼저 붙인다** — 둘 다 `position: absolute`이므로 나중에 붙은
-   * 지구본이 위에 그려진다.
-   */
-  starCanvas: HTMLCanvasElement;
-  stars: Star[];
-  /** 별을 배치한 CSS 크기. 바뀌면 다시 배치한다. */
-  starWidth: number;
-  starHeight: number;
-  /** 감속 모드에서 다시 그릴 필요가 없는지 판단하는 서명. */
-  starSignature: string;
-  /**
-   * 시차의 현재값(−1~1). 목표값으로 매 프레임 다가간다 — 즉시 바꾸면 포인터를 움직일 때마다
-   * 배경이 튄다.
-   */
-  parallax: [number, number];
-  /**
-   * 마지막 포인터 좌표. **ref처럼 모듈 안에만 둔다** — `setState`로 받으면 포인터가 움직이는
-   * 동안 초당 수십 번 리렌더가 돈다(`GlobeStage`가 드래그 상태를 ref에 둔 것과 같은 이유).
-   */
-  pointer: { x: number; y: number } | null;
-  /** `prefers-reduced-motion: reduce`인가. 자전과 별의 세 움직임을 함께 멈춘다. */
-  reducedMotion: boolean;
-  detachPointer: (() => void) | null;
   projection: GeoProjection;
   /** 좌우 회전(경도)의 관성. */
   inertia: Inertia;
@@ -244,10 +212,6 @@ export function panelInset(open: boolean, viewportWidth: number): number {
   return panelWidth(viewportWidth);
 }
 
-function prefersReducedMotion(): boolean {
-  return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-}
-
 /**
  * 엔진을 한 번만 만든다. `providers.tsx`가 부르므로 **22개 화면 전부에 배경 지구본이 깔린다**(FR-028).
  * SSR에서는 아무것도 하지 않는다 — `document`가 없다.
@@ -260,23 +224,10 @@ export function initGlobeEngine(): void {
   // 보이는 값을 덮지 않는 설명만 준다(AGENTS.md §6). 국가·건수는 툴팁과 폴백 목록이 읽어 준다.
   canvas.setAttribute("aria-label", "회전하는 지구본. 나라별 오늘의 뉴스를 고를 수 있습니다.");
 
-  // 별은 장식이므로 보조 기술에 아무것도 알리지 않는다.
-  const starCanvas = document.createElement("canvas");
-  starCanvas.setAttribute("aria-hidden", "true");
-
   const reducedMotion = prefersReducedMotion();
 
   engine = {
     canvas,
-    starCanvas,
-    stars: [],
-    starWidth: 0,
-    starHeight: 0,
-    starSignature: "",
-    parallax: [0, 0],
-    pointer: null,
-    reducedMotion,
-    detachPointer: null,
     projection: geoOrthographic(),
     inertia: createInertia(),
     inertiaY: createInertia(),
@@ -327,63 +278,25 @@ export function initGlobeEngine(): void {
     }
   });
 
-  listenPointer();
   start();
 }
 
 /**
- * 별의 시차를 위해 포인터를 듣는다 (005 FR-036).
- *
- * **`passive`로 듣고 모듈 변수에만 적는다.** rAF 루프가 그 값을 읽어 가므로 이벤트마다 하는
- * 일이 대입 하나뿐이고, React는 이 흐름에 관여하지 않는다.
- *
- * **감속 모드에서는 아예 걸지 않는다.** `parallaxTarget`이 0을 돌려주므로 걸어도 결과가 같지만,
- * 그러면 초당 수십 번의 리스너 호출이 아무것도 하지 않고 배터리만 쓴다.
- *
- * 포인터가 문서를 벗어나면 `null`로 되돌린다 — 그러면 시차가 지수 감쇠로 제자리에 돌아온다.
- * 좌표를 그대로 붙들면 커서가 없는데도 배경이 한쪽으로 밀린 채 남는다.
- */
-function listenPointer(): void {
-  if (!engine || engine.reducedMotion) return;
-
-  const onMove = (event: PointerEvent) => {
-    if (engine) engine.pointer = { x: event.clientX, y: event.clientY };
-  };
-  const onLeave = () => {
-    if (engine) engine.pointer = null;
-  };
-
-  window.addEventListener("pointermove", onMove, { passive: true });
-  document.documentElement.addEventListener("pointerleave", onLeave);
-  window.addEventListener("blur", onLeave);
-
-  engine.detachPointer = () => {
-    window.removeEventListener("pointermove", onMove);
-    document.documentElement.removeEventListener("pointerleave", onLeave);
-    window.removeEventListener("blur", onLeave);
-  };
-}
-
-/**
  * 배경 불투명도 (FR-028 · `screens.md §3`).
- * 정보 밀도가 높은 화면은 10% — 1급 숫자의 배경 대비를 해치면 안 된다(§1 ⑥).
- */
-const BACKDROP_OPACITY: Record<GlobeDensity, string> = {
-  normal: "0.16",
-  dense: "0.10",
-};
-
-/**
- * 별 배경의 진하기 (`screens.md §2-8` 불투명도 표).
  *
- * 별의 알파 상한(0.28)은 `starfield.ts`가 갖고, 여기서 화면별로 한 번 더 줄인다 —
- * 밀집 화면에서 1급 숫자 뒤로 점이 지나가면 읽기를 방해한다.
+ * <p>뉴스를 떠나면 지구본이 흐려지면서 진하기가 이 값까지 내려간다. 검은 하늘 위에
+ * 얹히므로 <b>낮을수록 지구본에 어두운 막이 두꺼운 것처럼 보인다.</b>
+ * 정보 밀도가 높은 화면이 한 단 낮은 것이 그 이유다 — 1급 숫자의 배경 대비를 해치면
+ * 안 된다(§1 ⑥).
  *
- * **지구본과 달리 `placement`를 보지 않는다.** 별은 뉴스 화면에서도 배경이고 조작 대상이 아니다.
+ * <p><b>2026-09-17에 16%·10%에서 올렸다</b>(오너 요청 — *"지구본 위에 오버레이를 더
+ * 투명하게"*). 올리는 쪽은 대비를 깎아먹으므로 상한이 있다 — 맨몸 3급(`ink-faint`)이
+ * 이 층 위에서 4.5:1을 잃는 지점이 약 40%다. 지금 둘은 맨몸도 카드 위에서도
+ * 여유를 남긴다(`light.test.ts`가 이 값을 그대로 읽어 재어 둔다).
  */
-const STAR_OPACITY: Record<GlobeDensity, string> = {
-  normal: "1",
-  dense: "0.5",
+export const BACKDROP_OPACITY: Record<GlobeDensity, string> = {
+  normal: "0.28",
+  dense: "0.18",
 };
 
 /**
@@ -401,29 +314,15 @@ function attach(placement: GlobePlacement, density: GlobeDensity): void {
   const target = document.getElementById("globe-backdrop");
   if (!target) return;
 
-  /*
-   * **별 캔버스를 먼저 붙이고 지구본을 나중에 붙인다.**
-   *
-   * 둘 다 `position: absolute`다. 같은 쌓임 문맥에서 위치가 지정된 형제끼리는 **나중에 그려지는
-   * 쪽이 위**이므로, DOM 순서가 그대로 층 순서가 된다. 흐름 안에 두면(`display: block`) 두
-   * 캔버스가 세로로 쌓이고, 한쪽만 `absolute`로 두면 위치가 지정된 쪽이 항상 위로 올라와
-   * **별이 지구본 앞을 지나간다** — 고치려던 문제가 그대로 돌아온다.
-   */
-  if (engine.starCanvas.parentElement !== target) target.appendChild(engine.starCanvas);
   if (engine.canvas.parentElement !== target) target.appendChild(engine.canvas);
 
   const backdrop = placement === "backdrop";
   layer(engine.canvas);
   engine.canvas.style.filter = backdrop ? "blur(5px)" : "none";
   engine.canvas.style.opacity = backdrop ? BACKDROP_OPACITY[density] : "1";
-
-  layer(engine.starCanvas);
-  // 별에는 흐림을 걸지 않는다 — 1px 점은 `blur(5px)`에 통째로 사라진다.
-  engine.starCanvas.style.filter = "none";
-  engine.starCanvas.style.opacity = STAR_OPACITY[density];
 }
 
-/** 두 캔버스가 슬롯을 똑같이 덮게 한다. */
+/** 캔버스가 슬롯을 그대로 덮게 한다. */
 function layer(canvas: HTMLCanvasElement): void {
   canvas.style.pointerEvents = "none";
   canvas.style.position = "absolute";
@@ -536,17 +435,8 @@ function step(dtMs: number): void {
   if (Math.abs(sinkTarget - engine.sink) < 0.001) engine.sink = sinkTarget;
 
   /*
-   * **시차도 같은 방식으로 다가간다**(005 FR-036). 포인터 좌표를 그대로 쓰면 커서를 움직일
-   * 때마다 배경이 툭 밀린다. 포인터가 문서를 벗어나면 목표가 0이 되므로 저절로 제자리로
-   * 돌아온다.
-   */
-  const target = parallaxTarget(engine.pointer, window.innerWidth, window.innerHeight, engine.reducedMotion);
-  engine.parallax[0] += (target[0] - engine.parallax[0]) * approach;
-  engine.parallax[1] += (target[1] - engine.parallax[1]) * approach;
-
-  /*
-   * **상자 크기는 한 번만 읽는다.** 두 캔버스가 같은 슬롯을 쓰는데, 읽기와 쓰기를 번갈아 하면
-   * 브라우저가 프레임마다 레이아웃을 다시 계산한다.
+   * **상자 크기는 한 번만 읽는다.** 읽기와 쓰기를 번갈아 하면 브라우저가 프레임마다
+   * 레이아웃을 다시 계산한다.
    */
   const parent = engine.canvas.parentElement;
   const cssW = parent?.clientWidth ?? 0;
@@ -555,8 +445,6 @@ function step(dtMs: number): void {
   const dpr = window.devicePixelRatio || 1;
 
   resizeToHost(cssW, cssH, dpr, engine.panelInset, engine.fill, engine.sink);
-  // 별을 파내는 고리도 후광과 같은 폭이어야 둘이 맞물린다.
-  drawStarLayer(cssW, cssH, dpr, HALO_OUTER);
   renderGlobe(
     engine.canvas,
     engine.projection,
@@ -585,48 +473,6 @@ function step(dtMs: number): void {
     engine.readyReported = true;
     useGlobeStore.getState().markRenderReady();
   }
-}
-
-/**
- * 별 배경을 그린다 (005 FR-036).
- *
- * **감속 모드에서는 서명이 같으면 다시 그리지 않는다.** 그때는 움직이는 것이 없으므로 매 프레임
- * 같은 그림을 다시 칠하는 것이 순수한 낭비다. 서명에 지구본의 자리를 넣는 이유는 패널이 열려
- * 지구본이 옮겨 앉으면 **파낸 자리도 함께 움직여야** 하기 때문이다.
- */
-function drawStarLayer(cssW: number, cssH: number, dpr: number, haloOuter: number): void {
-  if (!engine) return;
-
-  const backing = backingSize(cssW, cssH, dpr);
-  if (engine.starCanvas.width !== backing.w || engine.starCanvas.height !== backing.h) {
-    engine.starCanvas.width = backing.w;
-    engine.starCanvas.height = backing.h;
-    // 백킹 스토어를 바꾸면 그림이 지워지므로 서명을 비워 다시 그리게 한다.
-    engine.starSignature = "";
-  }
-
-  if (engine.starWidth !== cssW || engine.starHeight !== cssH) {
-    engine.starWidth = cssW;
-    engine.starHeight = cssH;
-    // **크기가 바뀔 때만 다시 배치한다** — 매 프레임 만들면 별이 프레임마다 다른 자리에 나타난다.
-    engine.stars = createStars(cssW, cssH);
-    engine.starSignature = "";
-  }
-
-  const [cx, cy] = engine.projection.translate();
-  const r = engine.projection.scale();
-  const signature = `${cssW}x${cssH}|${Math.round(cx)}|${Math.round(cy)}|${Math.round(r)}`;
-  if (engine.reducedMotion && engine.starSignature === signature) return;
-  engine.starSignature = signature;
-
-  drawStars(engine.starCanvas, engine.stars, {
-    color: readPalette()["--color-star"],
-    timeMs: engine.lastTs,
-    parallax: engine.parallax,
-    reduced: engine.reducedMotion,
-    occluder: r > 0 ? { cx, cy, r } : null,
-    haloOuter,
-  });
 }
 
 /**
@@ -720,8 +566,6 @@ export function destroyGlobeEngine(): void {
   if (!engine) return;
   if (engine.frame !== null) cancelAnimationFrame(engine.frame);
   engine.unsubscribe?.();
-  engine.detachPointer?.();
   engine.canvas.remove();
-  engine.starCanvas.remove();
   engine = null;
 }

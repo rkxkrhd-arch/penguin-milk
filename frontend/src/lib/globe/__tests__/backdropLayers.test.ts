@@ -2,14 +2,15 @@ import { afterEach, describe, expect, it } from "vitest";
 import { destroyGlobeEngine, initGlobeEngine } from "../engine";
 
 /**
- * 배경 슬롯의 층 순서 (005 FR-036 · `screens.md §2-8` ②).
+ * 배경 슬롯에 붙는 캔버스 (005 FR-028 · `screens.md §3`).
  *
- * **별이 지구본 앞으로 나오면 깊이가 반대로 읽힌다.** 2026-09-04 이전에 실제로 그랬고, 그것이
- * 지구본을 원판처럼 보이게 하는 원인 중 하나였다. 그때는 별이 CSS 유틸이라 뉴스 페이지의
- * 콘텐츠 상자(z-20)에 얹혀 있었다.
+ * **2026-09-17까지 여기는 층 순서를 단언하는 파일이었다.** 슬롯에 캔버스가 둘이었고(별·지구본)
+ * 별이 지구본 앞으로 나오면 깊이가 반대로 읽혔다 — 2026-09-04 이전에 실제로 그랬고 지구본이
+ * 원판처럼 보이는 원인 중 하나였다. 오너 요청으로 별을 걷어내면서 캔버스가 하나가 되었으므로
+ * 순서를 단언할 것이 없어졌다.
  *
- * ⚠️ **이 규칙은 화면을 봐야만 알 수 있는 종류다.** 순서가 뒤집혀도 콘솔은 조용하고 두 캔버스는
- * 그대로 그려진다. 그래서 여기서 단언한다.
+ * ⚠️ **남은 셋은 여전히 화면을 봐야만 알 수 있는 종류다.** 슬롯에 붙지 않아도, 흐림이 빠져도,
+ * 정리가 안 되어도 콘솔은 조용하다. 그래서 여기서 단언한다.
  */
 
 function mountSlot(): HTMLElement {
@@ -25,41 +26,38 @@ describe("배경 슬롯", () => {
     document.body.innerHTML = "";
   });
 
-  it("캔버스 둘을 붙이고 지구본이 나중이다", () => {
+  it("캔버스 하나를 붙이고 그것이 지구본이다", () => {
     const slot = mountSlot();
     initGlobeEngine();
 
     const canvases = [...slot.querySelectorAll("canvas")];
-    expect(canvases).toHaveLength(2);
-    // 별은 장식이라 보조 기술에 아무것도 알리지 않고, 지구본만 이름을 갖는다(AGENTS.md §6).
-    expect(canvases[0]?.getAttribute("aria-hidden")).toBe("true");
-    expect(canvases[1]?.getAttribute("role")).toBe("img");
+    expect(canvases).toHaveLength(1);
+    // 지구본은 이름을 갖는다(AGENTS.md §6) — 국가·건수는 툴팁과 폴백 목록이 읽어 준다.
+    expect(canvases[0]?.getAttribute("role")).toBe("img");
   });
 
-  it("둘 다 위치가 지정되어 있다 — 한쪽만 그러면 그 쪽이 항상 위로 올라온다", () => {
+  it("위치가 지정되어 있고 포인터를 받지 않는다", () => {
     const slot = mountSlot();
     initGlobeEngine();
 
-    for (const canvas of slot.querySelectorAll("canvas")) {
-      expect((canvas as HTMLCanvasElement).style.position).toBe("absolute");
-      // 배경은 클릭 대상이 아니다(`screens.md §3`). 조작은 `GlobeStage`의 투명한 판이 받는다.
-      expect((canvas as HTMLCanvasElement).style.pointerEvents).toBe("none");
-    }
+    const canvas = slot.querySelector("canvas") as HTMLCanvasElement | null;
+    expect(canvas?.style.position).toBe("absolute");
+    // 배경은 클릭 대상이 아니다(`screens.md §3`). 조작은 `GlobeStage`의 투명한 판이 받는다.
+    expect(canvas?.style.pointerEvents).toBe("none");
   });
 
-  it("별에는 흐림을 걸지 않는다 — 1px 점은 `blur(5px)`에 통째로 사라진다", () => {
+  it("배경일 때는 흐림이 걸린다 — 데이터가 주인공인 화면에서 지형이 읽히면 안 된다", () => {
     const slot = mountSlot();
     initGlobeEngine();
 
-    const [stars, globe] = [...slot.querySelectorAll("canvas")] as HTMLCanvasElement[];
-    expect(stars?.style.filter).toBe("none");
-    expect(globe?.style.filter).toBe("blur(5px)");
+    const canvas = slot.querySelector("canvas") as HTMLCanvasElement | null;
+    expect(canvas?.style.filter).toBe("blur(5px)");
   });
 
-  it("정리하면 둘 다 걷힌다", () => {
+  it("정리하면 걷힌다", () => {
     const slot = mountSlot();
     initGlobeEngine();
-    expect(slot.querySelectorAll("canvas")).toHaveLength(2);
+    expect(slot.querySelectorAll("canvas")).toHaveLength(1);
 
     destroyGlobeEngine();
     expect(slot.querySelectorAll("canvas")).toHaveLength(0);

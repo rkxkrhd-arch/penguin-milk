@@ -4,8 +4,7 @@
  * **색은 `globals.css` 토큰에서만 읽는다.** 인라인 hex를 쓰면 §2-9 대비 검증이 무의미해진다.
  * 캔버스는 CSS 변수를 직접 못 읽으므로 `getComputedStyle`로 한 번 뽑아 캐시한다.
  *
- * `render.ts`에서 빼낸 이유는 소비자가 둘이 되었기 때문이다 — 별 배경(`starfield.ts`)도
- * `--color-star`를 읽는다.
+ * `render.ts`에서 빼낸 이유는 그리는 코드와 색을 읽는 코드를 나누기 위해서다.
  */
 
 /** 토큰을 매 프레임 읽으면 60fps × `getComputedStyle`이다 — 강제 리플로가 걸린다. */
@@ -29,7 +28,7 @@ export const TOKENS = [
   "--color-void",
   "--color-globe-border",
   "--color-globe-atmosphere",
-  "--color-star",
+  "--color-globe-label",
   "--color-line-faint",
   /*
    * ⚠️ **국가 식별색 다섯은 `render.ts`가 키를 조립해서 읽는다** (`--color-country-` + 나라 코드).

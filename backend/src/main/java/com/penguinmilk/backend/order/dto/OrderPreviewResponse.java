@@ -14,6 +14,9 @@ import java.util.UUID;
  * @param fx           미국만. 국내는 {@code null}. {@code stale}이면 다이얼로그에 ⚠
  * @param marketInfo   매수만 3줄(상수). 매도는 빈 배열
  * @param capitalGains 미국 매도만. 표시 전용(FR-026). 그 외 {@code null}
+ * @param priceBasis   {@code priceLocal}이 현재가인가 종가인가 — {@code live} | {@code close} (FR-004).
+ *                     <b>확인 다이얼로그가 이 값으로 종가 문구를 띄운다.</b> 값만 보내고 안 띄우면
+ *                     사용자는 확정 직전 화면에서 자기가 보는 숫자가 실시간인 줄 안다(SC-013)
  *
  * <p>통화 필드가 따로 없다 — 계약 {@code OrderPreview}(allOf {@code Costs})에 없고 화면은 {@code company.currency}를
  * 읽는다. 009 {@code ReplayContractTest}가 이 스키마를 계약과 속성 단위로 대조하면서 드러나 걷어냈다(헌법 I).
@@ -32,5 +35,6 @@ public record OrderPreviewResponse(
         long cashAfterKrw,
         FxQuote fx,
         List<String> marketInfo,
-        CapitalGainsView capitalGains) {
+        CapitalGainsView capitalGains,
+        String priceBasis) {
 }

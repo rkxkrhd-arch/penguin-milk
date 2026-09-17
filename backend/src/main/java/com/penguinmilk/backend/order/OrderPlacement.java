@@ -93,14 +93,46 @@ public class OrderPlacement {
      * @param metricPer 체결 시점 PER — 실시간은 {@code financial_snapshot}, 세션은 주차 재무. 자료가 없으면 {@code null}
      * @param metricPbr 체결 시점 PBR. {@code metricPer}와 같은 규약
      * @param replayWeek 세션이면 어느 주차의 매매인가(009 FR-047). 실시간은 {@code null}
+     * @param afterHours 실시간 지갑의 주문이 <b>시장 마감 중</b>에 났는가(003 FR-032). 그때 가격은
+     *                   현재가가 아니라 그 시장의 마지막 종가다. 세션은 언제나 {@code false} —
+     *                   과거를 사는 지갑에는 장 개폐라는 개념이 없다
      */
     public record Fill(BigDecimal priceLocal, @Nullable FxQuote fx, OffsetDateTime executedAt,
-            @Nullable BigDecimal metricPer, @Nullable BigDecimal metricPbr, @Nullable Integer replayWeek) {
+            @Nullable BigDecimal metricPer, @Nullable BigDecimal metricPbr, @Nullable Integer replayWeek,
+            boolean afterHours) {
 
-        /** 실시간 체결 — 주차가 없다. */
+        /** 장중 체결 — 주차가 없고 마감 중도 아니다. 가격은 현재가다. */
         public static Fill live(BigDecimal priceLocal, @Nullable FxQuote fx, OffsetDateTime executedAt,
                 @Nullable BigDecimal metricPer, @Nullable BigDecimal metricPbr) {
-            return new Fill(priceLocal, fx, executedAt, metricPer, metricPbr, null);
+            return new Fill(priceLocal, fx, executedAt, metricPer, metricPbr, null, false);
+        }
+
+        /**
+         * 마감 중 체결 — 가격은 그 시장의 <b>마지막 종가</b>다 (003 FR-031).
+         *
+         * <p><b>{@link #live}와 받는 것이 같은데도 팩토리를 가른 이유</b>는 호출부에서 둘이 눈에
+         * 보이게 하려는 것이다. 불리언 인자 하나로 갈랐다면 호출부가 {@code Fill.live(price, fx,
+         * now, per, pbr, true)}가 되어, 그 {@code true}가 무엇을 뜻하는지 읽는 사람이 이 파일까지
+         * 와야 알 수 있다. 값이 어디서 왔는지가 체결의 뜻을 바꾸는 자리라 이름으로 남긴다.
+         *
+         * <p>가격의 출처는 {@link #live}와 <b>같은 현재가 계약</b>이다(FR-031) — 마감 후에도 원천이
+         * 마지막 체결가를 유지하므로 그 값이 곧 종가다. 종가 전용 조회 경로를 따로 두지 않는다.
+         */
+        public static Fill afterHours(BigDecimal closeLocal, @Nullable FxQuote fx, OffsetDateTime executedAt,
+                @Nullable BigDecimal metricPer, @Nullable BigDecimal metricPbr) {
+            return new Fill(closeLocal, fx, executedAt, metricPer, metricPbr, null, true);
+        }
+
+        /**
+         * 세션 체결 — 그 주차의 종가·그 시점 환율·주차 종료일 (009 FR-030 · FR-047).
+         *
+         * <p>주차 종가로 체결하는 것은 {@link #afterHours}와 같아 보이지만 {@code afterHours}는
+         * {@code false}다. 그 값은 <b>실시간 지갑의 주문이 실제 시장의 마감 중에 났는가</b>를 뜻하고,
+         * 과거를 사는 지갑에는 장 개폐라는 개념이 없다.
+         */
+        public static Fill replay(BigDecimal closeLocal, @Nullable FxQuote fx, OffsetDateTime executedAt,
+                @Nullable BigDecimal metricPer, @Nullable BigDecimal metricPbr, Integer replayWeek) {
+            return new Fill(closeLocal, fx, executedAt, metricPer, metricPbr, replayWeek, false);
         }
 
         /** 국내는 1. 이 값이 {@code orders.fx_rate}와 {@code position.avg_fx_rate}에 들어간다. */
@@ -120,10 +152,15 @@ public class OrderPlacement {
                 .orElseThrow(() -> new CustomError(ErrorCode.NOT_FOUND, "종목을 찾을 수 없습니다"));
         boolean us = "USD".equals(company.getCurrency());
 
-        // 확정 시점 재검사 — 확인 다이얼로그 사이 값이 바뀌었을 수 있다(R-03).
-        if (!marketHours.isOpen(company.getMarket())) {
-            throw new CustomError(ErrorCode.MARKET_CLOSED);
-        }
+        /*
+         * 확정 시점 재검사 — 확인 다이얼로그 사이 값이 바뀌었을 수 있다(R-03).
+         *
+         * **마감은 더 이상 거부 사유가 아니다**(003 FR-002·004, 2026-09-17 개정). 여기서 하는 일은
+         * 체결 기준값을 고르는 것뿐이다 — 장중이면 현재가, 마감 중이면 그 시장의 마지막 종가다.
+         * 다이얼로그를 15:29:50에 열어 15:30:05에 확정하면 종가 체결이 되고, 결과 다이얼로그가
+         * 그 값을 보여 준다(spec Edge Case).
+         */
+        boolean open = marketHours.isOpen(company.getMarket());
         QuoteService.Quote quote = quoteService.getQuote(company); // 실패 시 503 QUOTE_UNAVAILABLE
         FxQuote fx = us ? fxGate.getUsdKrwRate() : null;           // 성공값 전무면 503 FX_UNAVAILABLE
 
@@ -137,9 +174,12 @@ public class OrderPlacement {
         MetricRepository.SnapshotRow metrics = metricRepository.findSnapshot(company.getId());
 
         // 시각은 주입 시계에서 읽는다 — 장 개폐 판정(MarketHours)과 같은 시계여야 "장중 체결"이 성립한다.
-        Fill fill = Fill.live(quote.price(), fx, OffsetDateTime.now(clock),
-                metrics == null ? null : metrics.getPer(),
-                metrics == null ? null : metrics.getPbr());
+        BigDecimal per = metrics == null ? null : metrics.getPer();
+        BigDecimal pbr = metrics == null ? null : metrics.getPbr();
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        Fill fill = open
+                ? Fill.live(quote.price(), fx, now, per, pbr)
+                : Fill.afterHours(quote.price(), fx, now, per, pbr);
         return settle(wallet, company, req, fill);
     }
 
@@ -203,7 +243,7 @@ public class OrderPlacement {
                 fill.priceLocal(), fxRate, cost.amountKrw(), cost.feeKrw(), cost.taxKrw(),
                 saw.news(), saw.chart(), saw.volume(), saw.fin(), req.sawNewsTopicIds(),
                 fill.metricPer(), fill.metricPbr(),
-                req.clientOrderId(), fill.executedAt(), fill.replayWeek()));
+                req.clientOrderId(), fill.executedAt(), fill.replayWeek(), fill.afterHours()));
 
         return new Placed(order, company, qtyBefore, qtyAfter, wallet.getCashKrw(), fill.fx(), cost,
                 avgPriceLocalBefore);

@@ -94,7 +94,7 @@ class OrderPlacementTest {
 
     /** 주차 시점 값 셋 — 2020-03-13 종가 200달러 · 환율 1,250 · 그 주차 종료일. */
     private static OrderPlacement.Fill weekFill() {
-        return new OrderPlacement.Fill(new BigDecimal("200.0000"),
+        return OrderPlacement.Fill.replay(new BigDecimal("200.0000"),
                 new FxQuote(new BigDecimal("1250.0000"), WEEK_END_2020.minusHours(5), false),
                 WEEK_END_2020, new BigDecimal("31.2"), null, 3);
     }

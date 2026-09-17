@@ -105,9 +105,9 @@ public class OrderService {
         Company company = company(req.companyId());
         boolean us = "USD".equals(company.getCurrency());
 
-        if (!marketHours.isOpen(company.getMarket())) {
-            throw new CustomError(ErrorCode.MARKET_CLOSED);
-        }
+        // 마감은 거부 사유가 아니다 — 체결 기준값을 고를 뿐이다(FR-002·004, 2026-09-17 개정).
+        // 견적과 확정이 같은 판정을 쓰므로(OrderPlacement.execute) 화면이 본 기준과 체결 기준이 같다.
+        String priceBasis = PriceBasis.of(marketHours.isOpen(company.getMarket()));
         QuoteService.Quote quote = quoteService.getQuote(company); // 실패 시 503 QUOTE_UNAVAILABLE
 
         FxQuote fx = null;
@@ -151,7 +151,8 @@ public class OrderService {
                 cashAfterKrw,
                 fx,
                 sell ? List.<String>of() : MarketInfoText.buyInfo(company.getMarket()),
-                capitalGains);
+                capitalGains,
+                priceBasis);
     }
 
     // ── place (T030·T032) ──────────────────────────────────────────

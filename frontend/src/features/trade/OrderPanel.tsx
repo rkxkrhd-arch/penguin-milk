@@ -116,7 +116,14 @@ export function OrderPanel({
    * 최종 판정은 어차피 `POST /api/orders`가 서버에서 다시 한다(FR-010).
    * 위의 예상 금액은 어림값이고, 확정 금액은 `OrderPreview`가 통째로 다시 받아 온다.
    */
-  const tradable = panel.market.open && panel.quote !== null && (!us || panel.fx !== null);
+  /*
+   * **장 마감은 더 이상 매매를 막지 않는다**(003 FR-004, 2026-09-17 개정). 닫혀 있으면 그 시장의
+   * 마지막 종가로 체결되므로, 남는 조건은 "체결할 값이 있는가" 하나다 — 현재가와, 미국이면 환율.
+   *
+   * 개폐 판정은 사라지지 않고 **안내**로 간다(아래 `market.open`). 지금 보는 값이 실시간인지
+   * 종가인지를 말하지 않은 채 거래를 열면 사용자는 자기가 보던 숫자가 실시간인 줄 알고 확정한다.
+   */
+  const tradable = panel.quote !== null && (!us || panel.fx !== null);
   const canSubmit = tradable && qty >= 1 && (!loggedIn || limit >= qty);
 
   // 로그인 판정과 이벤트 발행을 화면이 직접 하지 않는다(001 useRequireLogin) —
@@ -196,10 +203,17 @@ export function OrderPanel({
         {side === "buy" ? "매수" : "매도"}
       </Button>
 
-      {!panel.market.open && (
+      {/*
+        마감 중에는 다음 개장만 적는다.
+
+        `장 마감`도, 체결 금액도 여기 두지 않는다 — 패널 위쪽에 `현재가` 줄이 이미 그 숫자를
+        보여 주고 있어서 바로 아래에 같은 값을 다시 적으면 한 화면에 같은 금액이 두 번 선다.
+        **무슨 값으로 체결되는지는 확인 다이얼로그가 말한다**(`TradeConfirmDialog`) — 확정 직전이
+        그 말이 필요한 자리이고, 그 줄은 FR-004·SC-013을 위해 남겨 두었다.
+      */}
+      {!panel.market.open && panel.market.nextOpenAt && (
         <p className="text-center text-sm text-ink-faint">
-          장 마감
-          {panel.market.nextOpenAt && ` · 다음 개장 ${hhmmKst(panel.market.nextOpenAt)} (한국시간)`}
+          다음 개장 {hhmmKst(panel.market.nextOpenAt)} (한국시간)
         </p>
       )}
       {panel.quote === null && (

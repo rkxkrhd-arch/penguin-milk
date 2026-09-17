@@ -59,7 +59,12 @@ export function MobileOrderBar({ companyId }: { companyId: number }) {
         className="glass fixed inset-x-0 bottom-0 z-30 flex h-[72px] items-center gap-3 px-4 lg:hidden"
       >
         <div className="min-w-0 grow">
-          <p className="text-xs text-ink-faint">현재가</p>
+          {/*
+           * 마감 중에는 이 값이 현재가가 아니라 종가다(003 FR-004). 라벨을 그대로 두면 바가
+           * "현재가"라고 말하는 동안 시트 안의 패널은 "종가로 체결됩니다"라고 말해 한 화면에서
+           * 두 이름이 선다. 판정은 서버가 준 `priceBasis`를 그대로 쓴다 — 개폐에서 다시 유도하지 않는다.
+           */}
+          <p className="text-xs text-ink-faint">{panel?.priceBasis === "close" ? "종가" : "현재가"}</p>
           {quote ? (
             <DualCurrency krw={priceKrw} usd={us ? priceLocal : null} variant="inline" />
           ) : (

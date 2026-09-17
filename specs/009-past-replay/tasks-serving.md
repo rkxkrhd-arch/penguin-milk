@@ -186,6 +186,14 @@
   ✅ 2026-09-17 — S91과 함께 초록. `replay` 패키지 전체(계산 유틸 포함 18개 테스트 클래스,
   `ReplayAsOfLeakIT`·`ReplayQueryRepositoryTest` 포함)도 회귀 없이 전부 통과 확인
 
+- [X] **S93** [US4] **정정** — S92 배포 뒤 pm 실측(2026-09-17)에서 `impact=direct`인데
+  `topic_company`가 없는 토픽(거래 유니버스 밖 회사, 예: 독일 Allianz)이 하루치 101건 중
+  73건 `confidence=1.000` 동점으로 몰려 사실상 `id desc`로 정렬되는 것을 확인. `findWeekTopics`의
+  coalesce 기본값을 `t.confidence` → `case when impact='indirect' then confidence else 0
+  end`으로 교체(spec.md FR-033-A 정정). `ReplayWeekTopicSortIT`에 이 경우(토픽 F, direct·매핑
+  없음·confidence 1.0)를 추가해 점수 0으로 최하단에 오는지 회귀 테스트로 고정. ✅ 2026-09-17,
+  pma에서 재검증 — `ReplayWeekTopicSortIT` 4 tests, `replay` 패키지 전체 회귀 없이 통과
+
 **Checkpoint**: 커서 이후 데이터가 새지 않고, 그 사실을 빌드가 지킨다.
 
 ---

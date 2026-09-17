@@ -427,10 +427,21 @@
   반응**으로 정렬한다 — "얼마나 시끄러웠나"와 "투자에 도움이 되나"는 다른 축이기 때문이다.
   목록은 **하나다.** 종목 매핑 유무로 화면을 나누지 않는다.
 
-  | 매핑 | 정렬 점수 | 행 뱃지 |
+  | 경우 | 정렬 점수 | 행 뱃지 |
   | --- | --- | --- |
-  | `topic_company` 연결 있음(`impact = direct`) | 그 종목의 `occurred_on` 이후 첫 `daily_price` 등락률(절댓값) × `topic.confidence`. 종목이 여럿이면 최댓값을 대표로 쓴다 | `직접 영향` |
-  | `topic_company` 연결 없음(`impact = indirect`) | **`topic.confidence`를 그대로 쓴다** | `간접 영향` |
+  | `topic_company` 연결 있음 | 그 종목의 `occurred_on` 이후 첫 `daily_price` 등락률(절댓값) × `topic.confidence`. 종목이 여럿이면 최댓값을 대표로 쓴다 | `직접 영향` |
+  | 연결 없음 · `impact = indirect` | **`topic.confidence`를 그대로 쓴다** | `간접 영향` |
+  | 연결 없음 · `impact = direct` | **0** (아래 정정 참고) | `직접 영향` |
+
+  📌 **2026-09-17 정정** — 처음에는 "연결 없음"을 전부 `confidence`로 채우려 했지만 셋째 줄이
+  빠져 있었다. `impact = direct`인데 `topic_company`가 없는 토픽이 실제로 있다 — 007의 직접
+  매핑은 **개체명 사전 조회**라 우리 거래 유니버스(KR·US 48종목) 밖의 회사(독일 Allianz·BMW
+  같은) 이름도 정확히 찾아내지만, 그 회사가 우리 종목표에 없으니 `topic_company` 행이 생기지
+  않는다. 이때 `confidence`는 "회사 이름을 정확히 찾았는가"의 확신이라 **거의 항상 1.000**이고
+  시장 충격 크기와 무관하다 — `indirect`의 `confidence`(거시 변수 움직임 크기)와는 다른
+  축이다. 이걸 그대로 정렬에 쓰면 이런 토픽 수백 건이 1.000으로 동점이 되어 사실상 `id desc`
+  (최근 생성 순)로 뒤바뀐다(실측, 2026-09-17: 하루치 101건 중 73건 동점). 그래서 이 경우는
+  0으로 둔다.
 
   **뱃지는 새로 만들지 않는다** — `topic.impact`와 `frontend/src/lib/topicMeta.ts`의
   `impactLabel`·`ImpactBadge`가 002·005·006과 공유하는 **단일 출처**로 이미 "직접 영향"/

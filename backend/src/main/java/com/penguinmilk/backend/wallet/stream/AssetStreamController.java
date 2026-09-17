@@ -50,13 +50,23 @@ public class AssetStreamController {
     private final long timeoutMs;
     private final long retryBaseMs;
 
+    /** 이 인스턴스가 동시에 들고 있을 자산 통로 수. 0 이하면 상한을 걸지 않는다. */
+    private final int maxConnections;
+
+    /** 한 사람이 동시에 열 수 있는 자산 통로 수. */
+    private final int maxPerUser;
+
     public AssetStreamController(AssetStreamRegistry registry, WalletService walletService,
             @Value("${penguin.quotes.stream.asset-timeout-ms}") long timeoutMs,
-            @Value("${penguin.quotes.stream.asset-retry-ms}") long retryBaseMs) {
+            @Value("${penguin.quotes.stream.asset-retry-ms}") long retryBaseMs,
+            @Value("${penguin.quotes.stream.asset-max-connections:200}") int maxConnections,
+            @Value("${penguin.quotes.stream.asset-max-connections-per-user:4}") int maxPerUser) {
         this.registry = registry;
         this.walletService = walletService;
         this.timeoutMs = timeoutMs;
         this.retryBaseMs = retryBaseMs;
+        this.maxConnections = maxConnections;
+        this.maxPerUser = maxPerUser;
     }
 
     @GetMapping(path = PATH, produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -72,6 +82,7 @@ public class AssetStreamController {
         emitter.onCompletion(() -> registry.remove(connection));
         emitter.onTimeout(() -> registry.remove(connection));
         emitter.onError(error -> registry.remove(connection));
+        evictOverCap(walletId);
 
         try {
             emitter.send(SseEmitter.event().reconnectTime(jitteredRetry()).comment("connected"));
@@ -83,6 +94,35 @@ public class AssetStreamController {
             log.debug("자산 통로 첫 전송 실패: user={}", principal.userId());
         }
         return emitter;
+    }
+
+    /**
+     * 상한을 넘으면 <b>가장 오래된 연결부터</b> 끊는다 (FR-029).
+     *
+     * <p>새 연결을 거부하지 않고 오래된 것을 끊는다. 새 쪽이 사용자가 지금 보고 있는 화면이고,
+     * 오래된 것은 배포로 끊겼다가 정리되지 않은 잔재이거나 잊고 둔 탭일 확률이 높다.
+     *
+     * <p><b>끊을 때 오류로 닫지 않고 그냥 완료시킨다.</b> {@code completeWithError}로 닫으면 화면이
+     * 오류로 읽어 다시 붙고, 붙자마자 또 다른 연결이 밀려난다. 정상 종료로 닫으면 {@code EventSource}가
+     * 조용히 다시 붙는데, 그때는 이 연결이 가장 최근이라 밀려나지 않는다.
+     */
+    private void evictOverCap(long walletId) {
+        for (AssetConnection old : registry.overCap(walletId, maxPerUser)) {
+            close(old);
+        }
+        for (AssetConnection old : registry.overCapAcrossInstance(maxConnections)) {
+            close(old);
+        }
+    }
+
+    private void close(AssetConnection connection) {
+        registry.remove(connection);
+        try {
+            connection.emitter().complete();
+        } catch (Exception ignored) {
+            // 이미 죽은 통로다. 장부에서 내린 것으로 충분하다.
+        }
+        log.debug("상한을 넘어 오래된 자산 통로를 끊었다: wallet={}", connection.walletId());
     }
 
     /**

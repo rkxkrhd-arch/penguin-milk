@@ -28,6 +28,9 @@ class FakeWebSocketSession implements WebSocketSession {
     boolean failSends;
     CloseStatus closedWith;
 
+    /** 로그인한 세션을 흉내 낼 때 채운다. 비워 두면 비로그인이다(시세는 비로그인도 본다). */
+    Principal principal;
+
     FakeWebSocketSession(String id) {
         this.id = id;
     }
@@ -65,7 +68,7 @@ class FakeWebSocketSession implements WebSocketSession {
     @Override public URI getUri() { return null; }
     @Override public HttpHeaders getHandshakeHeaders() { return HttpHeaders.EMPTY; }
     @Override public Map<String, Object> getAttributes() { return Map.of(); }
-    @Override public Principal getPrincipal() { return null; }
+    @Override public Principal getPrincipal() { return principal; }
     @Override public InetSocketAddress getLocalAddress() { return null; }
     @Override public InetSocketAddress getRemoteAddress() { return null; }
     @Override public String getAcceptedProtocol() { return null; }

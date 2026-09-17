@@ -33,6 +33,7 @@ vi.mock("@/api/client", () => ({
 import {
   RECONNECT_BASE_MS,
   createSocketTransport,
+  CLOSE_POLICY_VIOLATION,
   FALLBACK_AFTER_FAILURES,
   SOCKET_PATH,
 } from "../socketTransport";
@@ -56,7 +57,7 @@ class FakeSocket {
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onerror: (() => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((event: { code: number }) => void) | null = null;
 
   constructor(readonly url: string) {
     FakeSocket.instances.push(this);
@@ -85,9 +86,10 @@ class FakeSocket {
     this.onmessage?.({ data });
   }
 
-  drop(): void {
+  /** 끊긴다. 기본값 `1006`은 브라우저가 비정상 종료에 쓰는 코드다. */
+  drop(code = 1006): void {
     this.readyState = FakeSocket.CLOSED;
-    this.onclose?.();
+    this.onclose?.({ code });
   }
 
   /** 마지막으로 올려보낸 메시지. */
@@ -364,5 +366,39 @@ describe("createSocketTransport — 시세 소켓", () => {
     socket.deliver({ type: "quote", ...quote() });
 
     expect(quotes).toHaveLength(0);
+  });
+/**
+   * ★ 서버가 연결 상한을 넘어 이 연결을 끊었다(FR-029). **다시 붙으면 안 된다.**
+   *
+   * 붙으면 서버가 또 누군가를 밀어내고 밀려난 쪽이 또 붙는다. 탭을 상한보다 많이 연 사람에게서
+   * 끊고 붙기가 끝없이 돈다.
+   */
+  it("상한으로 끊긴 연결은 다시 붙지 않는다", () => {
+    const { socket } = started();
+
+    socket.drop(CLOSE_POLICY_VIOLATION);
+    vi.advanceTimersByTime(60_000);
+
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(stale.at(-1)).toBe(true);
+  });
+
+  it("상한으로 끊겨도 폴링으로 내려가지 않는다 — 통로가 없는 것이 아니다", async () => {
+    routes.map.set("/api/quotes/1", quote({ companyId: 1 }));
+    const { socket } = started([1]);
+
+    socket.drop(CLOSE_POLICY_VIOLATION);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(routes.called).toHaveLength(0);
+  });
+
+  it("보통의 끊김은 그대로 다시 붙는다", () => {
+    const { socket } = started();
+
+    socket.drop();
+    vi.advanceTimersByTime(60_000);
+
+    expect(FakeSocket.instances).toHaveLength(2);
   });
 });

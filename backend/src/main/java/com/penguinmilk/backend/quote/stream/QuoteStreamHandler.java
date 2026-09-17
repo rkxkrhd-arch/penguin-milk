@@ -1,9 +1,11 @@
 package com.penguinmilk.backend.quote.stream;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.penguinmilk.backend.auth.PenguinPrincipal;
 import com.penguinmilk.backend.company.CompanyRepository;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -11,7 +13,9 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -52,17 +56,92 @@ public class QuoteStreamHandler extends TextWebSocketHandler {
     /** 세션 번호 → 어댑터. 생존 확인이 전체를 돌아야 해서 장부와 별개로 들고 있다. */
     private final Map<String, WebSocketQuoteSubscriber> bySession = new ConcurrentHashMap<>();
 
+    /** 이 인스턴스가 동시에 들고 있을 시세 연결 수. 0 이하면 상한을 걸지 않는다. */
+    private final int maxConnections;
+
+    /** 한 사람이 동시에 열 수 있는 시세 연결 수. 비로그인에는 걸리지 않는다. */
+    private final int maxPerUser;
+
     public QuoteStreamHandler(ObjectMapper objectMapper, CompanyRepository companyRepository,
-            QuoteSubscriptions subscriptions) {
+            QuoteSubscriptions subscriptions,
+            @Value("${penguin.quotes.stream.max-connections:200}") int maxConnections,
+            @Value("${penguin.quotes.stream.max-connections-per-user:4}") int maxPerUser) {
         this.objectMapper = objectMapper;
         this.companyRepository = companyRepository;
         this.subscriptions = subscriptions;
+        this.maxConnections = maxConnections;
+        this.maxPerUser = maxPerUser;
     }
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
-        bySession.put(session.getId(), new WebSocketQuoteSubscriber(session, objectMapper));
+        WebSocketQuoteSubscriber opened =
+                new WebSocketQuoteSubscriber(session, objectMapper, ownerIdOf(session));
+        bySession.put(session.getId(), opened);
+        evictOverCap(opened);
         log.debug("시세 통로 열림: {}", session.getId());
+    }
+
+    /**
+     * 이 연결의 주인을 찾는다. <b>비로그인이면 {@code null}이다</b> — 시세는 로그인 없이도 본다
+     * (002 FR-027).
+     *
+     * <p>구글 {@code sub}가 아니라 <b>우리 사용자 번호</b>를 쓴다. 전자는 세션이 이미 들고 있는
+     * 값이지만 여기서 또 들면 같은 식별자가 프로세스 안에 하나 더 늘어난다(헌법 VII).
+     */
+    private Long ownerIdOf(WebSocketSession session) {
+        if (session.getPrincipal() instanceof Authentication auth
+                && auth.getPrincipal() instanceof PenguinPrincipal principal) {
+            return principal.userId();
+        }
+        return null;
+    }
+
+    /**
+     * 상한을 넘으면 <b>가장 오래된 연결부터</b> 끊는다 (FR-029).
+     *
+     * <h4>왜 새 연결을 거부하지 않고 오래된 것을 끊나</h4>
+     *
+     * <p>새 쪽을 거부하면 <b>사용자가 지금 보고 있는 화면</b>이 값을 못 받는다. 방금 연 탭이 살아
+     * 있는 탭이고, 오래된 것은 배포로 끊겼다가 정리되지 않은 잔재이거나 잊고 둔 탭일 확률이 높다.
+     *
+     * <h4>왜 두 상한을 함께 거나</h4>
+     *
+     * <p>사용자당 상한만 두면 사람이 늘어날 때 인스턴스가 무너지고, 인스턴스당 상한만 두면 한
+     * 사람이 자리를 다 차지할 수 있다. 비로그인은 주인을 알 수 없어 <b>인스턴스당 상한만</b>
+     * 걸린다 — 그 구멍은 전체 상한이 막는다.
+     *
+     * <p><b>끊을 때 정책 위반 코드를 쓴다.</b> 화면이 이 코드를 보고 다시 붙지 않는다. 그러지
+     * 않으면 탭을 상한보다 많이 연 사람에게서 끊고 붙기가 끝없이 돈다.
+     */
+    private void evictOverCap(WebSocketQuoteSubscriber opened) {
+        Long owner = opened.ownerId();
+        if (owner != null) {
+            evictOldest(bySession.values().stream()
+                    .filter(s -> owner.equals(s.ownerId()))
+                    .toList(), maxPerUser);
+        }
+        evictOldest(List.copyOf(bySession.values()), maxConnections);
+    }
+
+    private void evictOldest(List<WebSocketQuoteSubscriber> candidates, int cap) {
+        if (cap <= 0 || candidates.size() <= cap) {
+            return;
+        }
+        candidates.stream()
+                .sorted(Comparator.comparingLong(WebSocketQuoteSubscriber::openSeq))
+                .limit(candidates.size() - (long) cap)
+                .forEach(this::closeOverCap);
+    }
+
+    private void closeOverCap(WebSocketQuoteSubscriber subscriber) {
+        forget(subscriber.session().getId());
+        try {
+            subscriber.session().close(CloseStatus.POLICY_VIOLATION);
+        } catch (Exception ignored) {
+            // 이미 죽은 소켓이다. 장부에서 내린 것으로 충분하다.
+        }
+        log.debug("상한을 넘어 오래된 시세 통로를 끊었다: {}", subscriber.session().getId());
     }
 
     @Override

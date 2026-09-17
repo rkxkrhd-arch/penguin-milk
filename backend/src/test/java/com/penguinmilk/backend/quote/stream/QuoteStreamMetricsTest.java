@@ -48,7 +48,7 @@ class QuoteStreamMetricsTest {
         registry = new SimpleMeterRegistry();
         conflator = new QuoteConflator();
         subscriptions = new QuoteSubscriptions();
-        handler = new QuoteStreamHandler(new ObjectMapper(), companies, subscriptions);
+        handler = new QuoteStreamHandler(new ObjectMapper(), companies, subscriptions, 0, 0);
         metrics = new QuoteStreamMetrics(registry, conflator, subscriptions, handler, noPublisher());
     }
 

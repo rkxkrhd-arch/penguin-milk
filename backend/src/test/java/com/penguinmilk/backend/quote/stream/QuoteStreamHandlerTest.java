@@ -39,7 +39,7 @@ class QuoteStreamHandlerTest {
         companies = mock(CompanyRepository.class);
         when(companies.existsById(anyLong())).thenReturn(true);
         subscriptions = new QuoteSubscriptions();
-        handler = new QuoteStreamHandler(mapper, companies, subscriptions);
+        handler = new QuoteStreamHandler(mapper, companies, subscriptions, 0, 0);
     }
 
     private FakeWebSocketSession connect(String id) {

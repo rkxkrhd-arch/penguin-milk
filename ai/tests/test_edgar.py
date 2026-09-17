@@ -11,6 +11,7 @@
 """
 
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -20,8 +21,10 @@ from collector.financial import (
     compute_snapshot,
     edgar_cik_map,
     extract_edgar_facts,
+    load_edgar_cik_extra,
     resolve_facts,
 )
+from common.dictionaries import DictionaryError
 
 TAGS = {
     ("revenue", "edgar"): [
@@ -355,3 +358,84 @@ def test_since_reaches_back_to_the_preset_window(monkeypatch):
         f"{PRESET_YEAR}FY",
         f"{RECENT_YEAR}FY",
     ]
+
+
+# ─────────── 법인을 새로 등록한 회사 (S15P21E103-279) ───────────
+
+
+CIK_EXTRA_CSV = Path(__file__).parents[1] / "dictionaries" / "edgar_cik_extra.csv"
+
+
+def _by_cik(payloads: dict[int, dict]):
+    """URL에서 CIK를 읽어 알맞은 companyfacts를 준다."""
+
+    def fake(url: str, ua: str) -> dict:
+        for cik, payload in payloads.items():
+            if f"CIK{cik:010d}" in url:
+                return payload
+        raise AssertionError(f"사전에 없는 CIK를 불렀다 — {url}")
+
+    return fake
+
+
+def test_extra_cik_is_added_not_replaced(monkeypatch):
+    """새 법인에는 최근 분기만, 옛 법인에는 과거가 있다 — 둘 다 받아야 한다.
+
+    XOM이 그랬다. 티커 표가 2115436(us-gaap 94태그, 2025-06부터)을 주는데 과거는
+    34088(438태그, Revenues 2009년부터)에 있어 2020년 프리셋에서 혼자 비었다.
+    """
+    monkeypatch.setattr("collector.financial.edgar_cik_map", lambda ua: {"XOM": 2115436})
+    monkeypatch.setattr(
+        "collector.financial._get_json",
+        _by_cik({
+            2115436: _cf("us-gaap:Revenues", "USD", [_annual(RECENT_YEAR)]),
+            34088: _cf("us-gaap:Revenues", "USD", [_annual(RECENT_YEAR - 1)]),
+        }),
+    )
+    cur = _RecordingCursor()
+
+    collect_edgar(cur, [(1, "XOM")], TAGS, "ua", sleep_s=0, extra_ciks={"XOM": [34088]})
+
+    assert sorted(r["fiscal_period"] for r in cur.rows) == [
+        f"{RECENT_YEAR - 1}FY",
+        f"{RECENT_YEAR}FY",
+    ]
+
+
+def test_one_failing_cik_does_not_drop_the_other(monkeypatch):
+    """한쪽이 죽었다고 그 종목을 통째로 버리지 않는다 — 온 것은 적재한다."""
+    monkeypatch.setattr("collector.financial.edgar_cik_map", lambda ua: {"XOM": 2115436})
+
+    def fake(url: str, ua: str) -> dict:
+        if "CIK0002115436" in url:
+            raise OSError("500 Server Error")
+        return _cf("us-gaap:Revenues", "USD", [_annual(RECENT_YEAR)])
+
+    monkeypatch.setattr("collector.financial._get_json", fake)
+    cur = _RecordingCursor()
+
+    collect_edgar(cur, [(1, "XOM")], TAGS, "ua", sleep_s=0, extra_ciks={"XOM": [34088]})
+
+    assert [r["fiscal_period"] for r in cur.rows] == [f"{RECENT_YEAR}FY"]
+
+
+def test_shipped_cik_dictionary_holds_the_old_exxon_entity():
+    assert load_edgar_cik_extra(CIK_EXTRA_CSV) == {"XOM": [34088]}
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ("code,cik\nXOM,34088\n", "헤더"),
+        ("code,cik,note\nXOM,34088,\n", "빈 칸"),
+        ("code,cik,note\nXOM,삼만사천,x\n", "정수가 아님"),
+        ("code,cik,note\nXOM,0,x\n", "양수가 아님"),
+        ("code,cik,note\nXOM,34088,x\nXOM,34088,y\n", "같은 CIK 중복"),
+    ],
+)
+def test_malformed_cik_dictionary_is_rejected(tmp_path, body, reason):
+    path = tmp_path / "edgar_cik_extra.csv"
+    path.write_text(body, encoding="utf-8")
+
+    with pytest.raises(DictionaryError):
+        load_edgar_cik_extra(path)

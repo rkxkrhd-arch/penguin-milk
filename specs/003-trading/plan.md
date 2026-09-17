@@ -6,9 +6,9 @@
 
 **rev2 사유**: rev1은 "001 미착수" 전제로 쓰였다. 그 뒤 `dev`에 **001 골격이 머지**됐고(커밋 `0f0cba0` `feat(001): 골격 백엔드`, 머지 `6a08e36`), 스키마·엔티티·에러 출구·환율 게이트·현재가·시장 캘린더가 이미 코드로 존재한다. 이 rev2는 003을 **머지된 001 baseline 위에 얹는 것**으로 다시 세운다. rev1이 계획했던 임시 스키마(`V1__trading_dev_schema.sql`)·포트 계층(`order/port/`)·임시 `common`·자체 Next.js 스캐폴드·`com.penguinmilk.order` 패키지 루트는 **전부 폐기**한다.
 
-**참고 문서(Cushion `penguin-milk`)**: `spec/plan.md §3·§7·§9·§14`, `spec/features.md §6(OR)·§7(CI)·NF-01`, `spec/screens.md S5·S7·S10·§6·§7`, `arch/architecture.md §1-1·§3-3·§5`, `arch/api.md §1·§2·§3-3·§3-4·§4·§6`, `arch/infra.md §3(order.placed)·§5`, `arch/data-model.md §3-1`, `.specify/memory/constitution.md III·V·VI·IX`, ERD `erd.png`.
+**참고 문서**: `spec/plan.md §3·§7·§9·§14`, `spec/features.md §6(OR)·§7(CI)·NF-01`, `spec/screens.md S5·S7·S10·§6·§7`, `arch/architecture.md §1-1·§3-3·§5`, `arch/api.md §1·§2·§3-3·§3-4·§4·§6`, `arch/infra.md §3(order.placed)·§5`, `arch/data-model.md §3-1`, `.specify/memory/constitution.md III·V·VI·IX`, ERD `erd.png`.
 
-**로컬 baseline 문서**: `specs/001-foundation/{plan,tasks,data-model,research,quickstart,spec}.md` + `specs/001-foundation/schema.sql` + `specs/001-foundation/contracts/openapi.yaml` — **전부 존재**. Cushion 포인터 대신 이 경로를 원본으로 쓴다.
+**로컬 baseline 문서**: `specs/001-foundation/{plan,tasks,data-model,research,quickstart,spec}.md` + `specs/001-foundation/schema.sql` + `specs/001-foundation/contracts/openapi.yaml` — **전부 존재**. 기획 문서 포인터 대신 이 경로를 원본으로 쓴다.
 
 ## Summary
 

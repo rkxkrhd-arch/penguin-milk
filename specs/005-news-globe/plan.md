@@ -72,7 +72,7 @@
 
 | 원칙 | 재판정 | 설계가 바꾼 것 |
 | --- | --- | --- |
-| I | **예** (2026-09-02 격상) | 드리프트 12건 중 **6건을 `spec.md`에 반영**했다(US5 · FR-022~FR-028). 나머지는 Cushion 문서·Jira·오너 승인 건이라 코드를 막지 않는다. 새 FR이 요구하는 계약 3건은 요청으로만 적었고, 도착 전에는 해당 태스크가 대기한다 |
+| I | **예** (2026-09-02 격상) | 드리프트 12건 중 **6건을 `spec.md`에 반영**했다(US5 · FR-022~FR-028). 나머지는 기획 문서·Jira·오너 승인 건이라 코드를 막지 않는다. 새 FR이 요구하는 계약 3건은 요청으로만 적었고, 도착 전에는 해당 태스크가 대기한다 |
 | III | **N/A** (강화) | [data-model.md §0](data-model.md)이 **005가 읽지 않는 테이블**로 `fx_rate`를 명시했다. 등락률이 비율이라는 사실이 "열람 전용국 = 미국+국내 합산"을 환율 없이 성립시킨다 |
 | IV | **예** (강화) | `ConstitutionArchTest`에 규칙 1개를 더한다 — `topic` 패키지에서 `org.springframework.web.client`·`java.net.http` 참조 금지. 문서 규칙을 기계로 옮겼다 |
 | V | **예** (개선) | R-01이 `land-110m` + `countries-110m` 두 파일을 **한 파일**로 줄였다. R-08이 `useSearchParams`를 제거했다 |
@@ -101,8 +101,8 @@
 
 | # | 항목 | 어디서 | 코드를 막는가 |
 | --- | --- | --- | --- |
-| **D-7** | `spec/plan.md §5-2` 국가색이 구 값(의미색과 hex 동일) | **Cushion 문서** 정정 | ❌ — `globals.css`가 이미 `screens.md §2-3` 라이트 값이다 |
-| **D-8** | `screens.md §5 S1`에 대체 목록이 없다 | **Cushion 문서** 반영 요청 | ❌ — `FR-007`이 이기고 코드는 그대로 간다(헌법 I) |
+| **D-7** | `spec/plan.md §5-2` 국가색이 구 값(의미색과 hex 동일) | **닫힘(2026-09-17)** — 기획 문서 정정 | ❌ — `globals.css`가 이미 `screens.md §2-3` 라이트 값이다 |
+| **D-8** | `screens.md §5 S1`에 대체 목록이 없다 | **닫힘(2026-09-17)** — 기획 문서 반영 요청 | ❌ — `FR-007`이 이기고 코드는 그대로 간다(헌법 I) |
 | **D-9** | Jira `S15P21E103-39` 제목이 `[NW-16]` | **Jira** — `[AU-06] 지구본·레포트를 로그인 없이 본다`로 | ❌ |
 | **D-11** | 카드 변동률 정의 오너 확인 (`screens.md §10` 체크박스) | **오너 승인** | ❌ — [R-05](research.md)가 후보를 셋→하나로 줄였다(시총 가중은 `company`에 컬럼이 없어 **구현 불가**). 되돌릴 위험이 낮아 T038을 막지 않는다 |
 | ~~D-12~~ | ~~`Status: Draft`~~ | — | **철회.** 001·002·003·007 **전부** `Draft`다. 005만 바꾸면 오히려 어긋난다 |
@@ -259,7 +259,7 @@ frontend/
 
 ### 구현 결과 (2026-09-04)
 
-스펙(Cushion `screens.md §2-1`·`§2-6`·`§2-8`·`§2-9`·`§6`)을 먼저 고치고 코드를 넣었습니다.
+스펙(`screens.md §2-1`·`§2-6`·`§2-8`·`§2-9`·`§6`)을 먼저 고치고 코드를 넣었습니다.
 단위 테스트 540개가 통과하고 `eslint`도 깨끗합니다. **브라우저 실측만 남았습니다**(아래 목록).
 
 계획과 달라진 것이 셋 있습니다.
@@ -476,13 +476,16 @@ WebGL이 꼭 필요하다는 판단이 나온다면 그것은 의존성 추가�
 
 ### 파일별 변경
 
+> `spec/screens.md` 다섯 줄은 2026-09-17에 닫혔다 — 기획 문서를 더 두지 않는다. 실제로
+> 일어난 것은 코드와 005 `spec.md` 변경뿐이다.
+
 | 파일 | 변경 |
 | --- | --- |
-| Cushion `spec/screens.md §2-8` | 지구본 문장을 다시 씁니다. 광원 하나, 배경 세 층, 방향 rim, 밝기 상한을 적습니다 |
-| Cushion `spec/screens.md §2-1` | `--color-void-lit`과 `--color-globe-lit`, `--color-globe-shadow` 세 토큰을 추가합니다 |
-| Cushion `spec/screens.md §2-9` | 카드가 구체의 어두운 쪽에 얹힌 경우의 행을 추가하고 여섯 폭 실측값을 넣습니다 |
-| Cushion `spec/screens.md §2-6` | **지구본 위에 얹히는 표면에서는 3급 텍스트를 `ink-dim`으로 올린다**를 한 줄 넣고 계산값을 근거로 답니다 |
-| Cushion `spec/screens.md §6` | 스타필드 항목을 "배경 CSS 효과"에서 엔진 모듈로 고칩니다. **컴포넌트로 만들지 않는다는 요구는 그대로 둡니다** |
+| `spec/screens.md §2-8` | 지구본 문장을 다시 씁니다. 광원 하나, 배경 세 층, 방향 rim, 밝기 상한을 적습니다 |
+| `spec/screens.md §2-1` | `--color-void-lit`과 `--color-globe-lit`, `--color-globe-shadow` 세 토큰을 추가합니다 |
+| `spec/screens.md §2-9` | 카드가 구체의 어두운 쪽에 얹힌 경우의 행을 추가하고 여섯 폭 실측값을 넣습니다 |
+| `spec/screens.md §2-6` | **지구본 위에 얹히는 표면에서는 3급 텍스트를 `ink-dim`으로 올린다**를 한 줄 넣고 계산값을 근거로 답니다 |
+| `spec/screens.md §6` | 스타필드 항목을 "배경 CSS 효과"에서 엔진 모듈로 고칩니다. **컴포넌트로 만들지 않는다는 요구는 그대로 둡니다** |
 | `frontend/src/components/news/` 일곱 파일 | `text-ink-faint`를 `text-ink-dim`으로 바꿉니다. `TodaySummaryRow`·`CountryFallbackList`·`CountryTooltip`·`InsightCardHeader`·`OverlapCard`·`HoldingsMiniCard`·`WalletSummaryCard`입니다 |
 | `specs/005-news-globe/spec.md` | FR-028에 배경 층과 광원을 더하고, **별 배경에 FR을 하나 새로 만듭니다.** 여태 US1 서술과 `screens.md §6`에만 근거가 있어서 `globals.css` 주석이 "FR 근거가 약하다"고 남겨 둔 항목입니다 |
 | `frontend/src/app/globals.css` | 토큰 셋을 `@theme`에 추가하고 `body`에 배경 그라디언트를 씁니다. **`@utility starfield`는 지웁니다** (별이 캔버스로 옮겨갑니다) |

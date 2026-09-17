@@ -47,7 +47,7 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 주문 패널도 종목 상세에 붙었다(T079).
 데스크톱·모바일 모두 주문 진입점이 섰다(T079·T081).
 **남은 003 코드 작업은 없다** — T056(성적표)만 T074 계약 정합 뒤로 남고, 나머지는 승인·자격증명·설정·문서다:
-T056(T074 대기) · T072(Jenkins는 이미 게이트, GitLab 머지 설정 확인만) · T073(로그인 이후 런타임 — OAuth 자격증명) · T074(001 오너 승인) · T075(Cushion docs).**
+T056(T074 대기) · T072(Jenkins는 이미 게이트, GitLab 머지 설정 확인만) · T073(로그인 이후 런타임 — OAuth 자격증명) · T074(001 오너 승인) · T075(docs).**
 
 ### ★ A1 종료 (2026-09-01 `dev`, 001 global-shell 머지)
 
@@ -510,7 +510,7 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
   - ✅ **2026-09-02 1차 — 비로그인 경로까지 확인**(`docker compose --profile core up -d` → http://localhost, 프론트 이미지는 T079 마운트 포함). `/stocks/34`(KT)에서 **주문 패널이 실제로 렌더링**됐다: 매수/매도 토글·수량 스테퍼·`₩169,434`(국내라 달러 병기 없음)·현재가 행이 서버 값으로 채워지고, 장중이라 버튼 활성(KR 09:00–15:30). **비로그인 `매수` 클릭 시 확인 다이얼로그가 열리지 않았다**(C2·FR-020 — `AUTH_REQUIRED_EVENT`만 나가고 001 `LoginDialog`가 아직 없어 화면 변화 없음). `/wallet`은 `로그인하면 내 지갑을 볼 수 있어요` 안내.
   - ⏳ **남은 것은 로그인 이후 전 구간** — 체결 검산(213,600 / 32 / 213,632), 확인·결과 다이얼로그, 컷인, 지갑 손익 분해. Google OAuth 로컬 자격증명이 필요하다.
 - [X] T074 001 계약 정합 docs MR — `specs/001-foundation/contracts/openapi.yaml` 주문 엔드포인트 응답 `422` → `409`/`503`(`ErrorCode` 정렬, R-17), `Costs`에 `fees[]` 추가 여부 결정 (`contracts/README.md` 정합 2건 — 001 오너 승인, 코드 MR과 분리)
-- [X] T075 docs MR 트래킹 — `arch/api.md`·`arch/data-model.md`에 003 엔드포인트 반영, 001 `spec.md` Key Entities 산문에 `fee_krw`·`tax_krw` 한 줄 추가(스키마는 이미 반영됨 — `data-model.md §0`) (헌법 I·워크플로 — 코드 MR과 분리). ⚠️ 2026-09-02 확인: Cushion `arch/api.md`에 003 주문 엔드포인트가 아직 없다
+- [X] T075 docs MR 트래킹 — `arch/api.md`·`arch/data-model.md`에 003 엔드포인트 반영, 001 `spec.md` Key Entities 산문에 `fee_krw`·`tax_krw` 한 줄 추가(스키마는 이미 반영됨 — `data-model.md §0`) (헌법 I·워크플로 — 코드 MR과 분리). ⚠️ 2026-09-02 확인: `arch/api.md`에 003 주문 엔드포인트가 없었다 — 2026-09-17에 기획 문서를 더 두지 않기로 해 그대로 닫는다. 계약의 진실은 `specs/001-foundation/contracts/openapi.yaml`이다
 - [X] T076 [P] 프론트 체결 후 무효화 배선 — `useOrderFlow.confirm()` 성공 직후 001 `invalidateAfterTrade(queryClient, companyId, userId)` 호출(`lib/queryKeys.ts`가 지갑·주문패널·시세·성적표·랭킹 키를 한 곳에서 관리한다), `OrderPanel`의 수동 `fetch`+`setInterval`을 `useQuery(qk.companyOrderPanel)`로 교체해 같은 무효화에 딸려 오게 in `frontend/src/features/trade/{useOrderFlow.ts,OrderPanel.tsx}` (FR-009·012). **이게 없으면 체결해도 헤더 총 평가자산이 옛 잔고로 남는다** — 001 셸이 003용으로 만들어 둔 함수를 아무도 부르지 않던 상태였다
 - [X] T077 [P] 표기 단일화 — `features/trade/format.ts`의 원화·시각 포맷을 001 `lib/format`(`formatKrw`·`formatHhmm`)에 위임, 환율은 `formatRate`(`₩1,384.20`), 손으로 쓴 `⚠ 환율 정보가 지연되고 있습니다`를 001 `StaleFxBadge`로 교체 in `frontend/src/features/trade/{format.ts,TradeConfirmDialog.tsx,TradeResultDialog.tsx}` (헌법 II — 같은 숫자·같은 경고는 화면마다 같은 모양이어야 한다)
 - [X] T078 [P] `WalletCard` 컴포넌트 테스트 4건 — 총자산·손익·환율 효과 행, 비율 바(`cashRatioPct`에서 오고 프론트가 다시 계산하지 않는다), 미국만 달러 병기, 비로그인 안내 in `frontend/src/features/wallet/__tests__/WalletCard.test.tsx`. CI가 `pnpm test`/`pnpm lint`를 돈다(`Jenkinsfile` test 스테이지)
@@ -530,7 +530,7 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 ### 조사 — 이게 먼저다 ⚠️
 
 - [ ] T083 **마감 후 국내 현재가 실측** — 15:30 이후 KIS 국내 `inquire-price`를 찍어 `stck_prpr`이 그날 종가로 고정되는지, 값이 비지 않는지 확인하고 결과를 spec Assumptions에 적는다 (spec FR-031 전제). **이 결과가 나머지 전부의 전제다** — 값이 비면 FR-031의 소스를 `daily_price` + 공백 보정으로 다시 정해야 한다. 미국은 `price_kis.fetch_quote` 주석에 실측이 이미 있다(`장 마감 후에도 last에 마지막 체결가가 남는다`)
-- [ ] T084 [P] Cushion `spec/plan.md §15` NON-GOAL 원문 확인 — "예약 주문 없음"이 어떤 문구인지. **우리가 만드는 것은 예약 주문이 아니라 즉시 체결**이라 충돌하지 않는다고 보지만, 원문이 "장 마감 중 매매 불가"까지 말하고 있으면 헌법 개정 MR이 선행한다 (헌법 Governance, AGENTS.md "규칙끼리 서로 어긋납니다")
+- [X] ~~T084 [P] `spec/plan.md §15` NON-GOAL 원문 확인~~ — **2026-09-17 닫힘. 원문을 볼 수 없다**(기획 문서 중단). **우리가 만드는 것은 예약 주문이 아니라 즉시 체결**이라 "예약 주문 없음"과 충돌하지 않는다는 판단은 그대로 둔다. 헌법 본문을 훑어 확인한 결과 마감 중 매매를 막는 조항은 없고, 원칙 V 첫 항목이 그 §15 목록에 기대고 있으나 목록을 볼 수 없어 **어떻게 다시 세울지는 팀 판단으로 넘겼다**(헌법 Sync Impact Report 2026-09-17). 뒤집을 근거가 나오면 그때 헌법 개정 MR이 선행한다
 - [ ] T085 [P] 마감 시간대 시세 키 생존 확인 — pm에서 마감 후 `TTL price:KR:*`를 재고, 수집이 멈췄을 때 몇 분 만에 사라지는지 확인한다 (spec Assumptions "마감 시간대에는 시세 키의 수명이 그 구간 전체를 덮어야 한다"). **여기서 막히면 마감 매매가 열리자마자 막히는 시간대가 생긴다** — 007·011 소관이므로 결과를 그쪽에 넘긴다
 
 ### 계약

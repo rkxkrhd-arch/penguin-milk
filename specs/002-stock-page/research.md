@@ -53,7 +53,7 @@ industryAvg:
 
 **Alternatives considered**:
 
-- **화면을 `업종 80% 양수`로 되돌린다** — 계약 무변경이라 비용이 0이다. 그러나 `screens.md`·`spec.md` 양쪽과 어긋나고, 2026-08-31 오너가 확정한 표기를 뒤집는다. **001이 계약 정정을 거절하면 이쪽으로 간다** — 그때는 `spec.md` FR-020·Edge Case와 `screens.md S5`를 함께 되돌린다(문서 먼저, 헌법 I)
+- **화면을 `업종 80% 양수`로 되돌린다** — 계약 무변경이라 비용이 0이다. 그러나 `screens.md`·`spec.md` 양쪽과 어긋나고, 2026-08-31 오너가 확정한 표기를 뒤집는다. **001이 계약 정정을 거절하면 이쪽으로 간다** — 그때는 `spec.md` FR-020·Edge Case를 되돌린다(문서 먼저, 헌법 I)
 - **`/api/companies`의 `count`를 분모로 쓴다** — 분모가 틀린다. 기각
 - **`industryAvg`에 분수 문자열을 담는다** — 타입이 `number`이고, 표시 형식을 계약에 넣는 것은 001 `openapi.yaml`의 다른 필드 관례와 어긋난다. 기각
 
@@ -157,6 +157,9 @@ R-01이 커스텀 SVG를 골랐지만 *"어떤 좌표계로 그리는가"*는 �
 | **선 굵기** | 각 `line`·`polyline`에 `vectorEffect="non-scaling-stroke"` | SVG가 제공하는 장치다. 굵기가 화면 폭에 따라 달라지면 MA20이 종목마다 다른 선으로 보인다 |
 | **막대 폭** | 늘어나는 것이 맞다(막대는 데이터 폭이 아니다). 다만 `barX`로 **뷰박스 안으로 clamp** | `xAt(0,n)=0`·`xAt(n-1,n)=VIEW_W`라 중심에 그대로 놓으면 **첫·마지막 막대만 폭이 절반으로 잘린다**(`<svg>`는 기본 `overflow:hidden`). 데이터가 아니라 그리기가 만든 거짓이다 |
 | **필터(그림자)** | **포기했다.** `vectorEffect`에 대응하는 장치가 필터에는 없어 한쪽으로 번진다 | 아래 ⓐ |
+
+> **ⓐ·ⓑ·ⓒ는 닫혔다(2026-09-17).** 기획 문서를 더 두지 않기로 해서 정정 요청을 보낼 곳이
+> 없다. 세 판단은 모두 구현에 들어가 있으므로 화면은 그대로 간다.
 
 ### ⓐ `screens.md §2-4` 정정 요청 — 급증 막대 그림자 → 캡 + 범례
 
@@ -277,5 +280,5 @@ SC-001은 *"면적 기준 1급 ≥ 80% · 3급 ≤ 10%"*, SC-006은 *"전환 1�
 | 1 | `Metric.industryCount` 추가 (R-02) | ✅ **반영됨** — `-9` `d912955`, dev 머지 |
 | 2 | `priceKrw` nullable (R-05) | ✅ **반영됨** — 006 `SearchResult`까지 확장 |
 | 3 | 환율 3번째 상태 Edge Case (R-05) | **002 `spec.md`** — 이 브랜치에서 반영 |
-| 4 | 부록 E `lightweight-charts` 제거 (R-01) | Cushion `runbook/sdd-guide.md` 부록 E — 별도 docs MR |
+| 4 | 부록 E `lightweight-charts` 제거 (R-01) | `runbook/sdd-guide.md` 부록 E — 별도 docs MR |
 | 5 | 툴팁 5개 문구 검수 → `metric_help` 시드 | 002 오너. `screens.md §10`이 이미 대기로 표시 |

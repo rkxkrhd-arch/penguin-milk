@@ -26,7 +26,7 @@
 
 **Language/Version**: Backend **Java 21 / Spring Boot 3.3.x** · Frontend **TypeScript 5 / Next.js 15 (App Router) / React 19 / Tailwind CSS 4** · (Pipeline Python 3.12는 007, 이 plan 범위 밖)
 
-> 출처: `specs/001-foundation/plan.md`(`S15P21E103-101`). 런북 부록 E의 `[D0 결정 #1]` 빈칸이 여기서 확정됐다. **2026-09-01 확인 — `-101`은 `dev`에 머지됐고, 여기 적힌 값이 Cushion `runbook/sdd-guide.md` 부록 E와 일치한다**(`analyze` 대조 완료).
+> 출처: `specs/001-foundation/plan.md`(`S15P21E103-101`). 런북 부록 E의 `[D0 결정 #1]` 빈칸이 여기서 확정됐다. **2026-09-01 확인 — `-101`은 `dev`에 머지됐고, 여기 적힌 값이 `runbook/sdd-guide.md` 부록 E와 일치한다**(`analyze` 대조 완료).
 
 **Primary Dependencies**: Backend — Spring Data JPA(001 엔티티·리포지터리 재사용) · springdoc-openapi(`/v3/api-docs` ↔ `openapi.yaml` diff) · Micrometer. Frontend — `openapi-typescript`(001 계약 → `schema.d.ts`) · `@stoplight/prism-cli`(001 백엔드 없이 개발) · 차트는 **research.md R-01에서 결정**(NEEDS CLARIFICATION: 부록 E `lightweight-charts` vs `screens.md` SVG polyline)
 

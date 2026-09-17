@@ -8,7 +8,7 @@
 **Status**: Draft
 
 **Input**: User description: "003-trading … 008까지 순서대로" — 런북 `runbook/sdd-guide.md` **부록 B의 005-news-globe 프롬프트**를 기능 설명으로 삼았다.
-참고 문서(Cushion `penguin-milk`): `spec/plan.md §5-1~5-3·§14`, `spec/features.md §4`, `spec/screens.md §3·§5 S1·S2·S3·§2-3·§7`, `arch/ai-pipeline.md §5-2·§5-8`, `glossary.md §1·§8`, `constitution.md IV·VIII`.
+참고 문서: `spec/plan.md §5-1~5-3·§14`, `spec/features.md §4`, `spec/screens.md §3·§5 S1·S2·S3·§2-3·§7`, `arch/ai-pipeline.md §5-2·§5-8`, `glossary.md §1·§8`, `constitution.md IV·VIII`.
 
 **2026-09-02 `screens.md` 동기화 6건** — 이 스펙은 2026-08-26 작성이고 `spec/screens.md`가 **2026-08-28 S1을 재설계**했다(히어로 문구 제거 → 지표 카드 3장). 나흘 어긋난 것을 `/speckit-analyze`가 잡아 맞췄다. 002가 겪은 것과 같은 형태다(`screens.md §10`: *"파생 문서는 §5가 바뀌면 같이 고쳐야 한다"*).
 

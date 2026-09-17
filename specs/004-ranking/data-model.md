@@ -29,7 +29,7 @@
 | **`ranking:updated_at`** (신규, R-03) | String — epochSeconds | 없음 | WRITE(ZSET 쓰기마다) · READ(`Ranking.updatedAt`) | `RankingBoard` + 007 `stream_realtime.py`(요청) |
 | `price:{mkt}:{code}`·`fx:usdkrw*` | — | — | **직접 접근 안 함** — `QuoteService`·`FxGate` 경유 | 001 |
 
-`ranking:updated_at`은 `arch/infra.md §5` 표에 11번째 행으로 추가한다(Cushion docs MR). `noeviction`·TTL 없음은 `ranking:live`와 같은 이유 — 축출되면 갱신 시각이 사라진다.
+`ranking:updated_at`은 `arch/infra.md §5` 표에 11번째 행으로 더했다(T066, 2026-08-28). `noeviction`·TTL 없음은 `ranking:live`와 같은 이유 — 축출되면 갱신 시각이 사라진다.
 
 ### 브라우저 (프론트, R-10)
 

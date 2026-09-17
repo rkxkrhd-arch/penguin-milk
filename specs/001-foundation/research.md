@@ -2,7 +2,7 @@
 
 **Date**: 2026-08-28 | **Plan**: [plan.md](plan.md) | **Spec**: [spec.md](spec.md)
 
-Phase 0 산출물. Technical Context의 미확정 항목과 설계 결정을 **결정 / 근거 / 기각 대안** 형식으로 적는다. 스펙(무엇)은 건드리지 않고 구현 방식(어떻게)만 정한다. 근거 문서는 Cushion `penguin-milk`.
+Phase 0 산출물. Technical Context의 미확정 항목과 설계 결정을 **결정 / 근거 / 기각 대안** 형식으로 적는다. 스펙(무엇)은 건드리지 않고 구현 방식(어떻게)만 정한다. 근거 문서는 기획 문서다.
 
 ---
 
@@ -70,7 +70,7 @@ miss → SELECT rate, as_of FROM fx_rate ORDER BY as_of DESC LIMIT 1
 
 ## R-07. 에러 코드 정합 — `UNAUTHENTICATED` 채택, `INTERNAL` 추가
 
-**Decision**: 기존 `openapi.yaml`(S15P21E103-97)의 코드 이름을 따른다 — 로그인 필요는 **`UNAUTHENTICATED`**(초안의 `AUTH_REQUIRED` 대신). `INTERNAL`(500)이 없어 추가. `Error` 스키마에 `requestId`(필수)·`timestamp`(선택) 추가. Cushion `arch/api.md §2-4·§4`를 같은 MR 시점에 동기화.
+**Decision**: 기존 `openapi.yaml`(S15P21E103-97)의 코드 이름을 따른다 — 로그인 필요는 **`UNAUTHENTICATED`**(초안의 `AUTH_REQUIRED` 대신). `INTERNAL`(500)이 없어 추가. `Error` 스키마에 `requestId`(필수)·`timestamp`(선택) 추가. `arch/api.md §2-4·§4`도 같은 MR 시점에 동기화했다(plan.md §계약).
 
 **Rationale**: 계약이 이미 dev에 머지돼 002~006이 참조 중. 이름 하나 바꾸는 것보다 따르는 게 싸다. `INTERNAL`이 없으면 전역 핸들러의 폴백 코드가 계약 밖이 된다.
 

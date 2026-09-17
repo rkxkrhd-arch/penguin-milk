@@ -132,5 +132,5 @@ Phase 0. Technical Context의 항목 대부분은 헌법·`arch/infra.md`·`runb
 **서버 토폴로지 확정 2026-08-31** (spec.md·plan.md·data-model.md·research.md·tasks.md·contracts/):
 - 서버 실명 확정: 서버 A = `pm`, 서버 B = `pma`(Jenkins는 `pm`)
 - HDFS+YARN: 컨테이너(옛 R3) 폐기 → **네이티브 2노드 분산**(`pm`+`pma`, `pma`는 YARN 자원 캡) 확정 — 근거는 `adr/0001-server-topology.md`
-- 네이티브 클러스터 실제 구축·검증 완료(T018~T021) — 상세 절차는 Cushion `runbook/hadoop-native-cluster-setup.md`
+- 네이티브 클러스터 실제 구축·검증 완료(T018~T021) — 상세 절차는 `runbook/hadoop-native-cluster-setup.md`
 - Spark 실행 모드: Standalone(`spark-master`/`spark-worker`) 폐기 → **YARN 모드**(`spark-client` 1개) 확정(R7) — 안 그러면 네이티브 YARN이 안 쓰임

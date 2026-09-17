@@ -5,7 +5,7 @@
 이어받은 사람은 §3을 먼저 실측으로 갱신한 뒤 §6 순서를 따른다.
 
 관련 문서: `specs/008-platform/tasks.md`(태스크 상태), `spec.md`(요구사항), `adr/0001`(서버
-배치, Cushion). 커밋/MR 본문 규칙은 `mr` 스킬, 한국어 문서 문체는 `fluent-korean`.
+배치). 커밋/MR 본문 규칙은 `mr` 스킬, 한국어 문서 문체는 `fluent-korean`.
 
 ---
 
@@ -490,7 +490,7 @@ Shallow clone을 끄는 이유는 CD가 "CI를 통과한 최신 SHA"를 체크�
    request with the current target branch revision"), `RegexSCMHeadFilterTrait`를 MR head
    (`MR-*`)도 통과하도록 조정. 이렇게 하면 gitlab-branch-source 플러그인이 MR 파이프라인
    상태를 GitLab commit status로 자동 보고한다. Jenkins 잡 설정은 저장소에 코드로 있지 않다
-   (`infra/jenkins/init.groovy.d/`에는 executor 설정만) — **Cushion `runbook/ci-cd-status.md`에
+   (`infra/jenkins/init.groovy.d/`에는 executor 설정만) — **`runbook/ci-cd-status.md`에
    변경을 기록해야 한다.**
 2. **GitLab 프로젝트 설정** `only_allow_merge_if_pipeline_succeeds = true`(Maintainer 이상).
    **1번이 된 다음에** 켠다 — 지금 켜면 파이프라인이 없는 모든 MR이 막혀 전 팀이 멈춘다.

@@ -4,7 +4,7 @@
 
 ## 0. 002는 엔티티를 만들지 않는다
 
-`spec.md` Key Entities와 001 FR-027에 따라 **새 테이블·컬럼·엔티티가 없다.** 스키마의 진실은 [`../001-foundation/schema.sql`](../001-foundation/schema.sql), 설명은 Cushion `arch/data-model.md`다.
+`spec.md` Key Entities와 001 FR-027에 따라 **새 테이블·컬럼·엔티티가 없다.** 스키마의 진실은 [`../001-foundation/schema.sql`](../001-foundation/schema.sql), 설명은 `arch/data-model.md`다.
 
 이 문서는 **002가 계산해서 내려주는 파생 값**만 정의한다. 전부 저장하지 않는다.
 

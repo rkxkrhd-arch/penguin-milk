@@ -6,7 +6,7 @@
 **작성일**: 2026-09-17
 **기준 커밋**: `2a98e4b` (`dev`)
 **작성 근거**: Figma Make 파일 `dHY9xuLhDFQykKgEblPQDP` 전체 소스, `specs/009-past-replay/`
-스펙 일체, `frontend/src/components/replay/`의 구현 코드, Cushion `spec/plan-mvp2.md`와
+스펙 일체, `frontend/src/components/replay/`의 구현 코드, `spec/plan-mvp2.md`와
 `glossary.md`.
 
 ---
@@ -34,8 +34,8 @@
 
 | 층위 | 문서 | 이 작업에서의 지위 |
 | --- | --- | --- |
-| 헌법 | Cushion `constitution.md` | 최종 판정 기준입니다. 바뀌지 않습니다 |
-| 용어 | Cushion `glossary.md` §8 | 사용자가 읽는 문구를 정합니다. 바뀌지 않습니다(§9-6) |
+| 헌법 | `constitution.md` | 최종 판정 기준입니다. 바뀌지 않습니다 |
+| 용어 | `glossary.md` §8 | 사용자가 읽는 문구를 정합니다. 바뀌지 않습니다(§9-6) |
 | 기능 스펙 | `specs/009-past-replay/spec.md` (FR-018~FR-050) | **이 작업이 고칠 대상입니다.** 지금은 구현과 일치합니다 |
 | 서빙 설계 | `specs/009-past-replay/plan-serving.md` | 같습니다. S1~S8 설계 결정이 들어 있습니다 |
 | 화면 방향 | Figma Make `dHY9xuLhDFQykKgEblPQDP` | **이 작업에서 화면 구성의 근거입니다** |
@@ -62,7 +62,7 @@
 
 이것을 모르고 "S6을 고쳐 주세요"라는 말을 받으면 엉뚱한 화면을 엽니다.
 
-| 번호 | Figma Make 프로토타입 | 레포와 Cushion 스펙 |
+| 번호 | Figma Make 프로토타입 | 레포와 기획 스펙 |
 | --- | --- | --- |
 | S6 | 타임라인 구간 선택 | **스크리너** (`spec/screens/s6-screener.md`) |
 | S7 | 리플레이(주차 진행) | **주문 확인·체결 결과 다이얼로그** |
@@ -354,7 +354,7 @@ Pretendard를 가리키므로 `font-mono`만으로는 등폭이 되지 않습니
 ⚠️ **같은 이름으로 다시 정의하면 안 됩니다.** 프로토타입의 `index.css`에는 `fade-up`·
 `slide-in`·`pulse-ring`·`glow-breathe`·`shimmer`·`drift`·`slow-spin`·`ping-ring`이 들어 있는데,
 이름이 겹치는 것을 컴포넌트 안 `<style>`로 다시 정의하면 **나중에 로드된 쪽이 이깁니다.**
-실제로 발생한 결함입니다(Cushion `runbook/troubleshooting.md`, `-180`). 키프레임 이름은
+실제로 발생한 결함입니다(`runbook/troubleshooting.md`, `-180`). 키프레임 이름은
 전역이므로 `globals.css`에서 먼저 검색하십시오.
 
 모션은 `prefers-reduced-motion: reduce`에서 멈춥니다. 다만 배경을 없애지는 않습니다.
@@ -902,9 +902,9 @@ file://figma/make/source/dHY9xuLhDFQykKgEblPQDP/<경로>
 | 기능 요구사항 | `specs/009-past-replay/spec.md` |
 | 서빙 설계 결정 | `specs/009-past-replay/plan-serving.md` |
 | 성공 기준 추적 | `specs/009-past-replay/sc-trace.md` |
-| 2차 기획서 | Cushion `penguin-milk/spec/plan-mvp2.md` |
-| 용어집 | Cushion `penguin-milk/glossary.md` |
-| 헌법 | Cushion `penguin-milk/constitution.md` |
-| 겪은 결함 기록 | Cushion `penguin-milk/runbook/troubleshooting.md` |
+| 2차 기획서 | `spec/plan-mvp2.md` |
+| 용어집 | `glossary.md` |
+| 헌법 | `constitution.md` |
+| 겪은 결함 기록 | `runbook/troubleshooting.md` |
 | 1차 성적표(비교 대상) | `frontend/src/features/ranking/Scorecard.tsx` |
 | 확인율 산식 | `backend/src/main/java/com/penguinmilk/backend/scoring/CheckRate.java` |

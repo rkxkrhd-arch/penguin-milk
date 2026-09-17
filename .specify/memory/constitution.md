@@ -1,17 +1,23 @@
 <!--
 Sync Impact Report
+- Version change: 1.0.2 → 1.0.3 (PATCH, 문구) — 2026-09-17
+  - 머리말: "원본은 Cushion constitution.md, 이 파일은 사본이다. 개정 MR은 둘을 함께 바꾼다"를
+    삭제하고 이 파일이 원본임을 명시. 개발 워크플로의 "Cushion 원본을 함께 갱신한다"도 삭제.
+    Cushion 라이브러리를 더 두지 않기로 해서 동기화할 대상이 없어졌다
+  - Follow-up TODO(runbook/sdd-guide.md §6 브랜치 명명 충돌)를 닫음 — 같은 이유
+  - ⚠️ 남은 것: 원칙 V 첫 항목이 spec/plan.md §15 목록에 통째로 기댄다. 목록을 볼 수 없게
+    됐으나 조항 재정의는 PATCH 범위 밖이라 팀 판단으로 넘긴다
+  - 원칙 I~IX 변경 없음 → 스펙 Constitution Check 재실행 불필요
 - Version change: 1.0.1 → 1.0.2 (PATCH, 문구) — 2026-08-28
   - II 첫 항: "하단 참고 지표 스트립 한 줄" → "참고 지표 스트립 하나(단일 컨테이너, 폭이 모자라면 줄바꿈)".
     와이어프레임 v1에서 S5 참고 지표를 관련 뉴스와 같은 행(380px, flex-wrap 3열)에 두기로 결정해
     자구를 명확화. 카드형 금지 · 업종 평균 필수 · 위계 의도 변경 없음 (spec/screens.md §5 S5 · §10)
   - 원칙 I·III~IX 변경 없음 → 스펙 Constitution Check 재실행 불필요
-  - Cushion 원본 constitution.md는 MR 승인(4/6) 후 동기화 (S15P21E103-103)
 - Version change: 1.0.0 → 1.0.1 (PATCH, 문구) — 2026-08-27
   - 개발 워크플로: "이슈"가 GitLab 이슈로 읽히던 것을 Jira 이슈(프로젝트 키 S15P21E103)로 명시.
     MR 본문 예시를 `#23` → `S15P21E103-23`으로, 브랜치 `<jira>` 자리가 Jira 키임을 명시.
     spec.md 변경 MR은 docs 이슈 하나로 묶는다는 문장 추가
   - 원칙 I~IX 변경 없음 → 스펙 Constitution Check 재실행 불필요
-  - Cushion 원본 constitution.md 동기화 필요 (이 세션에서는 MCP 미연결로 미반영)
 - Version change: (template) → 1.0.0 — 최초 비준
 - Source: runbook/sdd-guide.md 부록 A 초안을 축약. 스펙·아키텍처 문서에 이미 있는 수치·상수는
   포인터로 바꾸고, Constitution Check에서 예/아니오로 판정 가능한 게이트만 남겼다
@@ -23,13 +29,14 @@ Sync Impact Report
   스펙 생성 1인 규칙 → 전부 spec/plan.md·glossary.md·runbook/sdd-guide.md 가 관리
 - Reference fixes: arch/ai-pipeline.md §1 → §0·§4·§5
 - Follow-up TODOs:
-  - runbook/sdd-guide.md §6 브랜치 명명(issue/…, spec/…, "PR")이 gitlab-convention
-    (<type>-<jira>-<desc>, MR, Squash)과 충돌 — 런북 갱신 필요
+  - (닫힘 2026-09-17) runbook/sdd-guide.md §6 브랜치 명명(issue/…, spec/…, "PR")이
+    gitlab-convention(<type>-<jira>-<desc>, MR, Squash)과 충돌했으나, 기획 문서를 더 두지
+    않기로 해서 런북을 갱신하지 않는다. 브랜치 명명의 진실은 아래 개발 워크플로다
 -->
 
 # 펭귄밀크 Constitution
 
-문서 경로는 Cushion 라이브러리 `penguin-milk` 기준이다 (MCP `cushion`의 `doc_get`으로 읽는다). 원본은 Cushion `constitution.md`, 이 파일은 spec-kit이 읽는 사본이다. 개정 MR은 둘을 함께 바꾼다.
+이 파일이 헌법 원본이고 spec-kit도 이 파일을 읽는다. 본문에 나오는 `spec/`·`arch/`·`runbook/` 경로는 기획 문서 기준이다.
 모든 항목은 plan 단계 Constitution Check에서 예/아니오로 판정한다. 하나라도 "아니오"면 통과하지 않는다.
 
 ## Core Principles
@@ -70,6 +77,9 @@ Sync Impact Report
 ### V. 단순성 — 하지 않는 것
 
 - `spec/plan.md §15`의 NON-GOAL·2차 항목을 1차 스펙에 넣지 않는다.
+  ⚠️ 2026-09-17 — 그 목록을 더 볼 수 없다(기획 문서 중단). **조항을 그대로 두되 판정할 근거가
+  없으므로, 이 항목을 어떻게 다시 세울지는 팀이 정한다.** 조항을 고치는 것은 원칙 재정의라
+  이 MR에서 손대지 않았다.
 - Elasticsearch 금지. 키워드 검색은 PostgreSQL 조인 + `pg_trgm` (arch/architecture.md §1-3).
 - MSA 분리 금지. 이벤트 기반 모듈러 모놀리스 (arch/architecture.md §5).
 - 컷인 조건은 상수 맵, 확인율은 `Order.saw*` 4컬럼 집계. 이 둘을 위한 새 테이블·Kafka 토픽·이벤트 금지.
@@ -128,7 +138,7 @@ Commits, Squash and merge). 헌법은 그 위에 다음만 더한다.
   필요하면 개정 MR.
 - 개정은 MR로, 팀원 2/3 이상 승인 (현재 6명 중 4명). 개정 시 버전을 올린다 — MAJOR: 원칙
   제거·재정의, MINOR: 원칙·절 추가, PATCH: 문구. 영향받는 스펙의 Constitution Check를 다시 돈다.
-- 개정 시 버전·날짜와 Cushion 원본 `constitution.md`를 함께 갱신한다.
+- 개정 시 버전·날짜를 갱신한다.
 - `plan.md`의 Complexity Tracking 표는 헌법 위반 정당화에 쓰지 않는다. 비어 있어야 한다.
 
-**Version**: 1.0.2 | **Ratified**: 2026-08-26 | **Last Amended**: 2026-08-28
+**Version**: 1.0.3 | **Ratified**: 2026-08-26 | **Last Amended**: 2026-09-17

@@ -8,7 +8,7 @@
 **Status**: Draft
 
 **Input**: User description: "003-trading … 008까지 순서대로" — 런북 `runbook/sdd-guide.md` **부록 B의 006-keyword-search 프롬프트**를 기능 설명으로 삼았다.
-참고 문서(Cushion `penguin-milk`): `spec/plan.md §5-4`, `spec/features.md NW-21~31·NF-03`, `spec/screens.md S4·§7`, `arch/architecture.md §1-3`, `glossary.md §1`, `constitution.md V`.
+참고 문서: `spec/plan.md §5-4`, `spec/features.md NW-21~31·NF-03`, `spec/screens.md S4·§7`, `arch/architecture.md §1-3`, `glossary.md §1`, `constitution.md V`.
 
 **핵심 제약** — 검색은 파이프라인(007)이 쌓아 둔 **키워드 사전과 토픽의 관계를 조회**하는 것이다. 별도 검색 엔진을 두지 않는다(헌법 V). 검색 대상은 자유 문장이 아니라 이산적인 키워드 집합과 40자 이내의 토픽 제목이다.
 

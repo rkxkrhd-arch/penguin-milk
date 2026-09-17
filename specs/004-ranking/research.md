@@ -4,7 +4,7 @@
 
 **baseline**: `origin/dev` `69897a8`(2026-09-02 기준). 001(인증·환율 게이트·총 평가자산·탈퇴)·002(종목 화면)·003(주문·비용·컷인 ①②④⑧) 백엔드와 001·002·003 프론트 셸이 머지되어 있다. 004는 이 위에 얹는다 — 003 rev2와 같은 방식.
 
-기준 문서: `specs/001-foundation/{spec,plan,research,data-model,schema.sql,contracts/openapi.yaml}` · `specs/003-trading/{plan,research,data-model,contracts/constants.md}` · `specs/007-pipeline/{plan,tasks,data-model}` · Cushion `spec/plan.md §8·§9·§14` · `spec/features.md §8(RK)·§9(SC)` · `spec/screens.md S8·S9` · `arch/architecture.md §1-2·§2-3·§3-3·§3-4` · `arch/infra.md §5·§6·§10` · `.specify/memory/constitution.md` v1.0.2.
+기준 문서: `specs/001-foundation/{spec,plan,research,data-model,schema.sql,contracts/openapi.yaml}` · `specs/003-trading/{plan,research,data-model,contracts/constants.md}` · `specs/007-pipeline/{plan,tasks,data-model}` · `spec/plan.md §8·§9·§14` · `spec/features.md §8(RK)·§9(SC)` · `spec/screens.md S8·S9` · `arch/architecture.md §1-2·§2-3·§3-3·§3-4` · `arch/infra.md §5·§6·§10` · `.specify/memory/constitution.md` v1.0.2.
 
 ---
 
@@ -47,7 +47,7 @@
   - 사용자 수백(§14 규모)이면 전량 적재는 O(N) 수 ms. `ZREVRANK`/`ZREVRANGE` 창 방식(`arch/architecture.md §1-2` 표)은 동점 규칙 때문에 어차피 창 경계에서 재정렬이 필요해 더 복잡하다.
   - 라이벌을 같은 목록의 필터로 처리하면 코드 경로가 하나고, `arch §8-3` "전체 ZSET에서 뽑아 정렬, 별도 ZSET 없음"과 같은 결과다.
 - **기각한 대안**: `ZREVRANGE 0 9` + `ZREVRANK me` + 창 조회 — 동점 처리 불가. 라이벌용 `ZSCORE × 21` — 전량 목록이 이미 손에 있어 불필요.
-- **문서 이탈 (2026-09-02 analyze I2)**: `arch/architecture.md §1-2`의 랭킹 연산 표는 아직 `ZREVRANK`·`ZREVRANGE`·`ZSCORE × 21` 창 방식을 적고 있다. 이 결정이 그 표를 대체하므로 같은 docs MR에서 §1-2도 갱신한다(§5 Redis 키·§8 남은 결정과 함께).
+- **문서 이탈 (2026-09-02 analyze I2)**: `arch/architecture.md §1-2`의 랭킹 연산 표는 아직 `ZREVRANK`·`ZREVRANGE`·`ZSCORE × 21` 창 방식을 적고 있다. 이 결정이 그 표를 대체하므로 같은 docs MR에서 §1-2도 갱신했다(T066 — §5 Redis 키·§8 남은 결정과 함께).
 - `ponytail:` 전량 적재는 사용자 1만 명 이상이면 창 방식으로 바꾼다. 그때는 동점 규칙을 "점수 같으면 순위도 같음"으로 스펙 정정하는 것이 먼저다. 확인율 집계(`checkRateInputsAll()`)도 매 요청 전체 스캔이라 같은 임계에서 캐싱 대상이 된다 — 현재 규모(사용자 수백 × 주문 수십)에서는 SQL 한 번이다.
 
 ---
@@ -59,7 +59,7 @@
   - Python: `jobs/stream_realtime.py` `process_batch()` 끝에 `r.set(RANKING_UPDATED_AT_KEY, epoch)` **한 줄** — 007 오너에게 요청([contracts/internal.md](./contracts/internal.md) §1). 반영 전까지는 004 쪽 갱신(체결·매시)만 기록되고, 그 값이 화면에 정직하게 드러난다.
 - **근거**: FR-004 헤더 `갱신 HH:MM`, Edge "랭킹 갱신 지연(스트림 장애): 마지막 갱신 시각이 그대로 드러난다 — 별도 오류 화면 없음". 응답 시각을 넣으면 지연이 숨겨진다. ZSET에는 시각을 담을 자리가 없다.
 - **기각한 대안**: 응답 시각(지연 은폐) · 최신 스냅샷 시각만 사용(매시 갱신이라 5초 스트림을 반영 못 함) · 멤버별 갱신 시각 Hash(사용자 수만큼 키, 화면은 하나만 쓴다).
-- **문서 영향**: `arch/infra.md §5` Redis 키 표에 11번째 행 추가(Cushion docs MR). 008 data-model.md §3의 키 수(10종) 갱신은 008 오너.
+- **문서 영향**: `arch/infra.md §5` Redis 키 표에 11번째 행 추가(docs MR). 008 data-model.md §3의 키 수(10종) 갱신은 008 오너.
 
 ---
 
@@ -235,5 +235,5 @@
 - **001 코드**: `RegistrationService`에 가입 후 등재 한 줄, `UserRepository.findForUpdateById`, `CompanyRepository.findByMarket`, `OrderRepository` 집계·채점 쿼리, `RivalRepository.findByUserId`, `RankingBoard` 확장 — 전부 additive, 001 오너 리뷰.
 - **003**: `OrderService.place()`에 `rankingRefresher.refresh(userId)` 한 줄(커밋 후, 컷인 판정이 이미 부른 `valuate()` 결과를 재사용) · `order/dto/MyOrderResponse` 삭제 · `CutInLayer`에 `useCutInOnce` — additive, 003 오너 리뷰.
 - **spec.md 정정 요청(docs MR, 스펙 오너 승인)**: FR-006 30초 반영에 프로파일 조건 한 줄(`core`에는 시세 틱 원천이 없다 — R-15), Key Entities의 "랭킹 스냅샷 … 이 스펙이 생성"을 "001 스키마가 이미 보유"로. 둘 다 구현 비차단.
-- **Cushion**: `arch/infra.md §5` Redis 키 표 +1행(`ranking:updated_at`), `arch/architecture.md §1-2` 랭킹 연산 표를 전량 적재 방식으로 갱신(R-02), `§8` "ZSET 갱신 주기" 체크(008 clarify 반영).
+- **기획 문서**: `arch/infra.md §5` Redis 키 표 +1행(`ranking:updated_at`), `arch/architecture.md §1-2` 랭킹 연산 표를 전량 적재 방식으로 갱신(R-02), `§8` "ZSET 갱신 주기" 체크(008 clarify 반영).
 - **2차**: 즉시 채점 = `ScoringEngine`에 트리거 하나 추가. 라이벌·랭킹은 `wallet.kind`별로 갈라질 자리(`RankingBoard.KEY`에 kind 접미).

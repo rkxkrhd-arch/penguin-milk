@@ -16,6 +16,7 @@ import pytest
 
 from collector.financial import (
     _calendar_quarter,
+    collect_edgar,
     compute_snapshot,
     edgar_cik_map,
     extract_edgar_facts,
@@ -294,3 +295,63 @@ def test_bank_without_operating_income_yields_none_never_zero():
     assert snap["revenue_yoy"] == pytest.approx(182447 / 177556 - 1)
     assert snap["op_yoy"] is None and snap["op_margin"] is None
     assert not any(v == 0 for v in snap.values())
+
+
+# ─────────── 수집 창 (009 FR-038 — 과거 프리셋을 채우려면 넓혀야 한다) ───────────
+
+
+class _RecordingCursor:
+    """insert를 받아 적는 가짜 커서 — `_DryRunCursor`와 달리 무엇이 들어갔는지 본다."""
+
+    def __init__(self):
+        self.rows: list[dict] = []
+
+    def execute(self, _sql, params=None):
+        if params is not None:
+            self.rows.append(params)
+
+
+def _annual(year: int) -> dict:
+    """그 해 1월~12월 연간 팩트. 공시는 이듬해 2월."""
+    return {
+        "start": f"{year}-01-01",
+        "end": f"{year}-12-31",
+        "val": 100 + year,
+        "filed": f"{year + 1}-02-13",
+    }
+
+
+# 작년치는 어느 날 돌려도 3년 창 안이고, 2019년치는 시간이 갈수록 더 밖으로 나간다.
+RECENT_YEAR = date.today().year - 1
+PRESET_YEAR = 2019  # preset 1(코로나 침체, 2020-02~03)이 보는 회계연도
+
+
+def _only_nvidia(monkeypatch, entries: list[dict]) -> None:
+    monkeypatch.setattr("collector.financial.edgar_cik_map", lambda ua: {"NVDA": 1045810})
+    monkeypatch.setattr(
+        "collector.financial._get_json",
+        lambda url, ua: _cf("us-gaap:Revenues", "USD", entries),
+    )
+
+
+def test_default_window_still_keeps_only_the_last_three_years(monkeypatch):
+    """기본값을 넓히면 새벽 체인이 매주 전체 이력을 다시 훑는다 — 3년으로 남아야 한다."""
+    _only_nvidia(monkeypatch, [_annual(PRESET_YEAR), _annual(RECENT_YEAR)])
+    cur = _RecordingCursor()
+
+    collect_edgar(cur, [(1, "NVDA")], TAGS, "ua", sleep_s=0)
+
+    assert [r["fiscal_period"] for r in cur.rows] == [f"{RECENT_YEAR}FY"]
+
+
+def test_since_reaches_back_to_the_preset_window(monkeypatch):
+    """`--since` 없이는 2020년 프리셋의 주차 재무가 전부 NULL로 남는다(009 FR-038)."""
+    _only_nvidia(monkeypatch, [_annual(PRESET_YEAR), _annual(RECENT_YEAR)])
+    cur = _RecordingCursor()
+
+    collect_edgar(cur, [(1, "NVDA")], TAGS, "ua", sleep_s=0, since=date(2018, 1, 1))
+
+    assert sorted(r["fiscal_period"] for r in cur.rows) == [
+        f"{PRESET_YEAR}FY",
+        f"{RECENT_YEAR}FY",
+    ]

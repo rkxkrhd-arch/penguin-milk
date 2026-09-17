@@ -11,6 +11,7 @@
 
 사용: python -m collector.financial [--source edgar|dart|both] [--dry-run]
        python -m collector.financial --source edgar --codes NVDA,AMD --dry-run   # 실호출 점검
+       python -m collector.financial --source edgar --since 2018-01-01           # 과거 프리셋용
 
 수집을 부르는 주체는 이 모듈의 `main()`이다. 진입점이 없던 동안(T079 전) `collect_edgar`·
 `collect_dart`는 옳게 동작하는데도 아무도 부르지 않아 `financial_fact`에 목 데이터만
@@ -355,17 +356,26 @@ def collect_edgar(
     tags: dict[tuple[str, str], list[str]],
     ua: str,
     sleep_s: float = 0.15,
+    since: date | None = None,
 ) -> int:
     """미국 종목 수집: companies = [(company_id, ticker)]. 반환 = insert 시도 행 수.
 
     SEC 정책: User-Agent 필수, 10 req/s 이하 — 호출 간 sleep으로 준수.
     sleep_s=0.15는 상한 6.7 req/s. 실측 companyfacts 응답이 1.2~1.8초(4~8MB)라
     실효 1 req/s 미만이라 여유가 크다 — 더 조일 이유가 없다.
+
+    `since`는 담을 회계기간의 하한(`end >= since`)이고 기본은 최근 3년이다.
+    **기본값을 과거로 넓히지 않는다** — 새벽 체인이 주 1회 이 경로를 그대로 부르는데, 매번
+    전체 이력을 접어 봐야 이미 들어온 행이 `ON CONFLICT DO NOTHING`으로 버려질 뿐이다.
+    과거는 프리셋을 확정할 때 사람이 `--since`로 한 번 여는 것으로 충분하다(009 FR-038).
+
+    넓혀도 **HTTP 호출 수는 같다.** companyfacts 응답은 언제나 회사 전체 이력이라, 지금도
+    받아 놓고 3년치만 남기고 버리는 중이다. 늘어나는 것은 파싱과 insert 시도뿐이다.
     """
     candidate_tags = {t for (_, s), lst in tags.items() if s == "edgar" for t in lst}
     cik = edgar_cik_map(ua)
-    # ponytail: 최근 3년만 수집 — 2차 10년 백필 때 파라미터화
-    min_end = date.today() - timedelta(days=3 * 365)
+    min_end = since if since is not None else date.today() - timedelta(days=3 * 365)
+    log.info("EDGAR 수집 — 회계기간 %s 이후, 종목 %d", min_end, len(companies))
     n = 0
     tried: list[str] = []
     failed: list[str] = []
@@ -661,6 +671,12 @@ def main() -> int:
     ap.add_argument("--codes", default=None, help="쉼표 구분 (기본: company 테이블 전체)")
     ap.add_argument("--dry-run", action="store_true", help="수집만 하고 insert하지 않는다")
     ap.add_argument(
+        "--since",
+        type=date.fromisoformat,
+        default=None,
+        help="EDGAR 회계기간 하한 YYYY-MM-DD (기본: 오늘-3년). 과거 프리셋을 채울 때만 준다",
+    )
+    ap.add_argument(
         "--year", type=int, default=None, help="DART 사업연도 (기본: default_dart_periods)"
     )
     ap.add_argument(
@@ -697,7 +713,7 @@ def main() -> int:
     def run(cur) -> int:
         n = 0
         if want_edgar and us:
-            n += collect_edgar(cur, us, tags, ua)
+            n += collect_edgar(cur, us, tags, ua, since=args.since)
         if want_dart and kr:
             # corpCode.xml은 수 MB라 기간마다 다시 내려받지 않는다 — 한 번만.
             dart_kr = dart_companies(kr, dart_corp_code_map(api_key))

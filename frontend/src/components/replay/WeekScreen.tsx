@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { components } from "@/api/schema";
 import type { ReplayMetricValues, ReplayWeek, ReplayWeekMetric, ReplayWeekTopic } from "@/api/replay";
 import { DirectionBadge, ImpactBadge, IndustryBadge } from "@/components/news/badges";
 import { AreaState } from "@/components/shell/AreaState";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClass } from "@/components/ui/Button";
+import { Chip } from "@/components/ui/Chip";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Meter } from "@/components/ui/Meter";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -16,7 +17,8 @@ import { Stat } from "@/components/ui/Stat";
 import { SectionCard, Surface } from "@/components/ui/Surface";
 import { price } from "@/features/trade/format";
 import { formatKrw, formatMetricValue, formatPct, formatSignedKrw, formatSignedPct } from "@/lib/format";
-import { industryLabel } from "@/lib/industry";
+import { INDUSTRY_LABEL, industryLabel } from "@/lib/industry";
+import type { Industry } from "@/lib/industry";
 import {
   useAdvanceWeek,
   useCurrentSession,
@@ -239,6 +241,78 @@ function WeekBody({
   );
 }
 
+/** 한 페이지에 보여줄 개수 — 넘으면 `더 보기`로 자란다(`MyOrdersList`와 같은 자리). */
+const PAGE_SIZE = 10;
+
+/** 계약 업종 6개 중 이 목록에 실제로 나온 것만, 계약 순서 그대로. */
+const ALL_INDUSTRIES = Object.keys(INDUSTRY_LABEL) as Industry[];
+
+/**
+ * 업종 필터 + `더 보기` 페이지네이션 — 주가·토픽 두 목록이 같은 조작을 공유한다.
+ *
+ * <p>서버가 이미 한 응답에 그 주 전부를 실어 보내므로(FR-033) 다시 조회하지 않고 배열만
+ * 자른다. 업종을 바꾸면 페이지도 처음으로 돌아간다 — 아니면 "반도체" 다섯 번째 화면에서
+ * "자동차"로 바꿨을 때 그 목록의 다섯 번째 화면이 열려 버린다.
+ */
+function useIndustryPage<T>(items: readonly T[], industryOf: (item: T) => string) {
+  const [industry, setIndustry] = useState<Industry | null>(null);
+  const [visible, setVisible] = useState(PAGE_SIZE);
+
+  const industries = useMemo(
+    () => ALL_INDUSTRIES.filter((ind) => items.some((item) => industryOf(item) === ind)),
+    [items, industryOf],
+  );
+  const filtered = useMemo(
+    () => (industry === null ? items : items.filter((item) => industryOf(item) === industry)),
+    [items, industry, industryOf],
+  );
+
+  function select(next: Industry | null) {
+    setIndustry(next);
+    setVisible(PAGE_SIZE);
+  }
+
+  return {
+    industries,
+    industry,
+    select,
+    page: filtered.slice(0, visible),
+    hasMore: filtered.length > visible,
+    showMore: () => setVisible((v) => v + PAGE_SIZE),
+  };
+}
+
+/** 업종이 하나뿐이면 거를 게 없으니 그리지 않는다. */
+function IndustryFilterChips({
+  industries,
+  selected,
+  onSelect,
+}: {
+  industries: readonly Industry[];
+  selected: Industry | null;
+  onSelect: (industry: Industry | null) => void;
+}) {
+  if (industries.length <= 1) return null;
+  return (
+    <div className="mb-3 flex flex-wrap gap-1.5">
+      <Chip size="compact" idle="outline" active={selected === null} onClick={() => onSelect(null)}>
+        전체
+      </Chip>
+      {industries.map((ind) => (
+        <Chip
+          key={ind}
+          size="compact"
+          idle="outline"
+          active={selected === ind}
+          onClick={() => onSelect(ind)}
+        >
+          {industryLabel(ind)}
+        </Chip>
+      ))}
+    </div>
+  );
+}
+
 /** ① 그 주의 주가 변화 — 보유 종목 + 그 주차 토픽에 연결된 종목. 미국 종목만 온다(FR-022). */
 function PricesSection({
   prices,
@@ -249,42 +323,58 @@ function PricesSection({
   tradable: boolean;
   onOrder: (company: CompanyRef) => void;
 }) {
+  const filter = useIndustryPage(prices, (row) => row.company.industry);
+
   return (
     <SectionCard title="① 이 주의 주가 변화">
       {!tradable && <p className="mb-3 text-sm text-ink-faint">{NOT_TRADABLE_MESSAGE}</p>}
       {prices.length === 0 ? (
         <EmptyState message="이 주에 보여 줄 종목이 없습니다" />
       ) : (
-        <ul>
-          {prices.map((row) => (
-            <li
-              key={row.company.id}
-              className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line-faint/30 py-3 last:border-0"
-            >
-              <span className="font-semibold text-ink">{row.company.name}</span>
-              {row.held && <Badge tone="soft">보유</Badge>}
-              <span className="num text-xs text-ink-faint">{row.tradeDate}</span>
-              <span className="num ml-auto text-sm text-ink">{price(row.closeLocal, row.company.currency)}</span>
-              <span
-                className={`num w-20 text-right text-sm ${
-                  row.changePct === null ? "text-ink-dim" : pctTone(row.changePct)
-                }`}
+        <>
+          <IndustryFilterChips
+            industries={filter.industries}
+            selected={filter.industry}
+            onSelect={filter.select}
+          />
+          <ul>
+            {filter.page.map((row) => (
+              <li
+                key={row.company.id}
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line-faint/30 py-3 last:border-0"
               >
-                {row.changePct === null ? NO_VALUE : formatSignedPct(row.changePct)}
-              </span>
-              {tradable && (
-                <Button
-                  variant="outline"
-                  size="xs"
-                  onClick={() => onOrder(row.company)}
-                  aria-label={`${row.company.name} 매매`}
+                <span className="font-semibold text-ink">{row.company.name}</span>
+                {row.held && <Badge tone="soft">보유</Badge>}
+                <span className="num text-xs text-ink-faint">{row.tradeDate}</span>
+                <span className="num ml-auto text-sm text-ink">
+                  {price(row.closeLocal, row.company.currency)}
+                </span>
+                <span
+                  className={`num w-20 text-right text-sm ${
+                    row.changePct === null ? "text-ink-dim" : pctTone(row.changePct)
+                  }`}
                 >
-                  매매
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+                  {row.changePct === null ? NO_VALUE : formatSignedPct(row.changePct)}
+                </span>
+                {tradable && (
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    onClick={() => onOrder(row.company)}
+                    aria-label={`${row.company.name} 매매`}
+                  >
+                    매매
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {filter.hasMore && (
+            <Button variant="outline" fullWidth onClick={filter.showMore} className="mt-3">
+              더 보기
+            </Button>
+          )}
+        </>
       )}
     </SectionCard>
   );
@@ -301,33 +391,47 @@ function TopicsSection({
   topics: readonly ReplayWeekTopic[];
   onOpen: (topicId: number) => void;
 }) {
+  const filter = useIndustryPage(topics, (topic) => topic.industry);
+
   return (
     <SectionCard title="② 이 주에 발생한 토픽">
       {topics.length === 0 ? (
         <EmptyState message="이 주에 발생한 토픽이 없습니다" />
       ) : (
-        <ul>
-          {topics.map((topic) => (
-            <li key={topic.id} className="border-b border-line-faint/30 last:border-0">
-              <Link
-                href={topicHref(topic.id)}
-                onClick={() => onOpen(topic.id)}
-                className="flex w-full flex-col gap-1.5 rounded-lg py-3 transition-colors hover:bg-void-2"
-              >
-                <span className="flex flex-wrap items-center gap-1.5">
-                  {/* 줄 전체가 링크라 업종 배지는 링크가 아니다(앵커 중첩 금지, AGENTS.md §8) */}
-                  <IndustryBadge industry={topic.industry} link={false} />
-                  <DirectionBadge direction={topic.direction} />
-                  <ImpactBadge impact={topic.impact} />
-                  <span className="num text-xs text-ink-faint">{topic.occurredOn}</span>
-                  {topic.viewed && <Badge tone="outline">열어 봄</Badge>}
-                </span>
-                <span className="text-sm font-semibold text-ink">{topic.title}</span>
-                <span className="num text-xs text-ink-faint">기사 {topic.articleCount}건</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <>
+          <IndustryFilterChips
+            industries={filter.industries}
+            selected={filter.industry}
+            onSelect={filter.select}
+          />
+          <ul>
+            {filter.page.map((topic) => (
+              <li key={topic.id} className="border-b border-line-faint/30 last:border-0">
+                <Link
+                  href={topicHref(topic.id)}
+                  onClick={() => onOpen(topic.id)}
+                  className="flex w-full flex-col gap-1.5 rounded-lg py-3 transition-colors hover:bg-void-2"
+                >
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    {/* 줄 전체가 링크라 업종 배지는 링크가 아니다(앵커 중첩 금지, AGENTS.md §8) */}
+                    <IndustryBadge industry={topic.industry} link={false} />
+                    <DirectionBadge direction={topic.direction} />
+                    <ImpactBadge impact={topic.impact} />
+                    <span className="num text-xs text-ink-faint">{topic.occurredOn}</span>
+                    {topic.viewed && <Badge tone="outline">열어 봄</Badge>}
+                  </span>
+                  <span className="text-sm font-semibold text-ink">{topic.title}</span>
+                  <span className="num text-xs text-ink-faint">기사 {topic.articleCount}건</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {filter.hasMore && (
+            <Button variant="outline" fullWidth onClick={filter.showMore} className="mt-3">
+              더 보기
+            </Button>
+          )}
+        </>
       )}
     </SectionCard>
   );

@@ -90,7 +90,21 @@ class ReplayWeekTopicSortIT extends PostgresRedisContainers {
         ReplayFixtures.topicCompany(jdbc, e, nvda, w);
         ReplayFixtures.topicCompany(jdbc, e, tsla, w);
 
-        ids = new long[] {a, b, c, d, e};
+        // F — direct인데 topic_company가 없다(우리 거래 유니버스 밖 회사를 흉내 — 나라는 us로
+        // 두어 아래 G의 독일 제외 검증과 겹치지 않게 한다). confidence는 개체명 매칭 확신이라
+        // 거의 항상 1.0에 가깝다 — 여기서는 최댓값 1.0을 준다. 이 값을 그대로 정렬에 쓰면 시장
+        // 충격과 무관하게 최상단을 차지한다(실제로 pm에서 이 부류 101건 중 73건이 confidence=
+        // 1.000으로 동점이었다, 2026-09-17). 점수는 0이어야 하고, 따라서 D·B보다도 아래로 가야
+        // 한다.
+        long f = ReplayFixtures.topic(jdbc, w, "us", "finance", "토픽 F", "direct", "1.0");
+
+        // G — 독일 토픽. confidence 0.99에 종목 연결까지 있어 점수만 보면 최상단감이지만,
+        // 나라가 de이므로 목록에 아예 나오면 안 된다(2026-09-17, 번역 품질 문제로 화면에서
+        // 제외하기로 함).
+        long g = ReplayFixtures.topic(jdbc, w, "de", "finance", "토픽 G", "direct", "0.99");
+        ReplayFixtures.topicCompany(jdbc, g, nvda, w);
+
+        ids = new long[] {a, b, c, d, e, f, g};
         sessionId = create(presetId);
     }
 
@@ -117,14 +131,25 @@ class ReplayWeekTopicSortIT extends PostgresRedisContainers {
     }
 
     @Test
-    @DisplayName("★ 정렬은 confidence·occurred_on이 아니라 실현된 가격 반응이다 — C > E > A > D > B")
+    @DisplayName("★ 정렬은 confidence·occurred_on이 아니라 실현된 가격 반응이다 — C > E > A > D > B > F")
     void sortsByRealizedImpactNotRecencyOrConfidence() throws Exception {
         List<JsonNode> topics = topics();
-        assertThat(topics).as("픽스처 5건이 모두 보여야 비교가 된다").hasSize(5);
+        assertThat(topics).as("픽스처 6건이 모두 보여야 비교가 된다").hasSize(6);
 
         List<Long> order = topics.stream().map(t -> t.get("id").asLong()).toList();
-        assertThat(order).as("C(0.95) > E(30%×0.9=0.27) > A(8%×0.9=0.072) > D(0.05) > B(1%×0.9=0.009)")
-                .containsExactly(ids[2], ids[4], ids[0], ids[3], ids[1]);
+        assertThat(order)
+                .as("C(0.95) > E(30%×0.9=0.27) > A(8%×0.9=0.072) > D(0.05) > B(1%×0.9=0.009) > F(0)")
+                .containsExactly(ids[2], ids[4], ids[0], ids[3], ids[1], ids[5]);
+    }
+
+    @Test
+    @DisplayName("★ direct인데 연결된 종목이 없으면 confidence가 아니라 0이다 — 거래 유니버스 밖 회사 오매핑 방지")
+    void directWithoutCompanyLinkScoresZeroNotConfidence() throws Exception {
+        List<JsonNode> topics = topics();
+        JsonNode f = topics.get(topics.size() - 1);
+
+        assertThat(f.get("id").asLong()).as("F(direct·매핑 없음·confidence 1.0)가 맨 아래여야 한다").isEqualTo(ids[5]);
+        assertThat(f.get("impact").asText()).isEqualTo("direct");
     }
 
     @Test
@@ -133,9 +158,21 @@ class ReplayWeekTopicSortIT extends PostgresRedisContainers {
         List<JsonNode> topics = topics();
         List<String> impacts = topics.stream().map(t -> t.get("impact").asText()).toList();
 
-        // C(indirect) · E(direct) · A(direct) · D(indirect) · B(direct) — indirect가 direct
-        // 사이사이에 끼어 있다. 앞뒤로 뭉쳐 있었다면 그룹을 나눈 것과 같은 모양이 나왔을 것이다.
-        assertThat(impacts).containsExactly("indirect", "direct", "direct", "indirect", "direct");
+        // C(indirect) · E(direct) · A(direct) · D(indirect) · B(direct) · F(direct) — indirect가
+        // direct 사이사이에 끼어 있다. 앞뒤로 뭉쳐 있었다면 그룹을 나눈 것과 같은 모양이 나왔을 것이다.
+        assertThat(impacts).containsExactly("indirect", "direct", "direct", "indirect", "direct", "direct");
+    }
+
+    @Test
+    @DisplayName("★ 독일(de) 토픽은 점수가 높아도 목록에서 아예 빠진다 — 번역 품질 문제(2026-09-17)")
+    void germanTopicsAreExcludedRegardlessOfScore() throws Exception {
+        List<JsonNode> topics = topics();
+
+        assertThat(topics.stream().map(t -> t.get("id").asLong())).as("G(독일, 종목 연결·confidence 0.99)가 없어야 한다")
+                .doesNotContain(ids[6]);
+        assertThat(topics).as("de 토픽이 하나도 없어야 한다")
+                .allSatisfy(t -> assertThat(t.get("country").get("code").asText()).isNotEqualTo("de"));
+        assertThat(topics).hasSize(6);
     }
 
     @Test

@@ -90,9 +90,23 @@ public interface ReplayQueryRepository extends Repository<Order, Long> {
      * 절댓값 × {@code confidence} — 종목이 여럿이면 최댓값. {@code indirect} 토픽은 {@code confidence}
      * 그대로를 쓴다 — 그 값이 이미 007 {@code map_indirect}가 거시 변수 변동을 σ₂₀로 정규화하고
      * {@code sensitivity.csv} 민감도를 곱해 낸 결과라, {@code macro_daily}를 여기서 다시 조회하지
-     * 않는다(헌법 V, 같은 계산 두 벌 금지). 아직 관측된 가격 반응이 없는 {@code direct} 토픽(관측
-     * 창의 마지막 날 발생)은 {@code confidence}로 떨어진다 — coalesce의 기본값일 뿐 새 규칙이 아니다.
-     * {@code tone}·기사 수는 정렬에 쓰지 않는다.
+     * 않는다(헌법 V, 같은 계산 두 벌 금지).
+     *
+     * <p><b>가격 반응을 못 구한 {@code direct} 토픽은 0이다, {@code confidence}로 떨어지지 않는다</b>
+     * (2026-09-17 정정, S15P21E103-268). {@code direct}의 {@code confidence}는 개체명 사전이
+     * 회사 이름을 정확히 찾았다는 확신일 뿐 시장 충격 크기가 아니다 — 거의 항상 1.000이다. 우리
+     * 거래 유니버스(KR·US 48종목) 밖의 회사(Allianz·BMW 등 kr/us가 아닌 국가의 토픽)를 가리키는
+     * {@code direct} 토픽은 {@code topic_company} 행이 아예 없는데, 여기서 {@code confidence}로
+     * 떨어지면 이 부류 수백 건이 전부 1.000 동점이 되어 사실상 {@code id desc}(최근 생성 순)로
+     * 뒤바뀐다 — 실측(2026-09-17, 한 날짜에서 101건 중 73건 동점)으로 확인했다. {@code confidence}가
+     * 진짜 충격 크기를 뜻하는 것은 {@code indirect}뿐이다.
+     *
+     * <p><b>독일(`de`) 토픽은 아예 뺀다</b>(2026-09-17). 기사 제목이 원문 그대로 오는데(FR-009-A)
+     * 독일어 번역 품질이 낮아 `wirtschaft · bonds · commerzbank`처럼 사람이 읽을 수 없는 제목이
+     * 섞인다. 정렬 순서를 바꿔도 애초에 읽을 수 없는 토픽이 위에 뜨는 문제는 그대로라, 이 화면
+     * 에서는 제외하고 나머지를 그대로 우선순위 순으로 보인다. 005 뉴스 페이지는 손대지 않는다
+     * — 거기는 열람 전용 국가로 이미 안내하고 있고(001), 이 정정은 과거 모의투자 주차 화면만의
+     * 것이다.
      */
     @Query(value = """
             select t.id,
@@ -114,6 +128,7 @@ public interface ReplayQueryRepository extends Repository<Order, Long> {
              where t.occurred_on >= :weekStart
                and t.occurred_on <= :#{#cursor.weekEndOn()}
                and t.industry is not null
+               and t.country_code <> 'de'
              order by
                coalesce(
                  (select max(abs((p2.close_local - p1.close_local) / nullif(p1.close_local, 0)) * t.confidence)
@@ -130,7 +145,7 @@ public interface ReplayQueryRepository extends Repository<Order, Long> {
                            order by trade_date asc limit 1
                          ) p2 on true
                    where tc.topic_id = t.id),
-                 t.confidence
+                 case when t.impact = 'indirect' then t.confidence else 0 end
                ) desc,
                t.id desc
             """, nativeQuery = true)

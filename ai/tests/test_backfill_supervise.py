@@ -60,18 +60,16 @@ def _all_days(window):
 def test_windows_run_in_order_and_one_at_a_time(tmp_path):
     w3 = W.w3(REF)
     fills = {
-        (str(W.W1.start), str(W.W1.end)): _all_days(W.W1),
-        (str(W.W2.start), str(W.W2.end)): _all_days(W.W2),
-        (str(w3.start), str(w3.end)): _all_days(w3),
+        (str(w.start), str(w.end)): _all_days(w) for w in W.windows(REF)
     }
     runner = FakeRun(str(tmp_path), fills)
     summary = sup.supervise(str(tmp_path), REF, runner=runner, sleeper=lambda _s: None)
 
     assert [c[0] for c in runner.calls] == [
-        str(W.W1.start), str(W.W2.start), str(w3.start)
+        str(W.W1.start), str(W.W2.start), str(W.W4.start), str(w3.start)
     ]
     assert all(w["stopped"] is None for w in summary["windows"])
-    assert [w["finished"] for w in summary["windows"]] == [84, 84, 84]
+    assert [w["finished"] for w in summary["windows"]] == [84, 84, 84, 84]
 
 
 def test_the_state_dir_is_separate_per_window(tmp_path):

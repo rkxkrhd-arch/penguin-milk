@@ -14,15 +14,38 @@ from backfill import windows as W
 REF = date(2026, 9, 16)
 
 
-def test_the_three_windows_are_twelve_weeks_each():
-    assert [w.days for w in W.windows(REF)] == [84, 84, 84]
-    assert W.total_days(REF) == 252  # 예산 6만이 사 주는 275일 안이다(T014)
+def test_every_window_is_twelve_weeks():
+    """창의 길이가 서로 다르면 창별 크레딧·소요 비교가 뜻을 잃는다."""
+    assert [w.days for w in W.windows(REF)] == [84, 84, 84, 84]
+    assert W.total_days(REF) == 336
+
+
+def test_event_windows_start_on_a_monday_and_end_on_a_sunday():
+    """사건 창의 관례다. 주차 진행(US4)이 주 단위라 창도 주에 맞춰 떨어진다.
+
+    **최근 창은 여기에 넣지 않는다.** 그것은 기준일에 붙어 있어(실행일 직전 84일) 요일이
+    기준일을 따라 움직인다. 사건 창처럼 못 박힌 날짜가 아니다.
+    """
+    for window in (W.W1, W.W2, W.W4):
+        assert window.start.weekday() == 0, window
+        assert window.end.weekday() == 6, window
 
 
 def test_the_event_windows_are_the_dates_the_team_settled_on():
     """S15P21E103-238에서 정한 날짜다. 일반 지식으로 다시 추정하지 않는다."""
     assert (W.W1.start, W.W1.end) == (date(2020, 2, 3), date(2020, 4, 26))
     assert (W.W2.start, W.W2.end) == (date(2022, 2, 7), date(2022, 5, 1))
+    # SVB는 2026-09-17에 더했다. 관례(월요일 시작 · 사건 17~21일 전)를 따라 잡았다.
+    assert (W.W4.start, W.W4.end) == (date(2023, 2, 20), date(2023, 5, 14))
+
+
+def test_each_event_window_leaves_room_before_the_event():
+    """사건 앞 구간이 있어야 "그때 무엇을 보고 판단했는가"가 성립한다(T014)."""
+    for window, event in ((W.W1, date(2020, 2, 24)),
+                          (W.W2, date(2022, 2, 24)),
+                          (W.W4, date(2023, 3, 10))):
+        lead = (event - window.start).days
+        assert 14 <= lead <= 21, (window, lead)
 
 
 def test_the_recent_window_ends_on_the_reference_day():
@@ -38,8 +61,8 @@ def test_no_window_reaches_below_the_gdelt_title_floor():
 
 
 def test_windows_come_in_the_order_they_are_filled():
-    """사건 구간을 먼저 채운다 — 시나리오가 성립하는 데 필요한 쪽이다."""
-    assert [w.key for w in W.windows(REF)] == ["W1", "W2", "W3"]
+    """사건 구간을 먼저 채운다. 최근 창은 일일 배치가 이미 채우고 있어 마지막이다."""
+    assert [w.key for w in W.windows(REF)] == ["W1", "W2", "W4", "W3"]
 
 
 def test_contains_covers_both_ends():
@@ -60,7 +83,7 @@ def test_the_sample_is_thirty_days_and_repeats():
     assert len(set(first)) == 30  # 같은 날짜를 두 번 뽑지 않는다
 
 
-def test_the_sample_covers_all_three_windows():
+def test_the_sample_covers_every_window():
     picked = verify.sample_dates(REF)
     for window in W.windows(REF):
         assert any(window.contains(d) for d in picked), window

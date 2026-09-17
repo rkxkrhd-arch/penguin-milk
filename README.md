@@ -1,7 +1,7 @@
 # penguin-milk
 
-전체 기획과 아키텍처, 스펙 문서는 Cushion `penguin-milk` 라이브러리에 있습니다. 자세한 내용은
-`AGENTS.md`를 참고하시기 바랍니다.
+기능별 스펙과 계획은 `specs/` 아래에 있습니다. 작업 규칙은 `AGENTS.md`를 참고하시기
+바랍니다.
 
 ## 로컬에서 core 프로파일 실행하기
 

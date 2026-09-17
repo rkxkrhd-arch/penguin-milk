@@ -1,7 +1,7 @@
 package com.penguinmilk.backend.common.config;
 
 /**
- * 확정 상수 — 값의 진실은 Cushion spec/plan.md §14 (헌법 추가 제약).
+ * 확정 상수 — 값의 진실은 spec/plan.md §14 (헌법 추가 제약).
  * SEED_KRW·FX_CACHE_TTL 환경 변수는 개발용 오버라이드로만 읽는다.
  */
 public final class Constants {

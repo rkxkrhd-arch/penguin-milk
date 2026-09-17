@@ -3,7 +3,7 @@ package com.penguinmilk.backend.common.config;
 import java.math.BigDecimal;
 
 /**
- * 매매 비용 요율 — 값의 진실은 Cushion {@code spec/plan.md §14} 확정 상수(헌법 추가 제약, FR-027).
+ * 매매 비용 요율 — 값의 진실은 {@code spec/plan.md §14} 확정 상수(헌법 추가 제약, FR-027).
  * 이 클래스가 코드 안 유일한 정의 지점이다. §14 밖의 요율 리터럴은 두지 않는다(T069 정적 검사).
  *
  * <p>2026-08 기준 근사치 — 3주차에 팀이 실제 값을 확정한다(`spec/plan.md §14` 경고 3).

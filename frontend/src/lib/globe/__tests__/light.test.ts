@@ -20,6 +20,7 @@ import {
   TARGET_LINE_WIDTH,
   targetLineWidth,
 } from "../render";
+import { BACKDROP_OPACITY } from "../engine";
 import { channels } from "../palette";
 
 /**
@@ -215,7 +216,7 @@ describe("토큰은 CSS에서 읽는다", () => {
     const names = [
       "void", "void-2", "void-lit", "rail", "ink", "ink-dim", "ink-faint", "glass", "neon-blue",
       "globe", "globe-lit", "globe-shadow", "globe-land", "globe-land-lit",
-      "globe-border", "globe-atmosphere", "globe-target", "star",
+      "globe-border", "globe-atmosphere", "globe-target", "globe-label",
       "country-kr", "country-us", "country-cn", "country-jp", "country-de",
     ];
     for (const name of names) {
@@ -426,9 +427,22 @@ describe("대비 — 헌법 II", () => {
     }
   });
 
-  it("지구본이 16%로 깔리는 화면에서는 `ink-faint`도 지난다 — 뉴스 첫 화면만의 문제다", () => {
-    const backdrop = over(seaLit(), 0.16, VOID);
-    expect(contrast(INK_FAINT, card(backdrop, 0.55))).toBeGreaterThanOrEqual(4.5);
+  /*
+   * ★ **값을 여기 적지 않고 `engine.ts`에서 읽는다.** 2026-09-17에 오너가 두 값을 한 번
+   * 올렸고(16%·10% → 28%·18%), 그때 이 단언이 예전 값을 붙들고 있었다면 **올린 값을
+   * 아무도 재지 않은 채로 통과했을 것이다.** 대비는 올리는 쪽으로만 깎이므로
+   * 그 방향의 변경을 잡을 수 없으면 단언이 없는 것과 같다.
+   *
+   * <p>맨몸과 카드를 둘 다 재는 이유는 둘의 상한이 다르기 때문이다 — 맨몸 3급이
+   * 먼저 무너진다(약 40%). 카드는 55%로 재는데, 그것이 기본 사다리보다 얘은 자리다
+   * (위 "카드가 55%·80%였다면" 단언과 같은 사유).
+   */
+  it("★ 지구본이 깔린 배경 위에서 맨몸 3급과 카드 위 3급이 모두 지난다 — 진하기의 상한이다", () => {
+    for (const value of Object.values(BACKDROP_OPACITY)) {
+      const backdrop = over(seaLit(), Number(value), VOID);
+      expect(contrast(INK_FAINT, backdrop)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(INK_FAINT, card(backdrop, 0.55))).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   /*
@@ -459,7 +473,7 @@ describe("대비 — 헌법 II", () => {
  * 지구본 위에 직접 적는 국가 코드 (`render.ts`의 `drawCountryCodes` · 2026-09-15 오너 요청).
  *
  * <p>★ **이 글자는 배경을 고를 수 없다.** 코드가 붙는 자리는 그 나라의 중심이고, 코드가 붙는
- * 나라는 대개 토픽색이나 선택색으로 칠해진 **구체에서 가장 밝은 자리**다. 실측하면 맨몸 별색은
+ * 나라는 대개 토픽색이나 선택색으로 칠해진 **구체에서 가장 밝은 자리**다. 실측하면 맨몸 글자색은
  * 청록 위에서 2.03:1, 시안 글자는 선택한 나라 위에서 1.90:1이다 — 색 하나로 여섯 층을 모두
  * 만족시킬 수 없다. 그래서 어두운 외곽선을 먼저 두르고, 글자에 닿는 픽셀이 배경이 아니라 그
  * 외곽선이 되게 한다. 아래 단언이 재는 것은 **글자와 외곽선 사이**다.
@@ -467,7 +481,7 @@ describe("대비 — 헌법 II", () => {
 describe("지구본 위 국가 코드", () => {
   it("★ 글자는 자기 외곽선 위에서 4.5:1을 지난다 — 배경이 무엇이든 이 값은 변하지 않는다", () => {
     const outline = VOID;
-    expect(contrast(rgb(token("star")), outline)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(rgb(token("globe-label")), outline)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(rgb(token("globe-target")), outline)).toBeGreaterThanOrEqual(4.5);
   });
 
@@ -483,8 +497,8 @@ describe("지구본 위 국가 코드", () => {
    * 알파를 낮추면 외곽선까지 함께 흐려져 그 아래 배경이 글자에 스민다. 2026-09-15 첫 구현이
    * 0.72로 그렸고, 그때 위의 2.03:1이 나왔다.
    */
-  it("맨몸 별색은 토픽색 위에서 미달이다 — 외곽선이 없으면 이 값이 화면에 그대로 나온다", () => {
-    expect(contrast(rgb(token("star")), country("kr", COUNTRY_FILL_ALPHA.rest))).toBeLessThan(4.5);
+  it("맨몸 글자색은 토픽색 위에서 미달이다 — 외곽선이 없으면 이 값이 화면에 그대로 나온다", () => {
+    expect(contrast(rgb(token("globe-label")), country("kr", COUNTRY_FILL_ALPHA.rest))).toBeLessThan(4.5);
     expect(contrast(rgb(token("globe-target")), country("kr", COUNTRY_FILL_ALPHA.focus))).toBeLessThan(4.5);
   });
 });

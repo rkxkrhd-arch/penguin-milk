@@ -1,19 +1,10 @@
 /**
- * 동작 줄이기 설정을 읽는 **단일 지점** (010 FR-007).
+ * 동작 줄이기 설정 — **`lib/motion`으로 올라갔다**(2026-09-17).
  *
- * <p>`useCountUp`과 `useSequence`가 같은 판단을 하는데, 각자 `matchMedia`를 부르고 있으면
- * 한쪽만 고쳐진다. 랜딩의 연출이 이 값을 보는 자리는 앞으로도 늘어난다.
+ * <p>이 파일의 이전 판이 "두 번째 소비처가 `lib/`에 생기면 그때 올린다"고 적어 두었는데,
+ * 배경 은하(`shell/GalaxyBackground`)가 랜딩 밖의 소비처로 생기면서 그 조건이 찼다.
+ * 판단은 `lib/motion`이 갖고, 이 자리는 랜딩의 다섯 파일이 쓰던 이름을 그대로 남긴다.
  *
- * <p>⚠️ **`lib/globe/engine.ts`에도 같은 판단이 있다.** 그쪽은 자전과 별의 움직임을 끄는
- * 것이고 이쪽은 절 연출이라 소비처가 다르지만, 판단 자체는 하나다. 두 번째 소비처가
- * `lib/`에 생기면 그때 올린다(`AGENTS.md §10`).
- *
- * <p>`window`를 만지므로 부르는 쪽은 `"use client"` 안이어야 한다. 서버 렌더에서는
- * 거짓을 돌려준다 — 연출이 켜진 상태가 기본이고, 클라이언트에서 실제 설정을 읽는다.
+ * <p>새로 쓰는 코드는 `lib/motion`에서 직접 가져온다.
  */
-export function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
-  );
-}
+export { prefersReducedMotion } from "@/lib/motion";

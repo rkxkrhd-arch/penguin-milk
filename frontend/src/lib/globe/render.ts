@@ -237,7 +237,7 @@ function drawCountryCodes(
      * 스민다 — 외곽선이 하는 일이 사라진다. 세기는 글자 크기와 굵기가 맡는다.
      */
     ctx.fillStyle =
-      selected === country.code ? colors["--color-globe-target"] : colors["--color-star"];
+      selected === country.code ? colors["--color-globe-target"] : colors["--color-globe-label"];
     const text = country.code.toUpperCase();
     ctx.strokeText(text, point[0], point[1]);
     ctx.fillText(text, point[0], point[1]);

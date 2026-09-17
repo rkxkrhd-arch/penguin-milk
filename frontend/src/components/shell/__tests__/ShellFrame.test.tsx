@@ -94,13 +94,31 @@ describe("ShellFrame — 앱 화면", () => {
    * "랜딩만 하늘을 깐다"는 구분이 사라졌다(오너: *"랜딩 배경을 그대로 가져오되 메인에서는
    * 오로라만 없애라"*). 나뉘는 것은 **노을빛 구름 한 겹**뿐이다.
    */
-  it("★ 앱 화면도 밤하늘과 별을 갖는다 — 랜딩에서 들어와도 바닥이 바뀌지 않는다", () => {
+  it("★ 앱 화면도 같은 밤하늘을 갖는다 — 랜딩에서 들어와도 바닥이 바뀌지 않는다", () => {
     const { container } = renderShell();
 
     const sky = container.querySelector("[data-app-background]");
     expect(sky?.getAttribute("data-app-background")).toBe("app");
     expect(sky?.querySelector(".app-sky")).not.toBeNull();
-    expect(sky?.querySelector(".app-stars")).not.toBeNull();
+  });
+
+  /*
+   * ★ **은하도 두 쪽이 함께 쓴다** (2026-09-17 오너 요청). 밤 배경색만 같고 은하가 랜딩에만
+   * 있으면 랜딩에서 앱으로 들어오는 순간 바닥이 바뀌어 다른 서비스로 읽힌다.
+   *
+   * ⚠️ **여기서 재는 것은 "자리를 잡았는가"까지다.** 실제로 별무리가 그려졌는지는 WebGL이
+   * 있어야 알 수 있고 jsdom에는 없다 — `GalaxyBackground`가 `WebGLRenderingContext`가 없으면
+   * 상자만 남기고 물러난다. 그 물러남 자체도 이 단언이 지킨다: 상자가 없으면 WebGL이 있는
+   * 환경에서도 캔버스가 붙을 곳이 없다.
+   */
+  it("★ 앱 화면도 은하를 갖는다 — 랜딩과 같은 바닥이어야 한다", () => {
+    const { container } = renderShell();
+
+    const sky = container.querySelector("[data-app-background]");
+    // 배경이므로 낭독에서 빠지고 클릭도 가져가지 않는다(`screens.md §3`).
+    const galaxy = sky?.querySelector("[aria-hidden].fixed.inset-0");
+    expect(galaxy).not.toBeNull();
+    expect(galaxy?.className).toContain("pointer-events-none");
   });
 
   it("★ 앱 화면에는 노을빛 구름이 없다 — 색 있는 빛 위에서 맨몸 2·3급 글자가 미달한다", () => {

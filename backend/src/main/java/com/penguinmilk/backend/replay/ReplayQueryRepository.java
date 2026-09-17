@@ -100,6 +100,13 @@ public interface ReplayQueryRepository extends Repository<Order, Long> {
      * 떨어지면 이 부류 수백 건이 전부 1.000 동점이 되어 사실상 {@code id desc}(최근 생성 순)로
      * 뒤바뀐다 — 실측(2026-09-17, 한 날짜에서 101건 중 73건 동점)으로 확인했다. {@code confidence}가
      * 진짜 충격 크기를 뜻하는 것은 {@code indirect}뿐이다.
+     *
+     * <p><b>독일(`de`) 토픽은 아예 뺀다</b>(2026-09-17). 기사 제목이 원문 그대로 오는데(FR-009-A)
+     * 독일어 번역 품질이 낮아 `wirtschaft · bonds · commerzbank`처럼 사람이 읽을 수 없는 제목이
+     * 섞인다. 정렬 순서를 바꿔도 애초에 읽을 수 없는 토픽이 위에 뜨는 문제는 그대로라, 이 화면
+     * 에서는 제외하고 나머지를 그대로 우선순위 순으로 보인다. 005 뉴스 페이지는 손대지 않는다
+     * — 거기는 열람 전용 국가로 이미 안내하고 있고(001), 이 정정은 과거 모의투자 주차 화면만의
+     * 것이다.
      */
     @Query(value = """
             select t.id,
@@ -121,6 +128,7 @@ public interface ReplayQueryRepository extends Repository<Order, Long> {
              where t.occurred_on >= :weekStart
                and t.occurred_on <= :#{#cursor.weekEndOn()}
                and t.industry is not null
+               and t.country_code <> 'de'
              order by
                coalesce(
                  (select max(abs((p2.close_local - p1.close_local) / nullif(p1.close_local, 0)) * t.confidence)

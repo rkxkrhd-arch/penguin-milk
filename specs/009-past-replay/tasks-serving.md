@@ -194,6 +194,28 @@
   없음·confidence 1.0)를 추가해 점수 0으로 최하단에 오는지 회귀 테스트로 고정. ✅ 2026-09-17,
   pma에서 재검증 — `ReplayWeekTopicSortIT` 4 tests, `replay` 패키지 전체 회귀 없이 통과
 
+- [X] **S94** [US4] **독일(`de`) 토픽 제외**(FR-033-A 추가, 2026-09-17, 오너 요청) —
+  `findWeekTopics`의 `where`에 `t.country_code <> 'de'` 추가. 번역 품질 문제로 사람이 못 읽는
+  제목이 섞여 정렬 순서를 고쳐도 소용없었다. `ReplayWeekTopicSortIT`에 토픽 G(독일·종목
+  연결·confidence 0.99 — 점수만 보면 최상단감)를 추가해 **점수와 무관하게** 목록에서 빠지는지
+  검증. ✅ 2026-09-17, pma에서 재검증 — `ReplayWeekTopicSortIT` 5 tests, `replay` 패키지 전체
+  회귀 없이 통과
+
+- [X] **S95** [US4] **업종 필터 + `더 보기` 페이지네이션**(FR-033-B, 2026-09-17, 오너 요청) —
+  `WeekScreen.tsx`의 "① 이 주의 주가 변화"·"② 이 주에 발생한 토픽"이 무한 스크롤이던 것을,
+  공유 훅 `useIndustryPage`(업종 필터 + 10건 단위 `더 보기`)로 바꿨다. 서버 응답은 그대로다
+  (FR-033) — 화면이 이미 다 받은 배열을 거르고 자르기만 한다. 업종이 하나뿐이면 필터 칩을
+  그리지 않는다. `WeekScreen.test.tsx`에 신규 케이스 4개(업종 필터 적용·업종이 하나면 칩
+  없음·더 보기 동작·②와 ①이 각각 독립적으로 필터됨) 추가. ✅ 2026-09-17 — `vitest run` 전체
+  1239 tests·`tsc --noEmit` 0 errors
+
+- [X] **정정** [US4] 오너가 "과거 모의투자가 실시간 모의투자와 자금을 공유하는지" 팩트체크를
+  요청(2026-09-17). 코드 확인 결과 **이미 분리되어 있다** — `wallet.kind`(`live`/`replay`) +
+  `run_id`(001 schema), `ReplaySessionService.start()`가 회차마다 `Wallet(userId,
+  KIND_REPLAY, runId, SEED_KRW)`를 새로 만든다. 랭킹도 `RankingRefresher`가
+  `Wallet.KIND_LIVE`만 읽어 replay 지갑을 보지 않는다. **코드 변경 없음** — spec.md
+  Clarifications에 확인 결과만 기록
+
 **Checkpoint**: 커서 이후 데이터가 새지 않고, 그 사실을 빌드가 지킨다.
 
 ---

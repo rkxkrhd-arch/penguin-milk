@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReplayWeek } from "@/api/replay";
+import type { ReplayWeek, ReplayWeekPrice, ReplayWeekTopic } from "@/api/replay";
 import { SESSION, WEEK } from "./fixtures";
 
 /**
@@ -228,5 +228,96 @@ describe("WeekScreen — 매매 (FR-030·FR-037·FR-047)", () => {
     await waitFor(() =>
       expect(routes.posts).toEqual([{ path: "/api/replay/sessions/1/views", body: { topicId: 501 } }]),
     );
+  });
+});
+
+/** 업종이 하나뿐인 기본 픽스처(`WEEK`)로는 칩도 `더 보기`도 뜨지 않는다 — 아래는 그걸 늘린다. */
+function topicOf(id: number, industry: ReplayWeekTopic["industry"]): ReplayWeekTopic {
+  return {
+    id,
+    occurredOn: "2020-03-11",
+    country: { code: "us", name: "미국", viewOnly: false },
+    industry,
+    direction: "down",
+    impact: "direct",
+    title: `토픽 ${id}`,
+    fallback: false,
+    articleCount: 1,
+    viewed: false,
+  };
+}
+
+function priceOf(id: number, industry: ReplayWeekPrice["company"]["industry"]): ReplayWeekPrice {
+  return {
+    company: { id, market: "US", code: `C${id}`, name: `종목${id}`, industry, currency: "USD" },
+    tradeDate: "2020-03-13",
+    closeLocal: 100,
+    prevCloseLocal: 100,
+    changePct: 0,
+    held: false,
+  };
+}
+
+describe("WeekScreen — 업종 필터·더 보기 (S15P21E103-268 후속)", () => {
+  it("② 토픽이 여러 업종에 걸치면 필터 칩이 뜨고, 고르면 그 업종만 남는다", async () => {
+    routes.map.set(WEEK_PATH, {
+      ...WEEK,
+      topics: [topicOf(1, "semiconductor"), topicOf(2, "auto"), topicOf(3, "finance")],
+    });
+    renderScreen();
+    await screen.findByRole("heading", { name: /② 이 주에 발생한 토픽/ });
+
+    expect(screen.getByText("토픽 1")).toBeInTheDocument();
+    expect(screen.getByText("토픽 2")).toBeInTheDocument();
+    expect(screen.getByText("토픽 3")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "자동차" }));
+
+    expect(screen.queryByText("토픽 1")).toBeNull();
+    expect(screen.getByText("토픽 2")).toBeInTheDocument();
+    expect(screen.queryByText("토픽 3")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "전체" }));
+    expect(screen.getByText("토픽 1")).toBeInTheDocument();
+  });
+
+  it("① 주가 목록도 같은 방식으로 업종 필터가 걸린다", async () => {
+    routes.map.set(WEEK_PATH, {
+      ...WEEK,
+      prices: [priceOf(1, "semiconductor"), priceOf(2, "oil")],
+    });
+    renderScreen();
+    await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ });
+
+    expect(screen.getByText("종목1")).toBeInTheDocument();
+    expect(screen.getByText("종목2")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "석유" }));
+
+    expect(screen.queryByText("종목1")).toBeNull();
+    expect(screen.getByText("종목2")).toBeInTheDocument();
+  });
+
+  it("② 토픽이 10건을 넘으면 `더 보기`가 뜨고 누르면 나머지가 나온다", async () => {
+    const topics = Array.from({ length: 12 }, (_, i) => topicOf(i + 1, "semiconductor"));
+    routes.map.set(WEEK_PATH, { ...WEEK, topics });
+    renderScreen();
+    await screen.findByRole("heading", { name: /② 이 주에 발생한 토픽/ });
+
+    expect(screen.getByText("토픽 1")).toBeInTheDocument();
+    expect(screen.getByText("토픽 10")).toBeInTheDocument();
+    expect(screen.queryByText("토픽 11")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "더 보기" }));
+
+    expect(screen.getByText("토픽 11")).toBeInTheDocument();
+    expect(screen.getByText("토픽 12")).toBeInTheDocument();
+  });
+
+  it("업종이 하나뿐이면 필터 칩을 그리지 않는다(거를 게 없다)", async () => {
+    renderScreen();
+    await screen.findByRole("heading", { name: /② 이 주에 발생한 토픽/ });
+
+    expect(screen.queryByRole("button", { name: "전체" })).toBeNull();
   });
 });

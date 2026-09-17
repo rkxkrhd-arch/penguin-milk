@@ -8,7 +8,7 @@
 **Status**: Draft
 
 **Input**: User description: "002-stock-page 진행해줘" — 런북 `runbook/sdd-guide.md` **부록 B의 002-stock-page 프롬프트**를 기능 설명으로 삼았다.
-참고 문서(Cushion `penguin-milk`): `spec/plan.md §2·§6·§14`, `spec/features.md ST·GL-06·GL-07`, `spec/screens.md §1·§5(S5·S6)·§6·§7·§8`, `constitution.md II`.
+참고 문서: `spec/plan.md §2·§6·§14`, `spec/features.md ST·GL-06·GL-07`, `spec/screens.md §1·§5(S5·S6)·§6·§7·§8`, `constitution.md II`.
 
 **2026-08-31 동기화** — 이 스펙은 2026-08-26에 썼고, `spec/screens.md` S5가 **2026-08-27 배치 결정**과 **2026-08-28 라이트 테마 전환·와이어프레임 v1 실측**으로 바뀌었다. 어긋난 8곳(FR-008·015·018·020·022·023·025, SC-001·002 및 US4·Edge Cases)을 현행 `screens.md`에 맞춰 정정했다. FR 번호·스토리 구성·Out of Scope는 바뀌지 않았다.
 
@@ -20,7 +20,7 @@
 세워 두고 거기서 바로 갈아탄다. 라우트가 `/stocks` 하나가 되고 `/stocks/[companyId]`는
 없어졌으며, 카드 그리드는 목록 줄로 바뀌었다. 바뀐 곳은 **FR-001 · FR-004 · FR-005 · FR-007 ·
 FR-008 · FR-015 · FR-018 · SC-001 · SC-003 · SC-007 · SC-009**이고, `plan.md §4`의 라우트 정의와
-Cushion `spec/screens/s5-stock-detail.md` · `s6-screener.md` · `screens.md §4·§8`을 같은 날 함께
+`spec/screens/s5-stock-detail.md` · `s6-screener.md` · `screens.md §4·§8`을 같은 날 함께
 고쳤다. 화면의 근거와 실측값은 그 문서들에 있다.
 
 **핵심 원칙** — 정보 위계. 초보자가 **먼저 봐야 할 것(현재가·등락률·차트·거래량·관련 뉴스)을 크게, 알면 좋은 것(재무 지표)을 작게.** 화면 비중이 곧 "이게 중요하다"는 메시지다.

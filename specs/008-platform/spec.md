@@ -8,7 +8,7 @@
 **Status**: Active — 구현 진행 중 (2026-09-02, 서버 배치 확정)
 
 **Input**: User description: "003-trading … 008까지 순서대로" — 런북 `runbook/sdd-guide.md` **부록 B의 008-platform 프롬프트**를 기능 설명으로 삼았다.
-참고 문서(Cushion `penguin-milk`): `arch/infra.md` 전체, `spec/features.md NF`, `arch/architecture.md §4·§5`, `runbook/sdd-guide.md §6·§9-3`, `constitution.md IV·V·VI·IX·추가 제약`.
+참고 문서: `arch/infra.md` 전체, `spec/features.md NF`, `arch/architecture.md §4·§5`, `runbook/sdd-guide.md §6·§9-3`, `constitution.md IV·V·VI·IX·추가 제약`.
 
 **사용자** — 이 스펙의 사용자는 팀원이다: 프론트/백엔드 개발자, 데이터 개발자, 인프라 담당, 그리고 발표·시연자. 이 스펙에서는 **기술 선택 자체가 요구사항**이다(`arch/infra.md`와 헌법 V가 지정) — 다른 스펙과 달리 구성요소 이름을 그대로 쓴다.
 
@@ -23,12 +23,12 @@
 
 ### Session 2026-08-31
 
-- Q: EC2 2대가 도착했다 — 서버 실명과 HDFS+YARN 배치를 어떻게 확정할까요? → A: **서버 실명 = `pm`(서버 A, 스테이징·Jenkins) / `pma`(서버 B, 발표·실서버). HDFS+YARN은 컨테이너(舊 D0 결정 7/2026-08-28 결정)가 아니라 `pm`+`pma` 네이티브 2노드 분산으로 재확정** — `pma`는 YARN 자원 캡(리소스 제한 워커)으로 참여해 Blue-Green 데모 안정성을 지킨다. 실질적 성능·용량 이득은 적으나, 물리적으로 분리된 두 서버가 네트워크로 통신하는 분산 구조를 의도적으로 설계·문서화하는 것이 목적이다. 근거는 Cushion `adr/0001-server-topology.md`. **네이티브 클러스터는 실제로 구축·검증 완료**(`hdfs dfsadmin -report`에 `Live datanodes (2)`, `yarn node -list`에 `Total Nodes:2` 확인) — 절차는 `runbook/hadoop-native-cluster-setup.md`.
+- Q: EC2 2대가 도착했다 — 서버 실명과 HDFS+YARN 배치를 어떻게 확정할까요? → A: **서버 실명 = `pm`(서버 A, 스테이징·Jenkins) / `pma`(서버 B, 발표·실서버). HDFS+YARN은 컨테이너(舊 D0 결정 7/2026-08-28 결정)가 아니라 `pm`+`pma` 네이티브 2노드 분산으로 재확정** — `pma`는 YARN 자원 캡(리소스 제한 워커)으로 참여해 Blue-Green 데모 안정성을 지킨다. 실질적 성능·용량 이득은 적으나, 물리적으로 분리된 두 서버가 네트워크로 통신하는 분산 구조를 의도적으로 설계·문서화하는 것이 목적이다. 근거는 `adr/0001-server-topology.md`. **네이티브 클러스터는 실제로 구축·검증 완료**(`hdfs dfsadmin -report`에 `Live datanodes (2)`, `yarn node -list`에 `Total Nodes:2` 확인) — 절차는 `runbook/hadoop-native-cluster-setup.md`.
 - Q: Spark를 이 네이티브 YARN 클러스터에서 실제로 쓰려면 어떻게 배치해야 할까요? → A: **Spark를 YARN 모드로 확정** — `spark-master`/`spark-worker`(Standalone)를 없애고 `spark-client` 컨테이너 1개로 대체, `spark-submit --master yarn`으로 제출한다. Standalone으로 두면 방금 만든 YARN 클러스터(특히 `pma` 워커)가 전혀 안 쓰이는 모순이 있어 정정했다. Structured Streaming 체크포인트도 Docker 볼륨(`streamckpt`) 대신 HDFS 경로를 쓴다. 근거는 `research.md` R7.
 
 ### Session 2026-09-02
 
-문서(ADR·infra)·코드(compose 오버레이·Jenkinsfile)·서버 실상(pm·pma SSH 스냅샷)을 대조한 정합성 감사에서 드러난 충돌 5개를 오너가 확정했다. 근거·트레이드오프는 Cushion `adr/0001-server-topology.md` 2026-09-02 개정.
+문서(ADR·infra)·코드(compose 오버레이·Jenkinsfile)·서버 실상(pm·pma SSH 스냅샷)을 대조한 정합성 감사에서 드러난 충돌 5개를 오너가 확정했다. 근거·트레이드오프는 `adr/0001-server-topology.md` 2026-09-02 개정.
 
 - Q: `pma`의 최종 프로파일은 무엇인가? ADR은 "full에 준함(오프라인 배치 제외)", 코드는 "core only"였다. → A: **단계적.** **1단계(D5까지) = `core`만.** **최종(D7 전) = `core` + `kafka`(Kafka B) + `collector-stream` 경량 + `stream-realtime`을 pma의 `spark-client`에서 `--master local[*]`로 실행(YARN 비의존).** 1단계에서 pma의 현재가는 SeedRunner 목값이고 랭킹은 004 백엔드 트리거(가입·체결·매시 스냅샷·자가 복구)로 갱신된다 — "실시간 시세"가 아니라 "실시간 체결·랭킹" 데모임을 발표에서 숨기지 않는다. pma의 스트림을 pm YARN에 제출하는 안은 기각(발표 시 pma가 pm에 의존하면 환경 쌍 원칙이 깨진다). 근거 `research.md` R9. **(2026-09-04 개정: 여기 적힌 `collector-stream` 경량은 `collector-price`·`collector-fx` 두 서비스로 갈렸다(pm은 뉴스 2종까지 넷). 단계 구분과 `local[*]` 결정은 그대로다 — FR-024 참조.)**
 - Q: `order.placed` 이벤트 컨슈머(`consumer` 서비스)는 누가 만드나? 003은 "004 소관", 004 문서에는 없고 004는 체결 직후 동기 갱신으로 구현됐다. → A: **1차에서 삭제.** `order.placed`는 백엔드가 발행만 하고 2차 대비 감사 로그로 남긴다. FR-001의 서비스 목록에서 `consumer`를 뺀다(헌법 V).
@@ -226,11 +226,11 @@ dev로 오는 모든 MR은 빌드+테스트가 자동으로 돌고, NF-01 환율
 
 - **HDFS + YARN**: 포함 확정(Clarifications 2026-08-28, 舊 D0 결정 7). **배치 방식은 2026-08-31 재확정** — 컨테이너가 아니라 `pm`(서버 A)+`pma`(서버 B) 네이티브 2노드 분산. `pma`는 YARN 자원 캡(`yarn.nodemanager.resource.memory-mb`·`cpu-vcores` 하향 고정)으로 참여해 Blue-Green 데모 자원과 공존한다. 근거·트레이드오프는 `adr/0001-server-topology.md`.
 - Backend 언어·프레임워크(D0 결정 1, 기본 Spring Boot 3)는 plan Technical Context에서 확정. 이 스펙은 컨테이너 경계만 정한다.
-- Frontend 스택은 **Next.js 15 + React 19 + Tailwind CSS 4**로 확정(Clarifications 2026-08-28). `arch/infra.md §1`의 `frontend` 행은 2026-09-01·09-02 개정으로 갱신됨(컨테이너 3000, 호스트 기본 3100). `runbook/sdd-guide.md 부록 E`의 `React 18 / Vite`는 아직 낡은 채다.
+- Frontend 스택은 **Next.js 15 + React 19 + Tailwind CSS 4**로 확정(Clarifications 2026-08-28). `arch/infra.md §1`의 `frontend` 행은 2026-09-01·09-02 개정으로 갱신됨(컨테이너 3000, 호스트 기본 3100). `runbook/sdd-guide.md 부록 E`의 `React 18 / Vite`는 낡은 채로 남았다 — 2026-09-17에 기획 문서를 더 두지 않기로 해서 고치지 않는다. 스택의 진실은 이 스펙과 `frontend/package.json`이다.
 - 발표용 서버는 **2026-08-31 도착 완료** — EC2 2대, 서버 실명 `pm`(서버 A)·`pma`(서버 B). 사양 실측 **4 vCPU · 15GB RAM · 309GB, Ubuntu 24.04, 웹 콘솔 없음(SSH 전용)** — `adr/0001` 배경에 반영(2026-09-02).
 - 랭킹 ZSET 갱신 주기는 5초 마이크로배치로 확정(Clarifications 2026-08-28). 스트림 지연 30초 목표에 여유를 둔다. `pma` 1단계에서는 스트림이 없어 004 백엔드 트리거로만 갱신된다(Clarifications 2026-09-02).
 - CI 실행 환경은 Jenkins — **`pm`의 컨테이너에서 운영 중**(2026-09-01 이전 완료, `research.md` R4). GitLab Multibranch Pipeline `penguinmilk`, 스테이지 계약은 `contracts/ci-pipeline.md`, 운영 상태는 `runbook/ci-cd-status.md`.
-- 서버 배치의 진실 원본은 Cushion `adr/0001-server-topology.md`다. 이 스펙의 FR-024·FR-025는 그 결정을 요구사항으로 옮긴 것이고, 설명용 다이어그램(HTML 등)은 파생물이다.
+- 서버 배치의 진실 원본은 `adr/0001-server-topology.md`다. 이 스펙의 FR-024·FR-025는 그 결정을 요구사항으로 옮긴 것이고, 설명용 다이어그램(HTML 등)은 파생물이다.
 - 의존: 없음(플랫폼). 001~007 전부가 이 위에서 실행된다. 007의 스케줄·채널·저장소 요구를 이 스펙이 제공한다.
 - FR-021의 "조회 p95 200ms·검색 p95 300ms"는 001·006의 백엔드/DB 쿼리 코드가 있어야 측정 가능하다(analyze finding C7, 2026-08-28) — 008은 그 코드를 만들지 않으므로(Out of Scope), 인프라로 직접 보장 가능한 항목(스트림 지연 30초·일일 배치 1시간·환율 캐시 히트 1ms)만 008 tasks.md에서 다루고 나머지 두 항목은 001·006 완료 후 US5에서 함께 측정한다.
 

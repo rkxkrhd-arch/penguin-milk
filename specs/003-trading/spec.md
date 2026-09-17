@@ -8,7 +8,7 @@
 **Status**: Draft
 
 **Input**: User description: "003-trading … 008까지 순서대로" — 런북 `runbook/sdd-guide.md` **부록 B의 003-trading 프롬프트**를 기능 설명으로 삼았다.
-참고 문서(Cushion `penguin-milk`): `spec/plan.md §3·§7·§9·§14`, `spec/features.md OR·CI·SC-03·SC-04·FX-05·FX-06`, `spec/screens.md S5(주문 패널)·S7·S10·§2-8(cut-in)`, `constitution.md III·V·IX`.
+참고 문서: `spec/plan.md §3·§7·§9·§14`, `spec/features.md OR·CI·SC-03·SC-04·FX-05·FX-06`, `spec/screens.md S5(주문 패널)·S7·S10·§2-8(cut-in)`, `constitution.md III·V·IX`.
 
 ## Clarifications
 

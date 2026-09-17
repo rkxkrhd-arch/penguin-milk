@@ -8,7 +8,7 @@
 **Status**: Draft
 
 **Input**: User description: "003-trading … 008까지 순서대로" — 런북 `runbook/sdd-guide.md` **부록 B의 007-pipeline 프롬프트**를 기능 설명으로 삼았다.
-참고 문서(Cushion `penguin-milk`): `arch/ai-pipeline.md` 전체, `spec/features.md DP·NF-04·NF-05·NF-08·NF-09`, `arch/architecture.md §2·§3`, `spec/plan.md §11·§14`, `glossary.md §1·§3·§6`, `constitution.md IV·V`.
+참고 문서: `arch/ai-pipeline.md` 전체, `spec/features.md DP·NF-04·NF-05·NF-08·NF-09`, `arch/architecture.md §2·§3`, `spec/plan.md §11·§14`, `glossary.md §1·§3·§6`, `constitution.md IV·V`.
 
 **사용자** — 이 스펙의 직접 사용자는 데이터 담당자(운영)와 다운스트림 화면(002·004·005·006)이다. 서비스 이용자는 결과만 본다.
 

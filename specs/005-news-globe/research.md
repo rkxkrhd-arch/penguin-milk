@@ -220,7 +220,7 @@ FR-007이 대상을 둘로 적었다 — *"지구본을 그릴 수 없는 환경
 - `aria-label`로 보이는 텍스트를 덮지 않는다(`frontend/AGENTS.md §6` — 헤더 총자산에서 실제로 났던 사고).
 - 색만으로 국가를 구분하지 않는다 — 국기 + 국가명을 항상 병기한다(`screens.md §2-3`이 미국 orange / 일본 amber의 AA 경계를 이미 경고했다).
 
-⚠️ **`screens.md §5 S1`에 이 목록이 그려져 있지 않다.** spec.md(FR-007 + Assumptions "화면 하단 국가 5개 버튼")가 이기므로 만들되(헌법 I), `screens.md` 반영을 요청한다 — [plan.md §드리프트 D-8](plan.md).
+⚠️ **`screens.md §5 S1`에 이 목록이 그려져 있지 않았다.** spec.md(FR-007 + Assumptions "화면 하단 국가 5개 버튼")가 이기므로 만들었다(헌법 I). `screens.md` 반영 요청(D-8)은 2026-09-17에 닫혔다 — [plan.md §드리프트](plan.md).
 
 ---
 

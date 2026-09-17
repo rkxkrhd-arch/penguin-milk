@@ -8,7 +8,7 @@
 **Status**: Draft
 
 **Input**: User description: "003-trading … 008까지 순서대로" — 런북 `runbook/sdd-guide.md` **부록 B의 004-ranking 프롬프트**를 기능 설명으로 삼았다.
-참고 문서(Cushion `penguin-milk`): `spec/plan.md §8·§9`, `spec/features.md RK·SC·GL-05·GL-06`, `spec/screens.md S8·S9`, `arch/architecture.md §1-2`, `constitution.md III·V·VI·VII`.
+참고 문서: `spec/plan.md §8·§9`, `spec/features.md RK·SC·GL-05·GL-06`, `spec/screens.md S8·S9`, `arch/architecture.md §1-2`, `constitution.md III·V·VI·VII`.
 
 ## User Scenarios & Testing *(mandatory)*
 

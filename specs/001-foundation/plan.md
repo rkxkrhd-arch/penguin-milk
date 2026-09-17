@@ -133,7 +133,7 @@ docker-compose.yml                        # core: backend에 seed/ 마운트, SP
 ## Phase 1 — Design & Contracts
 
 - `data-model.md`·`schema.sql`: **기존 산출물 유지.** 이 plan에서 바뀐 것은 §6 정정 후보 7건이 spec.md Key Entities에 반영되어 "후속 MR 대상" → "반영됨"으로 표시된 것.
-- `contracts/openapi.yaml`: `Error`에 `requestId`(필수)·`timestamp`(선택), `code` enum에 `INTERNAL` 추가. 그 외 엔드포인트 불변. Cushion `arch/api.md §2-4·§4` 동기화 완료.
+- `contracts/openapi.yaml`: `Error`에 `requestId`(필수)·`timestamp`(선택), `code` enum에 `INTERNAL` 추가. 그 외 엔드포인트 불변. `arch/api.md §2-4·§4` 동기화 완료.
 - `contracts/jamo-decomposition.md`: 신규 — 006 검색(Java)과 007 적재(Python)가 같은 규칙·같은 테스트 벡터.
 - `quickstart.md`: US1~US5 수동 시나리오, 에러 형식·관측 확인, 자동 테스트 실행.
 

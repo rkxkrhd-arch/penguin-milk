@@ -50,7 +50,7 @@
 
 `spark-client`(컨테이너, `pm`에서 실행)는 `core-site.xml`/`hdfs-site.xml`/`yarn-site.xml`을 마운트해 `spark-submit --master yarn`으로 이 네이티브 클러스터에 job을 제출한다(tasks.md T022, research.md R7 — Standalone `spark-master`/`spark-worker` 폐기). `ai-batch`·`report-generate`는 Spark/YARN 밖 단일 노드라 이 클러스터와 무관(`arch/ai-pipeline.md §0`) — `pma`가 워커로 참여해도 이 둘은 계속 `pm`에서만 돈다.
 
-방화벽(`ufw`): 절차·규칙의 원본은 Cushion `runbook/hadoop-native-cluster-setup.md §1·§11`. 2026-09-02 현재 pm = 22·80·443 + pma 사설 IP + Docker 브리지 2개, pma = 22·80·443 + pm 사설 IP.
+방화벽(`ufw`): 절차·규칙의 원본은 `runbook/hadoop-native-cluster-setup.md §1·§11`. 2026-09-02 현재 pm = 22·80·443 + pma 사설 IP + Docker 브리지 2개, pma = 22·80·443 + pm 사설 IP.
 
 ## 2. Kafka 채널 — 5개 (FR-006)
 

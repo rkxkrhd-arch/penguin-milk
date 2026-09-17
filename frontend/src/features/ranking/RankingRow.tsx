@@ -41,7 +41,7 @@ export function RankingRow({ row, rivalSlot }: { row: Row; rivalSlot?: ReactNode
       data-testid={row.isMe ? "ranking-row-me" : "ranking-row"}
       className={
         // 모바일 3열 × 2줄 → `sm:` 이상에서 평범한 표 행으로 돌아간다.
-        "grid grid-cols-[2.25rem_1fr_auto] items-baseline gap-x-2 border-b border-line-faint/20 " +
+        "grid grid-cols-[2.25rem_1fr_auto] items-baseline gap-x-2 border-b border-line-faint/30 " +
         "py-1 sm:table-row sm:border-b-0 sm:py-0 " +
         (row.isMe ? "border-l-2 border-neon-blue bg-neon-blue/10" : "")
       }

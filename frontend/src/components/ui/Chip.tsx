@@ -48,9 +48,9 @@ const IDLE = {
   /** 테두리 없음 — 탭 묶음 */
   plain: "text-ink-dim hover:bg-void-2 hover:text-ink",
   /** 테두리 있음 — 낱개로 서는 칩(필터·국가 목록) */
-  outline: "border border-glass-border text-ink-dim hover:border-neon-blue hover:text-ink",
+  outline: "sheen border border-glass-border text-ink-dim hover:border-neon-blue hover:text-ink",
   /** 테두리 + 바닥 — `glass` 카드 위에 얹히는 칩(키워드·영향 종목)이 카드에 묻히지 않게 */
-  filled: "border border-glass-border bg-void-2 text-ink-dim hover:border-neon-blue hover:text-ink",
+  filled: "sheen border border-glass-border bg-void-2 text-ink-dim hover:border-neon-blue hover:text-ink",
 } as const;
 
 const ACTIVE = "bg-neon-blue text-on-accent";

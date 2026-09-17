@@ -54,7 +54,7 @@ const BUBBLE_BEAT_MS = 260;
  * 60fps에서 약 2초다. 그 안에 안 붙으면 그 화면에는 대상이 없는 것이고(데이터가 비었거나
  * 앵커가 사라졌거나), 계속 찾아 봐야 배터리만 쓴다.
  */
-const SEEK_FRAMES = 120;
+export const SEEK_FRAMES = 120;
 
 /**
  * 이 링크가 그 구역으로 가나.
@@ -428,6 +428,24 @@ export function TutorialOverlay() {
   const [sunk, setSunk] = useState<string | null>(null);
   const markSunk = useCallback((id: string) => setSunk(id), []);
 
+  /**
+   * **끝내 찾지 못한 단계** (2026-09-17).
+   *
+   * <p>⚠️ <b>이것이 없으면 딤만 남는 화면이 된다.</b> 아래 탐색 루프는 {@link SEEK_FRAMES}를 다
+   * 쓰고도 대상이 없으면 <b>조용히 멈춘다</b> — `setFrame`이 불리지 않으므로 `measured`는 영원히
+   * `null`이고, 렌더는 그 상태를 "아직 재는 중"으로 읽어 <b>구멍 없는 어둠</b>을 계속 칠한다.
+   * 그 어둠은 화면 전환의 몇 프레임을 메우라고 만든 것인데, 대상이 아예 없으면 걷히지 않는다.
+   *
+   * <p>실제로 오너가 *"뉴스에서 다른 페이지로 가면 지구본과 컨텐츠 사이에 오버레이가 생긴다"*로
+   * 이것을 보았다. 화면 전체가 `ink` 22%로 덮여 바탕이 `#08090c`에서 `#383a3d`로 뜬 상태였고,
+   * 정작 말풍선은 `invisible`이었다 — <b>안내는 없고 어둠만 있는</b> 화면이다.
+   *
+   * <p><b>회차와 단계를 함께 담으므로 되돌릴 필요가 없다.</b> 단계가 바뀌면 값이 저절로 어긋나
+   * 어둠이 돌아온다 — effect에서 `null`로 지우면 `set-state-in-effect`가 잡는 연쇄 렌더가 되고,
+   * 지우는 시점과 다시 찾는 시점이 어긋나면 어둠이 한 번 깜빡인다. `sunk`가 같은 꼴이다.
+   */
+  const [lost, setLost] = useState<string | null>(null);
+
   useEffect(() => {
     /*
      * **도착하기 전에는 돌지 않는다.** 단계가 바뀌자마자 새 대상을 재기 시작하면, 스포트라이트가
@@ -540,7 +558,22 @@ export function TutorialOverlay() {
 
       const giveUp = ++tries > SEEK_FRAMES;
       if (el === null || (steady < STEADY_FRAMES && !giveUp)) {
-        if (!giveUp) frame = requestAnimationFrame(waitThenGlide);
+        if (!giveUp) {
+          frame = requestAnimationFrame(waitThenGlide);
+          return;
+        }
+        /*
+         * 다 찾아보고도 없다 — **포기했다는 사실을 남긴다.**
+         *
+         * 여기서 그냥 돌아가면 `measured`가 영원히 `null`이라 렌더가 구멍 없는 어둠을 계속
+         * 칠한다(`lost` 선언의 ⚠️ 문단). 이 단계가 이 화면에서는 가리킬 것이 없다는 뜻이므로
+         * 어둠도 걷는다 — 가리킬 것이 없는데 덮을 이유도 없다.
+         *
+         * **투어를 닫지는 않는다.** 대상이 늦게 오는 화면(종목 상세는 차트·뉴스·지표가 제각각
+         * 도착한다)에서 닫아 버리면 사용자가 아무것도 안 했는데 안내가 사라진다. 다음 단계로
+         * 넘어가거나 화면을 옮기면 이 effect가 다시 돌면서 `lost`가 풀린다.
+         */
+        if (el === null) setLost(`${run}:${target}`);
         return;
       }
 
@@ -876,8 +909,12 @@ export function TutorialOverlay() {
           enter
           className={dissolving ? "animate-spot-in" : undefined}
         />
-      ) : dissolving ? null : (
-        <div className="absolute inset-0" style={{ backgroundColor: DIM_COLOR }} />
+      ) : dissolving || lost === `${run}:${target}` ? null : (
+        <div
+          data-testid="tour-dim"
+          className="absolute inset-0"
+          style={{ backgroundColor: DIM_COLOR }}
+        />
       )}
 
       {/*

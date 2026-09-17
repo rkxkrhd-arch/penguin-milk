@@ -114,7 +114,7 @@ export function AccountMenu({
           expanded
             ? RAIL_FOOTER_ROW + " text-sm text-ink-dim hover:bg-neon-blue/10 hover:text-neon-blue"
             : "flex size-10 items-center justify-center overflow-hidden rounded-full" +
-              " border border-glass-border bg-void-2 text-ink-dim transition-colors" +
+              " sheen border border-glass-border bg-void-2 text-ink-dim transition-colors" +
               " hover:border-neon-blue/60 hover:bg-neon-blue/10 hover:text-neon-blue"
         }
       >
@@ -124,7 +124,7 @@ export function AccountMenu({
               {/* 접힌 레일의 트리거와 같은 40px 동그라미다 — 위 ⚠️. 2026-09-15에 한 단 커졌다. */}
               <span
                 className="flex size-10 items-center justify-center overflow-hidden rounded-full
-                           border border-glass-border bg-void-2"
+                           sheen border border-glass-border bg-void-2"
               >
                 <Avatar nickname={nickname} />
               </span>

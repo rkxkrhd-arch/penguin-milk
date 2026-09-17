@@ -149,7 +149,7 @@ function OrderRow({ order }: { order: MyOrder }) {
       {open && (
         <div
           id={panelId}
-          className="w-full border-l border-line-faint/40 pl-3 text-xs text-ink-dim"
+          className="w-full border-l border-line-faint/30 pl-3 text-xs text-ink-dim"
         >
           <Evidence order={order} />
         </div>

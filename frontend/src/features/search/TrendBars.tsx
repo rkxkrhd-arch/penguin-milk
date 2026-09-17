@@ -201,7 +201,7 @@ function Graph({ daily, window, selectedDate, onPickDate }: Props) {
                 key={`gap-${index}`}
                 data-testid="trend-gap"
                 aria-hidden
-                className="h-px flex-1 self-end bg-line-faint/40"
+                className="h-px flex-1 self-end bg-line-faint/30"
               />
             );
           }

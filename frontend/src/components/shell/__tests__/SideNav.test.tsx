@@ -122,7 +122,43 @@ describe("SideNav — 판과 구분선", () => {
 
     const classes = nav().className.split(" ");
     expect(classes).not.toContain("border-r");
-    expect(nav().className).toContain("shadow-[1px_0_0_0_var(--color-glass-border)]");
+    /*
+     * <b>문자열 전체가 아니라 오른쪽 선 부분만 본다</b>(2026-09-17). 2026-09-17에 윗변의 빛이
+     * 같은 `box-shadow`에 한 겹 더 들어왔는데(`--color-glass-sheen`), 통째로 단언하고 있어서
+     * <b>의도가 그대로인데도 빨개졌다.</b> 이 단언이 지키려는 것은 "선을 어떻게 그리는가"이지
+     * 그림자가 몇 겹인가가 아니다.
+     */
+    expect(nav().className).toContain("1px_0_0_0_var(--color-glass-border)");
+  });
+
+  /**
+   * 레일도 카드와 <b>같은 빛을 받는다</b> (2026-09-17 오너 요청 — 사이드바에도 반영).
+   *
+   * <p>⚠️ <b>`sheen` 유틸을 쓰지 못하는 유일한 표면이다.</b> 그 유틸도 `box-shadow`라 위 오른쪽
+   * 선과 함께 주면 뒤에 오는 쪽이 앞을 덮는다. 그래서 레일만 한 줄에 두 겹을 적고, 이 단언이
+   * 그 두 겹이 함께 남아 있는지 본다.
+   */
+  it("레일의 윗변도 빛을 받는다 — 카드와 같은 토큰이다", () => {
+    renderNav();
+    expect(nav().className).toContain("inset_0_1px_0_var(--color-glass-sheen)");
+  });
+
+  /**
+   * ★ **반투명과 blur는 한 쌍이다** (2026-09-17 오너 요청 — *"외곽선은 같은데 반투명하지 않아"*).
+   *
+   * <p>⚠️ 2026-09-15에 레일에서 `glass`를 걷어낸 이유가 *"레일 뒤로 지구본이 지나가면 밝기가
+   * 그때그때 달라져 판이 하나 서 있다는 느낌이 나지 않는다"*였다. 알파를 되살리면서 blur를
+   * 빠뜨리면 <b>그 지적이 그대로 돌아온다</b> — 뒤를 흐려야 지나가는 지구본이 움직이는 그림이
+   * 아니라 느린 번짐이 된다.
+   *
+   * <p>알파는 `--color-rail` 토큰이 갖고 있어 여기서 잴 수 없으므로, 이 단언은 <b>blur가 함께
+   * 있는지</b>만 본다. 토큰 쪽 값은 `globals.css`의 주석이 근거(3급 4.64:1)를 들고 있다.
+   */
+  it("★ 뒤를 흐린다 — 반투명만 남기면 지구본이 지나갈 때 레일이 흔들린다", () => {
+    renderNav();
+    const classes = nav().className.split(" ");
+    expect(classes).toContain("backdrop-blur-[22px]");
+    expect(classes).toContain("backdrop-saturate-[120%]");
   });
 });
 

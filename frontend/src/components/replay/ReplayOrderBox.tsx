@@ -111,7 +111,7 @@ export function ReplayOrderBox({
           value={qty}
           onChange={(e) => setQty(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
           aria-label="수량"
-          className="num w-full rounded-xl border border-glass-border bg-glass py-2 text-center text-ink"
+          className="num sheen w-full rounded-xl border border-glass-border bg-glass py-2 text-center text-ink"
         />
         <Stepper label="수량 늘리기" onClick={() => setQty((n) => n + 1)}>
           +
@@ -192,7 +192,7 @@ function Stepper({
       type="button"
       aria-label={label}
       onClick={onClick}
-      className="h-10 w-10 shrink-0 rounded-xl border border-glass-border text-lg font-semibold text-ink-dim"
+      className="sheen h-10 w-10 shrink-0 rounded-xl border border-glass-border text-lg font-semibold text-ink-dim"
     >
       {children}
     </button>

@@ -164,7 +164,7 @@ function FilterSelect<T extends string>({
           id={id}
           value={value}
           onChange={(e) => onChange(e.target.value as T)}
-          className={`appearance-none rounded-full border border-glass-border bg-void-2 py-1 pl-3 pr-8 text-sm text-ink transition-colors outline-none hover:border-neon-blue focus-visible:ring-2 focus-visible:ring-neon-blue ${
+          className={`sheen appearance-none rounded-full border border-glass-border bg-void-2 py-1 pl-3 pr-8 text-sm text-ink transition-colors outline-none hover:border-neon-blue focus-visible:ring-2 focus-visible:ring-neon-blue ${
             stacked ? "w-full" : ""
           }`}
         >

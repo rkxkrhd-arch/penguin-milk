@@ -318,7 +318,12 @@ function TooltipPanel({
       aria-hidden={announced ? undefined : true}
       // 한 번도 재지 않았으면 감춰 둔다 — `Tooltip`의 `measurePanel` 주석 참고.
       // 다시 열 때는 지난번 좌표가 남아 있지만, ref 콜백이 칠하기 전에 고쳐 준다.
-      className={`glass pointer-events-none fixed rounded-xl ${PANEL[variant]}${
+      /*
+        `flat`은 `glass`의 **윗변 빛만 끈다**(2026-09-17 오너 요청 — 툴팁 제외). 툴팁은 커서를
+        따라 나타났다 사라지는 말풍선이라, 윗변이 빛나면 그 순간마다 카드와 같은 무게로 시선을
+        끈다. 표면·모서리·그림자는 §2-6이 정한 그대로다.
+      */
+      className={`glass flat pointer-events-none fixed rounded-xl ${PANEL[variant]}${
         at ? "" : " invisible"
       }`}
       // 인라인 style의 허용된 예외 — **데이터가 정하는 기하**다(`AGENTS.md §0`).

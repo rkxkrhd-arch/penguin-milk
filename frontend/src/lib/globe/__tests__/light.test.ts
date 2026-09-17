@@ -117,6 +117,23 @@ function alphaOf(value: string): number {
   return channels(value)[3];
 }
 
+/**
+ * `--glass-alpha`의 두 값 — 배경(기본)과 무대.
+ *
+ * <p>카드의 알파는 토큰 안에 있지 않고 `<html>`의 `data-globe-placement`가 고른다. `@theme`의
+ * `--color-glass`는 `rgb(24 26 32 / var(--glass-alpha))`라 <b>숫자를 거기서 읽을 수 없다.</b>
+ * 그래서 규칙 쪽에서 읽는다 — 값이 CSS 한 곳에만 있다는 원칙은 그대로다.
+ */
+function glassAlpha(placement: "backdrop" | "stage"): number {
+  const rule =
+    placement === "stage"
+      ? /:root\[data-globe-placement="stage"\]\s*\{[^}]*--glass-alpha:\s*([\d.]+)/
+      : /:root\s*\{[^}]*--glass-alpha:\s*([\d.]+)/;
+  const match = THEME.match(rule);
+  if (!match) throw new Error(`globals.css에서 ${placement}의 --glass-alpha를 찾지 못했다`);
+  return Number(match[1]);
+}
+
 const VOID = rgb(token("void"));
 const VOID_LIT = rgb(token("void-lit"));
 const INK = rgb(token("ink"));
@@ -125,7 +142,16 @@ const INK_FAINT = rgb(token("ink-faint"));
 const NEON_BLUE = rgb(token("neon-blue"));
 const GLASS_RGB = rgb(token("glass"));
 /** 기본 사다리가 정한 카드의 알파. 55%·80%와 함께 재는 이유는 아래 "카드가 55%였다면" 단언에 있다. */
-const GLASS_ALPHA = alphaOf(token("glass"));
+/**
+ * 카드의 알파 — **이 파일은 무대(`stage`) 값을 쓴다.**
+ *
+ * <p>2026-09-17에 알파가 화면을 따르게 되었다(`globals.css`의 `--glass-alpha`). 이 파일이
+ * 재는 자리는 전부 <b>뉴스 첫 화면</b>이다 — 지구본이 100%로 깔리고 그 위에 카드가 얹히는
+ * 겹친 층이므로, 배경 값(0.75)으로 재면 실제보다 얇은 카드를 재게 된다.
+ *
+ * <p>일반 표면 위의 대비는 `lib/__tests__/tokens.contrast.test.ts`가 배경 값으로 잰다.
+ */
+const GLASS_ALPHA = glassAlpha("stage");
 const COUNTRY_CODES = ["kr", "us", "cn", "jp", "de"] as const;
 
 /** 알파 합성. 위에 얹는 색과 그 알파, 그리고 아래 색을 받는다. */
@@ -224,8 +250,28 @@ describe("토큰은 CSS에서 읽는다", () => {
     }
   });
 
-  it("카드의 알파는 55%가 아니라 90%다 — 스펙 Dark 열과 다른 값이고 그 사유는 아래 단언이 갖는다", () => {
-    expect(GLASS_ALPHA).toBe(0.9);
+  /*
+   * <b>2026-09-17에 90%에서 85%로 내렸다</b>(오너 요청 — 카드 뒤로 우주가 비쳐야 한다).
+   * 90%에서는 뒤가 10%만 비쳐 `backdrop-filter`의 blur가 할 일이 없었다.
+   *
+   * <p><b>이 숫자를 손으로 고치지 않는다.</b> 아래 "식별색의 어느 세기 위에서도 지난다"가
+   * 상한을 갖고 있고, 그 자리에서 84%가 4.5:1에 닿는다 — 82%는 4.28:1로 미달이다. 여기를
+   * 먼저 고치면 그 단언이 빨개진다.
+   */
+  /*
+   * <b>2026-09-17에 알파가 화면을 따르게 되었다.</b> 90% → 85% → 화면별(배경 75% · 무대 86%).
+   * 오너가 카드 뒤로 지구본이 보이기를 원했는데, 한 값으로는 <b>가장 빡빡한 한 자리</b>가
+   * 전체를 잡았다 — 뉴스 첫 화면에서 국기의 순백 위에 얹히는 카드다. 나머지 22개 화면은
+   * 배경 지구본이 36%라 75%에서도 2급이 6.8:1이다.
+   *
+   * <p><b>두 수를 손으로 고치지 않는다.</b> 무대의 하한은 아래 "식별색의 어느 세기 위에서도
+   * 지난다"가, 배경의 하한은 `tokens.contrast.test.ts`가 갖는다.
+   */
+  it("카드의 알파는 화면을 따른다 — 무대 86% · 기본 50%", () => {
+    expect(glassAlpha("stage")).toBe(0.86);
+    expect(glassAlpha("backdrop")).toBe(0.5);
+    // 무대가 더 두껍다 — 뒤가 밝을수록 카드가 가려야 한다. 뒤집히면 둘을 바꿔 적은 것이다.
+    expect(glassAlpha("stage")).toBeGreaterThan(glassAlpha("backdrop"));
   });
 });
 

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { components } from "@/api/schema";
 import type {
   OrderResult,
@@ -20,6 +20,7 @@ import { Chip } from "@/components/ui/Chip";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Meter } from "@/components/ui/Meter";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { MetricTooltip, useEscapeToClose } from "@/components/stock/MetricTooltip";
 import { Stat } from "@/components/ui/Stat";
 import { SectionCard, Surface } from "@/components/ui/Surface";
 import { price } from "@/features/trade/format";
@@ -55,6 +56,9 @@ type CompanyRef = components["schemas"]["CompanyRef"];
 /** 값이 없는 자리 — 숫자가 아니다(AGENTS.md §3). */
 const NO_VALUE = "—";
 
+/** 업종에 비교할 상대가 없을 때 값 아래에 쓰는 말 — `screens.md §7`이 정한 문구다. */
+const NO_INDUSTRY = "업종 비교 불가";
+
 /**
  * 주차 화면 (009 FR-028~FR-035·FR-040 · S61·S64·S65).
  *
@@ -70,9 +74,9 @@ const NO_VALUE = "—";
  * 전부 한 응답(`ReplayWeek`)에서 오고 모든 날짜가 `asOf.weekEndOn` 이하다(FR-035). <b>해설은 이
  * 응답에 없다</b>(FR-049-A) — 있어도 이 화면은 그리지 않는다.
  *
- * <p>③은 <b>업종 평균 없이 숫자를 보이지 않는다</b>(헌법 II). `industry.*.average`가 `null`인 지표는
- * 칸을 건너뛴다 — 1차 참고 지표 스트립이 `업종 비교 불가`로 자리를 남기는 것과 다른 선택인데, 여기는
- * 종목마다 한 줄씩 늘어나는 목록이라 빈 칸이 쌓이면 화면이 길어지기 때문이다.
+ * <p>③은 <b>고른 한 종목만 펼치고 지표 일곱 자리를 언제나 남긴다</b>(S15P21E103-276). 업종 평균이
+ * 없으면 숫자를 감추되(헌법 II) 라벨과 ⓘ는 남긴다 — 1차 참고 지표 스트립과 같은 규칙이다. 고르는
+ * 조작은 ①의 종목 이름이고, 설명 문구는 서버가 `metricHelp`로 한 벌 실어 준다.
  *
  * <p>④의 보유 종목은 `shell/HoldingsSection`을 쓰지 않았다. 그 구획은 줄 전체를 종목 상세(S5)로
  * 보내는데, 종목 상세는 **오늘 값**을 보이는 1차 화면이라 세션 도중에 그 길을 열면 커서 이후의
@@ -186,20 +190,43 @@ function WeekBody({
   const [ordering, setOrdering] = useState<CompanyRef | null>(null);
   /** 방금 체결된 것. 주문 창이 닫힌 뒤에 결과를 띄우므로 이 화면이 들고 있는다. */
   const [result, setResult] = useState<OrderResult | null>(null);
+  /**
+   * ③이 펼친 종목(FR-033 ③). `null`이면 아직 고른 적이 없어 `defaultFocusId`가 정한다.
+   *
+   * <p>주차를 넘겨도 그대로 둔다 — 아래 `focused`가 그 주차의 목록에서 다시 찾고, 없으면
+   * 기본 규칙으로 떨어진다. 효과로 되돌리면 전진할 때마다 선택이 한 번 깜빡인다.
+   */
+  const [focusId, setFocusId] = useState<number | null>(null);
+  /**
+   * 이 주차에서 지표 설명(ⓘ)을 하나라도 열었는가 — 확인 4항목의 `재무`다(003 FR-007).
+   *
+   * <p>기준을 1차와 같이 **툴팁 열람**으로 둔다(`stock/MetricStrip` 참고). 카드가 보이는
+   * 것만으로 참이 되면 스펙보다 느슨해지고, 골랐다는 것만으로 참이 되면 첫 진입에 자동으로
+   * 고른 종목까지 세게 된다.
+   */
+  const [sawFin, setSawFin] = useState(false);
   const busy = advancing || finishing;
+
+  /** 그 주차의 재무 목록에서 펼칠 한 줄. 고른 것이 그 주차에 없으면 기본 규칙으로 돌아간다. */
+  const focused =
+    week.metrics.find((m) => m.company.id === focusId) ??
+    week.metrics.find((m) => m.company.id === defaultFocusId(week)) ??
+    null;
 
   const progressLabel = `${asOf.weekNo}주차 / ${asOf.totalWeeks}주`;
   const weekLabel = `${asOf.weekNo}주차 · ${asOf.weekEndOn} 체결`;
   /*
-   * 확인 4항목(FR-046). 세션에는 `SawScope`(차트·거래량·지표 영역 판정)가 없다 — 이 화면에 그 영역이
-   * 없기 때문이다. 뉴스만 판정할 수 있다: 서버가 `views`로 기록한 열람이 곧 "봤다"의 원천이고(FR-047)
-   * 응답의 `viewed`가 그 값이다. 나머지 셋은 이 화면에서 볼 수 없으니 거짓이 맞다.
+   * 확인 4항목(FR-046). 세션에는 `SawScope`가 없다 — 부르는 쪽이 넷을 직접 만든다.
+   *
+   * 뉴스는 서버가 `views`로 기록한 열람이 곧 "봤다"의 원천이고(FR-047) 응답의 `viewed`가 그
+   * 값이다. 재무는 ③의 지표 설명을 열었는가이고(`sawFin`), 기준은 1차 `MetricStrip`과 같다.
+   * 차트·거래량은 이 화면에 그 영역이 없으니 거짓이 맞다.
    */
   const saw: Saw = {
     news: week.topics.some((t) => t.viewed),
     chart: false,
     volume: false,
-    fin: false,
+    fin: sawFin,
   };
 
   return (
@@ -247,9 +274,12 @@ function WeekBody({
           prices={week.prices}
           tradable={tradable}
           onOrder={(company) => setOrdering(company)}
+          focusedId={focused?.company.id ?? null}
+          hasMetrics={(id) => week.metrics.some((m) => m.company.id === id)}
+          onFocus={setFocusId}
         />
         <TopicsSection topics={week.topics} onOpen={(id) => recordView.mutate(id)} />
-        <MetricsSection metrics={week.metrics} />
+        <MetricsSection row={focused} help={week.metricHelp} onSawHelp={() => setSawFin(true)} />
         <PortfolioSection portfolio={week.portfolio} />
       </div>
 
@@ -366,10 +396,18 @@ function PricesSection({
   prices,
   tradable,
   onOrder,
+  focusedId,
+  hasMetrics,
+  onFocus,
 }: {
   prices: ReplayWeek["prices"];
   tradable: boolean;
   onOrder: (company: CompanyRef) => void;
+  /** ③이 지금 펼친 종목. 이 목록에서 눌린 줄이 그것이다 */
+  focusedId: number | null;
+  /** 그 주차 재무가 있는 종목인가. 없으면 눌러도 ③이 바뀌지 않으므로 버튼으로 만들지 않는다 */
+  hasMetrics: (companyId: number) => boolean;
+  onFocus: (companyId: number) => void;
 }) {
   const filter = useIndustryPage(prices, (row) => row.company.industry);
 
@@ -391,7 +429,26 @@ function PricesSection({
                 key={row.company.id}
                 className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line-faint/30 py-3 last:border-0"
               >
-                <span className="font-semibold text-ink">{row.company.name}</span>
+                {/*
+                  종목 이름이 ③을 고르는 조작이다(FR-033 ③). 줄 전체를 버튼으로 만들면 안쪽의
+                  `매매` 버튼과 중첩되므로 이름만 누를 수 있게 한다. 재무가 없는 종목은 눌러도
+                  바뀔 것이 없어 그냥 글자로 둔다.
+                */}
+                {hasMetrics(row.company.id) ? (
+                  <button
+                    type="button"
+                    aria-pressed={focusedId === row.company.id}
+                    onClick={() => onFocus(row.company.id)}
+                    aria-label={`${row.company.name} 재무 보기`}
+                    className={`rounded font-semibold underline-offset-4 hover:underline ${
+                      focusedId === row.company.id ? "text-neon-blue underline" : "text-ink"
+                    }`}
+                  >
+                    {row.company.name}
+                  </button>
+                ) : (
+                  <span className="font-semibold text-ink">{row.company.name}</span>
+                )}
                 {row.held && <Badge tone="soft">보유</Badge>}
                 <span className="num text-xs text-ink-faint">{row.tradeDate}</span>
                 <span className="num ml-auto text-sm text-ink">
@@ -509,55 +566,133 @@ const METRICS: ReadonlyArray<{
   { key: "ocfSign", kind: "ocf_sign", label: "현금흐름" },
 ];
 
-/** ③ 그 시점 최신 공시 재무 — 공시일 ≤ 커서(SC-013). 직전 주차 값이 있으면 함께 적는다(FR-033 ③). */
-function MetricsSection({ metrics }: { metrics: readonly ReplayWeekMetric[] }) {
+/**
+ * 처음 펼칠 종목 — **보유 비중 1순위**, 보유가 없으면 **그 주 등락이 가장 컸던 종목**.
+ *
+ * <p>둘 다 "이번 주 판단에 가장 무거운 종목"을 고르는 규칙이다. 목록 첫 줄을 고르면 업종
+ * 알파벳 순서가 그 자리를 정하게 되는데, 그건 사용자와 아무 상관이 없다.
+ *
+ * <p>재무가 없는 종목은 고르지 않는다 — 펼쳐도 일곱 자리가 전부 `—`다.
+ */
+function defaultFocusId(week: ReplayWeek): number | null {
+  const hasMetrics = (id: number) => week.metrics.some((m) => m.company.id === id);
+
+  const held = [...week.portfolio.positions]
+    .sort((a, b) => b.weightPct - a.weightPct)
+    .find((pos) => hasMetrics(pos.company.id));
+  if (held) return held.company.id;
+
+  const moved = week.prices
+    .filter((p) => p.changePct !== null && hasMetrics(p.company.id))
+    .sort((a, b) => Math.abs(b.changePct as number) - Math.abs(a.changePct as number));
+  return moved[0]?.company.id ?? week.metrics[0]?.company.id ?? null;
+}
+
+/**
+ * ③ 그 시점 최신 공시 재무 — 공시일 ≤ 커서(SC-013). 직전 주차 값이 있으면 함께 적는다(FR-033 ③).
+ *
+ * <p><b>한 종목만 펼친다</b>(S15P21E103-276). 그전에는 그 주차에 보이는 종목을 전부 세로로
+ * 쌓았고 1주차만 22장이었다. ①·②에 붙은 업종 필터·`더 보기`(FR-033-B)가 여기에는 없어서
+ * 길이를 줄일 장치도 없었다.
+ *
+ * <p>그 길이 때문에 규칙 하나가 뒤로 돌아가 있었다. 업종 평균이 없는 지표의 <b>칸 자체를 그리지
+ * 않았는데</b>, 1차는 2026-09-07에 그 규칙을 버렸다(`spec/screens/s5-stock-detail.md`) —
+ * <i>"일곱 개가 전부 사라져 제목만 남은 빈 상자가 됐다. 헌법 II가 지키려는 것은 기준 없는
+ * 숫자를 보여주지 않는 것이지 지표의 존재와 설명까지 감추는 것이 아니다."</i>
+ *
+ * <p>그래서 <b>일곱 자리는 언제나 남는다.</b> 값이 없으면 `—`, 업종 평균이 없으면
+ * `업종 비교 불가`이고 라벨과 ⓘ는 어느 경우에도 지우지 않는다. 1차 S5와 같은 규칙이다.
+ *
+ * <p>툴팁 문구는 <b>서버가 준다</b>(`week.metricHelp`). 1차와 같은 `metric_help` 행이라
+ * 화면에 복제하지 않는다 — 복제하면 한쪽만 고쳐져 같은 지표에 다른 설명이 붙는다.
+ */
+function MetricsSection({
+  row,
+  help,
+  onSawHelp,
+}: {
+  row: ReplayWeekMetric | null;
+  help: ReplayWeek["metricHelp"];
+  /** 설명을 열었다고 알린다 — 확인 4항목의 `재무`가 이걸로 참이 된다(003 FR-007). */
+  onSawHelp: () => void;
+}) {
+  /* 하나만 열린다. 여럿이 열린 채 남으면 좁은 칸에서 값이 가려진다(1차 코드리뷰 2026-09-02). */
+  const [open, setOpen] = useState<MetricKind | null>(null);
+  const close = useCallback(() => setOpen(null), []);
+  useEscapeToClose(open !== null, close);
+
   return (
     <SectionCard title="③ 최신 공시 재무 (참고 지표)">
-      {metrics.length === 0 ? (
+      {row === null ? (
         <p className="text-sm text-ink-faint">공시 자료 없음</p>
       ) : (
-        <ul className="flex flex-col gap-4">
-          {metrics.map((row) => {
-            const cells = METRICS.filter(
-              (m) => row.industry[m.key].average !== null && row.values[m.key] !== null,
-            );
-            return (
-              <li key={row.company.id} className="rounded-xl bg-void-2 px-4 py-3">
-                <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                  <span className="font-semibold text-ink">{row.company.name}</span>
-                  <span className="text-xs text-ink-faint">{industryLabel(row.company.industry)}</span>
-                  {/* 그 주차 종료일이다 — 이 종목이 그날 공시했다는 뜻이 아니다(`as_of_on` = 공시일 상한) */}
-                  <span className="num ml-auto text-xs text-ink-faint">기준 {row.asOfOn}</span>
-                </p>
-                {cells.length === 0 ? (
-                  <p className="mt-2 text-xs text-ink-faint">업종 비교 불가</p>
-                ) : (
-                  <dl className="mt-3 grid grid-cols-3 gap-x-3 gap-y-3 sm:grid-cols-4">
-                    {cells.map((m) => {
-                      const value = row.values[m.key] as number;
-                      const stat = row.industry[m.key];
-                      const prev = row.prev?.[m.key] ?? null;
-                      return (
-                        <div key={m.key} className="min-w-0">
-                          <dt className="truncate text-xs text-ink-faint">{m.label}</dt>
-                          <dd className="num text-sm text-ink">{formatMetric(m.kind, value)}</dd>
-                          <dd className="num text-xs text-ink-faint">
-                            {formatIndustryAverage(m.kind, stat.average as number, stat.count)}
-                          </dd>
-                          {prev !== null && prev !== value && (
-                            <dd className="num text-xs text-ink-faint">
-                              지난주 {formatMetric(m.kind, prev)}
-                            </dd>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </dl>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+            <span className="font-semibold text-ink">{row.company.name}</span>
+            <span className="text-xs text-ink-faint">{industryLabel(row.company.industry)}</span>
+            {/* 그 주차 종료일이다 — 이 종목이 그날 공시했다는 뜻이 아니다(`as_of_on` = 공시일 상한) */}
+            <span className="num ml-auto text-xs text-ink-faint">기준 {row.asOfOn}</span>
+          </p>
+          <p className="mt-1 text-xs text-ink-faint">
+            ① 목록에서 종목을 누르면 그 종목의 재무가 여기 펼쳐집니다.
+          </p>
+
+          <dl className="mt-3 grid grid-cols-3 gap-x-3 gap-y-3 sm:grid-cols-4">
+            {METRICS.map((m) => {
+              const value = row.values[m.key];
+              const stat = row.industry[m.key];
+              const prev = row.prev?.[m.key] ?? null;
+              /*
+               * ★ **업종 평균이 없으면 값이 있어도 `—`다.** 헌법 II가 금지한 것은 기준 없는
+               * 3급 숫자이고, 그 판정이 `value` 검사보다 먼저 와야 한다. 1차 `formatValue`와
+               * 같은 순서다.
+               */
+              const shown =
+                stat.average === null || value === null ? NO_VALUE : formatMetric(m.kind, value);
+              return (
+                <div key={m.key} className="min-w-0">
+                  <dt className="flex items-center gap-1 text-xs text-ink-faint">
+                    <span className="truncate">{m.label}</span>
+                    <MetricTooltip
+                      label={m.label}
+                      help={help[m.kind]}
+                      open={open === m.kind}
+                      onHoverChange={(hovered) => {
+                        if (hovered) onSawHelp();
+                        setOpen(hovered ? m.kind : null);
+                      }}
+                      onToggle={() => {
+                        onSawHelp();
+                        setOpen((cur) => (cur === m.kind ? null : m.kind));
+                      }}
+                    />
+                  </dt>
+                  <dd className="num text-sm text-ink">
+                    {shown === NO_VALUE ? (
+                      <>
+                        {/* 스크린리더가 "대시"를 읽으면 없다는 뜻이 전달되지 않는다(AGENTS.md §6) */}
+                        <span aria-hidden>{NO_VALUE}</span>
+                        <span className="sr-only">자료 없음</span>
+                      </>
+                    ) : (
+                      shown
+                    )}
+                  </dd>
+                  <dd className="num text-xs text-ink-faint">
+                    {stat.average === null
+                      ? NO_INDUSTRY
+                      : formatIndustryAverage(m.kind, stat.average, stat.count)}
+                  </dd>
+                  {stat.average !== null && prev !== null && value !== null && prev !== value && (
+                    <dd className="num text-xs text-ink-faint">
+                      지난주 {formatMetric(m.kind, prev)}
+                    </dd>
+                  )}
+                </div>
+              );
+            })}
+          </dl>
+        </>
       )}
     </SectionCard>
   );

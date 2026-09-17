@@ -5,6 +5,7 @@ import com.penguinmilk.backend.common.error.CustomError;
 import com.penguinmilk.backend.common.error.ErrorCode;
 import com.penguinmilk.backend.company.Company;
 import com.penguinmilk.backend.company.Countries;
+import com.penguinmilk.backend.company.MetricService;
 import com.penguinmilk.backend.company.calc.IndustryMetricAverage;
 import com.penguinmilk.backend.order.dto.CompanyRef;
 import com.penguinmilk.backend.replay.calc.RunLedger;
@@ -48,16 +49,19 @@ public class ReplayWeekService {
     private final PositionRepository positions;
     private final ReplaySessionRepository sessionRepository;
     private final ReplayGate gate;
+    /** 지표 설명 7종의 출처. 1차 스트립과 같은 행을 쓰려고 그 서비스를 그대로 부른다(FR-033 ③). */
+    private final MetricService companyMetrics;
 
     public ReplayWeekService(ReplaySessionService sessions, ReplayQueryRepository queries,
             ReplayValuationService valuation, PositionRepository positions,
-            ReplaySessionRepository sessionRepository, ReplayGate gate) {
+            ReplaySessionRepository sessionRepository, ReplayGate gate, MetricService companyMetrics) {
         this.sessions = sessions;
         this.queries = queries;
         this.valuation = valuation;
         this.positions = positions;
         this.sessionRepository = sessionRepository;
         this.gate = gate;
+        this.companyMetrics = companyMetrics;
     }
 
     @Transactional(readOnly = true)
@@ -118,8 +122,8 @@ public class ReplayWeekService {
         }
         ReplayPortfolio portfolio = valuation.valuate(cursor, seed, prevTotal);
 
-        return new ReplayWeek(ReplaySessionView.of(session), AsOfBadge.of(cursor), tradable, prices, topics, metrics,
-                portfolio);
+        return new ReplayWeek(ReplaySessionView.of(session), AsOfBadge.of(cursor), tradable, prices, topics,
+                metrics, companyMetrics.helpByMetric(), portfolio);
     }
 
     /**

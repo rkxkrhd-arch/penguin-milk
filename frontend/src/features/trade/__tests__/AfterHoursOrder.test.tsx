@@ -32,7 +32,7 @@ vi.mock("@/lib/useRequireLogin", () => ({
 import { OrderPanel } from "../OrderPanel";
 
 /**
- * 마감 중 종가 매매 (003 FR-004 · SC-013, spec Clarifications 2026-09-17).
+ * 마감 중 매매 (003 FR-004 · SC-013, spec Clarifications 2026-09-17).
  *
  * <p><b>이 파일이 고정하는 것은 "닫혀 있어도 눌린다"가 아니라 "무슨 값으로 체결되는지 말한다"다.</b>
  * 버튼만 열고 문구를 빠뜨리면 사용자는 자기가 보던 숫자가 실시간인 줄 알고 확정한다 — 그 상태가
@@ -110,7 +110,7 @@ describe("장 마감 중 주문 패널", () => {
     expect(screen.queryByText(/다음 개장/)).toBeNull();
   });
 
-  it("현재가를 못 받으면 마감 중에도 막힌다 — 종가 체결은 값이 있을 때만 성립한다", async () => {
+  it("현재가를 못 받으면 마감 중에도 막힌다 — 마감 중 체결도 값이 있을 때만 성립한다", async () => {
     routes.map.set("/api/companies/1/order-panel", { ...CLOSED_PANEL, quote: null });
     renderPanel();
 
@@ -118,7 +118,7 @@ describe("장 마감 중 주문 패널", () => {
     expect(submitButton()).toBeDisabled();
   });
 
-  it("확인 다이얼로그가 종가임을 다시 말한다 — 사용자가 마지막으로 보는 곳이다", async () => {
+  it("확인 다이얼로그가 실시간이 아님을 다시 말한다 — 사용자가 마지막으로 보는 곳이다", async () => {
     const user = userEvent.setup();
     routes.map.set("/api/companies/1/order-panel", CLOSED_PANEL);
     routes.map.set("/api/orders/preview", {
@@ -133,7 +133,7 @@ describe("장 마감 중 주문 패널", () => {
       settleKrw: 71_511,
       cashAfterKrw: 50_000_000 - 71_511,
       fx: null,
-      marketInfo: ["09:00–15:30(한국시간)에 거래되고, 그 밖의 시간에는 종가로 체결됩니다", "b", "c"],
+      marketInfo: ["09:00–15:30(한국시간)에 거래되고, 그 밖의 시간에는 마지막으로 거래된 가격에 체결됩니다", "b", "c"],
       capitalGains: null,
       priceBasis: "close",
     });
@@ -143,6 +143,12 @@ describe("장 마감 중 주문 패널", () => {
     await user.click(submitButton());
 
     const dialog = await screen.findByRole("dialog", { name: "매수 확인" });
-    expect(dialog).toHaveTextContent("체결가는 그 시장의 마지막 종가입니다");
+    expect(dialog).toHaveTextContent("체결가는 마지막으로 거래된 가격입니다");
+    /*
+     * ★ **"종가"라고 적으면 안 된다.** 국내장은 16:00~18:00에 시간외단일가가 돌아 마감 뒤에도
+     * 값이 움직이고 그 가격에 체결된다(2026-09-17 실측: 15:31 252,500 → 16:42 254,000에 체결).
+     * 그 구간에 종가라고 적으면 화면이 말과 다른 값으로 체결한다.
+     */
+    expect(dialog).not.toHaveTextContent("종가");
   });
 });

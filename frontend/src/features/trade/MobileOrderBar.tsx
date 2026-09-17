@@ -60,11 +60,16 @@ export function MobileOrderBar({ companyId }: { companyId: number }) {
       >
         <div className="min-w-0 grow">
           {/*
-           * 마감 중에는 이 값이 현재가가 아니라 종가다(003 FR-004). 라벨을 그대로 두면 바가
-           * "현재가"라고 말하는 동안 시트 안의 패널은 "종가로 체결됩니다"라고 말해 한 화면에서
-           * 두 이름이 선다. 판정은 서버가 준 `priceBasis`를 그대로 쓴다 — 개폐에서 다시 유도하지 않는다.
+           * 마감 중에는 이 값이 실시간이 아니다(003 FR-004). 라벨을 그대로 두면 바가 "현재가"라고
+           * 말하는 동안 확인 창은 다른 이름으로 말해 한 화면에서 두 이름이 선다. 판정은 서버가 준
+           * `priceBasis`를 그대로 쓴다 — 개폐에서 다시 유도하지 않는다.
+           *
+           * "종가"가 아니라 "마지막 체결가"다. 국내장은 마감 뒤에도 시간외단일가로 값이 움직여서,
+           * 그 구간에는 정규장 종가와 다른 가격에 체결된다(`TradeConfirmDialog` 주석에 실측).
            */}
-          <p className="text-xs text-ink-faint">{panel?.priceBasis === "close" ? "종가" : "현재가"}</p>
+          <p className="text-xs text-ink-faint">
+            {panel?.priceBasis === "close" ? "마지막 체결가" : "현재가"}
+          </p>
           {quote ? (
             <DualCurrency krw={priceKrw} usd={us ? priceLocal : null} variant="inline" />
           ) : (

@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 class QuoteConflatorTest {
 
     private static QuoteTick tick(long companyId, String price, long epochSecond) {
-        return new QuoteTick(companyId, new BigDecimal(price), new BigDecimal("70000"), "KRW",
+        return new QuoteTick(companyId, new BigDecimal(price), new BigDecimal("70000"), "KRW", 0,
                 Instant.ofEpochSecond(epochSecond));
     }
 

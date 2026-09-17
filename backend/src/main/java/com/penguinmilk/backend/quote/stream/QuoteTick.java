@@ -13,12 +13,18 @@ import java.time.Instant;
  *
  * <p><b>{@code asOf}에는 원천이 정한 지연이 이미 반영되어 있다.</b> 미국 종목의 값이 15분 전인
  * 것은 정상이며 이 계층은 그것을 보정하지 않는다(011 FR-001a).
+ *
+ * <p><b>{@code currency}와 {@code delayedMinutes}는 종목의 성질이지 시세의 성질이 아니다.</b>
+ * 수집 채널에는 둘 다 없고, 컨슈머가 {@code (market, code)}로 종목을 찾을 때 함께 실어 준다.
+ * 여기 담아 두는 이유는 전파 계층 뒤쪽에서 종목을 다시 조회하지 않기 위해서다 — 틱마다 조회하면
+ * 장중에 초당 수십 번이 된다.
  */
 public record QuoteTick(
         long companyId,
         BigDecimal price,
         BigDecimal prevClose,
         String currency,
+        int delayedMinutes,
         Instant asOf) {
 
     public QuoteTick {

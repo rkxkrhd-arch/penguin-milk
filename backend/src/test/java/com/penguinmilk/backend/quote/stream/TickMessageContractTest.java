@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.penguinmilk.backend.quote.QuoteMath;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -32,24 +33,66 @@ class TickMessageContractTest {
     }
 
     @Test
-    @DisplayName("시세: type·companyId·price·prevClose·currency·asOf 여섯 필드")
+    @DisplayName("시세: 화면의 Quote가 요구하는 일곱 필드를 전부 싣는다")
     void tickShape() throws Exception {
-        QuoteTick tick = new QuoteTick(42L, new BigDecimal("71500"), new BigDecimal("70800"), "KRW",
+        QuoteTick tick = new QuoteTick(42L, new BigDecimal("71500"), new BigDecimal("70800"), "KRW", 0,
                 Instant.parse("2026-09-15T05:12:03Z"));
 
         JsonNode json = serialize(QuoteStreamMessages.Tick.of(tick));
 
         assertThat(json.fieldNames()).toIterable()
-                .containsExactlyInAnyOrder("type", "companyId", "price", "prevClose", "currency", "asOf");
+                .containsExactlyInAnyOrder("type", "companyId", "price", "prevClose", "currency",
+                        "delayedMinutes", "changePct", "asOf");
         assertThat(json.get("type").asText()).isEqualTo("quote");
         assertThat(json.get("companyId").asLong()).isEqualTo(42L);
         assertThat(json.get("currency").asText()).isEqualTo("KRW");
     }
 
+    /**
+     * 화면의 {@code Quote}는 {@code changePct}와 {@code delayedMinutes}를 <b>필수</b>로 요구한다.
+     * 하나라도 빠지면 받는 쪽이 통로마다 다른 모양을 다뤄야 하고, 등락률을 화면이 직접 계산하면
+     * 산식이 두 벌이 되어 반올림 자리가 갈린다.
+     */
+    @Test
+    @DisplayName("등락률은 REST와 같은 산식으로 같은 자릿수에 나온다")
+    void changePctMatchesRest() throws Exception {
+        QuoteTick tick = new QuoteTick(42L, new BigDecimal("71500"), new BigDecimal("70800"), "KRW", 0,
+                Instant.parse("2026-09-15T05:12:03Z"));
+
+        JsonNode json = serialize(QuoteStreamMessages.Tick.of(tick));
+
+        assertThat(json.get("changePct").decimalValue())
+                .isEqualByComparingTo(QuoteMath.changePct(new BigDecimal("71500"), new BigDecimal("70800")))
+                .isEqualByComparingTo("0.99");
+    }
+
+    @Test
+    @DisplayName("전일 종가가 0이면 등락률은 0이다 — 나눌 수 없다고 통로를 끊지 않는다")
+    void changePctIsZeroWithoutBase() throws Exception {
+        QuoteTick tick = new QuoteTick(42L, new BigDecimal("71500"), BigDecimal.ZERO, "KRW", 0,
+                Instant.parse("2026-09-15T05:12:03Z"));
+
+        assertThat(serialize(QuoteStreamMessages.Tick.of(tick)).get("changePct").decimalValue())
+                .isEqualByComparingTo("0");
+    }
+
+    /** 미국 종목의 15분 지연은 종목의 성질이라 화면이 추측할 수 없다. 서버가 실어 보낸다. */
+    @Test
+    @DisplayName("지연 분은 틱에 실려 온다 — 국내 0, 미국 15")
+    void delayedMinutesRidesAlong() throws Exception {
+        QuoteTick kr = new QuoteTick(1L, BigDecimal.ONE, BigDecimal.ONE, "KRW", 0,
+                Instant.parse("2026-09-15T05:12:03Z"));
+        QuoteTick us = new QuoteTick(2L, BigDecimal.ONE, BigDecimal.ONE, "USD", 15,
+                Instant.parse("2026-09-15T05:12:03Z"));
+
+        assertThat(serialize(QuoteStreamMessages.Tick.of(kr)).get("delayedMinutes").asInt()).isZero();
+        assertThat(serialize(QuoteStreamMessages.Tick.of(us)).get("delayedMinutes").asInt()).isEqualTo(15);
+    }
+
     @Test
     @DisplayName("기준 시각은 ISO-8601 문자열이다 — 숫자로 나가면 화면의 순서 판정이 깨진다")
     void asOfIsIsoString() throws Exception {
-        QuoteTick tick = new QuoteTick(1L, BigDecimal.ONE, BigDecimal.ONE, "KRW",
+        QuoteTick tick = new QuoteTick(1L, BigDecimal.ONE, BigDecimal.ONE, "KRW", 0,
                 Instant.parse("2026-09-15T05:12:03Z"));
 
         JsonNode json = serialize(QuoteStreamMessages.Tick.of(tick));
@@ -61,7 +104,7 @@ class TickMessageContractTest {
     @Test
     @DisplayName("가격은 자릿수를 잃지 않는다 — 돈이 걸린 값이다")
     void priceKeepsScale() throws Exception {
-        QuoteTick tick = new QuoteTick(7L, new BigDecimal("130.57"), new BigDecimal("128.40"), "USD",
+        QuoteTick tick = new QuoteTick(7L, new BigDecimal("130.57"), new BigDecimal("128.40"), "USD", 15,
                 Instant.parse("2026-09-15T05:12:03Z"));
 
         JsonNode json = serialize(QuoteStreamMessages.Tick.of(tick));

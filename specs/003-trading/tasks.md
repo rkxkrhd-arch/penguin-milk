@@ -521,6 +521,56 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 
 ---
 
+## Phase 10: 마감 중 종가 매매 (2026-09-17 개정)
+
+**Purpose**: 장이 닫혀 있어도 그 시장의 마지막 종가로 즉시 체결한다 (spec Clarifications 2026-09-17, FR-002·003·004·031·032, SC-003·SC-013).
+
+**왜 뒤늦게 붙는가**: US3가 원래 "장이 닫혀 있으면 살 수 없다"였다. 두 시장이 모두 닫힌 시간대가 하루의 대부분이라 그 규칙이 서비스를 못 쓰게 만든다는 것이 드러나 스토리를 뒤집었다. **체결 코어는 손대지 않는다** — `OrderPlacement.Fill`이 이미 "가격·환율·시각은 호출자가 정한다"로 갈라져 있고(009 리플레이가 주차 종가로 같은 `settle()`을 탄다), 이 개정은 그 호출자가 무엇을 넣을지만 바꾼다.
+
+### 조사 — 이게 먼저다 ⚠️
+
+- [ ] T083 **마감 후 국내 현재가 실측** — 15:30 이후 KIS 국내 `inquire-price`를 찍어 `stck_prpr`이 그날 종가로 고정되는지, 값이 비지 않는지 확인하고 결과를 spec Assumptions에 적는다 (spec FR-031 전제). **이 결과가 나머지 전부의 전제다** — 값이 비면 FR-031의 소스를 `daily_price` + 공백 보정으로 다시 정해야 한다. 미국은 `price_kis.fetch_quote` 주석에 실측이 이미 있다(`장 마감 후에도 last에 마지막 체결가가 남는다`)
+- [ ] T084 [P] Cushion `spec/plan.md §15` NON-GOAL 원문 확인 — "예약 주문 없음"이 어떤 문구인지. **우리가 만드는 것은 예약 주문이 아니라 즉시 체결**이라 충돌하지 않는다고 보지만, 원문이 "장 마감 중 매매 불가"까지 말하고 있으면 헌법 개정 MR이 선행한다 (헌법 Governance, AGENTS.md "규칙끼리 서로 어긋납니다")
+- [ ] T085 [P] 마감 시간대 시세 키 생존 확인 — pm에서 마감 후 `TTL price:KR:*`를 재고, 수집이 멈췄을 때 몇 분 만에 사라지는지 확인한다 (spec Assumptions "마감 시간대에는 시세 키의 수명이 그 구간 전체를 덮어야 한다"). **여기서 막히면 마감 매매가 열리자마자 막히는 시간대가 생긴다** — 007·011 소관이므로 결과를 그쪽에 넘긴다
+
+### 계약
+
+- [X] T086 [P] `OrderPanel`에 체결 기준 표시를 더한다 — `priceBasis: "live" | "close"` in `specs/003-trading/contracts/orders.openapi.yaml` + `specs/001-foundation/contracts/openapi.yaml` (spec FR-004). **`Quote`에 넣지 않는다** — 그 스키마는 시세의 성질이고, 기준 선택은 주문 패널의 판단이다. `market.open`은 그대로 둔다(안내에 계속 쓴다)
+
+### 테스트 선행 ⚠️ — 돈 경로다 (헌법 IX)
+
+- [X] T087 [P] 마감 중 체결 통합 테스트 — 고정 시계로 ① 견적이 409가 아니라 종가를 준다 ② 체결가가 현재가 계약의 값과 같다 ③ `priceBasis: "close"`가 응답에 실린다 ④ 마감 중 현재가 실패는 그대로 503 in `backend/src/test/java/com/penguinmilk/backend/order/{OrderServiceIT,OrderEdgeCaseIT}.java` (spec FR-031, SC-003). 📌 **새 파일(`AfterHoursOrderIT`) 대신 기존 IT에 넣었다** — 뒤집힌 단언들이 원래 있던 자리 바로 옆에 서야 "여기가 바뀐 경계"가 보인다. 마감 중 현재가 실패(503)만 `OrderEdgeCaseIT`로 갔다(그 파일이 503 경로를 모아 둔 곳이다)
+- [X] T088 [P] 경계 시각 테스트를 **뒤집는다** — 기존 `MarketHoursTest`·`OrderServiceIT`의 "마감이면 `MARKET_CLOSED`" 단언을 지우지 말고 "마감이면 종가 체결"로 고쳐 의도를 남긴다. 15:29:59 → `live`, 15:30:00 → `close` in `backend/src/test/java/com/penguinmilk/backend/order/{MarketHoursTest,OrderServiceIT}.java` (spec Edge Case "장 개폐 경계 시각")
+- [X] T089 [P] **주말 체결의 T+1 채점** 단위 테스트 — 금요일 마감 후 토요일 체결(금요일 종가)의 T+1이 월요일 종가인지. `marketDate`가 거래일이 아닌 날을 돌려줄 때 `nextTradingDay`가 제대로 건너뛰는지 in `backend/src/test/java/com/penguinmilk/backend/scoring/ScoringEngineTest.java` (spec Edge Case "주말·공휴일 체결의 T+1 채점", 004 FR-018). **지금 비어 있는 자리다** — 마감 매매를 열기 전에는 주말 체결 자체가 없어서 아무도 밟지 않았다
+- [X] T090 [P] NF-01 환율 일관성 — 미국 종목 마감 후 체결이 게이트를 통과하는지 in `backend/src/test/java/com/penguinmilk/backend/nf/NfConsistencyIT.java` (헌법 IX, 008 FR-016). 주말에는 금요일 고시가 `stale`로 유지되므로 그 경로가 막히지 않는 것까지 본다
+
+### 구현 — 백엔드
+
+- [X] T091 마이그레이션 `V8__주문에_마감_중_체결_여부를_남긴다.sql` — `orders.after_hours BOOLEAN NOT NULL DEFAULT false` in `backend/src/main/resources/db/migration/` (spec FR-032). `V1`은 동결이므로 새 `Vn`이다(`db/migration/README.md`). ⚠️ **seed `R__*.sql`은 건드리지 않는다** — 내용이 바뀌면 체크섬이 달라져 `TRUNCATE`가 다시 돈다(AGENTS.md)
+- [X] T092 `Fill`에 기준 구분을 더한다 — `Fill.afterHours(closePrice, fx, now, per, pbr)` 팩토리와 `afterHours` 필드. `settle()` 본문은 **한 줄도 고치지 않는다** — 저장만 한 칸 늘어난다 in `backend/src/main/java/com/penguinmilk/backend/order/OrderPlacement.java` (spec FR-031·032)
+- [X] T093 확정 경로의 `MARKET_CLOSED`를 기준값 분기로 바꾼다 — `OrderPlacement.execute`의 `if (!marketHours.isOpen(...)) throw`를 지우고, 판정 결과로 `Fill.live` / `Fill.afterHours`를 고른다. **개폐 판정은 같은 시계로 계속 읽는다**(`Clock` 주입) in `backend/src/main/java/com/penguinmilk/backend/order/OrderPlacement.java` (spec FR-002·003)
+- [X] T094 견적 경로도 같이 — `OrderService.preview`의 `MARKET_CLOSED`를 지우고 응답에 `priceBasis`를 싣는다 in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (spec FR-004)
+- [X] T095 [P] 주문 패널 응답에 `priceBasis` — `open=false`여도 `quote`·`maxBuyQty`가 채워지는지 확인(지금도 `quote`는 실린다) in `backend/src/main/java/com/penguinmilk/backend/order/OrderPanelService.java` (spec FR-004)
+- [X] T096 [P] 시장별 기본 정보 3줄 문구 교체 — `~에만 거래됩니다` → `~에 거래되고, 그 밖의 시간에는 종가로 체결됩니다` in `backend/src/main/java/com/penguinmilk/backend/order/MarketInfoText.java` (spec Assumptions). **이 문구는 매수 확인 다이얼로그에 그대로 뜬다** — 마감 중에 "거래할 수 없다"로 읽히면 안 된다
+
+### 구현 — 화면
+
+- [X] T097 `tradable`에서 개폐를 뺀다 — `panel.market.open && ...` → `panel.quote !== null && (!us || panel.fx !== null)` in `frontend/src/features/trade/OrderPanel.tsx` (spec FR-004)
+- [X] T098 `장 마감` 배지를 **`다음 개장 HH:MM (한국시간)` 한 줄로 바꾼다** in `frontend/src/features/trade/OrderPanel.tsx`·`MobileOrderBar.tsx` (spec FR-004). 📌 **오너 확인으로 두 번 좁혔다**(2026-09-17): 처음에는 `장 마감 · 종가 <금액>으로 체결됩니다 · 다음 개장 …` 한 줄이었고, 다음에 `장 마감`을 빼고 두 줄로 나눴으며, 마지막에 금액 줄도 뺐다. 금액은 바로 위 `현재가` 줄이 이미 같은 수를 보여 주고, `장 마감`은 버튼이 활성인 것과 어긋난다. **체결 기준을 말하는 자리는 확인 다이얼로그 하나로 남겼다**(T099)
+- [X] T099 확인 다이얼로그에도 같은 표시 — 확정 버튼 바로 위에 종가 체결임을 적는다 in `frontend/src/features/trade/TradeConfirmDialog.tsx` (spec SC-013 "사용자가 본 값과 체결값이 어긋난 사례 0건"). **패널에만 적고 다이얼로그에 안 적으면 확정 직전 화면에서 그 사실이 사라진다**
+- [X] T100 [P] 프론트 테스트 — 마감 상태에서 버튼이 활성이고 종가 문구가 뜨는지, 개장 상태에서는 안 뜨는지 in `frontend/src/features/trade/__tests__/OrderPanel.test.tsx`
+
+### 검증
+
+- [ ] T101 시계를 마감 후로 고정해 국내·미국 각각 매수·매도 한 번씩 체결하고, `orders` 행의 `price_local`이 그 시각 현재가 계약 값과 같은지 SQL로 대조 (spec SC-003)
+  - ✅ **2026-09-17 부분 확인 — 체결 앞까지**. 로컬 백엔드(18090, V8 적용)와 개발 서버(3601)로 실측했다. 미국장이 닫혀 있는 시각이라 `GET /api/companies/5/order-panel`이 `open=false`·`priceBasis=close`·`quote=205.8345 USD`·`fx=1384.2`를 내고, 화면에 `다음 개장 22:30 (한국시간)`이 뜨며 **매수 버튼에 `disabled` 속성이 없다**(헤드리스 DOM 대조). 같은 시각 국내 종목(34)은 장중이라 마감 안내가 0건이다.
+  - ⏳ **남은 것은 실제 체결 한 번과 `orders` 행 대조** — 구글 OAuth 로컬 자격증명이 필요하다(T073·001 T078과 같은 이유). IT는 이미 덮고 있다(`confirm_fills_at_close_when_market_shuts_during_confirm_dialog`가 `after_hours=true`를, `preview_quotes_at_close_when_market_shut`이 체결가 = 현재가 계약 값을 단언한다)
+- [ ] T102 다음 날 `daily_price`가 들어온 뒤 그 주문들이 정상 채점되는지 확인 — `scored_at`이 채워지고 `score_return`이 T+1 종가 기준인지 (spec Edge Case, 004 FR-018)
+
+**Checkpoint**: 장이 닫힌 시간대에 매매가 되고, 사용자가 본 금액으로 체결되며, 마감 중 체결임이 주문 행에 남는다.
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

@@ -33,7 +33,6 @@ function rgb(value: string): Rgb {
   return [r, g, b];
 }
 
-const alphaOf = (value: string) => channels(value)[3];
 const over = (top: Rgb, alpha: number, bottom: Rgb): Rgb =>
   [0, 1, 2].map((i) => top[i] * alpha + bottom[i] * (1 - alpha)) as Rgb;
 
@@ -89,7 +88,28 @@ const COUNTRIES = ["kr", "us", "cn", "jp", "de"];
 
 const VOID = rgb(token("void"));
 const GLASS = rgb(token("glass"));
-const GLASS_ALPHA = alphaOf(token("glass"));
+
+/**
+ * 카드의 알파 — **무대(`stage`) 값이다.**
+ *
+ * <p>2026-09-17에 알파가 화면을 따르게 되었다(`globals.css`의 `--glass-alpha`). 이 파일이
+ * 재는 자리는 <b>뉴스 첫 화면의 지구본 위</b>이므로 무대 값으로 잰다 — 배경 값(더 얇다)으로
+ * 재면 실제보다 어두운 카드를 재게 되어 통과해서는 안 될 것이 통과한다.
+ *
+ * <p>`--color-glass`가 `rgb(24 26 32 / var(--glass-alpha))`라 토큰에서 숫자를 읽을 수 없어
+ * 규칙 쪽에서 읽는다. `globe/__tests__/light.test.ts`의 같은 이름 함수와 한 쌍이다.
+ */
+function glassAlpha(placement: "backdrop" | "stage"): number {
+  const rule =
+    placement === "stage"
+      ? /:root\[data-globe-placement="stage"\]\s*\{[^}]*--glass-alpha:\s*([\d.]+)/
+      : /:root\s*\{[^}]*--glass-alpha:\s*([\d.]+)/;
+  const match = THEME.match(rule);
+  if (!match) throw new Error(`globals.css에서 ${placement}의 --glass-alpha를 찾지 못했다`);
+  return Number(match[1]);
+}
+
+const GLASS_ALPHA = glassAlpha("stage");
 const industry = (code: string) => rgb(token(`industry-${code}`));
 
 /*
@@ -185,13 +205,31 @@ describe("업종색은 글자로 쓸 수 있다", () => {
    * 가장 밝고(2026-09-16 딥 네이비 체계에서 흰색 `#e2e8f0`에서 노랑 `#facc15`로 바뀌었는데
    * **여전히 가장 밝다**), 호버뿐 아니라 업종 행의 키보드 포커스로도 그 상태가 된다
    * (`IndustryStatCard`의 `onFocus` → `highlight`). "호버 중에만"은 면제 사유가 못 된다.
+   *
+   * ⚠️ **2026-09-17에 이 기준이 하루 안에 두 번 움직였다. 그 경위를 남겨 둔다.**
+   *
+   * <p><b>내렸다가(4.8 → 4.5) 되돌렸다(4.5 → 4.8).</b> 오너가 카드 뒤로 우주가 비쳐야 한다고 해서
+   * `glass` 알파를 90%에서 85%로 내렸더니, 카드가 얇아진 만큼 아래의 노랑이 올라와 여섯 배지가
+   * 전부 한 단씩 내려왔다 — 반도체 4.53 · 통신 4.54 · 자동차 4.69 · 금융 4.78. AA는 넘지만
+   * 쿠션이 없어져서, 그때는 <b>여유를 파는 선택</b>으로 기준을 4.5까지 내렸다.
+   *
+   * <p><b>그날 오후 표면 사다리가 남색에서 검정으로 옮겨 가며 그 빚이 저절로 갚아졌다.</b>
+   * 카드 색이 `#18223a`에서 `#181a20`으로 어두워지자 같은 자리가 <b>4.95~6.34</b>가 되었다.
+   * 그래서 기준을 원래 자리로 되돌린다 — <b>빌린 여유는 갚을 수 있게 되면 갚는다.</b> 기준을
+   * 낮춘 채로 두면 다음 사람은 그것이 원래 기준인 줄 안다.
+   *
+   * <p><b>다음에 이 줄이 빨개지면 답은 "기준을 내린다"가 아니다.</b> 바닥이 밝아졌다는 뜻이므로
+   * (국가색·육지·카드 알파·표면 어느 쪽이든) 무엇이 밝아졌는지를 먼저 찾는다. 4.5까지는 내릴
+   * 자리가 있지만 그 아래는 헌법 II 위반이라 없다.
    */
   it("가장 밝은 바닥(한국 100% 위 카드)에서 tint까지 얹어도 여유가 남는다", () => {
     const worst = card(over(rgb(token("country-kr")), COUNTRY_FILL_ALPHA.focus, landLit));
+    const pairs: [string, number][] = [];
     for (const code of INDUSTRIES) {
       const color = industry(code);
-      expect(contrast(color, tinted(color, worst))).toBeGreaterThanOrEqual(4.8);
+      pairs.push([code, contrast(color, tinted(color, worst))]);
     }
+    expect(below(pairs, 4.8)).toEqual([]);
   });
 
   /*

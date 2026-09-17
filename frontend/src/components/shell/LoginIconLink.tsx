@@ -43,7 +43,7 @@ export function LoginIconLink({ href, expanded = false }: { href: string; expand
         }
       >
         <span className={RAIL_ICON_SLOT}>
-          <span className="flex size-10 items-center justify-center rounded-full border border-glass-border bg-void-2 text-ink-dim transition-colors">
+          <span className="sheen flex size-10 items-center justify-center rounded-full border border-glass-border bg-void-2 text-ink-dim transition-colors">
             <LogIn aria-hidden className="size-5" />
           </span>
         </span>
@@ -56,7 +56,7 @@ export function LoginIconLink({ href, expanded = false }: { href: string; expand
     <a
       href={href}
       aria-label={LABEL}
-      className="flex size-10 items-center justify-center rounded-full border border-glass-border
+      className="sheen flex size-10 items-center justify-center rounded-full border border-glass-border
                  bg-void-2 text-ink-dim transition-colors hover:border-neon-blue/60
                  hover:bg-neon-blue/10 hover:text-neon-blue"
     >

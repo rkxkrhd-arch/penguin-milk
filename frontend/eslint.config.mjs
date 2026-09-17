@@ -60,6 +60,68 @@ const config = [
     },
   },
 
+  /*
+   * 색은 토큰 밖으로 나가지 않는다 (AGENTS.md §1).
+   *
+   * **2026-09-17에 추가했다.** 이 규칙은 반년 동안 문서에만 있었고, 그동안 클래스 층은 용케
+   * 지켜졌지만 **토큰 값 자체가 스펙에서 떨어져 나갔다** — 딥 네이비 개편이 기반 토큰 19개를
+   * 전부 옮겼는데 `screens.md §2-9`의 대비표는 따라오지 않았고, 그 사이 악재색이 카드 위
+   * 4.49:1로 AA를 잃은 채 지나갔다. 값을 지키는 것은 `tokens.contrast.test.ts`가 맡고,
+   * **여기서는 "토큰을 안 쓰고 색을 만드는 길"을 막는다.** 위 주석이 말한 그대로다 —
+   * 문서에만 있는 규칙은 반년이면 아무도 안 지킨다.
+   *
+   * 테스트는 제외한다. 색 클래스를 **문자열로 단언하는** 것이 테스트의 일이라
+   * (`expect(cls).toContain("bg-white")`) 여기서 막으면 단언을 못 쓴다.
+   */
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/**/__tests__/**"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "Literal[value=/\\b(bg|text|border|ring|fill|stroke|from|via|to|shadow|outline|decoration|divide|accent|caret|placeholder)-(gray|slate|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-[0-9]{2,3}\\b/]",
+          message:
+            "Tailwind 기본 팔레트를 쓰지 않는다. 색은 globals.css의 @theme 토큰에서만 나온다. — AGENTS.md §1",
+        },
+        {
+          selector:
+            "TemplateElement[value.raw=/\\b(bg|text|border|ring|fill|stroke|from|via|to|shadow|outline|decoration|divide|accent|caret|placeholder)-(gray|slate|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-[0-9]{2,3}\\b/]",
+          message:
+            "Tailwind 기본 팔레트를 쓰지 않는다. 색은 globals.css의 @theme 토큰에서만 나온다. — AGENTS.md §1",
+        },
+        {
+          selector:
+            "Literal[value=/\\b(bg|text|border|ring|fill|stroke|from|via|to|shadow|outline|decoration)-\\[(#|rgb|hsl|oklch|lab|color-mix)/]",
+          message:
+            "인라인 색(bg-[#eee])을 만들지 않는다. 값이 필요하면 @theme에 토큰을 먼저 세운다. — AGENTS.md §1",
+        },
+        {
+          selector:
+            "TemplateElement[value.raw=/\\b(bg|text|border|ring|fill|stroke|from|via|to|shadow|outline|decoration)-\\[(#|rgb|hsl|oklch|lab|color-mix)/]",
+          message:
+            "인라인 색(bg-[#eee])을 만들지 않는다. 값이 필요하면 @theme에 토큰을 먼저 세운다. — AGENTS.md §1",
+        },
+        {
+          // 흰색·검정은 팔레트에 없는 색이라, 사다리가 움직여도 따라오지 않는다. 채움 위 글자는
+          // `on-accent`, 밤 표면의 글자는 `night-ink`다(§2-2 — 흰 글자는 채움 위 2.14:1로 미달).
+          // 브랜드 마크처럼 값이 남의 것인 자리만 예외이고, 그때는 disable 주석에 사유를 적는다.
+          selector:
+            "Literal[value=/\\b(bg|text|border|ring|fill|stroke|from|via|to|divide|decoration|placeholder)-(white|black)\\b/]",
+          message:
+            "흰색·검정을 직접 쓰지 않는다. 채움 위 글자는 on-accent, 밤 표면은 night-* 사다리다. — AGENTS.md §1 · screens.md §2-2",
+        },
+        {
+          selector:
+            "TemplateElement[value.raw=/\\b(bg|text|border|ring|fill|stroke|from|via|to|divide|decoration|placeholder)-(white|black)\\b/]",
+          message:
+            "흰색·검정을 직접 쓰지 않는다. 채움 위 글자는 on-accent, 밤 표면은 night-* 사다리다. — AGENTS.md §1 · screens.md §2-2",
+        },
+      ],
+    },
+  },
+
   {
     // 훅 안에서는 fetch를 직접 써야 할 수도 있으므로 컴포넌트에만 건다.
     files: ["src/app/**/*.tsx", "src/components/**/*.tsx"],

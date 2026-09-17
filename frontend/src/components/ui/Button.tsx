@@ -91,7 +91,7 @@ const VARIANT = {
    * 내려가지만 3:1과는 여유가 크다.
    */
   beak: "bg-beak text-on-accent",
-  outline: "border border-glass-border text-ink-dim hover:text-ink",
+  outline: "sheen border border-glass-border text-ink-dim hover:text-ink",
   /**
    * 표면 없이 지구본 위에 서는 보조 버튼 (010 FR-014 · 2026-09-09).
    *
@@ -107,7 +107,7 @@ const VARIANT = {
    * <p>hover에 색을 두지 않는다 — 이미 1급이라 올릴 자리가 없고, 눌리는 느낌은 세 변형이
    * 함께 갖는 `brightness-95`와 `active:scale`이 만든다.
    */
-  outlineStrong: "border border-glass-border text-ink",
+  outlineStrong: "sheen border border-glass-border text-ink",
 
   /**
    * 밤 표면 위의 보조 — 랜딩 첫 칸의 CTA 하나뿐이었다 (2026-09-09 오너 요청).
@@ -125,7 +125,11 @@ const VARIANT = {
    * <p><b>hover는 `brightness-95`가 아니라 채움이다.</b> 어둡게 하는 hover는 밝은 배경 위에서
    * 대비를 올리는 방향이었는데(위 문단), 검정 위에서는 반대로 버튼이 배경에 녹는다.
    */
-  "outline-night": "border border-night-border text-night-ink-dim hover:bg-white/10 hover:text-night-ink",
+  // hover 채움은 `night-ink`(밤 사다리의 1급 글자색) 10%다. 2026-09-17까지 `bg-white/10`이라는
+  // 토큰 밖 리터럴이었다 — 값은 거의 같지만, 흰색은 팔레트에 없는 색이라 밤 사다리가 움직여도
+  // 따라오지 않는다(`AGENTS.md §1`). 이제 lint가 `bg-white`를 막는다.
+  "outline-night":
+    "border border-night-border text-night-ink-dim hover:bg-night-ink/10 hover:text-night-ink",
 
   /**
    * 구글 로그인 — 랜딩의 `Google로 시작하기` 하나뿐이다 (010 FR-011 · 2026-09-11 요청 ㉜).
@@ -179,6 +183,10 @@ const VARIANT = {
    * (다크에서 가장 밝은 토큰, #e8ecff) — 라이트 때의 `void-2`는 다크에서 #0a0d1f라 hover 순간 버튼이
    * 검게 뒤집힌다. 흰 면에서 한 단 어두워지는 방향은 그대로다(§2-2 "채움 위 hover는 어둡게").
    */
+  // 흰 면은 구글 브랜드 가이드가 정하는 값이다. 우리 팔레트의 색이 아니라 **남의 자산**이라
+  // 토큰으로 옮기면 안 된다 — 사다리가 움직일 때 따라오면 오히려 규정을 어긴다. 같은 이유로
+  // `GoogleMark`의 원색 네 개도 hex 리터럴로 남는다.
+  // eslint-disable-next-line no-restricted-syntax -- 구글 브랜드 자산 (위 문단)
   google: "bg-white text-on-accent inset-ring inset-ring-ink-faint hover:bg-ink",
 } as const;
 

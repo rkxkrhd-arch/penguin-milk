@@ -35,9 +35,9 @@ const TONE = {
   /** 분류 — 업종처럼 채워진 무채색 */
   neutral: "bg-void-2 text-ink-dim",
   /** 분류 — 영향처럼 테두리만 */
-  outline: "border border-glass-border text-ink-faint",
+  outline: "sheen border border-glass-border text-ink-faint",
   /** 분류 — 테두리 + 바닥. S5 헤더의 업종 칩처럼 한 단계 무게가 있는 자리 */
-  soft: "border border-glass-border bg-void-2 text-ink-dim",
+  soft: "sheen border border-glass-border bg-void-2 text-ink-dim",
   /** 이미 `void-2` 위에 얹히는 배지. 한 단계 더 밝은 바닥으로 떼어 놓는다 */
   nested: "bg-void text-ink-faint",
   /** 의미색 — 호재·이익 */

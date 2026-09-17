@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,6 +26,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { TOUR_LABEL, TOUR_STEPS } from "@/lib/tutorial/steps";
+import { SEEK_FRAMES } from "../TutorialOverlay";
 import { tourOffered, useTourStore } from "@/lib/tutorial/store";
 import { TutorialOverlay } from "../TutorialOverlay";
 
@@ -125,5 +126,46 @@ describe("아이콘으로 직접 열 때", () => {
     expect(open).toBe(true);
     // 이미 보기로 정하고 누른 사람에게 "둘러볼까요?"를 한 번 더 묻지 않는다.
     expect(TOUR_STEPS[index]?.gate).toBeUndefined();
+  });
+});
+
+/**
+ * 가리킬 것이 없는 화면에서 **어둠만 남지 않는다** (2026-09-17).
+ *
+ * <p><b>오너가 본 증상은 이랬다</b> — *"뉴스에서 다른 페이지로 가면 지구본과 컨텐츠 사이에
+ * 오버레이가 생긴다."* 화면 전체가 `ink` 22%로 덮여 바탕이 `#08090c`에서 `#383a3d`로 떴고,
+ * 정작 말풍선은 `invisible`이었다. 안내는 없고 어둠만 있는 화면이다.
+ *
+ * <p><b>구멍 없는 어둠은 원래 화면 전환의 몇 프레임을 메우는 것이다.</b> 옛 자리의 구멍을
+ * 닫고 새 자리가 정해지면 다시 여는데, 대상이 <b>아예 없는</b> 화면에서는 그 "다시"가 오지
+ * 않는다. 탐색 루프가 {@link SEEK_FRAMES}를 다 쓰고 조용히 멈추기 때문이다.
+ *
+ * <p><b>눈으로는 확인할 수 없었다.</b> headless 크롬은 `--virtual-time-budget`에서 rAF를
+ * 진행시키지 않아 스크린샷이 늘 "재는 중"으로 찍힌다 — 고치기 전과 후가 똑같이 나온다.
+ * 그래서 이 단언이 이 수정의 유일한 증거다.
+ */
+describe("가리킬 것이 없는 화면", () => {
+  it("대상도 대비책도 없으면 어둠을 걷는다 — 안내 없는 딤만 남지 않는다", async () => {
+    vi.useFakeTimers();
+    try {
+      // 랭킹 단계다. `my-rank`도 대비책 `ranking`도 이 화면에는 없다.
+      const index = TOUR_STEPS.findIndex((s) => s.area === "ranking");
+      nav.pathname = "/ranking";
+      useTourStore.setState({ open: true, index, run: 1 });
+      renderTour();
+
+      // 어둠은 처음에는 있다 — 아직 찾는 중이라 "없다"고 단정할 수 없다.
+      expect(screen.queryByTestId("tour-dim")).not.toBeNull();
+
+      // 탐색 루프가 포기할 때까지 돌린다(rAF는 jsdom에서 타이머로 돈다).
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(16 * (SEEK_FRAMES + 5));
+      });
+
+      // 다 찾아보고 없었다 — 가리킬 것이 없는데 덮을 이유도 없다.
+      expect(screen.queryByTestId("tour-dim")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

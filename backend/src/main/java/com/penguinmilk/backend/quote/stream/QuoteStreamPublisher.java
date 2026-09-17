@@ -41,14 +41,24 @@ public class QuoteStreamPublisher {
     private final QuoteStreamHandler handler;
     private final Duration heartbeatTimeout;
 
+    /**
+     * 같은 묶음을 받아 가는 다른 소비자들 — 지금은 자산 푸시 하나다.
+     *
+     * <p><b>버퍼를 비우는 주체는 이 클래스 하나다.</b> 소비자가 각자 비우면 먼저 부른 쪽이
+     * 값을 가져가고 나머지는 빈손이 된다. 스프링이 {@link QuoteTickListener} 구현을 모아 주므로
+     * 소비자가 늘어도 이 클래스는 바뀌지 않는다.
+     */
+    private final List<QuoteTickListener> listeners;
+
     private volatile long published;
 
     public QuoteStreamPublisher(QuoteConflator conflator, QuoteSubscriptions subscriptions,
-            QuoteStreamHandler handler,
+            QuoteStreamHandler handler, List<QuoteTickListener> listeners,
             @Value("${penguin.quotes.stream.heartbeat-timeout-ms}") long heartbeatTimeoutMs) {
         this.conflator = conflator;
         this.subscriptions = subscriptions;
         this.handler = handler;
+        this.listeners = listeners;
         this.heartbeatTimeout = Duration.ofMillis(heartbeatTimeoutMs);
     }
 
@@ -83,6 +93,18 @@ public class QuoteStreamPublisher {
         }
         if (!broken.isEmpty()) {
             log.debug("보내지 못한 구독자 {}개를 장부에서 내렸다", broken.size());
+        }
+        notifyListeners(ticks);
+    }
+
+    /** 청취자 하나가 터져도 나머지는 받는다 — 자산이 막혔다고 시세까지 멈추면 안 된다. */
+    private void notifyListeners(List<QuoteTick> ticks) {
+        for (QuoteTickListener listener : listeners) {
+            try {
+                listener.onTicks(ticks);
+            } catch (Exception e) {
+                log.warn("시세 묶음 전달 실패: {}", listener.getClass().getSimpleName(), e);
+            }
         }
     }
 

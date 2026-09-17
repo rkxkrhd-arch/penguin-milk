@@ -62,7 +62,7 @@ class QuoteStreamPublisherTest {
         conflator = new QuoteConflator();
         subscriptions = new QuoteSubscriptions();
         handler = new QuoteStreamHandler(mapper, companies, subscriptions);
-        publisher = new QuoteStreamPublisher(conflator, subscriptions, handler, 60_000L);
+        publisher = new QuoteStreamPublisher(conflator, subscriptions, handler, List.of(), 60_000L);
     }
 
     private static QuoteTick tick(long companyId, String price, long epochSecond) {
@@ -152,7 +152,7 @@ class QuoteStreamPublisherTest {
     @DisplayName("제한 시간 안에 응답이 없으면 끊고 장부에서 내린다 — 조용한 끊김을 깨는 자리다")
     void closesStaleConnection() {
         QuoteStreamPublisher impatient =
-                new QuoteStreamPublisher(conflator, subscriptions, handler, 0L);
+                new QuoteStreamPublisher(conflator, subscriptions, handler, List.of(), 0L);
         FakeWebSocketSession session = new FakeWebSocketSession("s1");
         handler.afterConnectionEstablished(session);
         handler.handleTextMessage(session, new TextMessage("{\"op\":\"subscribe\",\"companyIds\":[1]}"));
@@ -174,5 +174,51 @@ class QuoteStreamPublisherTest {
         publisher.heartbeat();
 
         assertThat(handler.connectionCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("같은 묶음이 구독자와 청취자 모두에게 간다 — 컨플레이터는 한 번만 비운다")
+    void sharesTheSameBatchWithListeners() {
+        List<List<QuoteTick>> seen = new ArrayList<>();
+        QuoteStreamPublisher withListener = new QuoteStreamPublisher(conflator, subscriptions, handler,
+                List.of(seen::add), 60_000L);
+        Recorder watcher = new Recorder();
+        subscriptions.setSubscriptions(watcher, Set.of(1L));
+        conflator.accept(tick(1L, "71500", 10));
+
+        withListener.flush();
+
+        assertThat(watcher.received).hasSize(1);
+        assertThat(seen).hasSize(1);
+        assertThat(seen.get(0)).containsExactlyElementsOf(watcher.received);
+    }
+
+    @Test
+    @DisplayName("청취자가 터져도 시세 전파는 계속된다")
+    void listenerFailureDoesNotStopFanout() {
+        Recorder watcher = new Recorder();
+        QuoteStreamPublisher withBrokenListener = new QuoteStreamPublisher(conflator, subscriptions, handler,
+                List.of(ticks -> {
+                    throw new IllegalStateException("자산 쪽이 터졌다");
+                }), 60_000L);
+        subscriptions.setSubscriptions(watcher, Set.of(1L));
+        conflator.accept(tick(1L, "71500", 10));
+
+        withBrokenListener.flush();
+
+        assertThat(watcher.received).hasSize(1);
+    }
+@Test
+    @DisplayName("끊긴 시세 구독자가 자산 쪽 전달을 막지 않는다 (FR-023)")
+    void brokenSubscriberDoesNotBlockListeners() {
+        List<List<QuoteTick>> seen = new ArrayList<>();
+        QuoteStreamPublisher withListener = new QuoteStreamPublisher(conflator, subscriptions, handler,
+                List.of(seen::add), 60_000L);
+        subscriptions.setSubscriptions(new Broken(), Set.of(1L));
+        conflator.accept(tick(1L, "71500", 10));
+
+        withListener.flush();
+
+        assertThat(seen).as("시세 연결이 끊겨도 자산 통로는 그대로 받는다").hasSize(1);
     }
 }

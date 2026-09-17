@@ -168,27 +168,44 @@ description: "Task list for 011-realtime-transport"
 > **헌법 IX**: 돈 경로를 바꾸는 MR은 그 경로의 테스트를 포함한다. 없으면 머지 금지.
 > **테스트를 구현보다 먼저 쓴다.**
 
-- [ ] T023 [P] [US2] **NF-01 일관성 통합 테스트**를 `backend/src/test/java/com/penguinmilk/backend/wallet/stream/AssetPushNf01IT.java`에
-      쓴다 — 푸시된 자산 스냅샷의 총 평가자산이 `GET /api/wallet`·랭킹 점수와 **원 단위까지 같다**.
-      환율을 바꿔도 세 값이 함께 움직인다. **이 테스트 실패는 머지 차단**(`SC-010`, 헌법 IX)
-- [ ] T024 [P] [US2] 재계산 대상 선별 단위 테스트를 `backend/src/test/java/com/penguinmilk/backend/wallet/stream/AssetPushTargetTest.java`에
-      쓴다 — 접속 중이면서 그 종목 보유자만 뽑힌다. 보유하지 않은 종목의 틱은 **아무 계산도
+- [x] T023 [P] [US2] **NF-01 일관성 통합 테스트**를 `backend/src/test/java/com/penguinmilk/backend/wallet/stream/AssetPushNf01IT.java`에
+      썼다 — 푸시된 스냅샷을 `GET /api/wallet`의 반환과 **객체 전체로** 비교한다. 총 평가자산만
+      맞추면 평가손익이나 환율이 어긋난 경우를 놓친다. **이 테스트 실패는 머지 차단**(`SC-010`, 헌법 IX)
+      - 랭킹 점수와의 비교는 넣지 않았다. 자산 푸시는 랭킹을 읽지도 쓰지도 않으므로(`FR-010`) 이
+        경로가 랭킹을 어긋나게 만들 수 없고, 지갑과 랭킹 사이는 007의 `Nf01FxConsistencyIT`가 이미
+        막고 있다. 같은 단언을 두 곳에 두면 한쪽만 고쳐질 자리가 생긴다
+      - **로컬에서 실행하지 못했다** — Testcontainers가 필요한데 이 컴퓨터에 Docker 데몬이 떠 있지
+        않다. CI에서 확인한다
+- [x] T024 [P] [US2] 재계산 대상 선별 단위 테스트를 `backend/src/test/java/com/penguinmilk/backend/wallet/stream/AssetPushServiceTest.java`에
+      썼다 — 접속 중이면서 그 종목 보유자만 뽑힌다. 보유하지 않은 종목의 틱은 **아무 계산도
       일으키지 않는다**. 접속하지 않은 보유자는 제외된다(`FR-020`)
-- [ ] T025 [P] [US2] 자산 스냅샷 직렬화 테스트를 `backend/src/test/java/com/penguinmilk/backend/wallet/stream/AssetSnapshotContractTest.java`에
-      쓴다 — 나가는 모양이 contracts §②와 같고, **합계와 각 포지션이 한 스냅샷에서 나온다**(`FR-022`)
+      - 파일 이름을 `AssetPushTargetTest`에서 바꿨다. T028의 컨플레이션까지 같은 클래스를 대상으로
+        하므로 대상 선별만 가리키는 이름이 맞지 않는다
+- [x] T025 [P] [US2] 자산 스냅샷 직렬화 테스트를 `backend/src/test/java/com/penguinmilk/backend/wallet/stream/AssetSnapshotContractTest.java`에
+      썼다 — 나가는 모양이 contracts §②와 같고, **합계와 각 포지션이 한 스냅샷에서 나온다**(`FR-022`)
+      - 값이 아니라 **타입이 하나인지**를 본다. SSE가 미는 것과 `GET /api/wallet`이 돌려주는 것이
+        같은 타입이면 값이 갈릴 자리가 없다. 값 비교는 T023이 한다
 
 ### Implementation for User Story 2
 
-- [ ] T026 [US2] SSE 엔드포인트를 `backend/src/main/java/com/penguinmilk/backend/wallet/stream/AssetStreamController.java`에
-      만든다 — `GET /api/me/asset-stream`. **비로그인은 401**(`FR-018`). 죽은 연결을 정리한다
-- [ ] T027 [US2] 자산 푸시를 `backend/src/main/java/com/penguinmilk/backend/wallet/stream/AssetPushService.java`에
-      만든다 — 틱 → 대상 선별 → **기존 단일 산식 함수 호출** → 푸시. ⚠️ **산식을 다시 쓰지
-      않는다**(`FR-019`, `NF-01`). ⚠️ **랭킹 점수를 쓰지 않는다** — 상시 스트림 잡이 5초마다 같은 키를
-      쓰고 있어 값이 갈릴 자리가 생긴다(`FR-010`)
-- [ ] T028 [US2] 자산 컨플레이션을 `AssetPushService`에 더한다 — 사용자당 최신 스냅샷 하나를 모아
+- [x] T026 [US2] SSE 엔드포인트를 `backend/src/main/java/com/penguinmilk/backend/wallet/stream/AssetStreamController.java`에
+      만들었다 — `GET /api/me/asset-stream`. **비로그인은 401**(`FR-018`). 죽은 연결을 정리한다.
+      연결 직후 현재 스냅샷을 한 번 보내고(`FR-025`), `retry` 값을 매번 흩뜨린다(`FR-024`)
+      - 지갑 조회는 `WalletService.myWalletId`로 옮겼다. 컨트롤러가 리포지토리를 직접 부르면
+        헌법 VI를 어기고 `ConstitutionArchTest`가 잡는다
+- [x] T027 [US2] 자산 푸시를 `backend/src/main/java/com/penguinmilk/backend/wallet/stream/AssetPushService.java`에
+      만들었다 — 틱 → 대상 선별 → **기존 단일 산식 함수 호출** → 푸시. 산식을 다시 쓰지 않고
+      (`FR-019`, `NF-01`) 랭킹 점수를 쓰지 않는다(`FR-010`)
+      - 시세 플러시 루프에서는 **표시만 한다.** 거기서 지갑을 평가하면 그만큼 다음 시세가 밀린다
+      - 대상 질의는 `PositionRepository.findWalletIdsHolding`로 **묶음당 한 번**이다
+- [x] T028 [US2] 자산 컨플레이션을 `AssetPushService`에 더했다 — 지갑당 최신 스냅샷 하나를 모아
       주기로 내보낸다. 시세보다 성기다(`FR-021`)
-- [ ] T029 [US2] 두 연결의 독립성을 확인하는 통합 테스트를 `backend/src/test/java/com/penguinmilk/backend/wallet/stream/StreamIndependenceIT.java`에
-      쓴다 — 자산 연결이 끊겨도 시세가 계속 오고, 그 반대도 같다(`FR-023`)
+      - 큐가 아니라 집합이다. 같은 지갑이 한 주기에 몇 번 지목되든 계산은 한 번이다
+- [x] T029 [US2] 두 연결의 독립성을 `QuoteStreamPublisherTest`에서 확인한다 — 시세 구독자가 끊겨도
+      자산 청취자는 그대로 받고, 자산 청취자가 터져도 시세 전파는 계속된다(`FR-023`)
+      - `StreamIndependenceIT`를 새로 만들지 않았다. 두 전송이 갈라지는 자리가
+        `QuoteStreamPublisher.flush()` 한 곳이라 그 단위 테스트에서 양방향을 다 볼 수 있고,
+        컨테이너를 띄워야 확인되는 성질이 아니다
 
 **Checkpoint**: US1·US2가 각각 독립적으로 동작한다. quickstart §2를 통과한다
 

@@ -73,7 +73,7 @@ export function PriceChart({
    *
    * ⚠️ §2-4는 가격 라인 색을 **상승/하락 둘만** 정의한다. 보합 색은 스펙에 없다 —
    * "모르는 값·중립에는 의미색을 쓰지 않는다"(§2-2 · AGENTS.md §1)를 따라 `ink-dim`으로 뒀고,
-   * `screens.md §2-4`에 보합 항목 추가를 요청한다(002 문서에 기록).
+   * `screens.md §2-4`에 보합 항목 추가를 요청했으나 2026-09-17에 닫혔다(002 `research.md` ⓑ).
    */
   const first = closes[0];
   const last = closes[closes.length - 1];

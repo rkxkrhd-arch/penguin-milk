@@ -5,7 +5,7 @@
  * 두 칸이 다른 말로 하게 된다. 실제로 이 서비스에서 그런 일이 있었다 — `RETRY_MESSAGE`와
  * `RANKING_DISCLAIMER`가 상수인 이유가 그것이다.
  *
- * <p>근거는 Cushion `spec/plan.md §0`(한 줄 정의)과 `presentation/mvp1-pitch-deck.md`
+ * <p>근거는 `spec/plan.md §0`(한 줄 정의)과 `presentation/mvp1-pitch-deck.md`
  * `[7]`·`[8]`·`[14]`다. 문구를 고칠 때는 그 문서와 어긋나지 않는지 본다.
  */
 

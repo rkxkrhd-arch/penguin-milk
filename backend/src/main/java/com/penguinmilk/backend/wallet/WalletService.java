@@ -24,8 +24,18 @@ public class WalletService {
 
     @Transactional(readOnly = true)
     public AssetValuationService.Valuation myWallet(long userId) {
-        Wallet wallet = walletRepository.findByUserIdAndKind(userId, Wallet.KIND_LIVE)
-                .orElseThrow(() -> new CustomError(ErrorCode.NOT_FOUND, "지갑을 찾을 수 없습니다"));
-        return assetValuationService.valuate(wallet.getId());
+        return assetValuationService.valuate(myWalletId(userId));
+    }
+
+    /**
+     * 사용자의 live 지갑 번호(011 FR-018). 자산 SSE 장부가 지갑 번호로 색인하므로 연결을 열 때 이
+     * 값이 필요하다. 컨트롤러가 리포지토리를 직접 부르지 않는 이유는 헌법 VI다 — 컨트롤러는 서비스를
+     * 거쳐 데이터에 닿는다.
+     */
+    @Transactional(readOnly = true)
+    public long myWalletId(long userId) {
+        return walletRepository.findByUserIdAndKind(userId, Wallet.KIND_LIVE)
+                .orElseThrow(() -> new CustomError(ErrorCode.NOT_FOUND, "지갑을 찾을 수 없습니다"))
+                .getId();
     }
 }

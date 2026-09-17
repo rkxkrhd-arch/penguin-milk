@@ -729,22 +729,29 @@ def select_realtime_codes(
     return realtime, overflow + overseas
 
 
+#: 종목별 최근 거래량을 읽는 질의.
+#:
+#: **모듈 상수로 빼 둔 것은 테스트가 읽기 위해서다.** 컬럼 이름이 스키마와 어긋나도 파이썬은
+#: 아무 말을 하지 않고, 실행해야 `UndefinedColumn`으로 터진다. 2026-09-17 배포에서 `traded_on`이
+#: 그렇게 터져 수집기가 통째로 죽었다 — 실제 컬럼은 `trade_date`다.
+#: `test_price_kis_volume_query.py`가 이 문자열을 `specs/001-foundation/schema.sql`과 대조한다.
+RECENT_VOLUMES_SQL = """
+SELECT c.code, dp.volume
+  FROM company c
+  JOIN LATERAL (
+       SELECT volume FROM daily_price
+        WHERE company_id = c.id
+     ORDER BY trade_date DESC
+        LIMIT 1
+  ) dp ON TRUE
+ WHERE c.market = 'KR'
+"""
+
+
 def load_recent_volumes(dsn: str) -> dict[str, int]:
     """종목별 최근 거래량. 없으면 빈 사전이라 호출부가 코드 순으로 자른다."""
     with pg.connect(dsn) as conn, conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT c.code, dp.volume
-              FROM company c
-              JOIN LATERAL (
-                   SELECT volume FROM daily_price
-                    WHERE company_id = c.id
-                 ORDER BY traded_on DESC
-                    LIMIT 1
-              ) dp ON TRUE
-             WHERE c.market = 'KR'
-            """
-        )
+        cur.execute(RECENT_VOLUMES_SQL)
         return {code: int(volume) for code, volume in cur.fetchall()}
 
 

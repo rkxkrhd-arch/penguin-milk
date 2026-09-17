@@ -74,7 +74,8 @@ public class ReplayWeekService {
         List<ReplayQueryRepository.TopicRow> topicRows = queries.findWeekTopics(cursor, weekStart);
         List<ReplayWeek.Topic> topics = topicRows.stream().map(row -> topic(cursor, row)).toList();
 
-        // ① 주가 변화 — 보유 종목 ∪ 그 주차 토픽에 연결된 미국 종목.
+        // ① 주가 변화 — 보유 종목 ∪ 그 주차 토픽에 연결된 종목. 한국·미국 둘 다 온다
+        // (2026-09-17, FR-022 개정 — 거래 시장을 미국만에서 한국·미국으로 넓혔다).
         List<Position> held = positions.findByWalletId(cursor.walletId());
         Set<Long> heldIds = held.stream().map(Position::getCompanyId).collect(Collectors.toSet());
         Set<Long> priceIds = new LinkedHashSet<>(heldIds);
@@ -83,8 +84,6 @@ public class ReplayWeekService {
                     topicRows.stream().map(ReplayQueryRepository.TopicRow::getId).toList()));
         }
         Map<Long, Company> companies = valuation.companiesOf(priceIds);
-        // 세션은 미국 종목만 다룬다(FR-022) — 국내 보유는 생길 수 없지만 있어도 표에 올리지 않는다.
-        priceIds.removeIf(id -> !"US".equals(companies.get(id).getMarket()));
 
         LocalDate prevWeekEnd = k > 1 ? preset.weekEndOn(k - 1) : null;
         Map<Long, ReplayQueryRepository.CloseRow> closes = valuation.closesAt(cursor, cursor.weekEndOn(), priceIds);
@@ -123,9 +122,12 @@ public class ReplayWeekService {
                 portfolio);
     }
 
-    /** 그 주차에 미국 거래일이 하루라도 있는가(FR-030). 주문 서비스도 같은 판정을 쓴다. */
+    /**
+     * 그 주차에 한국·미국 어느 시장이든 거래일이 하루라도 있는가(FR-030, 2026-09-17 개정).
+     * 주문 서비스도 같은 판정을 쓴다.
+     */
     boolean tradable(AsOfCursor cursor, LocalDate weekStart) {
-        return queries.countUsTradingDays(cursor, weekStart, cursor.weekEndOn()) > 0;
+        return queries.countTradingDays(cursor, weekStart, cursor.weekEndOn()) > 0;
     }
 
     /**

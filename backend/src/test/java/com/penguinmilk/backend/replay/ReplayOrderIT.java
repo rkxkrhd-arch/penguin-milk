@@ -203,27 +203,60 @@ class ReplayOrderIT extends PostgresRedisContainers {
     }
 
     @Test
-    @DisplayName("★ 국내 종목은 400 VALIDATION — 거래 시장은 미국만(FR-022)")
-    void domesticCompanyIsRejected() throws Exception {
-        mvc.perform(post("/api/replay/sessions/" + sessionId + "/orders/preview").with(me()).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON).content(previewBody(samsung, "buy", 1)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION"));
-        mvc.perform(post("/api/replay/sessions/" + sessionId + "/orders").with(me()).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(confirmBody(samsung, "buy", 1, UUID.randomUUID().toString())))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION"));
-        mvc.perform(get("/api/replay/sessions/" + sessionId + "/order-panel")
-                        .param("companyId", String.valueOf(samsung)).with(me()))
-                .andExpect(status().isBadRequest());
+    @DisplayName("★ 국내 종목도 거래된다 — 환율을 곱하지 않고 국내 수수료율을 쓴다(FR-022 개정, 2026-09-17)")
+    void domesticCompanyTradesWithoutFx() throws Exception {
+        advanceTo(3);
+        LocalDate week3End = startOn.plusDays(20);
+        Map<String, Object> expected = ReplayFixtures.lastClose(jdbc, samsung, week3End);
+        BigDecimal expectedClose = (BigDecimal) expected.get("close_local");
+
+        JsonNode panel = perform(get("/api/replay/sessions/" + sessionId + "/order-panel")
+                .param("companyId", String.valueOf(samsung)).with(me()), 200);
+        assertThat(panel.get("closeLocal").decimalValue()).isEqualByComparingTo(expectedClose);
+        assertThat(panel.get("tradable").asBoolean()).isTrue();
+        assertThat(panel.get("maxBuyQty").asInt()).as("환율을 곱하지 않으므로 미국 종목보다 더 많이 사진다")
+                .isGreaterThan(0);
+
+        JsonNode preview = perform(post("/api/replay/sessions/" + sessionId + "/orders/preview").with(me()).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(previewBody(samsung, "buy", 3)), 200);
+        long expectedAmount = expectedClose.multiply(BigDecimal.valueOf(3))
+                .setScale(0, java.math.RoundingMode.HALF_UP).longValueExact();
+        assertThat(preview.get("amountKrw").asLong()).as("이미 원화다 — 환율을 곱하지 않는다").isEqualTo(expectedAmount);
+        long expectedFee = BigDecimal.valueOf(expectedAmount).multiply(new BigDecimal("0.00015"))
+                .setScale(0, java.math.RoundingMode.HALF_UP).longValueExact();
+        assertThat(preview.get("feeKrw").asLong()).as("국내 위탁수수료율(0.015%) — 미국 요율이 아니다")
+                .isEqualTo(expectedFee);
+
+        JsonNode result = perform(post("/api/replay/sessions/" + sessionId + "/orders").with(me()).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(confirmBody(samsung, "buy", 3, UUID.randomUUID().toString())), 201);
+        assertThat(result.get("qtyAfter").asInt()).isEqualTo(3);
+
+        JsonNode sell = perform(post("/api/replay/sessions/" + sessionId + "/orders/preview").with(me()).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(previewBody(samsung, "sell", 3)), 200);
+        assertThat(sell.get("capitalGains").isNull()).as("국내 매도는 양도소득세 표시가 없다(FR-026 — 미국 매도만)")
+                .isTrue();
     }
 
     @Test
-    @DisplayName("★ 거래일이 없는 주차는 409 MARKET_CLOSED — 평가만 하고 매매는 막는다(FR-030)")
-    void weekWithoutTradingDaysIsMarketClosed() throws Exception {
+    @DisplayName("★ 한쪽 시장만 쉬는 주는 여전히 거래 가능 — 다른 시장 종목은 살 수 있다(FR-030 개정, 2026-09-17)")
+    void weekWithOnlyOneMarketClosedStaysTradable() throws Exception {
         advanceTo(2);
-        ReplayFixtures.closeUsMarket(jdbc, startOn.plusDays(7), startOn.plusDays(13));
+        ReplayFixtures.closeMarket(jdbc, "US", startOn.plusDays(7), startOn.plusDays(13));
+
+        JsonNode week = perform(get("/api/replay/sessions/" + sessionId + "/week").with(me()), 200);
+        assertThat(week.get("tradable").asBoolean()).as("한국은 그 주에 열려 있다").isTrue();
+
+        perform(post("/api/replay/sessions/" + sessionId + "/orders/preview").with(me()).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(previewBody(samsung, "buy", 1)), 200);
+    }
+
+    @Test
+    @DisplayName("★ 한국·미국 둘 다 쉬는 주는 409 MARKET_CLOSED — 평가만 하고 매매는 막는다(FR-030)")
+    void weekWithoutAnyTradingDaysIsMarketClosed() throws Exception {
+        advanceTo(2);
+        ReplayFixtures.closeMarket(jdbc, "US", startOn.plusDays(7), startOn.plusDays(13));
+        ReplayFixtures.closeMarket(jdbc, "KR", startOn.plusDays(7), startOn.plusDays(13));
 
         JsonNode week = perform(get("/api/replay/sessions/" + sessionId + "/week").with(me()), 200);
         assertThat(week.get("tradable").asBoolean()).isFalse();

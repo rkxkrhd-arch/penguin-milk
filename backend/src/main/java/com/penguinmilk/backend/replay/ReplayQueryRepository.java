@@ -151,13 +151,14 @@ public interface ReplayQueryRepository extends Repository<Order, Long> {
             """, nativeQuery = true)
     List<TopicRow> findWeekTopics(@Param("cursor") AsOfCursor cursor, @Param("weekStart") LocalDate weekStart);
 
-    /** 토픽들에 직접 연결된 미국 종목(관심 종목 해석) — 연결의 발생일도 커서 이하만. */
+    /**
+     * 토픽들에 직접 연결된 종목(관심 종목 해석) — 연결의 발생일도 커서 이하만. 한국·미국 둘 다
+     * 온다(2026-09-17 — 거래 시장을 미국만에서 한국·미국으로 넓혔다, FR-022 개정).
+     */
     @Query(value = """
             select distinct tc.company_id
               from topic_company tc
-              join company c on c.id = tc.company_id
              where tc.topic_id in (:topicIds)
-               and c.market = 'US'
                and tc.occurred_on <= :#{#cursor.weekEndOn()}
             """, nativeQuery = true)
     List<Long> findTopicCompanyIds(@Param("cursor") AsOfCursor cursor, @Param("topicIds") Collection<Long> topicIds);
@@ -219,16 +220,22 @@ public interface ReplayQueryRepository extends Repository<Order, Long> {
 
     // ── 달력 · 지수 ─────────────────────────────────────────────────
 
-    /** 미국 거래일 수 — 0이면 그 주차는 매매를 막고 평가만 한다(FR-030). */
+    /**
+     * 한국·미국 거래일 수 — 0이면 그 주차는 매매를 막고 평가만 한다(FR-030). 둘 중 <b>하나라도</b>
+     * 그 주에 열렸으면 그 주는 거래 가능이다(2026-09-17, FR-022 개정 — 요일 단위로 시장별
+     * 정확히 맞추지 않는다). 종목별 실제 체결가는 그 종목 시장의 커서 이하 마지막 종가를 그대로
+     * 쓰므로(`closesAt`) 그 주에 그 시장이 쉬었어도 자연스럽게 직전 거래일 종가로 채워진다 —
+     * 새 규칙이 아니라 원래 있던 폴백이다.
+     */
     @Query(value = """
             select count(*)
               from market_calendar c
-             where c.market = 'US'
+             where c.market in ('US', 'KR')
                and c.is_trading_day
                and c.cal_date between :from and :to
                and c.cal_date <= :#{#cursor.weekEndOn()}
             """, nativeQuery = true)
-    long countUsTradingDays(@Param("cursor") AsOfCursor cursor, @Param("from") LocalDate from,
+    long countTradingDays(@Param("cursor") AsOfCursor cursor, @Param("from") LocalDate from,
             @Param("to") LocalDate to);
 
     interface SpxRow {

@@ -83,7 +83,7 @@ public class ReplayOrderService {
     public ReplayOrderPanel panel(long userId, long sessionId, long companyId) {
         ReplaySession session = sessions.requireActive(userId, sessionId);
         AsOfCursor cursor = session.cursor();
-        Company company = usCompany(companyId);
+        Company company = requireCompany(companyId);
         boolean tradable = tradable(session, cursor);
 
         Wallet wallet = wallets.findById(cursor.walletId())
@@ -94,9 +94,11 @@ public class ReplayOrderService {
         ReplayQueryRepository.CloseRow close = valuation.closesAt(cursor, cursor.weekEndOn(), List.of(companyId))
                 .get(companyId);
         FxQuote fx = valuation.fxAt(cursor, cursor.weekEndOn());
-        Integer maxBuy = close == null
-                ? null
-                : MaxQuantity.forBuy(wallet.getCashKrw(), close.getCloseLocal(), TradingCostRates.US_COMMISSION, fx.rate());
+        // 국내 종목은 원화 그대로라 환율을 곱하지 않는다 — 1차 OrderPanelService와 같은 분기다.
+        boolean us = "USD".equals(company.getCurrency());
+        BigDecimal commission = us ? TradingCostRates.US_COMMISSION : TradingCostRates.KR_COMMISSION;
+        BigDecimal rate = us ? fx.rate() : BigDecimal.ONE;
+        Integer maxBuy = close == null ? null : MaxQuantity.forBuy(wallet.getCashKrw(), close.getCloseLocal(), commission, rate);
 
         return new ReplayOrderPanel(AsOfBadge.of(cursor), tradable, CompanyRef.of(company),
                 close == null ? null : close.getCloseLocal(), fx, wallet.getCashKrw(), holding, maxBuy);
@@ -107,7 +109,7 @@ public class ReplayOrderService {
     public OrderPreviewResponse preview(long userId, long sessionId, PreviewRequest req) {
         ReplaySession session = sessions.requireActive(userId, sessionId);
         AsOfCursor cursor = session.cursor();
-        Company company = usCompany(req.companyId());
+        Company company = requireCompany(req.companyId());
         requireTradable(session, cursor);
         boolean sell = "sell".equals(req.side());
 
@@ -127,7 +129,8 @@ public class ReplayOrderService {
             }
             cashAfter = wallet.getCashKrw() - cost.settleKrw();
         }
-        CapitalGainsView capitalGains = sell
+        // 양도소득세 표시는 미국 매도만(FR-026) — 1차 OrderService와 같은 분기다.
+        CapitalGainsView capitalGains = sell && "USD".equals(company.getCurrency())
                 ? CapitalGains.of(cost.settleKrw(), req.qty(), position.getAvgPriceLocal(), position.getAvgFxRate())
                 : null;
 
@@ -153,7 +156,7 @@ public class ReplayOrderService {
             return new PlacedResult(replayOf(cursor, completed), false);
         }
 
-        Company company = usCompany(req.companyId());
+        Company company = requireCompany(req.companyId());
         requireTradable(session, cursor);
         Quote quote = quoteAt(cursor, company);
         BigDecimal[] metric = weekMetric(cursor, session.getPresetId(), company.getId());
@@ -196,15 +199,10 @@ public class ReplayOrderService {
                 .orElse(new BigDecimal[] {null, null});
     }
 
-    /** 거래 시장은 미국만(FR-022) — 국내 종목은 400. */
-    private Company usCompany(long companyId) {
-        Company company = companies.findById(companyId)
+    /** 거래 시장은 한국·미국 둘 다(2026-09-17, FR-022 개정 — 예전엔 미국만이었다). */
+    private Company requireCompany(long companyId) {
+        return companies.findById(companyId)
                 .orElseThrow(() -> new CustomError(ErrorCode.NOT_FOUND, "종목을 찾을 수 없습니다"));
-        if (!"US".equals(company.getMarket())) {
-            throw new CustomError(ErrorCode.VALIDATION, "과거 모의투자는 미국 종목만 거래합니다",
-                    Map.of("companyId", companyId, "market", company.getMarket()));
-        }
-        return company;
     }
 
     private boolean tradable(ReplaySession session, AsOfCursor cursor) {

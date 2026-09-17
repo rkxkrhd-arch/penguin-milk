@@ -57,6 +57,29 @@ export function todayIsoKst(now: Date = new Date()): string {
 }
 
 /**
+ * 달력 컴포넌트에 넘길 `Date`로 바꾼다 — <b>로컬 자정</b>이다.
+ *
+ * <p>⚠️ <b>`new Date("2020-03-13")`을 쓰지 않는다.</b> 그 표기는 UTC 자정으로 해석되므로 서울에서
+ * 읽으면 같은 날이지만 미국 서부에서는 <b>전날 저녁</b>이 되어 달력이 하루 어긋난 칸을 칠한다
+ * (이 파일 맨 위 주석과 같은 함정이다). 조각을 숫자로 넘기면 그 브라우저의 로컬 달력에 그대로
+ * 놓인다.
+ *
+ * <p><b>{@link dateToIso}와 짝이다.</b> 만든 것을 같은 방식으로 되읽는 한 시간대가 끼어들 자리가
+ * 없다 — 달력은 로컬 달력 위에서만 돌고, 서버에 나가는 값은 다시 문자열이다.
+ */
+export function isoToDate(iso: string): Date {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+/** 달력이 돌려준 `Date`를 다시 `YYYY-MM-DD`로. {@link isoToDate}와 같은 로컬 기준이다. */
+export function dateToIso(date: Date): string {
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${mm}-${dd}`;
+}
+
+/**
  * 며칠 뒤(음수면 앞)의 날짜. 달·해 경계와 윤년은 `Date.UTC`가 넘겨 준다.
  *
  * <p>UTC로 계산하는 이유: 로컬 `Date`로 하루를 더하면 서머타임이 바뀌는 날 23시간이 더해져

@@ -42,6 +42,7 @@
 | 확인 항목 4개 | **`SawChecklist`** | — |
 | 호버·포커스에 뜨는 말 | **`Tooltip`** | `placement` top·right / `variant` line·block / `open`(위가 열림을 가질 때) / `anchorStyle`(감싸는 상자가 폭을 가져야 할 때 — 자산 구성 막대의 조각) |
 | 커서를 따라다니는 말 | **`CursorTooltip`** | `variant`. 붙을 **요소**가 없을 때만 — 지금은 지구본 국가 툴팁 하나 |
+| 날짜 격자 | **`Calendar`** | `react-day-picker`의 `DayPickerProps`를 그대로 받는다(`mode`·`selected`·`onSelect`·`month`·`disabled`·`modifiers`) + **`onCaptionClick`**(캡션을 누를 수 있는 버튼으로 바꾼다). 한국어 캡션(`2026년 9월`)·요일·`aria-label`을 갖고, **강조는 `marked` 모디파이어 이름 하나만 안다** — 그 이름의 뜻("뉴스가 있는 날")은 `news/NewsCalendar`가 갖는다 |
 
 ### `components/stock/` — S5 안에서만 쓰는 것 (다른 화면이 쓰게 되면 위로 올린다)
 
@@ -215,7 +216,7 @@
 | 로그인 주소 | `lib/loginHref` |
 | **좌측 레일의 접힘·펼침과 그 폭** | `lib/sidenav` — `useSideNavStore`(UI 상태 · `localStorage`에 기억) · **`RAIL`**(폭 · 콘텐츠가 비우는 자리 · 지구본 슬롯 경계 · 콘텐츠의 왼쪽 끝을 한 줄에 묶은 완성 클래스) · `RAIL_SHIFT`(함께 움직이는 것들의 길이·커브) · `RAIL_ROW`·`RAIL_ICON_SLOT`(레일 한 줄의 기하) |
 | 서버 호출 | `lib/session` · `fx` · `stocks` · `news` · `ranking` · `trade` · `search` (§4) |
-| **뉴스 날짜 문자열 — 검사·오늘·이동** | `lib/newsDate` — `dateOrNull`(`?date=` 진입값 검사 · `industryOrNull`과 같은 자리) · `todayIsoKst` · `shiftDate`. **날짜는 `YYYY-MM-DD` 문자열로만 다닌다** — `Date`를 화면 상태로 들면 `new Date("2020-03-13")`이 UTC 자정이라 시간대에 따라 하루가 밀린다. "오늘"이 **서울 달력 기준**인 것은 서버의 오늘(`NewsDateResolver`)이 KST라서다 |
+| **뉴스 날짜 문자열 — 검사·오늘·이동** | `lib/newsDate` — `dateOrNull`(`?date=` 진입값 검사 · `industryOrNull`과 같은 자리) · `todayIsoKst` · `shiftDate` · **`isoToDate`·`dateToIso`**(달력에 넘길 `Date` 변환 — 반드시 짝으로 쓴다. `new Date("2020-03-13")`은 UTC 자정이라 서부에서 전날이 된다). **날짜는 `YYYY-MM-DD` 문자열로만 다닌다** — `Date`를 화면 상태로 들면 `new Date("2020-03-13")`이 UTC 자정이라 시간대에 따라 하루가 밀린다. "오늘"이 **서울 달력 기준**인 것은 서버의 오늘(`NewsDateResolver`)이 KST라서다 |
 | **뉴스 요청 URL과 캐시 키를 함께 만드는 것** | `lib/news`의 **`newsQuery(params, date)`** — 지구본·토픽·헤드라인·겹침 넷이 같은 날짜를 본다는 것을 이 함수 하나가 보장한다. 넷이 각자 URL을 조립하면 하나가 날짜를 빠뜨려도 컴파일은 되고 화면만 갈린다. `date`가 `null`이면 **싣지 않는다** — 없음은 파라미터가 없는 것으로만 표현한다(009 FR-009) |
 | **과거 모의투자 세션 훅** | `lib/replay` — 프리셋·현재 세션·주차·전진·종료·주문·채점. **세션 상태는 서버가 소유한다** — `GET /sessions/current` 응답의 캐시 하나만 화면이 보고 Zustand에 사본을 두지 않는다(§4). ⚠️ **여기서 실시간 훅을 쓰지 않는다**(`useFx`·`useQuote`·`useOrderPanel`은 오늘 값이다 — 009 FR-037 · SC-011) |
 
@@ -240,6 +241,7 @@
 | HTTP | **`@/api/client`의 `api.get/post/delete`** | `fetch`·`axios` 직접 호출 |
 | 타입 | **`@/api/schema`의 `paths[...]`** | 손으로 쓴 응답 인터페이스 |
 | 배경 셰이더 | **`ogl`** — 랜딩 히어로의 오로라 한 곳뿐이다(`HeroAurora`). 그 컴포넌트가 화면에 붙은 뒤 동적 `import`로 받아 온다 | `three`·`@react-three/fiber`, 두 번째 소비처 없이 쓰는 곳을 늘리는 것 |
+| 날짜 격자 | **`react-day-picker`** — `ui/Calendar`가 감싼다(2026-09-17). 42칸의 포커스 이동과 `role="grid"` 배선을 직접 짜지 않으려고 들였다 | **패키지의 `style.css`** — `--rdp-*` 색 변수 한 벌을 데려와 색 출처가 둘이 된다(§1). 스타일은 `classNames`와 `DayButton` 교체로 준다. **shadcn `init`**도 같은 이유로 돌리지 않았다 |
 
 `schema.d.ts`는 `pnpm gen:api`가 계약(`openapi.yaml`)에서 만든다. **직접 고치지 않는다.**
 

@@ -162,6 +162,20 @@ function renderPage(search = "") {
 
 const datePaths = () => routes.called.filter((p) => p.includes("date="));
 
+/**
+ * 선택기가 "지금 보고 있는 날"을 적는 줄. 달력이 <b>못 켜는 날</b>(미생성·0건)에 와 있을 때
+ * 유일한 표시라, 날짜가 실제로 화면에 남는지는 여기서 본다.
+ *
+ * <p>달력을 여는 트리거이기도 하다. 이름이 `날짜 선택, 2020-03-13` <b>한 덩어리</b>인 이유는
+ * 그 컴포넌트의 주석에 있다(요소를 나누면 접근 가능한 이름에서 공백이 잘려 붙는다).
+ */
+const shownDate = (iso: string) => screen.getByRole("button", { name: `날짜 선택, ${iso}` });
+
+/** 달력은 이제 떠 있는 층이다 — 날짜 칸을 보려면 먼저 열어야 한다(2026-09-17 오너 요청). */
+async function openCalendar(iso: string) {
+  await userEvent.click(shownDate(iso));
+}
+
 beforeEach(() => {
   routes.map.clear();
   routes.called.length = 0;
@@ -200,7 +214,8 @@ describe("날짜 선택기 — 기본은 오늘이다 (FR-009)", () => {
     renderPage();
     await screen.findByText("오늘의 헤드라인 기사");
 
-    expect(screen.getByLabelText("날짜")).toHaveValue(TODAY);
+    expect(shownDate(TODAY)).toBeInTheDocument();
+
     expect(screen.getByRole("button", { name: "오늘로" })).toBeDisabled();
     expect(screen.getByRole("button", { name: /하루 뒤/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: /하루 전/ })).toBeEnabled();
@@ -212,7 +227,8 @@ describe("날짜 선택기 — 기본은 오늘이다 (FR-009)", () => {
     await screen.findByText("오늘의 헤드라인 기사");
 
     expect(datePaths()).toEqual([]);
-    expect(screen.getByLabelText("날짜")).toHaveValue(TODAY);
+    expect(shownDate(TODAY)).toBeInTheDocument();
+
   });
 });
 
@@ -231,7 +247,7 @@ describe("날짜 선택기 — 과거 날짜 (FR-011·FR-017)", () => {
     await waitFor(() =>
       expect(routes.called).toContain("/api/news/topics?country=us&date=2020-03-13"),
     );
-    expect(screen.getByLabelText("날짜")).toHaveValue("2020-03-13");
+    expect(shownDate("2020-03-13")).toBeInTheDocument();
   });
 
   it("◀는 하루 전으로, 주소는 `newsHref`가 만든 꼴로 바뀐다 (FR-010)", async () => {
@@ -274,7 +290,7 @@ describe("날짜 선택기 — 준비되지 않은 날 (FR-013 · SC-005)", () =
     // 직전 날짜의 헤드라인이 살아 있다.
     expect(screen.getByText("코로나 확산에 반도체 공급 우려")).toBeInTheDocument();
     // 선택기는 고른 날짜를 말한다 — 내용은 직전 것이지만 어느 날을 골랐는지는 숨기지 않는다.
-    expect(screen.getByLabelText("날짜")).toHaveValue("2020-03-12");
+    expect(shownDate("2020-03-12")).toBeInTheDocument();
     // "볼 것이 없는 날" 안내와 함께 서지 않는다 — 준비되지 않은 날은 빈 날이 아니다.
     expect(screen.queryByText(EMPTY_DAY_TEXT)).toBeNull();
   });
@@ -316,43 +332,133 @@ describe("날짜 선택기 — 준비되지 않은 날 (FR-013 · SC-005)", () =
     expect(screen.queryByText(NOT_PREPARED_MESSAGE)).toBeNull();
   });
 
-  it("준비되지 않은 날로 가는 화살표는 이름에 그 사실을 붙인다 — 색만으로 알리지 않는다", async () => {
+  /**
+   * ★★ **화살표는 달력이 못 가는 곳으로 가라고 있는 것이다** (2026-09-17).
+   *
+   * <p>달력은 뉴스가 있는 날만 켜므로 미생성·0건인 날에는 닿지 못한다. 그 둘을 갈라 보이는 것이
+   * SC-005의 요구이므로, 화살표까지 막으면 <b>그 안내를 볼 수 있는 길이 주소밖에 남지 않는다.</b>
+   * 누군가 "켜지지 않은 날로 가는 화살표는 막자"고 고치면 이 테스트가 깨진다.
+   */
+  it("★★ 화살표는 뉴스가 없는 날로도 간다 — 막으면 미생성 안내에 닿을 수 없다", async () => {
     renderPage("date=2020-03-13");
     await screen.findByText("코로나 확산에 반도체 공급 우려");
+    // 3월 12일은 커버리지에 없고(미생성), 3월 14일은 있지만 0건이다.
+    await waitFor(() => expect(routes.called).toContain("/api/news/coverage"));
 
-    // 3월 12일은 커버리지에 없고 3월 14일은 있다.
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "하루 전 · 준비되지 않은 날" })).toBeInTheDocument(),
-    );
-    expect(screen.getByRole("button", { name: "하루 뒤" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "하루 전" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "하루 뒤" })).toBeEnabled();
   });
 });
 
-describe("날짜 선택기 — 언제부터 볼 수 있는가 (FR-014 · S31)", () => {
-  it("★ 열람 가능 구간을 목록으로 세운다 — 창 셋이라 하나가 아니다", async () => {
-    renderPage();
+/**
+ * 달력 (2026-09-17 오너 요청 · FR-010·FR-014 · S31).
+ *
+ * <p>2026-09-17까지 이 자리는 <b>`<input type="date">` + 열람 가능 구간 칩 목록</b>이었다. 브라우저
+ * 달력이 날마다 색을 칠할 수 없어서 FR-010의 "눈으로 구분"을 달력 밖의 목록이 대신 지고 있었고,
+ * 이제 달력이 직접 칠하므로 그 목록을 걷어냈다.
+ *
+ * <p><b>켜진 날의 뜻은 하나다 — 그날 뉴스가 있다.</b> 미생성과 0건을 둘 다 끄는 것이 오너 결정이고,
+ * 그 둘을 갈라 보이는 일은 화살표와 주소로 도달한 뒤의 안내가 맡는다(위 describe).
+ */
+describe("날짜 선택기 — 달력 (2026-09-17)", () => {
+  /** 달력의 날짜 칸. 이름이 `2020년 3월 13일`이라 달을 넘겨도 같은 방식으로 찾는다. */
+  const dayCell = (name: string | RegExp) => screen.getByRole("button", { name });
 
-    const list = await screen.findByRole("list", { name: "볼 수 있는 기간" });
-    const rows = within(list).getAllByRole("listitem").map((li) => li.textContent);
-    expect(rows).toEqual(["2020.02.03 ~ 2020.04.26 (84일)", "2022.02.07 ~ 2022.05.01 (84일)"]);
+  /**
+   * ★★ **평소에는 한 줄이다** (2026-09-17 오너 요청). 달력이 흐름 안에 펼쳐져 있으면 세로로
+   * 300px 가까이 차지하는데, 날짜를 바꾸는 것은 가끔 하는 일이라 그 자리를 상시로 갖지 않는다.
+   */
+  it("★★ 달력은 평소에 떠 있지 않다 — 열어야 날짜 칸이 생긴다", async () => {
+    renderPage("date=2020-03-13");
+    await screen.findByText("코로나 확산에 반도체 공급 우려");
+
+    expect(screen.queryByRole("button", { name: "2020년 3월 13일" })).toBeNull();
+    expect(shownDate("2020-03-13")).toHaveAttribute("aria-expanded", "false");
+
+    await openCalendar("2020-03-13");
+
+    expect(shownDate("2020-03-13")).toHaveAttribute("aria-expanded", "true");
+    expect(dayCell("2020년 3월 13일")).toBeInTheDocument();
   });
 
-  it("구간을 누르면 그 창의 첫날로 간다 — 달력을 더듬지 않는다", async () => {
-    renderPage();
-    const chip = await screen.findByRole("button", { name: /2020\.02\.03 ~ 2020\.04\.26/ });
+  it("★ 뉴스가 있는 날만 켜진다 — 미생성도 0건도 누를 수 없다", async () => {
+    renderPage("date=2020-03-13");
+    await screen.findByText("코로나 확산에 반도체 공급 우려");
+    await waitFor(() => expect(routes.called).toContain("/api/news/coverage"));
+    await openCalendar("2020-03-13");
 
-    await userEvent.click(chip);
-
-    expect(nav.replaced).toEqual(["/news?date=2020-02-03"]);
-    expect(await screen.findByText("창의 첫날 기사")).toBeInTheDocument();
-    // 지금 보는 날짜가 든 구간이 켜진다.
-    expect(screen.getByRole("button", { name: /2020\.02\.03 ~ 2020\.04\.26/ })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    // 커버리지의 셋 중 토픽이 있는 날은 3월 13일뿐이다(14일은 0건, 12일은 아예 없다).
+    await waitFor(() => expect(dayCell("2020년 3월 13일")).toBeEnabled());
+    expect(dayCell("2020년 3월 14일")).toBeDisabled();
+    expect(dayCell("2020년 3월 12일")).toBeDisabled();
   });
 
-  it("커버리지 조회가 실패해도 선택기는 산다 (001 FR-029)", async () => {
+  it("날을 누르면 그 날짜로 가고 달력은 닫힌다", async () => {
+    renderPage("date=2020-03-14");
+    await waitFor(() => expect(routes.called).toContain("/api/news/coverage"));
+    await openCalendar("2020-03-14");
+
+    await userEvent.click(dayCell("2020년 3월 13일"));
+
+    expect(nav.replaced).toEqual(["/news?date=2020-03-13"]);
+    expect(await screen.findByText("코로나 확산에 반도체 공급 우려")).toBeInTheDocument();
+    // 떠 있는 채로 두면 바뀐 화면을 보려고 한 번 더 치워야 한다.
+    expect(screen.queryByRole("button", { name: "2020년 3월 13일" })).toBeNull();
+  });
+
+  it("바깥을 누르면 닫힌다", async () => {
+    renderPage("date=2020-03-13");
+    await waitFor(() => expect(routes.called).toContain("/api/news/coverage"));
+    await openCalendar("2020-03-13");
+
+    await userEvent.click(document.body);
+
+    expect(screen.queryByRole("button", { name: "2020년 3월 13일" })).toBeNull();
+  });
+
+  /**
+   * ★★ **창이 2020·2022·2026에 흩어져 있다.** 달 화살표로만 오가면 2020년에서 2022년까지 24번을
+   * 눌러야 하므로, 캡션이 연·월로 건너뛰는 문이 된다 — 걷어낸 구간 칩이 하던 일을 여기가 받는다.
+   */
+  it("★★ 캡션을 누르면 연도 → 월 → 날로 이어진다", async () => {
+    renderPage("date=2020-03-13");
+    await waitFor(() => expect(routes.called).toContain("/api/news/coverage"));
+    await openCalendar("2020-03-13");
+
+    await userEvent.click(screen.getByRole("button", { name: "2020년 3월" }));
+    expect(screen.getByText("연도 선택")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "2020년" }));
+    await userEvent.click(screen.getByRole("button", { name: "3월" }));
+
+    // 다시 날짜 화면이고, 고른 달이 펼쳐져 있다.
+    expect(screen.getByRole("button", { name: "2020년 3월" })).toBeInTheDocument();
+    expect(dayCell("2020년 3월 13일")).toBeEnabled();
+  });
+
+  it("★ 연·월 화면도 뉴스가 있는 것만 켠다", async () => {
+    renderPage("date=2020-03-13");
+    await waitFor(() => expect(routes.called).toContain("/api/news/coverage"));
+    await openCalendar("2020-03-13");
+
+    await userEvent.click(screen.getByRole("button", { name: "2020년 3월" }));
+
+    // 커버리지에 토픽이 있는 해는 2020과 올해뿐이다. 그 사이 해는 비어 있다.
+    expect(screen.getByRole("button", { name: "2020년" })).toBeEnabled();
+    // 비활성인 이유를 이름에 붙인다 — 색만으로 알리지 않는다(`AGENTS.md §6`).
+    expect(screen.getByRole("button", { name: "2021년, 뉴스 없음" })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "2020년" }));
+
+    expect(screen.getByRole("button", { name: "3월" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "4월, 뉴스 없음" })).toBeDisabled();
+  });
+
+  /**
+   * ★ 모른다고 못 가게 두면 서버가 아는 것을 화면이 가린다. 커버리지가 실패하면 달력은
+   * <b>아무 날도 막지 않고</b>, 실패 사실은 그 아래 한 줄에서만 알린다(001 FR-029).
+   */
+  it("★ 커버리지 조회가 실패해도 선택기는 살고 달력은 막지 않는다 (001 FR-029)", async () => {
     routes.map.delete("/api/news/coverage");
     renderPage("date=2020-03-13");
     await screen.findByText("코로나 확산에 반도체 공급 우려");
@@ -360,5 +466,8 @@ describe("날짜 선택기 — 언제부터 볼 수 있는가 (FR-014 · S31)", 
     await waitFor(() => expect(routes.called).toContain("/api/news/coverage"));
     expect(screen.getByRole("button", { name: /하루 전/ })).toBeEnabled();
     expect(screen.getByRole("button", { name: "오늘로" })).toBeEnabled();
+
+    await openCalendar("2020-03-13");
+    expect(dayCell("2020년 3월 14일")).toBeEnabled();
   });
 });

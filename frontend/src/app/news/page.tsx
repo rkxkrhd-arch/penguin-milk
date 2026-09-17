@@ -275,16 +275,19 @@ function NewsScreen() {
         표면은 그 컴포넌트가 자기 안에 갖는다 — 여기서 씌우면 오늘 볼 것이 있는 날에 빈
         유리 알약만 남는다.
 
-        **날짜 선택기가 그 위에 선다**(009 FR-009). 날짜는 화면 전체의 조건이라 좌우 어느 열에도
-        속하지 않는다 — 지구본 위 가운데가 "이 화면이 말하는 날"을 두는 자리다. 나라를 골라도
-        남는다: 날짜를 바꾸면 지구본과 패널이 **함께** 바뀌어야 하므로(FR-011) 패널이 열린 동안
-        치우면 그 조작을 잃는다.
+        **날짜 선택기가 그 위에 선다**(009 FR-009). 나라를 골라도 남는다: 날짜를 바꾸면 지구본과
+        패널이 **함께** 바뀌어야 하므로(FR-011) 패널이 열린 동안 치우면 그 조작을 잃는다.
+
+        ⚠️ **자리가 가운데에서 좌측 상단으로 옮겨졌다**(2026-09-17 오너 요청). 선택기가 달력이
+        되면서 높이가 한 줄에서 한 판으로 늘었고, 가운데에 두면 **지구본을 정면으로 가린다** —
+        이 화면의 1급은 지구본이다(005 FR-027). 왼쪽은 이미 지표 열이 서는 쪽이라 같은 열의
+        맨 위가 되고, 지구본은 가운데를 그대로 쓴다.
 
         **미생성 안내와 빈 날 안내는 같은 자리에 서고 둘이 함께 서지 않는다**(FR-013·SC-005).
         준비되지 않은 날은 "볼 것이 없는 날"이 아니다 — 그 날의 `globe.data`는 직전 날짜 것이라
         `EmptyDayNotice`에 넘기면 엉뚱한 날을 세게 된다.
       */}
-      <div className="flex flex-col items-center gap-2 self-center">
+      <div className="flex flex-col items-start gap-2 self-start">
         <DatePicker date={date} onChange={go} />
         {notPrepared && <DayNotReadyNotice />}
         {!notPrepared && globe.data && !focused && <EmptyDayNotice globe={globe.data} />}

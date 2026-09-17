@@ -8,12 +8,26 @@ import { useFx } from "@/lib/fx";
 import { useLoginHref } from "@/lib/loginHref";
 import { markShellReady } from "@/lib/perf";
 import { useAuth } from "@/lib/session";
-import { RAIL, RAIL_ICON_SLOT, RAIL_ROW, RAIL_SHIFT, useSideNavStore } from "@/lib/sidenav";
+import {
+  RAIL,
+  RAIL_FOOTER_SLOT,
+  RAIL_ICON_SLOT,
+  RAIL_ROW,
+  RAIL_SHIFT,
+  useSideNavStore,
+} from "@/lib/sidenav";
+import { useTourStore } from "@/lib/tutorial/store";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { AccountMenu } from "./AccountMenu";
 import { LoginIconLink } from "./LoginIconLink";
-import { LOCKED_HINT, NAV_ITEMS, RAIL_TOGGLE_LABEL, isActive } from "./navItems";
+import {
+  LOCKED_HINT,
+  NAV_ITEMS,
+  RAIL_TOGGLE_LABEL,
+  TOUR_ENTRY_ITEM,
+  isActive,
+} from "./navItems";
 
 /**
  * 좌측 세로 내비 (001 FR-010·012·030~033 · `screens.md §3`).
@@ -39,8 +53,8 @@ import { LOCKED_HINT, NAV_ITEMS, RAIL_TOGGLE_LABEL, isActive } from "./navItems"
  * `shell:ready`가 환율 로딩을 기다리기 때문이다(001 SC-009 ①). 안 쓰는 훅으로 보고 지우면
  * 셸 준비 신호가 인증만 보고 일찍 떨어진다.
  *
- * <p><b>레일 자체는 잘라 내지 않는다.</b> 스크롤 상자는 토글과 항목 목록까지만이다 —
- * 이유는 아래 목록 위 주석에 있다.
+ * <p><b>레일 자체는 잘라 내지 않는다.</b> 스크롤 상자는 토글과 항목 목록, 그리고 그 아래
+ * 바닥에 붙는 화면 안내({@link TourRow})까지다 — 이유는 아래 목록 위 주석에 있다.
  *
  * <h2>접힘과 펼침 (2026-09-14 오너 요청)</h2>
  *
@@ -227,6 +241,25 @@ export function SideNav() {
             </li>
           ))}
         </ul>
+
+        {/*
+          화면 안내 (2026-09-17 오너 요청 — *"화면 안내 버튼을 사이드바의 바디에 아래쪽 배치,
+          푸터 바로 위"*). 그전까지 입구는 뉴스 우측 열의 작은 동그라미와 계정 메뉴 항목
+          둘이었는데, 앞엣것은 **뉴스 화면에만** 있었고 뒤엣것은 드롭다운을 열어야 보였다.
+          레일은 라우트와 무관하게 서 있으므로 여기가 어느 화면에서나 같은 자리다.
+
+          <b>목록의 마지막 항목이 아니라 바닥에 붙는다</b>(`mt-auto`). 갈 곳이 있는 항목 넷과
+          같은 리듬으로 이어 붙이면 다섯 번째 메뉴로 읽힌다 — 이것은 **가는 것이 아니라 여는
+          것**이라 계정 칸과 같은 쪽에 서야 한다. 구분선을 하나 더 두지는 않았다: 푸터를 가르는
+          선이 바로 아래에 이미 있어서, 하나를 더 넣으면 이 줄만 자기 칸에 갇힌다.
+
+          ⚠️ <b>여백은 이 껍데기가 갖는다.</b> 접힌 레일에서는 아래 `RailTip`이 버튼을 자기
+          상자로 한 겹 감싸므로, `mt-auto`를 버튼에 걸면 **감싼 상자가 아니라 그 안쪽이** 내려가
+          줄이 바닥에 붙지 않는다(항목이 `<li>`를 쓰는 것과 같은 이유다).
+        */}
+        <div className="mt-auto flex w-full shrink-0 pt-2">
+          <TourRow open={open} />
+        </div>
       </div>
 
       {/*
@@ -235,7 +268,10 @@ export function SideNav() {
         ⚠️ **가운데로 정렬하지 않는다**(2026-09-14 오너 보고 ②). `items-center`는 <b>지금 이
         상자의 폭</b>을 기준으로 가운데를 잡는데, 접는 동안 그 폭이 224에서 64로 줄어드는
         중이라 동그라미가 레일 한가운데(112px)에서 32px까지 미끄러져 온다 — 항목이 겪었던 것과
-        같은 문제다. 대신 아래 {@link IconSlot}이 **왼쪽에 붙은 40px 칸**으로 자리를 잡는다.
+        같은 문제다. 대신 아래 {@link FooterSlot}이 **왼쪽에 붙은 40px 칸**으로 자리를 잡는다.
+
+        ⚠️ **그 칸이 높이도 갖는다**(2026-09-17 오너 보고). 높이를 안에 든 것에 맡기면 접힘
+        40px · 펼침 48px이 되어, 토글할 때마다 이 상자가 8px 자라며 구분선과 그 위가 밀린다.
       */}
       {/*
         내비와 계정 칸을 가르는 선 (2026-09-15 오너 요청 — *"navigation ── divider ── login"*).
@@ -245,10 +281,15 @@ export function SideNav() {
 
       <div className="flex shrink-0 flex-col gap-2 px-3 pt-3">
         {authLoading ? (
-          // 로그인 버튼을 먼저 그리지 않는다 — 로그인 사용자에게 깜빡임이 보인다(AGENTS.md §3).
-          <IconSlot>
-            <Skeleton radius="full" className="size-9" />
-          </IconSlot>
+          /*
+           * 로그인 버튼을 먼저 그리지 않는다 — 로그인 사용자에게 깜빡임이 보인다(AGENTS.md §3).
+           *
+           * 동그라미가 40px인 것은 아래 두 갈래와 같은 값이기 때문이다. 36px로 두었더니 인증
+           * 응답이 도착하는 순간 한 단 커졌다.
+           */
+          <FooterSlot>
+            <Skeleton radius="full" className="size-10" />
+          </FooterSlot>
         ) : authenticated ? (
           /*
            * 프로필 자리. **구글 프로필 이미지가 아니다** — 헌법 VII과 001 FR-005가 표시를
@@ -316,9 +357,24 @@ function RailTip({
   );
 }
 
-/** 레일 하단의 계정·로그인도 같은 칸을 쓴다 — 기하는 `lib/sidenav`가 갖는다. */
+/** 줄 안의 아이콘 칸 — 기하는 `lib/sidenav`가 갖는다. 높이는 줄(`RAIL_ROW`)이 준다. */
 function IconSlot({ children }: { children: ReactNode }) {
   return <span className={RAIL_ICON_SLOT}>{children}</span>;
+}
+
+/**
+ * 레일 하단의 칸 — **높이를 안에 든 것이 아니라 이 칸이 갖는다**(2026-09-17 오너 보고).
+ *
+ * <p>하단에는 감싸는 줄이 없어서, 위 {@link IconSlot}을 쓰면 높이가 내용에 따라 달라진다.
+ * 접히면 동그라미 하나라 40px이고 펼치면 컨트롤이 `h-12` 줄을 갖고 오므로 48px이다. 레일은
+ * 세로 flex라 그 8px에 <b>구분선과 그 위의 모든 것이 밀리고</b>, 폭은 시간을 두고 움직이는데
+ * 높이는 그 자리에서 바뀌므로 토글할 때마다 한 칸이 툭 뛰었다.
+ *
+ * <p>값은 `lib/sidenav`의 {@link RAIL_FOOTER_SLOT}이 갖는다 — 펼친 줄의 높이와 짝이라
+ * 한쪽만 고치면 같은 문제가 돌아온다. `sidenav.test`가 그 짝을 맞대 본다.
+ */
+function FooterSlot({ children }: { children: ReactNode }) {
+  return <span className={RAIL_FOOTER_SLOT}>{children}</span>;
 }
 
 /**
@@ -330,6 +386,9 @@ function IconSlot({ children }: { children: ReactNode }) {
  *
  * <p><b>두 모습 모두 동그라미가 왼쪽에서 32px에 선다.</b> 접혔을 때만 가운데 정렬로 세우면
  * 접는 동안 그 가운데가 224 → 64로 움직이는 값이라 동그라미가 미끄러진다(위 하단 칸 주석).
+ *
+ * <p><b>높이도 두 모습이 같다</b>({@link FooterSlot}) — 접힌 쪽이 48px 칸 안에 동그라미를
+ * 세운다. 이것이 없으면 토글할 때마다 하단 칸이 8px 자라며 레일 전체가 밀린다.
  *
  * <p>툴팁은 접혔을 때만 씌운다 — 펼치면 이름이 이미 버튼 안에 있다({@link RailTip}).
  */
@@ -344,11 +403,11 @@ function FooterControl({
 }) {
   if (open) return <>{children}</>;
   return (
-    <IconSlot>
+    <FooterSlot>
       <RailTip tip content={tip}>
         {children}
       </RailTip>
-    </IconSlot>
+    </FooterSlot>
   );
 }
 
@@ -366,6 +425,45 @@ function RowLabel({ open, children }: { open: boolean; children: ReactNode }) {
     (`SideNav` 문서 주석).
   */
   return <span className={open ? "truncate pr-3 text-sm" : "sr-only"}>{children}</span>;
+}
+
+/**
+ * 화면 안내를 여는 줄 — 레일 바디의 맨 아래, 푸터 바로 위다 (001 FR-043).
+ *
+ * <p><b>항목 넷과 같은 기하를 쓴다</b>({@link RAIL_ROW}·{@link IconSlot}·{@link RowLabel}).
+ * 레일 안에서 혼자 다른 모양을 가지면 접고 펴는 동안 이 줄만 다르게 움직인다 — 토글 버튼이
+ * 40px 정사각이었다가 줄로 바뀐 것이 같은 이유다(위 상자 주석).
+ *
+ * <p><b>링크가 아니라 버튼이다.</b> 가는 곳이 없고 지금 화면 위에 안내를 연다. 그래서
+ * `aria-current`도 활성 막대도 없다 — 이 줄은 "어디에 있는가"를 말하지 않는다.
+ *
+ * <p>툴팁은 접혔을 때만 씌운다({@link RailTip}) — 펼치면 이름이 이미 줄 안에 있다.
+ *
+ * <p><b>`data-tour`가 여기 붙는다.</b> 저절로 열린 안내의 묻는 자리가 이 줄을 가리켜
+ * *"그만두더라도 이 자리에서 다시 열 수 있어요"*를 말한다(FR-043a). 값은
+ * `TOUR_ENTRY_ITEM.tour` 하나에서 오고, 그 상수를 지우면 단계 정의가 먼저 깨진다.
+ */
+function TourRow({ open }: { open: boolean }) {
+  const start = useTourStore((t) => t.start);
+  const Icon = TOUR_ENTRY_ITEM.icon;
+
+  return (
+    <RailTip tip={!open} content={TOUR_ENTRY_ITEM.label} stretch>
+      <button
+        type="button"
+        onClick={start}
+        data-tour={TOUR_ENTRY_ITEM.tour}
+        // 가리켰을 때 도는 색은 레일 전체가 같다 — 항목과 토글이 쓰는 것과 같은 옅은 시안이다.
+        className={RAIL_ROW + " text-ink-dim hover:bg-neon-blue/10 hover:text-neon-blue"}
+      >
+        <IconSlot>
+          <Icon aria-hidden className="size-[18px]" />
+        </IconSlot>
+        {/* 아이콘만 있는 버튼의 이름 — `aria-label`로 덮지 않고 내용으로 준다(AGENTS.md §6). */}
+        <RowLabel open={open}>{TOUR_ENTRY_ITEM.label}</RowLabel>
+      </button>
+    </RailTip>
+  );
 }
 
 /**

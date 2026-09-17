@@ -151,11 +151,13 @@ describe("AccountMenu — 프로필 (001 FR-005)", () => {
   });
 
   /**
-   * 과거 모의투자 진입점 (009 FR-018 · S8 · S41). **레일이 아니라 여기다** — 레일에 두면
-   * `SideNav.test`의 모드 토글 가드(`/과거/` 없음)가 깨지고, FR-018의 "들어갔다 나오는 기능"과도
-   * 어긋난다. 잠금 규칙은 지갑과 같다(replay 경로는 전부 닉네임 확정이 필요하다).
+   * ★ **과거 모의투자는 이 메뉴가 아니라 전역 내비에 있다** (009 FR-018 → 2026-09-17 오너 요청).
+   *
+   * <p>되살리면 같은 진입점이 둘이 된다 — 이 메뉴는 레일과 탭 바 <b>양쪽</b>에 붙으므로
+   * (001 FR-012) 640px 미만에서는 탭 바의 항목과 나란히 서고, 닉네임 잠금 규칙도 두 곳에
+   * 갈려 적히게 된다. 항목 자체를 지키는 것은 `SideNav.test`·`MobileTabBar.test`다.
    */
-  it("과거 모의투자 항목이 시나리오 선택 화면으로 간다 (009 FR-018)", async () => {
+  it("★ 과거 모의투자 항목을 갖지 않는다 — 전역 내비로 옮겼다", async () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <AccountMenu nickname="펭귄왕" />
@@ -163,23 +165,7 @@ describe("AccountMenu — 프로필 (001 FR-005)", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "계정 메뉴" }));
 
-    const item = screen.getByRole("menuitem", { name: "과거 모의투자" });
-    expect(item.tagName).toBe("A");
-    expect(item).toHaveAttribute("href", "/replay");
-  });
-
-  it("닉네임이 없으면 과거 모의투자 항목도 지갑과 같은 이유로 잠긴다", async () => {
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <AccountMenu />
-      </QueryClientProvider>,
-    );
-    await userEvent.click(screen.getByRole("button", { name: "계정 메뉴" }));
-
-    expect(screen.queryByRole("menuitem", { name: "과거 모의투자" })).toBeNull();
-    const locked = screen.getByRole("menuitem", { name: /과거 모의투자 · 닉네임을 정한 뒤에/ });
-    expect(locked).toHaveAttribute("aria-disabled", "true");
-    expect(locked.tagName).not.toBe("A");
+    expect(screen.queryByText(/과거 모의투자/)).toBeNull();
   });
 
   /**

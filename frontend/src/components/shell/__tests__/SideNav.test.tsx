@@ -36,8 +36,9 @@ vi.mock("@/api/client", () => ({
 }));
 
 import { SideNav } from "../SideNav";
-import { LOCKED_HINT, RAIL_TOGGLE_LABEL } from "../navItems";
+import { LOCKED_HINT, RAIL_TOGGLE_LABEL, TOUR_ENTRY_ITEM } from "../navItems";
 import { useSideNavStore } from "@/lib/sidenav";
+import { useTourStore } from "@/lib/tutorial/store";
 
 const FX = { rate: 1384.2, asOf: "2026-09-01T00:30:00Z", stale: false };
 
@@ -163,16 +164,67 @@ describe("SideNav — 항목과 활성 표시 (001 FR-010)", () => {
     });
   });
 
-  it("항목은 넷이고 각자의 자리로 간다", () => {
+  it("항목은 다섯이고 각자의 자리로 간다", () => {
     renderNav();
 
     const links = within(nav()).getAllByRole("link");
     // 브랜드 마크와 계정 진입점을 빼고 항목만 본다.
     expect(within(nav()).getByRole("link", { name: "뉴스" })).toHaveAttribute("href", "/news");
     expect(within(nav()).getByRole("link", { name: "주식" })).toHaveAttribute("href", "/stocks");
+    expect(within(nav()).getByRole("link", { name: "과거 모의투자" })).toHaveAttribute(
+      "href",
+      "/replay",
+    );
     expect(within(nav()).getByRole("link", { name: "랭킹" })).toHaveAttribute("href", "/ranking");
     expect(within(nav()).getByRole("link", { name: "검색" })).toHaveAttribute("href", "/search");
     expect(links.some((l) => l.getAttribute("href") === "/portfolio")).toBe(false);
+  });
+
+  /**
+   * ★ **주식 바로 아래다** (2026-09-17 오너 요청 — 계정 메뉴에서 옮겨 왔다).
+   *
+   * <p>그 둘이 하는 일은 같고(종목을 보고 사고판다) 갈라지는 것은 <b>언제의 시장인가</b>
+   * 하나다. 떨어뜨려 놓으면 둘이 다른 기능으로 읽히므로 <b>순서가 곧 그 말이다</b> —
+   * 목록 어딘가에 있기만 하면 되는 것이 아니다.
+   */
+  it("★ 과거 모의투자가 주식 바로 다음에 선다", () => {
+    renderNav();
+
+    const hrefs = within(nav())
+      .getAllByRole("link")
+      .map((l) => l.getAttribute("href"));
+
+    expect(hrefs.indexOf("/replay")).toBe(hrefs.indexOf("/stocks") + 1);
+  });
+
+  /**
+   * ★ replay 경로는 전부 닉네임 확정을 요구하므로(계약 `NicknameRequired`) 잠그지 않으면
+   * 눌렀을 때 `RequireAuth`가 닉네임 화면으로 되돌린다 — 사용자는 왜 튕겼는지 모른 채 두 번
+   * 이동한다. 랭킹과 같은 규칙이고, 이유는 이름에 붙어 다닌다.
+   */
+  it("★ 닉네임이 없으면 과거 모의투자가 잠기고 이유가 이름에 붙는다", async () => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: false,
+      user: null,
+    });
+    renderNav();
+
+    await waitFor(() =>
+      expect(within(nav()).queryByRole("link", { name: "과거 모의투자" })).toBeNull(),
+    );
+    // 사라지는 것이 아니라 잠긴다 — 있던 자리가 비면 사용자가 항목을 찾는다.
+    expect(within(nav()).getByText(`과거 모의투자 · ${LOCKED_HINT}`)).toBeInTheDocument();
+  });
+
+  it("과거 모의투자 회차 화면에서도 그 항목이 활성이다", () => {
+    pathname.current = "/replay/42";
+    renderNav();
+
+    expect(within(nav()).getByRole("link", { name: "과거 모의투자" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 
   it("현재 경로가 활성이고 그 사실이 aria-current로도 전달된다", () => {
@@ -227,14 +279,23 @@ describe("SideNav — 항목과 활성 표시 (001 FR-010)", () => {
     expect(container.querySelectorAll("img")).toHaveLength(0);
   });
 
+  /**
+   * ⚠️ **`/과거/`를 더 이상 세지 않는다** (2026-09-17). 과거 모의투자가 계정 메뉴에서 레일
+   * 항목으로 옮겨 오면서 그 말이 레일에 서게 됐다. <b>이 가드가 지키려던 것은 그 단어가 아니라
+   * "레일이 화면을 모드로 가르지 않는다"</b>(001 FR-010)이므로, 켜고 끄는 것(`switch`)과
+   * 모드라고 말하는 문구를 계속 잰다 — 새 항목은 상태가 없는 <b>목적지</b>라 여기 걸리지 않는다.
+   */
   it("모드 토글이 없다 (001 FR-010)", async () => {
     renderNav();
     await screen.findByRole("button", { name: "계정 메뉴" });
 
     expect(screen.queryByRole("switch")).toBeNull();
-    for (const label of [/과거/, /실시간/, /모드/]) {
+    for (const label of [/실시간/, /모드/]) {
       expect(screen.queryByText(label)).toBeNull();
     }
+    // 과거 모의투자는 링크다 — 눌린 상태를 갖는 것은 토글이고, 이것은 가는 곳이다.
+    const replay = within(nav()).getByRole("link", { name: "과거 모의투자" });
+    expect(replay).not.toHaveAttribute("aria-pressed");
   });
 });
 
@@ -793,6 +854,35 @@ describe("SideNav — 접고 펴기 (2026-09-14)", () => {
     expect(footer.className).not.toContain("items-center");
   });
 
+  /**
+   * ★★ **접고 펴도 하단 칸의 높이가 같다** (2026-09-17 오너 보고 — *"토글할 때 푸터에서
+   * 사용자 이름이 들어오며 푸터 높이가 달라지며 레이아웃이 깨진다"*).
+   *
+   * <p>접힌 쪽이 높이를 갖지 않던 동안에는 동그라미 40px이 그대로 칸의 높이였고, 펼치면
+   * 컨트롤이 `h-12` 줄을 갖고 오므로 48px이 되었다. 레일은 세로 flex라 그 8px에 <b>구분선과
+   * 그 위의 모든 것이 밀린다.</b>
+   *
+   * <p>높이를 주는 클래스를 두 모습에서 뽑아 맞대 본다 — 어느 요소가 그것을 갖는지는
+   * 접힘·펼침이 다르므로(칸이냐 줄이냐) 특정 요소를 집지 않는다.
+   */
+  it("★★ 접힘과 펼침에서 하단 칸의 높이가 같다", async () => {
+    renderNav();
+    await screen.findByRole("button", { name: "계정 메뉴" });
+
+    const footerHeights = () =>
+      [...(nav().lastElementChild as HTMLElement).querySelectorAll<HTMLElement>("*")]
+        .flatMap((el) => el.className.split(" "))
+        .filter((c) => /^h-\d+$/.test(c));
+
+    const collapsed = footerHeights();
+    await userEvent.click(within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.closed }));
+    const expanded = footerHeights();
+
+    expect(collapsed).toEqual(expanded);
+    // 높이를 주는 것이 하나는 있어야 한다 — 둘 다 비면 위 단언이 빈 배열끼리 통과한다.
+    expect(collapsed.length).toBeGreaterThan(0);
+  });
+
   it("★ 펼쳐도 계정 자리는 여전히 아바타를 갖는다 — 닉네임이 이름을 덮지 않는다", async () => {
     renderNav();
     await screen.findByRole("button", { name: "계정 메뉴" });
@@ -803,5 +893,77 @@ describe("SideNav — 접고 펴기 (2026-09-14)", () => {
     // 설명이 값 **앞에** 오는지까지 본다 — 순서가 뒤집히면 닉네임이 설명처럼 읽힌다.
     const trigger = within(nav()).getByRole("button", { name: /계정 메뉴\s*펭귄/ });
     expect(trigger).toHaveTextContent("펭귄");
+  });
+});
+
+/**
+ * 화면 안내 입구 (001 FR-043 · 2026-09-17 오너 요청 — *"사이드바의 바디에 아래쪽, 푸터 바로 위"*).
+ *
+ * <p>여기서 지키는 것은 **자리**와 **하는 일** 둘이다. 자리를 잃으면 갈 곳이 있는 항목 넷과
+ * 한 덩어리로 읽혀 <b>다섯 번째 메뉴</b>가 되고, 하는 일을 잃으면 눌러도 아무 일이 없는 줄이
+ * 레일에 하나 서 있게 된다 — 둘 다 화면은 멀쩡해 보인다.
+ */
+describe("SideNav — 화면 안내 (001 FR-043)", () => {
+  beforeEach(() => {
+    routes.map.set("/api/auth/me", { authenticated: false, nicknameConfirmed: false, user: null });
+    // 스토어는 모듈 싱글턴이라 앞 테스트에서 연 것이 다음으로 샌다.
+    useTourStore.setState({ open: false, index: 0, run: 0 });
+  });
+
+  it("★ 누르면 화면 안내가 열린다", async () => {
+    renderNav();
+
+    await userEvent.click(within(nav()).getByRole("button", { name: TOUR_ENTRY_ITEM.label }));
+
+    expect(useTourStore.getState().open).toBe(true);
+  });
+
+  /**
+   * ★ **목록 안이 아니라 바디의 바닥이다.** 항목 넷은 갈 곳이 있고 이것은 지금 화면 위에
+   * 안내를 연다 — 같은 목록에 이어 붙이면 그 차이가 보이지 않는다. 자리를 잡는 것은
+   * `mt-auto`이고, 그것이 없으면 목록 바로 아래에 붙어 푸터와 멀어진다.
+   */
+  it("★ 항목 목록 밖, 바디의 맨 아래에 선다 — 푸터를 가르는 선 바로 위", () => {
+    renderNav();
+
+    const entry = within(nav()).getByRole("button", { name: TOUR_ENTRY_ITEM.label });
+    const list = within(nav()).getByRole("list");
+    const body = list.parentElement!;
+
+    expect(list).not.toContainElement(entry);
+    expect(body.lastElementChild).toContainElement(entry);
+    expect((body.lastElementChild as HTMLElement).className).toContain("mt-auto");
+  });
+
+  it("★ 접힌 레일에서는 이름을 `sr-only`와 툴팁이 나눠 갖는다", async () => {
+    renderNav();
+
+    expect(within(nav()).getByText(TOUR_ENTRY_ITEM.label)).toHaveClass("sr-only");
+
+    await userEvent.hover(within(nav()).getByRole("button", { name: TOUR_ENTRY_ITEM.label }));
+
+    expect(await within(tooltipRoot()).findByText(TOUR_ENTRY_ITEM.label)).toBeInTheDocument();
+  });
+
+  it("펼치면 그 이름이 버튼 안으로 들어온다", async () => {
+    renderNav();
+
+    await userEvent.click(within(nav()).getByRole("button", { name: RAIL_TOGGLE_LABEL.closed }));
+
+    expect(within(nav()).getByText(TOUR_ENTRY_ITEM.label)).not.toHaveClass("sr-only");
+  });
+
+  /**
+   * ★ **묻는 자리가 이 줄을 가리킨다**(FR-043a). 표식을 지우면 저절로 열린 안내가 가리킬 것을
+   * 잃고, 오버레이는 딤만 덮은 채 말풍선을 내지 못한다 — 그러면 `나중에`조차 없어서 처음 온
+   * 방문자의 화면이 어두운 채로 남는다.
+   */
+  it("★ 묻는 자리가 찾을 표식을 갖는다", () => {
+    renderNav();
+
+    expect(within(nav()).getByRole("button", { name: TOUR_ENTRY_ITEM.label })).toHaveAttribute(
+      "data-tour",
+      TOUR_ENTRY_ITEM.tour,
+    );
   });
 });

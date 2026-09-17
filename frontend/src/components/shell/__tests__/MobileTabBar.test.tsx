@@ -1,4 +1,5 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -37,7 +38,8 @@ vi.mock("@/api/client", () => ({
 }));
 
 import { MobileTabBar } from "../MobileTabBar";
-import { NAV_ITEMS } from "../navItems";
+import { NAV_ITEMS, TOUR_ENTRY_ITEM } from "../navItems";
+import { useTourStore } from "@/lib/tutorial/store";
 
 function renderBar() {
   const queryClient = new QueryClient({
@@ -59,6 +61,8 @@ beforeEach(() => {
     nicknameConfirmed: true,
     user: { id: 1, nickname: "펭귄" },
   });
+  // 스토어는 모듈 싱글턴이라 앞 테스트에서 연 것이 다음으로 샌다.
+  useTourStore.setState({ open: false, index: 0, run: 0 });
 });
 
 describe("MobileTabBar", () => {
@@ -96,6 +100,26 @@ describe("MobileTabBar", () => {
 
     const login = await screen.findByRole("link", { name: "로그인" });
     expect(login.getAttribute("href")).toContain("/oauth2/authorization/google");
+  });
+
+  /**
+   * ⚠️ **화면 안내 입구를 좌측 레일에만 두면 640px 미만에서 사라진다** (001 FR-043 ·
+   * 2026-09-17). 그냥 없어지는 것으로 끝나지 않는다 — 처음 온 비로그인 방문자에게는 안내가
+   * **저절로** 열리는데, 그 묻는 자리가 가리킬 것을 못 찾으면 오버레이는 2초 찾다 포기하고
+   * <b>딤만 덮은 채 말풍선을 내지 못한다.</b> 그러면 `나중에`조차 없어서 화면이 어두운 채로
+   * 남는다. 계정 칸이 여기 따라온 것과 같은 자리다(001 FR-012).
+   */
+  it("★ 화면 안내 입구가 있다 — 여기가 없으면 모바일에서 안내에 갇힌다", async () => {
+    renderBar();
+
+    const bar = screen.getByRole("navigation", { name: "전역" });
+    const entry = within(bar).getByRole("button", { name: TOUR_ENTRY_ITEM.label });
+    // 묻는 자리가 이 버튼을 찾아 가리킨다(FR-043a).
+    expect(entry).toHaveAttribute("data-tour", TOUR_ENTRY_ITEM.tour);
+
+    await userEvent.click(entry);
+
+    expect(useTourStore.getState().open).toBe(true);
   });
 
   it("구글 프로필 이미지를 그리지 않는다 (001 FR-005 · 헌법 VII)", async () => {

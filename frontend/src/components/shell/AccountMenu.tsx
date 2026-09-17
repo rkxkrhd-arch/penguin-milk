@@ -1,15 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { Compass } from "lucide-react";
-import { History, UserRound, Wallet } from "lucide-react";
+import { UserRound, Wallet } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useLogout } from "@/lib/auth";
-import { replayHref } from "@/lib/routes";
 import { WithdrawDialog } from "./WithdrawDialog";
-import { TOUR_LABEL } from "@/lib/tutorial/steps";
-import { useTourStore } from "@/lib/tutorial/store";
 import { RAIL_FOOTER_ROW, RAIL_ICON_SLOT } from "@/lib/sidenav";
 import { LOCKED_HINT } from "./navItems";
 
@@ -22,18 +18,6 @@ const ACCOUNT_LABEL = "계정 메뉴";
  * 눌러 보던 그 화면과 같은 말이 되어 무엇이 열릴지 흐려진다.
  */
 const WALLET_LABEL = "내 지갑";
-
-/**
- * 과거 모의투자 진입점의 이름 (009 FR-018 · S8 · S41).
- *
- * <p><b>좌측 레일이 아니라 여기다.</b> FR-018이 "전역 모드 전환이 아니라 들어갔다 나오는 기능"이라
- * 적었고, 상시 레일은 모드처럼 읽힌다. `navItems.ts`의 "네 개다" 결정도 그대로 둔다 — 지갑이 레일을
- * 늘리지 않고 이 메뉴로 들어온 것과 같은 길이다. `SideNav.test`의 모드 토글 가드(`/과거/` 없음)도
- * 그래서 그대로 통과한다.
- *
- * <p>표기는 용어집(§8 · 2026-09-16)대로 `과거 모의투자`다 — `실시간 모의투자`와 짝을 맞춘다.
- */
-const REPLAY_LABEL = "과거 모의투자";
 
 /**
  * 내비 하단 계정 메뉴 — 지갑 · 로그아웃 · 탈퇴 (T073, 001 FR-008·009 · 001 FR-012).
@@ -76,7 +60,6 @@ export function AccountMenu({
   expanded?: boolean;
 }) {
   const router = useRouter();
-  const startTour = useTourStore((t) => t.start);
   const [open, setOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -178,21 +161,13 @@ export function AccountMenu({
           )}
 
           {/*
-            화면 안내는 로그인해도 남는 유일한 입구다. `GlobalSummaryCard`의 버튼은 비로그인
-            방문자에게만 보이므로(005 FR-026), 로그인하면 다시 열 길이 사라진다.
+            ⚠️ **화면 안내 항목이 여기 있었다**(2026-09-17 오너 요청). 입구가 전역 내비로
+            모이면서 걷었다 — 레일 아래쪽의 줄(`SideNav`의 `TourRow`)과 하단 탭 바다. 드롭다운은
+            **열어야 보이는 자리**라, 어느 화면에서나 같은 자리에 서 있는 내비보다 찾기 어렵다.
+
+            되살리지 않는다. 이 메뉴는 레일과 탭 바 **양쪽**에 붙으므로(001 FR-012) 항목을
+            되돌리면 640px 미만에서 입구가 둘이 되고, 묻는 자리가 가리킬 `data-tour`도 둘이 된다.
           */}
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              startTour();
-            }}
-            className="flex items-center gap-2 px-3 py-2 text-left text-sm text-ink-dim hover:bg-glass-border hover:text-ink"
-          >
-            <Compass aria-hidden className="size-4" />
-            {TOUR_LABEL.entry}
-          </button>
           {/*
             **닉네임을 확정하지 않았으면 잠근다**(001 FR-003 — 내비 항목은 비활성으로 두되
             없애지 않는다). 레일은 `requiresNickname`으로 이미 그렇게 하는데 이 메뉴만
@@ -227,30 +202,10 @@ export function AccountMenu({
             </span>
           )}
           {/*
-            과거 모의투자(009 FR-018). 지갑과 같은 잠금 규칙이다 — replay 경로는 전부 닉네임 확정이
-            필요해서(계약 `NicknameRequired`), 미확정 사용자가 누르면 지갑과 똑같이 두 번 튕긴다.
+            ⚠️ **과거 모의투자 항목이 여기 있었다**(009 FR-018 → 2026-09-17 오너 요청). 전역 내비의
+            항목으로 옮겼다(`navItems.ts` — 주식 바로 아래). 그 배열은 레일과 탭 바가 함께 읽으므로
+            되돌리면 640px 미만에서 같은 것이 두 번 서고, 잠금 규칙도 두 곳에 갈려 적히게 된다.
           */}
-          {hasNickname ? (
-            <Link
-              href={replayHref()}
-              role="menuitem"
-              onClick={() => setOpen(false)}
-              className="flex items-center gap-2 px-3 py-2 text-left text-sm text-ink-dim hover:bg-glass-border hover:text-ink"
-            >
-              <History aria-hidden className="size-4" />
-              {REPLAY_LABEL}
-            </Link>
-          ) : (
-            <span
-              role="menuitem"
-              aria-disabled="true"
-              className="flex cursor-not-allowed items-center gap-2 px-3 py-2 text-left text-sm
-                         text-ink-faint opacity-50"
-            >
-              <History aria-hidden className="size-4" />
-              {`${REPLAY_LABEL} · ${LOCKED_HINT}`}
-            </span>
-          )}
           <button
             type="button"
             role="menuitem"

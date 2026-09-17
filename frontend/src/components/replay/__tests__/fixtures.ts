@@ -241,3 +241,50 @@ export const SCORECARD: ReplayScorecard = {
   ],
   commentary: "2020년 3월, WHO의 팬데믹 선언 뒤 미국 시장은 서킷브레이커를 네 번 맞았다.",
 };
+
+/**
+ * 공시 자료가 **아예 없는** 종목 한 벌 — ① 줄과 ③ 줄. 금융지주는 OpenDART가 재무제표를
+ * 2023년부터만 줘서 과거 구간에서 일곱 값이 전부 `null`이다(S15P21E103-280).
+ *
+ * <p>`WEEK`에 넣지 않고 따로 내보낸다. 업종이 하나 더 생기면 ①에 업종 필터 칩이 뜨고, 칩 개수를
+ * 전제로 한 다른 테스트가 함께 흔들린다. 필요한 테스트가 조립해서 쓴다. 같은 이유로 업종을
+ * 실제(금융)가 아니라 `WEEK`의 종목과 같은 반도체로 둔다 — 여기서 보는 것은 업종이 아니라
+ * "값이 하나도 없다"는 사실이다.
+ */
+export const EMPTY_FIN = {
+  company: {
+    id: 12,
+    market: "KR",
+    code: "105560",
+    name: "KB금융",
+    industry: "semiconductor",
+    currency: "KRW",
+  },
+} as const;
+
+export const EMPTY_FIN_PRICE: ReplayWeek["prices"][number] = {
+  company: EMPTY_FIN.company,
+  tradeDate: "2020-03-13",
+  closeLocal: 36150,
+  prevCloseLocal: 38400,
+  changePct: -5.86,
+  held: false,
+};
+
+const NO_STAT = { average: null, count: 0 };
+
+export const EMPTY_FIN_METRIC: ReplayWeek["metrics"][number] = {
+  company: EMPTY_FIN.company,
+  asOfOn: "2020-01-28",
+  values: { per: null, pbr: null, revenueYoy: null, opYoy: null, opMargin: null, debtRatio: null, ocfSign: null },
+  prev: null,
+  industry: {
+    per: NO_STAT,
+    pbr: NO_STAT,
+    revenueYoy: NO_STAT,
+    opYoy: NO_STAT,
+    opMargin: NO_STAT,
+    debtRatio: NO_STAT,
+    ocfSign: NO_STAT,
+  },
+};

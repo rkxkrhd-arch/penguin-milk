@@ -213,6 +213,20 @@ function WeekBody({
     week.metrics.find((m) => m.company.id === defaultFocusId(week)) ??
     null;
 
+  /**
+   * ① 목록 — **공시 자료가 하나도 없는 종목을 맨 아래로** 내린다(S15P21E103-280). 나머지 순서는
+   * 서버가 준 그대로다(정렬이 안정적이라 그 안의 순서도 지켜진다).
+   *
+   * <p>내리기만 하고 감추지는 않는다. 그 종목도 거래할 수 있고, 누르면 ③이 왜 비었는지 말한다.
+   * 금융지주는 OpenDART가 재무제표를 2023년부터만 줘서 과거 구간에서 늘 비고, 수집으로는
+   * 해결되지 않는다.
+   */
+  const prices = useMemo(() => {
+    const byId = new Map(week.metrics.map((m) => [m.company.id, m]));
+    const empty = (id: number) => !hasFinancials(byId.get(id));
+    return [...week.prices].sort((a, b) => Number(empty(a.company.id)) - Number(empty(b.company.id)));
+  }, [week.prices, week.metrics]);
+
   const progressLabel = `${asOf.weekNo}주차 / ${asOf.totalWeeks}주`;
   const weekLabel = `${asOf.weekNo}주차 · ${asOf.weekEndOn} 체결`;
   /*
@@ -271,7 +285,7 @@ function WeekBody({
 
       <div className="grid gap-5 lg:grid-cols-2">
         <PricesSection
-          prices={week.prices}
+          prices={prices}
           tradable={tradable}
           onOrder={(company) => setOrdering(company)}
           focusedId={focused?.company.id ?? null}
@@ -567,6 +581,17 @@ const METRICS: ReadonlyArray<{
 ];
 
 /**
+ * 그 종목의 주차 재무에 지표가 **하나라도** 있는가.
+ *
+ * <p>행이 있는 것과 다르다. `week_metrics`는 팩트가 없는 종목에도 일곱 칸이 전부 `null`인 행을
+ * 남긴다 — "계산했는데 자료가 없다"와 "아직 계산하지 않았다"를 가르기 위해서다. 화면에서
+ * "자료가 있는 종목"을 셀 때는 행이 아니라 값을 봐야 한다.
+ */
+function hasFinancials(row: ReplayWeekMetric | undefined): boolean {
+  return row !== undefined && Object.values(row.values).some((v) => v !== null);
+}
+
+/**
  * 처음 펼칠 종목 — **보유 비중 1순위**, 보유가 없으면 **그 주 등락이 가장 컸던 종목**.
  *
  * <p>둘 다 "이번 주 판단에 가장 무거운 종목"을 고르는 규칙이다. 목록 첫 줄을 고르면 업종
@@ -575,7 +600,7 @@ const METRICS: ReadonlyArray<{
  * <p>재무가 없는 종목은 고르지 않는다 — 펼쳐도 일곱 자리가 전부 `—`다.
  */
 function defaultFocusId(week: ReplayWeek): number | null {
-  const hasMetrics = (id: number) => week.metrics.some((m) => m.company.id === id);
+  const hasMetrics = (id: number) => hasFinancials(week.metrics.find((m) => m.company.id === id));
 
   const held = [...week.portfolio.positions]
     .sort((a, b) => b.weightPct - a.weightPct)
@@ -585,7 +610,7 @@ function defaultFocusId(week: ReplayWeek): number | null {
   const moved = week.prices
     .filter((p) => p.changePct !== null && hasMetrics(p.company.id))
     .sort((a, b) => Math.abs(b.changePct as number) - Math.abs(a.changePct as number));
-  return moved[0]?.company.id ?? week.metrics[0]?.company.id ?? null;
+  return moved[0]?.company.id ?? week.metrics.find(hasFinancials)?.company.id ?? null;
 }
 
 /**
@@ -633,9 +658,18 @@ function MetricsSection({
             {/* 그 주차 종료일이다 — 이 종목이 그날 공시했다는 뜻이 아니다(`as_of_on` = 공시일 상한) */}
             <span className="num ml-auto text-xs text-ink-faint">기준 {row.asOfOn}</span>
           </p>
-          <p className="mt-1 text-xs text-ink-faint">
-            ① 목록에서 종목을 누르면 그 종목의 재무가 여기 펼쳐집니다.
-          </p>
+          {hasFinancials(row) ? (
+            <p className="mt-1 text-xs text-ink-faint">
+              ① 목록에서 종목을 누르면 그 종목의 재무가 여기 펼쳐집니다.
+            </p>
+          ) : (
+            /*
+              값이 하나도 없다 — 업종 비교의 문제가 아니라 **이 종목의 공시 자료가 없는** 것이다
+              (S15P21E103-280). 문구는 `screens.md §7`이 정한 것을 쓴다. 일곱 자리와 설명(ⓘ)은
+              그대로 남긴다 — 지표가 무엇인지는 자료가 없어도 읽을 수 있어야 한다(헌법 II).
+            */
+            <p className="mt-2 text-sm text-ink-faint">공시 자료 없음</p>
+          )}
 
           <dl className="mt-3 grid grid-cols-3 gap-x-3 gap-y-3 sm:grid-cols-4">
             {METRICS.map((m) => {

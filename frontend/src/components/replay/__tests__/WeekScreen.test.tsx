@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReplayWeek, ReplayWeekPrice, ReplayWeekTopic } from "@/api/replay";
-import { SESSION, WEEK } from "./fixtures";
+import { EMPTY_FIN_METRIC, EMPTY_FIN_PRICE, SESSION, WEEK } from "./fixtures";
 
 /**
  * 주차 화면 (009 S65 · FR-029·FR-030·FR-042 · SC-012·SC-018).
@@ -134,6 +134,68 @@ describe("WeekScreen — 네 가지와 기준 시점 (FR-033·FR-040)", () => {
    * ★ ③은 **한 종목만** 펼친다(S15P21E103-276). 그전에는 그 주차 종목을 전부 쌓아 1주차만
    * 22장이었고, ①·②에 있는 업종 필터·`더 보기`(FR-033-B)가 여기에는 없었다.
    */
+  /**
+   * ★ 공시 자료가 **하나도 없는** 종목은 ① 목록 맨 아래로 간다(S15P21E103-280).
+   *
+   * 금융지주는 OpenDART가 재무제표를 2023년부터만 줘서 과거 구간에서 늘 빈다. 목록 중간에 섞여
+   * 있으면 누를 때마다 빈 카드가 나온다. 감추지는 않는다 — 거래는 되는 종목이다.
+   */
+  it("★ 공시 자료가 없는 종목은 ① 목록 맨 아래로 간다 (S15P21E103-280)", async () => {
+    routes.map.set(WEEK_PATH, {
+      ...WEEK,
+      // 가운데에 끼워 넣는다 — 처음부터 아래에 있으면 정렬을 검증하지 못한다
+      prices: [WEEK.prices[0], EMPTY_FIN_PRICE, ...WEEK.prices.slice(1)],
+      metrics: [...WEEK.metrics, EMPTY_FIN_METRIC],
+    });
+    renderScreen();
+    const list = (await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ })).parentElement!;
+
+    const order = within(list)
+      .getAllByRole("button", { name: /재무 보기$/ })
+      .map((b) => b.getAttribute("aria-label"));
+    expect(order).toEqual(["Apple 재무 보기", "NVIDIA 재무 보기", "KB금융 재무 보기"]);
+  });
+
+  it("★ 자료가 없는 종목을 누르면 ③이 `공시 자료 없음`을 적고 일곱 자리는 남긴다", async () => {
+    routes.map.set(WEEK_PATH, {
+      ...WEEK,
+      prices: [...WEEK.prices, EMPTY_FIN_PRICE],
+      metrics: [...WEEK.metrics, EMPTY_FIN_METRIC],
+    });
+    renderScreen();
+    const card = (await screen.findByRole("heading", { name: /③ 최신 공시 재무/ })).parentElement!;
+    expect(within(card).queryByText("공시 자료 없음")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "KB금융 재무 보기" }));
+
+    expect(within(card).getByText("KB금융")).toBeInTheDocument();
+    // 업종 비교의 문제가 아니라 그 종목의 자료가 없는 것이다 — 다른 이유를 말하지 않는다
+    expect(within(card).getByText("공시 자료 없음")).toBeInTheDocument();
+    for (const label of ["PER", "PBR", "매출", "영익", "영익률", "부채", "현금흐름"]) {
+      expect(within(card).getByText(label)).toBeInTheDocument();
+    }
+  });
+
+  it("보유 비중이 가장 커도 자료가 없는 종목은 처음에 펼치지 않는다", async () => {
+    routes.map.set(WEEK_PATH, {
+      ...WEEK,
+      prices: [...WEEK.prices, { ...EMPTY_FIN_PRICE, held: true }],
+      metrics: [...WEEK.metrics, EMPTY_FIN_METRIC],
+      portfolio: {
+        ...WEEK.portfolio,
+        positions: [
+          { ...WEEK.portfolio.positions[0], company: EMPTY_FIN_PRICE.company, weightPct: 99 },
+          ...WEEK.portfolio.positions,
+        ],
+      },
+    });
+    renderScreen();
+    const card = (await screen.findByRole("heading", { name: /③ 최신 공시 재무/ })).parentElement!;
+
+    expect(within(card).queryByText("KB금융")).toBeNull();
+    expect(within(card).queryByText("공시 자료 없음")).toBeNull();
+  });
+
   it("★ ①에서 종목을 누르면 ③이 그 종목으로 바뀐다", async () => {
     renderScreen();
     await screen.findByRole("heading", { name: /③ 최신 공시 재무/ });

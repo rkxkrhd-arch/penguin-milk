@@ -58,7 +58,7 @@ class AssetPushServiceTest {
     }
 
     private static QuoteTick tick(long companyId) {
-        return new QuoteTick(companyId, new BigDecimal("100"), new BigDecimal("100"), "KRW",
+        return new QuoteTick(companyId, new BigDecimal("100"), new BigDecimal("100"), "KRW", 0,
                 Instant.ofEpochSecond(1));
     }
 

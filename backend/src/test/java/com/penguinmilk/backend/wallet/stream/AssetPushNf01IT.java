@@ -88,7 +88,7 @@ class AssetPushNf01IT extends PostgresRedisContainers {
     }
 
     private static QuoteTick tickFor(long companyId) {
-        return new QuoteTick(companyId, new BigDecimal("1000"), new BigDecimal("1000"), "KRW",
+        return new QuoteTick(companyId, new BigDecimal("1000"), new BigDecimal("1000"), "KRW", 0,
                 Instant.now());
     }
 

@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 class TickOrderingTest {
 
     private static QuoteTick at(long epochSecond) {
-        return new QuoteTick(1L, new BigDecimal("71500"), new BigDecimal("70800"), "KRW",
+        return new QuoteTick(1L, new BigDecimal("71500"), new BigDecimal("70800"), "KRW", 0,
                 Instant.ofEpochSecond(epochSecond));
     }
 
@@ -50,7 +50,7 @@ class TickOrderingTest {
     @Test
     @DisplayName("기준 시각이 없는 값은 만들 수 없다 — 순서를 판정할 방법이 사라진다")
     void asOfIsRequired() {
-        assertThatThrownBy(() -> new QuoteTick(1L, BigDecimal.ONE, BigDecimal.ONE, "KRW", null))
+        assertThatThrownBy(() -> new QuoteTick(1L, BigDecimal.ONE, BigDecimal.ONE, "KRW", 0, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

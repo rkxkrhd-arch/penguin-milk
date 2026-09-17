@@ -1,6 +1,7 @@
 package com.penguinmilk.backend.quote.stream;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.penguinmilk.backend.quote.QuoteMath;
 import java.math.BigDecimal;
 import java.time.Instant;
 
@@ -47,6 +48,7 @@ public record QuoteTickPayload(
     public QuoteTick toTick(long companyId, String currency) {
         BigDecimal now = new BigDecimal(price);
         BigDecimal prev = (prevClose == null || prevClose.isBlank()) ? now : new BigDecimal(prevClose);
-        return new QuoteTick(companyId, now, prev, currency, Instant.ofEpochSecond(asOf));
+        return new QuoteTick(companyId, now, prev, currency, QuoteMath.delayedMinutes(market),
+                Instant.ofEpochSecond(asOf));
     }
 }

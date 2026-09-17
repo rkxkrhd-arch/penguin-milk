@@ -50,11 +50,9 @@ public class QuoteService {
         BigDecimal price = new BigDecimal(parts[0]);
         BigDecimal prevClose = new BigDecimal(parts[1]);
         OffsetDateTime asOf = Instant.ofEpochSecond(Long.parseLong(parts[2])).atOffset(ZoneOffset.UTC);
-        BigDecimal changePct = prevClose.signum() == 0 ? BigDecimal.ZERO
-                : price.subtract(prevClose)
-                        .multiply(BigDecimal.valueOf(100))
-                        .divide(prevClose, 2, RoundingMode.HALF_UP);
-        int delayedMinutes = "US".equals(company.getMarket()) ? 15 : 0;
+        // 011 시세 통로가 같은 두 값을 내보낸다. 산식을 여기 두면 두 벌이 되므로 QuoteMath 하나를 쓴다.
+        BigDecimal changePct = QuoteMath.changePct(price, prevClose);
+        int delayedMinutes = QuoteMath.delayedMinutes(company.getMarket());
         return new Quote(company.getId(), price, company.getCurrency(), asOf, delayedMinutes, changePct, prevClose);
     }
 }

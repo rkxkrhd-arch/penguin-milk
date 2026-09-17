@@ -2,6 +2,7 @@ package com.penguinmilk.backend.quote.stream;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.penguinmilk.backend.quote.QuoteMath;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -57,6 +58,8 @@ public final class QuoteStreamMessages {
             BigDecimal price,
             BigDecimal prevClose,
             String currency,
+            int delayedMinutes,
+            BigDecimal changePct,
             String asOf) {
 
         public static final String TYPE = "quote";
@@ -66,10 +69,17 @@ public final class QuoteStreamMessages {
          * Jackson의 전역 설정({@code write-dates-as-timestamps})에 좌우된다 — 누군가 그 값을 뒤집는
          * 순간 이 계약이 ISO-8601 문자열에서 epoch 숫자로 바뀌고, 화면의 순서 판정이 통째로 깨진다.
          * 계약은 전역 설정에 기대지 않는다.
+         *
+         * <p><b>{@code changePct}와 {@code delayedMinutes}를 함께 싣는 것은 계약을 한 벌로 두기
+         * 위해서다.</b> 화면의 {@code Quote}가 둘을 필수로 요구하므로, 빼면 받는 쪽이 통로마다
+         * 다른 모양을 다뤄야 한다. 등락률은 화면에서도 만들 수 있지만 그러면 산식이 두 벌이 되고
+         * 반올림 자리가 갈린다 — {@link QuoteMath} 하나가 두 경로의 값을 만든다.
          */
         public static Tick of(QuoteTick tick) {
             return new Tick(TYPE, tick.companyId(), tick.price(), tick.prevClose(),
-                    tick.currency(), tick.asOf().toString());
+                    tick.currency(), tick.delayedMinutes(),
+                    QuoteMath.changePct(tick.price(), tick.prevClose()),
+                    tick.asOf().toString());
         }
     }
 

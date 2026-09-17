@@ -3,6 +3,7 @@ package com.penguinmilk.backend.quote.stream;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.LongAdder;
 import org.springframework.stereotype.Component;
 
 /**
@@ -27,8 +28,14 @@ public class QuoteConflator {
     /** 종목 번호 → 아직 내보내지 않은 가장 최근 값. */
     private final Map<Long, QuoteTick> pending = new ConcurrentHashMap<>();
 
-    /** 들어온 것 가운데 버린 개수. 컨플레이션이 실제로 동작하는지 보는 지표다(FR-030). */
-    private volatile long dropped;
+    /**
+     * 세는 값 둘. {@code volatile long}에 {@code ++}를 쓰면 원자적이지 않아 스레드가 둘 이상일 때
+     * 조용히 덜 세고, 이 숫자로 설정값을 정할 것이라(T037) 덜 센 값을 쓰면 안 된다. 토픽이 둘이라
+     * 컨슈머 스레드도 둘이다.
+     */
+    private final LongAdder dropped = new LongAdder();
+
+    private final LongAdder superseded = new LongAdder();
 
     /**
      * 값 하나를 받는다. 같은 종목의 더 새로운 값만 남는다.
@@ -39,11 +46,17 @@ public class QuoteConflator {
      * @return 실제로 반영했으면 {@code true}, 낡은 값이라 버렸으면 {@code false}
      */
     public boolean accept(QuoteTick tick) {
-        QuoteTick kept = pending.merge(tick.companyId(), tick,
-                (existing, incoming) -> incoming.isNewerThan(existing) ? incoming : existing);
+        QuoteTick kept = pending.merge(tick.companyId(), tick, (existing, incoming) -> {
+            if (!incoming.isNewerThan(existing)) {
+                return existing;
+            }
+            // 아직 내보내지 않은 값을 덮었다. 이것이 컨플레이션으로 접힌 중간 값이다.
+            superseded.increment();
+            return incoming;
+        });
         boolean applied = kept == tick;
         if (!applied) {
-            dropped++;
+            dropped.increment();
         }
         return applied;
     }
@@ -67,8 +80,24 @@ public class QuoteConflator {
         return pending.size();
     }
 
-    /** 낡아서 버린 누적 개수(FR-030). */
+    /**
+     * 순서가 뒤집혀 들어와 <b>거절한</b> 누적 개수(FR-030).
+     *
+     * <p>컨플레이션으로 접힌 값이 아니다. 접힌 값은 {@link #supersededCount()}가 센다. 둘을 섞으면
+     * 부하 측정에서 "컨플레이션이 얼마나 줄였나"와 "원천이 얼마나 뒤섞여 오나"를 구분할 수 없다.
+     */
     public long droppedCount() {
-        return dropped;
+        return dropped.sum();
+    }
+
+    /**
+     * 내보내기 전에 새 값이 덮어 <b>접힌</b> 누적 개수(FR-030).
+     *
+     * <p><b>컨플레이션의 효과가 이 값이다.</b> 들어온 건수 대비 이 값이 클수록 화면으로 나가는 양을
+     * 그만큼 줄인 것이다. 0에 가깝다면 플러시 주기가 짧아 모을 틈이 없다는 뜻이고, 그때는 주기를
+     * 늘리는 편이 낫다(T037).
+     */
+    public long supersededCount() {
+        return superseded.sum();
     }
 }

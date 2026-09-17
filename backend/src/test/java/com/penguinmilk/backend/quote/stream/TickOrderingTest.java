@@ -19,7 +19,11 @@ import org.junit.jupiter.api.Test;
 class TickOrderingTest {
 
     private static QuoteTick at(long epochSecond) {
-        return new QuoteTick(1L, new BigDecimal("71500"), new BigDecimal("70800"), "KRW",
+        return at(epochSecond, "71500");
+    }
+
+    private static QuoteTick at(long epochSecond, String price) {
+        return new QuoteTick(1L, new BigDecimal(price), new BigDecimal("70800"), "KRW",
                 Instant.ofEpochSecond(epochSecond));
     }
 
@@ -36,9 +40,31 @@ class TickOrderingTest {
     }
 
     @Test
-    @DisplayName("기준 시각이 같으면 새롭지 않다 — 같은 값으로 갈아 끼우면 빈 갱신이 전원에게 나간다")
-    void sameInstantIsNotNewer() {
+    @DisplayName("기준 시각이 같고 값도 같으면 새롭지 않다 — 빈 갱신이 전원에게 나간다")
+    void sameInstantSamePriceIsNotNewer() {
         assertThat(at(100).isNewerThan(at(100))).isFalse();
+    }
+
+    /**
+     * 원천이 주는 시각은 초 단위다(KIS 실시간 체결가 {@code HHMMSS}). 한 초에 체결이 여러 번 나는
+     * 것이 장중의 정상이고, 시각만 보고 거절하면 <b>그 초의 첫 체결 가격이 굳는다.</b>
+     *
+     * <p>부하 측정(T036)에서 초당 10,000건을 흘렸을 때 들어온 값의 3분의 2가 "낡은 값"으로 거절되는
+     * 것을 보고 찾았다.
+     */
+    @Test
+    @DisplayName("기준 시각이 같아도 값이 다르면 새롭다 — 원천 시각이 초 단위다")
+    void sameInstantDifferentPriceIsNewer() {
+        assertThat(at(100, "71600").isNewerThan(at(100, "71500"))).isTrue();
+        assertThat(at(100, "71400").isNewerThan(at(100, "71500")))
+                .as("같은 초 안에서는 나중에 도착한 것이 최신이다 — 값이 내려가도 마찬가지다")
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("소수 자리만 다른 같은 값은 새롭지 않다 — 71500과 71500.00은 같은 가격이다")
+    void scaleDoesNotMakeItNewer() {
+        assertThat(at(100, "71500.00").isNewerThan(at(100, "71500"))).isFalse();
     }
 
     @Test

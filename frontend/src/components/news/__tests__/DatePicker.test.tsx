@@ -66,6 +66,7 @@ vi.mock("@/lib/globe/engine", () => ({ initGlobeEngine: () => {}, getEngine: () 
 
 import NewsPage from "@/app/news/page";
 import { NOT_PREPARED_MESSAGE } from "@/components/news/DayNotReadyNotice";
+import { NO_NEWS_FOR_DATE_MESSAGE } from "@/components/news/TodayHeadlineCard";
 import { useGlobeStore } from "@/lib/globe/store";
 import { todayIsoKst } from "@/lib/newsDate";
 
@@ -275,10 +276,14 @@ describe("날짜 선택기 — 과거 날짜 (FR-011·FR-017)", () => {
 
 describe("날짜 선택기 — 준비되지 않은 날 (FR-013 · SC-005)", () => {
   /**
-   * ★ 수용 시나리오 3. 미생성 날짜도 200으로 답이 <b>온다</b>(`prepared=false`). 답이 왔다고 직전
-   * 날짜의 카드를 지우면 화면이 통째로 비고 안내 한 줄만 남는다 — 스펙이 막는 화면이 그것이다.
+   * ★ 수용 시나리오 3. 미생성 날짜도 200으로 답이 <b>온다</b>(`prepared=false`).
+   *
+   * <p><b>2026-09-17에 안내가 서는 자리가 바뀌었다</b>(오너 요청). 선택기 아래 알약이던 것을
+   * 걷고 헤드라인 카드가 직접 말한다. 그래서 <b>그 카드의 직전 날짜 헤드라인은 지워진다</b> —
+   * 고른 날짜의 뉴스인 것처럼 보이면 안 되기 때문이다. 나머지 카드(업종·키워드·겹침)는 스펙의
+   * "직전 날짜 유지"(FR-013) 그대로 남는다.
    */
-  it("★ 안내가 서고 직전에 보던 날짜의 내용은 그대로 남는다", async () => {
+  it("★ 헤드라인 카드가 없다고 말하고, 옛 제목은 그 카드에서 사라진다", async () => {
     renderPage("date=2020-03-13");
     await screen.findByText("코로나 확산에 반도체 공급 우려");
 
@@ -286,10 +291,12 @@ describe("날짜 선택기 — 준비되지 않은 날 (FR-013 · SC-005)", () =
 
     // 실제로 그 날짜를 물었다 — 묻지 않고 막았다면 이 단언이 잡는다.
     await waitFor(() => expect(routes.called).toContain("/api/news/globe?date=2020-03-12"));
-    expect(await screen.findByText(NOT_PREPARED_MESSAGE)).toBeInTheDocument();
-    // 직전 날짜의 헤드라인이 살아 있다.
-    expect(screen.getByText("코로나 확산에 반도체 공급 우려")).toBeInTheDocument();
-    // 선택기는 고른 날짜를 말한다 — 내용은 직전 것이지만 어느 날을 골랐는지는 숨기지 않는다.
+    expect(await screen.findByText(NO_NEWS_FOR_DATE_MESSAGE)).toBeInTheDocument();
+    // 옛 제목을 그대로 두면 3월 12일의 뉴스로 읽힌다.
+    expect(screen.queryByText("코로나 확산에 반도체 공급 우려")).toBeNull();
+    // 걷어낸 문구가 되살아나면 잡는다.
+    expect(screen.queryByText(NOT_PREPARED_MESSAGE)).toBeNull();
+    // 선택기는 고른 날짜를 말한다.
     expect(shownDate("2020-03-12")).toBeInTheDocument();
     // "볼 것이 없는 날" 안내와 함께 서지 않는다 — 준비되지 않은 날은 빈 날이 아니다.
     expect(screen.queryByText(EMPTY_DAY_TEXT)).toBeNull();
@@ -311,16 +318,20 @@ describe("날짜 선택기 — 준비되지 않은 날 (FR-013 · SC-005)", () =
     expect(within(panel).queryByText(EMPTY_COUNTRY_TEXT)).toBeNull();
   });
 
-  /** 주소로 곧바로 들어오면 지킬 직전 날짜가 없다 — 그래도 안내는 서고 나라 목록은 남는다(SC-005 100%). */
-  it("주소로 바로 들어와도 안내가 선다", async () => {
+  /**
+   * ★★ 주소로 곧바로 들어오면 지킬 직전 날짜가 없어 네 조회가 모두 빈다. 그러면 지표 열이
+   * 서지 않아 <b>없다는 말을 할 자리도 사라진다</b> — 열을 세우는 조건에 `notPrepared`가 함께
+   * 들어가 있는 이유이고, 그것을 빼면 이 단언이 잡는다.
+   */
+  it("★★ 주소로 바로 들어와도 안내가 선다", async () => {
     renderPage("date=2020-03-12");
 
-    expect(await screen.findByText(NOT_PREPARED_MESSAGE)).toBeInTheDocument();
+    expect(await screen.findByText(NO_NEWS_FOR_DATE_MESSAGE)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /미국/ })).toBeInTheDocument();
     expect(screen.queryByText(EMPTY_DAY_TEXT)).toBeNull();
   });
 
-  /** ★ SC-005의 뒷절 — 0건인 날에 이 문구가 뜬 사례는 0건이어야 한다. 0건은 1차의 빈 상태 문구다. */
+  /** ★ SC-005의 뒷절 — 0건인 날은 1차의 빈 상태 문구를 쓴다. 미생성과 같은 말이 되면 안 된다. */
   it("★ 준비됐는데 0건인 날에는 이 문구가 뜨지 않는다", async () => {
     renderPage("date=2020-03-14");
 
@@ -330,6 +341,32 @@ describe("날짜 선택기 — 준비되지 않은 날 (FR-013 · SC-005)", () =
     await userEvent.click(screen.getByRole("button", { name: /미국/ }));
     expect(await screen.findByText(EMPTY_COUNTRY_TEXT)).toBeInTheDocument();
     expect(screen.queryByText(NOT_PREPARED_MESSAGE)).toBeNull();
+  });
+
+  /** ★ 걷어낸 문구가 화면 어디에도 되살아나지 않는다(2026-09-17 오너 요청). */
+  it("★ 선택기 아래의 미생성 알약이 사라졌다", async () => {
+    renderPage("date=2020-03-12");
+    await screen.findByText(NO_NEWS_FOR_DATE_MESSAGE);
+
+    expect(screen.queryByText(NOT_PREPARED_MESSAGE)).toBeNull();
+  });
+
+  /**
+   * ★★ **한 열이 같은 날짜에 대해 두 가지 말을 하지 않는다** (2026-09-17 오너 요청).
+   *
+   * <p>업종과 겹침은 날짜를 받는 조회이고 훅이 직전 날짜 값을 그대로 내놓으므로
+   * (`useKeepPrepared`), 그리면 헤드라인이 "없다"고 말하는 옆에서 <b>그 날짜의 집계인 척하는
+   * 막대</b>가 선다. 키워드는 반대다: 날짜를 받지 않는 조회라 감추면 맞는 값을 숨기게 된다.
+   */
+  it("★★ 미생성 날짜에서는 날짜를 받는 집계 카드가 함께 물러난다", async () => {
+    renderPage("date=2020-03-13");
+    // 3월 13일에는 업종 카드가 선다 — 사라지는 것을 보려면 먼저 있어야 한다.
+    expect(await screen.findByText("관심도 높은 업종")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /하루 전/ }));
+
+    expect(await screen.findByText(NO_NEWS_FOR_DATE_MESSAGE)).toBeInTheDocument();
+    expect(screen.queryByText("관심도 높은 업종")).toBeNull();
   });
 
   /**

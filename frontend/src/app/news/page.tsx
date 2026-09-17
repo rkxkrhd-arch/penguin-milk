@@ -8,7 +8,6 @@ import { BriefingPanel } from "@/components/news/BriefingPanel";
 import { CountryFallbackList } from "@/components/news/CountryFallbackList";
 import { CountryTooltip } from "@/components/news/CountryTooltip";
 import { DatePicker } from "@/components/news/DatePicker";
-import { DayNotReadyNotice } from "@/components/news/DayNotReadyNotice";
 import { GlobeStage } from "@/components/news/GlobeStage";
 import { IndustryStatCard } from "@/components/news/IndustryStatCard";
 import { OverlapCard } from "@/components/news/OverlapCard";
@@ -283,13 +282,16 @@ function NewsScreen() {
         이 화면의 1급은 지구본이다(005 FR-027). 왼쪽은 이미 지표 열이 서는 쪽이라 같은 열의
         맨 위가 되고, 지구본은 가운데를 그대로 쓴다.
 
-        **미생성 안내와 빈 날 안내는 같은 자리에 서고 둘이 함께 서지 않는다**(FR-013·SC-005).
-        준비되지 않은 날은 "볼 것이 없는 날"이 아니다 — 그 날의 `globe.data`는 직전 날짜 것이라
-        `EmptyDayNotice`에 넘기면 엉뚱한 날을 세게 된다.
+        ⚠️ **미생성 안내를 여기서 걷었다**(2026-09-17 오너 요청). `이 시기는 아직 준비되지
+        않았습니다`가 선택기 아래 알약으로 섰는데, 그 말을 **헤드라인 카드가 직접 하도록**
+        옮겼다(`TodayHeadlineCard`의 `NO_NEWS_FOR_DATE_MESSAGE`). 없는 것이 뉴스이므로 뉴스를
+        보여 주는 자리가 그 사실을 말한다.
+
+        **빈 날 안내는 남는다** — 그쪽은 "볼 것이 없다"가 아니라 **이 화면을 어떻게 쓰는가**를
+        말하는 줄이라 대신할 카드가 없다(`EmptyDayNotice`).
       */}
       <div className="flex flex-col items-start gap-2 self-start">
         <DatePicker date={date} onChange={go} />
-        {notPrepared && <DayNotReadyNotice />}
         {!notPrepared && globe.data && !focused && <EmptyDayNotice globe={globe.data} />}
       </div>
 
@@ -305,7 +307,12 @@ function NewsScreen() {
         비로그인 안내만 맨 뒤로 가고, 그 판단은 `PersonalColumn`이 자기 안에서 한다.
       */}
       <div className="flex w-full flex-col items-center gap-6 xl:flex-row xl:items-start xl:justify-between">
-        {(hasIndicators || indicatorsPending) && !focused && (
+        {/*
+          `notPrepared`가 조건에 함께 있는 이유: 주소로 미생성 날짜에 바로 들어오면 지킬 직전
+          날짜가 없어 네 조회가 모두 비고, 그러면 열이 서지 않아 **없다는 말을 할 자리도
+          사라진다**(2026-09-17).
+        */}
+        {(hasIndicators || indicatorsPending || notPrepared) && !focused && (
           <div
             /*
               카드 사이가 8px이다(2026-09-15 오너 요청 — *"카드가 각각 독립적으로 둥둥 떠
@@ -325,16 +332,36 @@ function NewsScreen() {
               무슨 일이 있었는지를 말로 한다 — 읽는 순서가 그래야 카드 셋이 이유를 갖는다.
             */}
             {/* 한 장도 도착하지 않았으면 골격이 자리를 든다. 첫 카드가 오면 물러난다. */}
-            {!hasIndicators && <IndicatorSkeleton />}
-            {headlineItems.length > 0 && <TodayHeadlineCard items={headlineItems} />}
+            {!hasIndicators && !notPrepared && <IndicatorSkeleton />}
+            {/*
+              **미생성 날짜에는 빈 배열을 넘긴다.** 훅이 직전에 보던 날짜의 헤드라인을 그대로
+              내놓으므로(`useKeepPrepared`), 그대로 그리면 고른 날짜의 뉴스인 것처럼 보인다.
+              카드는 빈 배열을 "이 날짜에는 뉴스가 없다"로 읽고 그 말을 대신 그린다.
+            */}
+            {(headlineItems.length > 0 || notPrepared) && (
+              <TodayHeadlineCard items={notPrepared ? [] : headlineItems} />
+            )}
             {/*
               키워드가 헤드라인 바로 아래다(2026-09-08 오너 결정). 둘은 **오늘 무슨 말이
               오갔나**를 말하고, 아래 둘은 **그것이 어디로 이어지나**(업종·종목)를 말한다 —
               성격이 같은 것끼리 붙어 있어야 위에서 아래로 한 번에 읽힌다.
             */}
+            {/*
+              ⚠️ **키워드에는 `notPrepared`가 붙지 않는다.** `최근 7일 급증 키워드`는 고른 날짜를
+              받지 않는 조회라(006 소유 · `useTrendingKeywords`에 `date` 인자가 없다) 어느 날을
+              보고 있든 같은 값이다. 여기에 조건을 달면 **맞는 값을 숨기게 된다.**
+            */}
             {keywords.length > 0 && <TrendingKeywordCard keywords={keywords} />}
-            {industries.length > 0 && <IndustryStatCard industries={industries} />}
-            {overlapItems.length > 0 && <OverlapCard items={overlapItems} />}
+            {/*
+              **아래 둘은 미생성 날짜에서 감춘다**(2026-09-17 오너 요청). 둘 다 날짜를 받는
+              조회이고 훅이 직전 날짜 값을 그대로 내놓으므로(`useKeepPrepared`), 그리면 헤드라인
+              카드가 "이 날짜에는 뉴스가 없다"고 말하는 옆에서 **그 날짜의 집계인 척하는 막대와
+              배수**가 선다. 한 열이 같은 날짜에 대해 서로 다른 말을 하게 된다.
+            */}
+            {!notPrepared && industries.length > 0 && (
+              <IndustryStatCard industries={industries} />
+            )}
+            {!notPrepared && overlapItems.length > 0 && <OverlapCard items={overlapItems} />}
           </div>
         )}
 

@@ -3,12 +3,23 @@ import { Sparkline } from "./Sparkline";
 import { DirectionBadge, IndustryBadge } from "./badges";
 import { InsightCard, InsightCardHeader } from "./InsightCardHeader";
 import { CountryBadge } from "@/components/ui/Badge";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { LinkRow } from "@/components/ui/Row";
 import { formatSignedPct } from "@/lib/format";
 import { topicHref } from "@/lib/routes";
 import { pctTone } from "@/lib/tone";
 
 type Headline = NewsHeadlines["items"][number];
+
+/**
+ * 고른 날짜에 볼 뉴스가 없을 때 (2026-09-17 오너 요청).
+ *
+ * <p><b>화면 가운데 알약이던 것을 이 카드 안으로 옮겼다.</b> 그전에는 미생성 날짜에
+ * `이 시기는 아직 준비되지 않았습니다`가 날짜 선택기 아래에 따로 섰는데, 오너가 그 문구를
+ * 걷고 <b>헤드라인 카드가 직접 말하게</b> 해 달라고 요청했다. 없는 것이 뉴스이므로 뉴스를
+ * 보여 주는 자리가 그 사실을 말하는 것이 맞다.
+ */
+export const NO_NEWS_FOR_DATE_MESSAGE = "해당 날짜의 뉴스가 존재하지 않습니다";
 
 /**
  * 오늘의 헤드라인 — 첫 화면의 유일한 <b>기사 제목</b> (005 FR-037).
@@ -49,6 +60,22 @@ type Headline = NewsHeadlines["items"][number];
  * </ol>
  */
 export function TodayHeadlineCard({ items }: { items: Headline[] }) {
+  /*
+   * 볼 것이 없는 날이면 그 사실을 이 카드가 말한다({@link NO_NEWS_FOR_DATE_MESSAGE}).
+   *
+   * **부르는 쪽이 빈 배열을 넘기는 것이 신호다.** 미생성 날짜에서는 훅이 직전에 보던 날짜의
+   * 헤드라인을 그대로 내놓으므로(`useKeepPrepared`), 그 값을 그리면 **고른 날짜의 뉴스인 것처럼
+   * 보인다.** 그래서 페이지가 그 경우에 빈 배열을 넘긴다.
+   */
+  if (items.length === 0) {
+    return (
+      <InsightCard>
+        <InsightCardHeader title="오늘의 헤드라인" hint="오늘" />
+        <EmptyState message={NO_NEWS_FOR_DATE_MESSAGE} />
+      </InsightCard>
+    );
+  }
+
   return (
     <InsightCard>
       {/* 힌트는 그 카드가 **언제 것**인지만 말한다 — 다른 카드 셋과 같은 규칙이다. */}

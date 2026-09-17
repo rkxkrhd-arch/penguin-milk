@@ -17,14 +17,16 @@ import logging
 import os
 import random
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
+from collector import kis_ws
 from common import kafka, pg
 
 log = logging.getLogger("price_kis")
@@ -598,11 +600,232 @@ def load_companies(codes_arg: str | None) -> list[tuple[str, str]]:
         return cur.fetchall()
 
 
+# ── 실시간 체결 프레임 (011 T020) ──────────────────────────────────────────
+#
+# 국내주식 실시간체결가(`H0STCNT0`)가 오는 모양. **2026-09-17 09:06 KST 실서버에서 받아 확인했다.**
+#
+#   0|H0STCNT0|002|005930^090623^255750^2^2250^0.89^…^20260917^20^N^…
+#   ↑암호화   ↑TR_ID   ↑건수  ↑ `^`로 구분된 필드가 건수만큼 이어붙는다
+#
+# **한 프레임에 여러 건이 들어온다.** 개장 직후에는 두세 건이 함께 오는 것을 실제로 봤다.
+# 건당 필드 수를 상수로 박지 않고 `전체 ÷ 건수`로 구하는 이유가 이것이다 — 원천이 필드를 더해도
+# 파서가 조용히 어긋나지 않는다.
+REALTIME_CODE = 0          # 종목코드          005930
+REALTIME_TIME = 1          # 체결시간 HHMMSS   090623
+REALTIME_PRICE = 2         # 현재가            255750
+REALTIME_SIGN = 3          # 전일대비부호      2
+REALTIME_DIFF = 4          # 전일대비(절댓값)  2250
+REALTIME_DATE = 33         # 영업일자 YYYYMMDD 20260917
+
+#: 전일대비부호 — 1 상한 · 2 상승 · 3 보합 · 4 하한 · 5 하락.
+#: 전일대비가 절댓값이라 부호로 방향을 되살려야 전일종가가 나온다.
+_SIGN_UP = {"1", "2"}
+_SIGN_DOWN = {"4", "5"}
+
+KST = timezone(timedelta(hours=9))
+
+
+def parse_realtime_trades(payload: str) -> list[dict]:
+    """실시간 체결 프레임 → `ingest.price.kr` 메시지 목록 (011 FR-003).
+
+    **주기 조회와 같은 모양으로 낸다.** 받는 쪽이 출처를 구분할 필요가 없어야 하므로 필드 이름도
+    타입도 `fetch_quote`가 내는 것과 같다.
+
+    **가격은 원천 표기를 그대로 쓴다.** 전일종가만 현재가와 전일대비로 되살리는데, 그 계산도
+    `Decimal`로 해서 자릿수를 잃지 않는다.
+
+    읽지 못하는 건은 조용히 건너뛴다 — 한 건 때문에 같은 프레임의 나머지를 버리면 안 된다.
+    """
+    head, _, body = payload.partition("|")
+    if head == "1":
+        # 암호화 프레임이다. 체결가 채널은 평문으로 오지만(구독 응답의 `encrypt:N`), 원천이
+        # 바꾸면 읽을 수 없는 바이트를 숫자로 해석하게 된다. 조용히 틀리느니 버리고 남긴다.
+        log.warning("암호화된 실시간 프레임은 읽지 않는다")
+        return []
+    if head != "0":
+        return []
+    tr_id, _, rest = body.partition("|")
+    count_text, _, fields_text = rest.partition("|")
+    try:
+        count = int(count_text)
+    except ValueError:
+        return []
+    if count <= 0 or not fields_text:
+        return []
+
+    fields = fields_text.split("^")
+    width = len(fields) // count
+    if width <= REALTIME_DATE:
+        # 필드가 기대보다 짧다. 배치가 바뀐 것이므로 추측해서 읽지 않는다.
+        log.warning("실시간 프레임의 필드 수가 예상과 다르다: tr_id=%s width=%s", tr_id, width)
+        return []
+
+    messages = []
+    for index in range(count):
+        chunk = fields[index * width:(index + 1) * width]
+        message = _realtime_message(chunk)
+        if message is not None:
+            messages.append(message)
+    return messages
+
+
+def _realtime_message(chunk: list[str]) -> dict | None:
+    try:
+        price = Decimal(chunk[REALTIME_PRICE])
+        diff = Decimal(chunk[REALTIME_DIFF] or "0")
+        sign = chunk[REALTIME_SIGN]
+        if sign in _SIGN_UP:
+            prev_close = price - diff
+        elif sign in _SIGN_DOWN:
+            prev_close = price + diff
+        else:
+            prev_close = price
+        traded_at = datetime.strptime(
+            chunk[REALTIME_DATE] + chunk[REALTIME_TIME], "%Y%m%d%H%M%S"
+        ).replace(tzinfo=KST)
+    except (ValueError, ArithmeticError, IndexError):
+        return None
+    return {
+        "market": "KR",
+        "code": chunk[REALTIME_CODE],
+        "price": chunk[REALTIME_PRICE],
+        "prevClose": str(prev_close),
+        "asOf": int(traded_at.timestamp()),
+    }
+
+
+# ── 실시간 구독 대상 고르기 (011 T022 · FR-004) ────────────────────────────
+
+#: 한 세션에 등록할 수 있는 종목 수. 42번째가 `OPSP0008 / MAX SUBSCRIBE OVER`로 거부된다
+#: (2026-09-15 실측). **앱키 하나가 세션 하나만 열어** 세션을 나눠 늘릴 수도 없다.
+REALTIME_SUBSCRIBE_LIMIT = int(os.environ.get("KIS_REALTIME_LIMIT", "41"))
+
+
+def select_realtime_codes(
+    companies: list[tuple[str, str]],
+    volumes: dict[str, int] | None = None,
+    limit: int = REALTIME_SUBSCRIBE_LIMIT,
+) -> tuple[list[str], list[tuple[str, str]]]:
+    """`(실시간에 등록할 국내 종목코드, 주기 조회로 남길 (시장, 코드))` (FR-004).
+
+    **해외는 실시간에 올리지 않는다.** 채널 자체는 열려 있는 것을 확인했지만(research R1)
+    프레임 배치를 실측하지 못했다 — 미국장이 열려 있을 때 한 번 받아 확인한 뒤에 올린다.
+    추측한 필드 위치로 가격을 읽으면 **조용히 틀린 숫자**가 화면에 뜬다.
+
+    **넘치면 거래량 상위부터 자른다.** 어느 기준이든 자의적이지만, 값이 자주 바뀌는 종목일수록
+    실시간의 이득이 크다는 점에서 거래량이 가장 그럴듯하다. 거래량을 모르는 종목은 뒤로 간다.
+
+    지금 종목 구성(국내 24)에서는 상한에 닿지 않아 이 분기가 실제로는 갈리지 않는다. 그래도
+    만들어 두는 이유는 종목이 늘면 **조용히 일부만 실시간이 되기** 때문이다 — 그때 로그와
+    지표에 드러나야 한다.
+    """
+    volumes = volumes or {}
+    domestic = [code for market, code in companies if market == "KR"]
+    overseas = [(market, code) for market, code in companies if market != "KR"]
+
+    domestic.sort(key=lambda code: (-volumes.get(code, 0), code))
+    realtime = domestic[:limit]
+    overflow = [("KR", code) for code in domestic[limit:]]
+    return realtime, overflow + overseas
+
+
+def load_recent_volumes(dsn: str) -> dict[str, int]:
+    """종목별 최근 거래량. 없으면 빈 사전이라 호출부가 코드 순으로 자른다."""
+    with pg.connect(dsn) as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT c.code, dp.volume
+              FROM company c
+              JOIN LATERAL (
+                   SELECT volume FROM daily_price
+                    WHERE company_id = c.id
+                 ORDER BY traded_on DESC
+                    LIMIT 1
+              ) dp ON TRUE
+             WHERE c.market = 'KR'
+            """
+        )
+        return {code: int(volume) for code, volume in cur.fetchall()}
+
+
+# ── 실시간 수신 루프 (011 T020·T021) ───────────────────────────────────────
+
+
+def _realtime_backoff(attempt: int) -> float:
+    """재연결까지 기다릴 초. 지수로 늘리고 지터를 섞는다 (FR-002).
+
+    지터가 필요한 이유는 재시작이 겹치기 때문이다. 배포로 수집기와 백엔드가 같이 내려갔다 오면
+    둘이 같은 시각에 원천을 두드리고, 고정 간격이면 다음 시각에도 같이 두드린다.
+    """
+    delay = min(1.0 * 2**attempt, 30.0)
+    return delay / 2 + random.random() * (delay / 2)
+
+
+def run_realtime(app_key: str, app_secret: str, codes: list[str], producer, stop=None) -> None:
+    """실시간 체결을 받아 `ingest.price.kr`에 그대로 넣는다.
+
+    **끊기면 스스로 다시 붙고 이전에 등록했던 종목을 다시 구독한다**(FR-002). 새 연결에는 구독이
+    하나도 없으므로, 다시 붙는 것만으로는 값이 오지 않는다 — 재연결과 재구독은 한 세트다.
+
+    @param stop 루프를 멈출지 묻는 함수. 테스트와 종료 처리가 쓴다
+    """
+    attempt = 0
+    while stop is None or not stop():
+        sock = None
+        try:
+            approval_key = kis_ws.issue_approval_key(app_key, app_secret)
+            sock = kis_ws.connect()
+            for code in codes:
+                kis_ws.subscribe(sock, approval_key, kis_ws.TR_ID_DOMESTIC_TRADE, code)
+            log.info("실시간 구독 %d종목", len(codes))
+            attempt = 0
+            _pump(sock, producer, stop)
+        except Exception:
+            log.exception("실시간 연결이 끊겼다 — 다시 붙는다")
+        finally:
+            if sock is not None:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+        if stop is not None and stop():
+            break
+        time.sleep(_realtime_backoff(attempt))
+        attempt += 1
+
+
+def _pump(sock, producer, stop=None) -> None:
+    """한 연결이 살아 있는 동안 프레임을 읽어 넘긴다."""
+    while stop is None or not stop():
+        opcode, payload = kis_ws.recv_frame(sock)
+        if opcode == kis_ws.OPCODE_PING:
+            # 답하지 않으면 서버가 끊는다.
+            kis_ws.send_pong(sock)
+            continue
+        if opcode == kis_ws.OPCODE_CLOSE:
+            raise ConnectionError("서버가 연결을 닫았다")
+        if opcode != kis_ws.OPCODE_TEXT:
+            continue
+        if payload.startswith("{"):
+            # 구독 응답·오류 통지. 실패를 삼키지 않도록 남긴다.
+            log.info("실시간 제어 메시지: %s", payload[:200])
+            continue
+        for message in parse_realtime_trades(payload):
+            kafka.produce_json(
+                producer, kafka.INGEST_PRICE_KR, [json.dumps(message).encode()],
+                key=message["code"],
+            )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="KIS 시세 → ingest.price.{us,kr}")
     parser.add_argument("--interval", type=int, default=60, help="폴링 주기(초)")
     parser.add_argument("--codes", default=None, help="쉼표 구분 (기본: company 테이블 전체)")
     parser.add_argument("--once", action="store_true", help="1회 수집 후 종료")
+    parser.add_argument(
+        "--realtime", action="store_true",
+        help="국내 종목을 실시간 웹소켓으로 받는다. 상한을 넘는 종목과 해외는 주기 조회로 남는다"
+    )
     args = parser.parse_args()
 
     app_key, app_secret = os.environ.get("KIS_APP_KEY"), os.environ.get("KIS_APP_SECRET")
@@ -616,6 +839,28 @@ def main() -> None:
     client = KisClient(app_key, app_secret)
     companies = load_companies(args.codes)
     producer = kafka.make_producer()
+
+    if args.realtime:
+        from common import config
+
+        volumes = load_recent_volumes(config.PG_DSN) if config.PG_DSN else {}
+        realtime_codes, companies = select_realtime_codes(companies, volumes)
+        # **어느 종목이 어느 경로인지 드러낸다**(FR-004). 조용히 일부만 실시간이 되면
+        # "그 종목만 안 움직인다"를 원인 없이 보게 된다.
+        log.info(
+            "실시간 %d종목, 주기 조회 %d종목 (상한 %d)",
+            len(realtime_codes), len(companies), REALTIME_SUBSCRIBE_LIMIT,
+        )
+        if companies:
+            log.info("주기 조회로 남는 종목: %s", ", ".join(f"{m}:{c}" for m, c in companies))
+        # 주기 조회 루프가 메인 스레드라 수신 루프를 옆에 둔다. 데몬으로 두어 메인이 끝나면
+        # 함께 내려간다 — 상시 서비스라 정상 종료는 컨테이너 중지가 맡는다.
+        threading.Thread(
+            target=run_realtime,
+            args=(app_key, app_secret, realtime_codes, producer),
+            name="kis-realtime",
+            daemon=True,
+        ).start()
 
     while True:
         for market, code in companies:

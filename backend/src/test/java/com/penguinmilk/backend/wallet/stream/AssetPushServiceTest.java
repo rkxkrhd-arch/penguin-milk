@@ -226,4 +226,43 @@ class AssetPushServiceTest {
 
         assertThat(second.sent).hasSize(1);
     }
+/**
+     * 상한을 넘으면 <b>가장 오래된 연결부터</b> 고른다 (FR-029). 고르기만 하고 끊지는 않는다 —
+     * 끊는 방법은 전송이 아는 일이라 장부는 전송을 모르는 채로 둔다.
+     */
+    @Test
+    @DisplayName("지갑당 상한을 넘은 만큼 가장 오래 붙어 있던 것부터 고른다")
+    void picksOldestOverCap() {
+        RecordingEmitter first = connect(7L, 70L);
+        RecordingEmitter second = connect(7L, 70L);
+        connect(7L, 70L);
+
+        var over = registry.overCap(70L, 1);
+
+        assertThat(over).hasSize(2);
+        assertThat(over.stream().map(c -> c.emitter()).toList())
+                .as("먼저 붙은 둘이 나간다").containsExactly(first, second);
+    }
+
+    @Test
+    @DisplayName("상한 안이면 아무도 고르지 않는다")
+    void nothingUnderCap() {
+        connect(7L, 70L);
+
+        assertThat(registry.overCap(70L, 2)).isEmpty();
+        assertThat(registry.overCap(70L, 0)).as("0은 상한을 걸지 않는다는 뜻이다").isEmpty();
+    }
+
+    @Test
+    @DisplayName("인스턴스 상한은 지갑을 가리지 않고 오래된 것부터 고른다")
+    void instanceCapSpansWallets() {
+        RecordingEmitter oldest = connect(7L, 70L);
+        connect(8L, 80L);
+        connect(9L, 90L);
+
+        var over = registry.overCapAcrossInstance(2);
+
+        assertThat(over).hasSize(1);
+        assertThat(over.get(0).emitter()).isEqualTo(oldest);
+    }
 }

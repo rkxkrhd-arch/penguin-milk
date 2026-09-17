@@ -22,6 +22,14 @@ export const RECONNECT_MAX_MS = 30_000;
  */
 export const FALLBACK_AFTER_FAILURES = 3;
 
+/**
+ * 서버가 연결 상한을 넘어 끊었다는 뜻의 종료 코드 (RFC 6455 `1008`).
+ *
+ * <p>백엔드가 `CloseStatus.POLICY_VIOLATION`으로 닫는다(011 FR-029). **이 코드에는 다시 붙지
+ * 않는다** — 붙으면 서버가 또 누군가를 밀어내고 그쪽이 또 붙어서 끝없이 돈다.
+ */
+export const CLOSE_POLICY_VIOLATION = 1008;
+
 /** 서버가 내려보내는 메시지. 계약이 정한 것만 읽고 나머지는 무시한다. */
 type Incoming =
   | ({ type: "quote" } & Quote)
@@ -127,9 +135,21 @@ export function createSocketTransport(options: QuoteTransportOptions): QuoteTran
     }, backoffMs());
   }
 
-  function handleClose(mine: number): void {
+  function handleClose(mine: number, code?: number): void {
     if (!running || mine !== generation) return;
     socket = null;
+
+    /*
+     * 서버가 연결 상한을 넘어 이 연결을 끊었다(011 FR-029). **다시 붙지 않는다.**
+     *
+     * 붙으면 서버가 또 누군가를 밀어내고, 밀려난 쪽이 또 붙는다. 탭을 상한보다 많이 연 사람에게서
+     * 끊고 붙기가 끝없이 돈다. 이 탭은 조용히 멈추고, 값은 기존 조회 경로로 받는다.
+     */
+    if (code === CLOSE_POLICY_VIOLATION) {
+      onStale(true);
+      return;
+    }
+
     failures += 1;
     if (failures >= STALE_AFTER_FAILURES) onStale(true);
 
@@ -224,7 +244,7 @@ export function createSocketTransport(options: QuoteTransportOptions): QuoteTran
       // 브라우저는 실패 사유를 주지 않는다. 정리는 onclose가 하므로 여기서는 아무것도 하지 않는다.
     };
 
-    created.onclose = () => handleClose(mine);
+    created.onclose = (event) => handleClose(mine, event?.code);
   }
 
   async function refresh(mine: number): Promise<void> {

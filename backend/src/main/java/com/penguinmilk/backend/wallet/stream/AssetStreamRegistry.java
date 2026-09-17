@@ -2,9 +2,12 @@ package com.penguinmilk.backend.wallet.stream;
 
 import java.io.IOException;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -23,10 +26,23 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @Component
 public class AssetStreamRegistry {
 
+    /** 열린 순서를 매기는 번호표. 프로세스 안에서만 쓴다. */
+    private static final AtomicLong SEQUENCE = new AtomicLong();
+
     private final Map<Long, Set<AssetConnection>> byWallet = new ConcurrentHashMap<>();
 
-    /** 연결 하나. 지갑을 찾을 때 쓸 사용자 번호를 함께 들고 있다. */
-    public record AssetConnection(long userId, long walletId, SseEmitter emitter) {
+    /**
+     * 연결 하나. 지갑을 찾을 때 쓸 사용자 번호를 함께 들고 있다.
+     *
+     * <p>{@code openSeq}는 상한을 넘었을 때 <b>가장 오래된 것부터</b> 끊기 위한 것이다(FR-029).
+     * 시각이 아니라 번호인 이유는, 배포 직후처럼 수십 개가 한꺼번에 붙으면 <b>시각이 같아져
+     * 정렬이 무의미해지기</b> 때문이다. 그러면 아무나 끊긴다.
+     */
+    public record AssetConnection(long userId, long walletId, SseEmitter emitter, long openSeq) {
+
+        public AssetConnection(long userId, long walletId, SseEmitter emitter) {
+            this(userId, walletId, emitter, SEQUENCE.incrementAndGet());
+        }
 
         /**
          * 한 건 보낸다.
@@ -47,6 +63,37 @@ public class AssetStreamRegistry {
         AssetConnection connection = new AssetConnection(userId, walletId, emitter);
         byWallet.computeIfAbsent(walletId, key -> ConcurrentHashMap.newKeySet()).add(connection);
         return connection;
+    }
+
+    /**
+     * 상한을 넘은 만큼 <b>가장 오래된 연결부터</b> 골라 돌려준다 (FR-029).
+     *
+     * <p>여기서 끊지 않고 고르기만 한다. 끊는 방법은 전송이 아는 일이고, 이 장부는 전송을 모르는
+     * 채로 두는 것이 낫다.
+     *
+     * @param cap 0 이하면 상한을 걸지 않는다
+     */
+    public List<AssetConnection> overCap(long walletId, int cap) {
+        Collection<AssetConnection> open = connectionsOf(walletId);
+        if (cap <= 0 || open.size() <= cap) {
+            return List.of();
+        }
+        return open.stream()
+                .sorted(Comparator.comparingLong(AssetConnection::openSeq))
+                .limit(open.size() - (long) cap)
+                .toList();
+    }
+
+    /** 인스턴스 전체에서 상한을 넘은 만큼 가장 오래된 연결부터 골라 돌려준다 (FR-029). */
+    public List<AssetConnection> overCapAcrossInstance(int cap) {
+        List<AssetConnection> all = byWallet.values().stream().flatMap(Set::stream).toList();
+        if (cap <= 0 || all.size() <= cap) {
+            return List.of();
+        }
+        return all.stream()
+                .sorted(Comparator.comparingLong(AssetConnection::openSeq))
+                .limit(all.size() - (long) cap)
+                .toList();
     }
 
     /** 연결 하나를 지운다. 빈 지갑 항목은 남기지 않는다 — 남기면 대상 조회가 헛돈다. */

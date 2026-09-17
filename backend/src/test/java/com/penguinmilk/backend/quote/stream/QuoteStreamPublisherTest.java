@@ -61,7 +61,7 @@ class QuoteStreamPublisherTest {
         when(companies.existsById(anyLong())).thenReturn(true);
         conflator = new QuoteConflator();
         subscriptions = new QuoteSubscriptions();
-        handler = new QuoteStreamHandler(mapper, companies, subscriptions);
+        handler = new QuoteStreamHandler(mapper, companies, subscriptions, 0, 0);
         publisher = new QuoteStreamPublisher(conflator, subscriptions, handler, List.of(), 60_000L);
     }
 

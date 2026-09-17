@@ -117,6 +117,21 @@ penguin:
       # 머지마다 전 연결을 끊으므로, 고정값이면 전원이 같은 시각에 돌아와 살아난 서버를 다시 눕힌다.
       asset-retry-ms: ${PENGUIN_ASSET_RETRY_MS:5000}
 
+      # 동시 연결 상한 (FR-029). 넘으면 **가장 오래된 연결부터** 끊는다 — 새 쪽이 사용자가 지금
+      # 보고 있는 화면이고, 오래된 것은 배포로 끊겼다 정리되지 않은 잔재이거나 잊고 둔 탭이다.
+      #
+      # 둘을 함께 건다. 사용자당만 두면 사람이 늘 때 인스턴스가 무너지고, 인스턴스당만 두면 한
+      # 사람이 자리를 다 차지한다. 시세는 비로그인도 보므로 주인을 알 수 없는 연결이 있는데,
+      # 그쪽은 인스턴스당 상한만 걸린다.
+      #
+      # ⚠️ **값은 잠정이다.** 부하 측정(T036)은 소켓과 직렬화를 빼고 잰 것이라 실제 한계를 말하지
+      # 못한다. 배포 환경에서 다시 재야 확정할 수 있다. 다만 상한이 **없는** 것보다는 낫다 —
+      # 지금은 연결이 무한히 열린다.
+      max-connections: ${PENGUIN_QUOTES_MAX_CONNECTIONS:200}
+      max-connections-per-user: ${PENGUIN_QUOTES_MAX_PER_USER:4}
+      asset-max-connections: ${PENGUIN_ASSET_MAX_CONNECTIONS:200}
+      asset-max-connections-per-user: ${PENGUIN_ASSET_MAX_PER_USER:4}
+
       # 비우면 같은 출처만 허용한다(스프링 기본값). 브라우저가 웹소켓 핸드셰이크에는 동일 출처
       # 정책을 적용하지 않으므로 서버가 확인해야 한다. 프론트와 API가 nginx 뒤 같은 호스트에
       # 서므로 기본값으로 충분하다.

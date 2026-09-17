@@ -3,6 +3,7 @@ package com.penguinmilk.backend.quote.stream;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -30,9 +31,48 @@ public class WebSocketQuoteSubscriber implements QuoteSubscriber {
     /** 마지막으로 생존 응답을 받은 시각. 연결 시점을 첫 값으로 둔다(FR-017). */
     private final AtomicReference<Instant> lastSeen = new AtomicReference<>(Instant.now());
 
+    /** 열린 순서를 매기는 번호표. 프로세스 안에서만 쓰므로 재시작하면 0부터 다시 센다. */
+    private static final AtomicLong SEQUENCE = new AtomicLong();
+
+    /**
+     * 몇 번째로 열렸나. 상한을 넘었을 때 <b>가장 오래된 것부터</b> 끊기 위해 필요하다(FR-029).
+     *
+     * <h4>왜 시각이 아니라 번호인가</h4>
+     *
+     * <p><b>같은 순간에 열린 연결을 시각으로는 구분하지 못한다.</b> 배포 직후에는 수십 개가 한꺼번에
+     * 붙는데 {@code Instant.now()}가 같은 값을 주면 정렬이 무의미해지고 <b>아무나 끊긴다.</b>
+     * 번호는 항상 다르다.
+     *
+     * <p>{@code lastSeen}으로 대신할 수도 없다. 그 값은 생존 응답마다 갱신되므로 활발한 연결이
+     * 오래된 연결보다 <b>더 최근</b>으로 보인다. 끊을 대상을 고르는 기준은 얼마나 오래 붙어
+     * 있었나이지 얼마나 최근에 말했나가 아니다.
+     */
+    private final long openSeq = SEQUENCE.incrementAndGet();
+
+    /**
+     * 이 연결의 주인. <b>비로그인이면 {@code null}이다</b> — 시세는 로그인 없이도 보기 때문이다
+     * (002 FR-027). 사용자당 상한은 주인이 있을 때만 걸 수 있다.
+     */
+    private final Long ownerId;
+
     public WebSocketQuoteSubscriber(WebSocketSession session, ObjectMapper objectMapper) {
+        this(session, objectMapper, null);
+    }
+
+    public WebSocketQuoteSubscriber(WebSocketSession session, ObjectMapper objectMapper, Long ownerId) {
         this.session = session;
         this.objectMapper = objectMapper;
+        this.ownerId = ownerId;
+    }
+
+    /** 몇 번째로 열렸나. 작을수록 오래된 연결이다. */
+    public long openSeq() {
+        return openSeq;
+    }
+
+    /** 이 연결의 주인. 비로그인이면 {@code null}이다. */
+    public Long ownerId() {
+        return ownerId;
     }
 
     @Override

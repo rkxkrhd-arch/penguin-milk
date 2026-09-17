@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { mergeQuote, type Quote, type StoredQuote } from "../merge";
 
 function quote(over: Partial<Quote> = {}): Quote {
@@ -52,15 +52,34 @@ describe("mergeQuote — 시세 병합 판정", () => {
     expect(mergeQuote(prev, quote())).toBe(prev);
   });
 
-  it("같은 asOf에 다른 값이 오면 먼저 온 값을 지키고 경고를 남긴다", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  /**
+   * ★ 같은 초 안의 두 번째 체결. **원천이 주는 시각이 초 단위다** — 한국투자증권 실시간 체결가가
+   * `HHMMSS`로 온다. 거래가 활발한 종목은 한 초에 체결이 여러 번 나고 전부 같은 `asOf`를 단다.
+   *
+   * 이것을 물리치면 **그 초의 첫 체결가에서 화면이 멈춘다.** 다음 초가 올 때까지 가격이 굳는데,
+   * 거래가 뜸한 종목이면 몇 분일 수도 있다. 2026-09-17까지 실제로 그렇게 동작했다.
+   */
+  it("같은 asOf에 다른 값이 오면 새 값을 채택한다 — 같은 초에 체결이 또 난 것이다", () => {
     const prev = stored({ price: 200 });
 
     const merged = mergeQuote(prev, quote({ price: 999 }));
 
-    expect(merged).toBe(prev);
-    expect(warn).toHaveBeenCalledOnce();
-    warn.mockRestore();
+    expect(merged).not.toBe(prev);
+    expect(merged?.price).toBe(999);
+    expect(merged?.asOfMs).toBe(prev.asOfMs);
+  });
+
+  it("같은 asOf에 등락률만 달라져도 채택한다", () => {
+    const prev = stored({ changePct: 2.4 });
+
+    expect(mergeQuote(prev, quote({ changePct: 2.9 }))?.changePct).toBe(2.9);
+  });
+
+  /** 같은 초를 받아들이게 되었다고 해서 **더 이른 값까지 받아들이면 안 된다.** */
+  it("같은 초를 받아들여도 더 이른 asOf는 여전히 물리친다", () => {
+    const prev = stored({ asOf: "2026-09-13T07:00:05Z", price: 210 });
+
+    expect(mergeQuote(prev, quote({ asOf: "2026-09-13T07:00:04Z", price: 999 }))).toBe(prev);
   });
 
   /**

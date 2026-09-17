@@ -2,6 +2,7 @@
 
 import { geoOrthographic, type GeoProjection } from "d3-geo";
 import { loadGlobeGeo, type GlobeGeo } from "./geo";
+import { loadGlobeFlags } from "./flags";
 import { createFocus, type Focus } from "./focus";
 import { createInertia, type Inertia } from "./inertia";
 import { useGlobeStore, type GlobeDensity, type GlobePlacement } from "./store";
@@ -250,6 +251,15 @@ export function initGlobeEngine(): void {
   loadGlobeGeo()
     .then((geo) => {
       if (engine) engine.geo = geo;
+      /*
+       * 국기는 **지형이 온 뒤에** 받는다(2026-09-17). 지형 없이는 그릴 영토가 없으므로
+       * 먼저 받아 봐야 쓸 데가 없고, 이 시점이면 LCP가 지난 뒤라 이미지 디코드가 첫 페인트를
+       * 막지 않는다. 받을 나라도 여기서 정해진다 — `geo`가 못 찾은 나라는 애초에 안 그린다.
+       *
+       * **`await`하지 않는다.** 국기가 늦거나 실패해도 지구본은 식별색으로 돌아간다
+       * (`render.ts`의 국기 없을 때 분기).
+       */
+      loadGlobeFlags(geo.countries.map((c) => c.code));
     })
     .catch(() => {
       // 지형을 못 받아도 구체는 돈다. 조회 실패 안내는 화면(AreaState)이 맡는다 —

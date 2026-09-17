@@ -35,6 +35,10 @@ Next의 `public/`이 그 자리다.
 | `jp` | **392** | Japan |
 | `de` | **276** | Germany |
 
+> ⚠️ **미국은 본토 조각 하나만 열람 대상으로 쓴다**(2026-09-17 · `lib/globe/geo.ts`의
+> `MAINLAND_ONLY`). 이 feature는 `MultiPolygon` 조각이 열 개고 그중 아홉이 하와이와
+> 알래스카다. `land`에는 원본이 그대로 들어가므로 두 곳은 일반 육지로 계속 그려진다.
+
 이 5개는 `spec/plan.md §14`의 열람 국가다. 국가가 늘면 여기와 `lib/globe/geo.ts`,
 그리고 백엔드 `company/Countries.java`를 함께 고친다.
 

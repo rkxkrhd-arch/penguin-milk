@@ -119,6 +119,39 @@ describe("WeekScreen — 네 가지와 기준 시점 (FR-033·FR-040)", () => {
     expect(screen.queryByText("부채")).toBeNull();
   });
 
+  /**
+   * ★ 비율 지표는 서버가 **0~1 소수**로 준다. 이 화면이 1차 `MetricStrip`과 다른 함수를 쓰던
+   * 동안 100을 곱하지 않아 매출 `+9%`가 `+0.09%`로 나왔고, 현금흐름 업종 평균은 양수 비율을
+   * 부호 하나로 눌러 0.6이든 0.1이든 언제나 `+`였다(S15P21E103-275).
+   *
+   * 재무 팩트가 없어 카드가 비어 있던 동안에는 드러날 수 없던 어긋남이고, **픽스처도 그 표기에
+   * 맞춰 퍼센트 값을 담고 있었다.** 그래서 값과 픽스처를 함께 고쳤다.
+   */
+  it("★ 비율 지표를 퍼센트로 쓰고 현금흐름 업종 평균은 분수로 쓴다 (S15P21E103-275)", async () => {
+    renderScreen();
+    await screen.findByRole("heading", { name: /③ 최신 공시 재무/ });
+
+    expect(screen.getByText("+9%")).toBeInTheDocument();       // 매출 0.089 — 성장률이라 부호가 붙는다
+    expect(screen.getByText("업종 +4%")).toBeInTheDocument();  // 업종 0.042
+    expect(screen.getByText("업종 20%")).toBeInTheDocument();  // 영익률 0.198 — 수준 지표라 부호가 없다
+
+    expect(screen.getByText("업종 3/5 +")).toBeInTheDocument();
+    // 비율을 부호로 누르면 이 문구가 나온다. 몇 개 중 몇 개인지가 정보다(`screens.md §2-5`)
+    expect(screen.queryByText("업종 +")).toBeNull();
+  });
+
+  /**
+   * `replay_week_metric.as_of_on`은 그 주차의 종료일(공시일 상한)이다. `공시 2020-01-28`로
+   * 쓰면 같은 주차의 카드마다 같은 날짜가 찍혀 "이 종목이 그날 공시했다"로 읽힌다.
+   */
+  it("카드의 날짜는 공시일이 아니라 그 주차의 기준일이다", async () => {
+    renderScreen();
+    await screen.findByRole("heading", { name: /③ 최신 공시 재무/ });
+
+    expect(screen.getByText("기준 2020-01-28")).toBeInTheDocument();
+    expect(screen.queryByText("공시 2020-01-28")).toBeNull();
+  });
+
   it("★ 주차 응답에 해설이 실려 와도 화면에 나오지 않는다 (FR-049-A · SC-018)", async () => {
     expect(weekHasNoCommentary).toBe(true);
     renderScreen();

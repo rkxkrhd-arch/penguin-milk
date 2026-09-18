@@ -8,7 +8,7 @@ import { useSawReport } from "@/features/trade/SawScope";
 import { AreaState } from "@/components/shell/AreaState";
 import { MetricTooltip, useEscapeToClose } from "./MetricTooltip";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { formatMetricValue } from "@/lib/format";
+import { formatIndustryAverage, formatMetric } from "@/lib/format";
 
 type Metric = components["schemas"]["Metric"];
 
@@ -296,37 +296,25 @@ function toneOf(verdict: Metric["verdict"], value: string, industry: string): st
 }
 
 /**
- * 지표별 표기.
- *
- * | 지표 | 표기 |
- * | --- | --- |
- * | per · pbr | `18.4` — 배수 |
- * | revenue_yoy · op_yoy · op_margin · debt_ratio | `+22%` · `41%` — 비율 |
- * | ocf_sign | `+` / `−` — **부호만** |
+ * 값 자리 — **`—`를 놓을지만 여기서 정하고, 숫자 모양은 `lib/format`의 `formatMetric`이
+ * 정한다**(배수·퍼센트·부호·PER 음수 `적자`). 과거 모의투자 주차 재무(009 ③)가 같은 함수를
+ * 쓴다 — 각자 구현하던 동안 그쪽이 비율에 100을 곱하지 않았다(S15P21E103-275).
  *
  * 두 경우에 `—`다(FR-023·023a, 위 docblock의 표).
  *
  * ★ **업종 평균이 없으면 값이 있어도 `—`다.** 순서가 중요하다 — `value` 검사보다 먼저 본다.
  * 뒤에 두면 `value`가 있는 지표가 아래 분기로 내려가 숫자가 그대로 그려지고, 그것이 헌법 II가
  * 금지한 *"업종 평균 없는 3급 숫자"*다. 이 한 줄이 그 금지를 지키는 자리다.
- *
- * PER 음수는 **`적자`**다(§2-6 — 화면이 그렇게 다룬다).
  */
 function formatValue(metric: Metric): string {
   if (metric.industryAvg === null) return NO_VALUE;
   if (metric.value === null) return NO_VALUE;
-  if (metric.metric === "per" && metric.value < 0) return "적자";
-  if (metric.metric === "ocf_sign") return metric.value > 0 ? "+" : "−";
-  if (RATIO_METRICS.has(metric.metric)) return formatRatio(metric.metric, metric.value);
-  return formatMetricValue(metric.value);
+  return formatMetric(metric.metric, metric.value);
 }
 
 /**
- * 업종 평균 병기 — **절대값 단독 금지**(헌법 II · FR-020).
- *
- * `ocf_sign`만 형식이 다르다: 평균이 양수 비율(0~1)이라 `업종 {round(avg×count)}/{count} +`
- * 분수로 쓴다(§2-5). `업종 80% 양수`가 아니라 분수인 이유는 §2-5가 그렇게 정했고,
- * 분모가 자료 있는 종목 수라 **몇 개 중 몇 개인지가 정보**이기 때문이다.
+ * 업종 평균 병기 — **절대값 단독 금지**(헌법 II · FR-020). 여기서는 평균이 없을 때의 문구만
+ * 정하고, 있을 때의 모양은 `lib/format`의 `formatIndustryAverage`가 정한다(`ocf_sign`은 분수).
  */
 function formatIndustry(metric: Metric): string {
   /*
@@ -337,27 +325,7 @@ function formatIndustry(metric: Metric): string {
    * 이 줄이 항상 채워지므로 3열 그리드의 기준선도 저절로 맞는다.
    */
   if (metric.industryAvg === null) return NO_INDUSTRY;
-  if (metric.metric === "ocf_sign") {
-    const positive = Math.round(metric.industryAvg * metric.industryCount);
-    return `업종 ${positive}/${metric.industryCount} +`;
-  }
-  if (RATIO_METRICS.has(metric.metric)) {
-    return `업종 ${formatRatio(metric.metric, metric.industryAvg)}`;
-  }
-  return `업종 ${formatMetricValue(metric.industryAvg)}`;
-}
-
-/** 서버가 0~1 소수로 주는 지표들 — 화면이 퍼센트로 바꾼다. */
-const RATIO_METRICS = new Set(["revenue_yoy", "op_yoy", "op_margin", "debt_ratio"]);
-
-/**
- * 비율 표기. 성장률에는 부호를 붙이고 **수준 지표에는 붙이지 않는다** —
- * `영익률 +28%`는 "28%p 올랐다"로 읽히고, 그건 다른 말이다.
- */
-function formatRatio(metric: string, value: number): string {
-  const pct = Math.round(value * 100);
-  const signed = metric === "revenue_yoy" || metric === "op_yoy";
-  return `${signed && pct > 0 ? "+" : ""}${pct}%`;
+  return formatIndustryAverage(metric.metric, metric.industryAvg, metric.industryCount);
 }
 
 /** 3열 × 3행 자리를 잡아 둔다 — 도착할 때 뉴스 행과 높이가 어긋나지 않게(FR-028). */

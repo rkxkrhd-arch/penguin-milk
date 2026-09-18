@@ -49,6 +49,7 @@ FACT_METRICS = {
     "shares_outstanding", # PER·PBR 시가총액(현재가 × 주식수)
 }
 SOURCES = {"edgar", "dart"}
+MARKETS = {"KR", "US"}  # 001 schema.sql `company.market` CHECK와 같다
 SNAPSHOT_COLUMNS = ("per", "pbr", "revenue_yoy", "op_yoy", "op_margin", "debt_ratio", "ocf_sign")
 
 
@@ -90,6 +91,71 @@ def load_financial_tags(path: str | Path) -> dict[tuple[str, str], list[str]]:
                 raise DictionaryError(f"{path.name}: ({metric},{source}) tag '{tag}' 중복")
             bucket.append((priority, tag))
     return {key: [tag for _, tag in sorted(bucket)] for key, bucket in rows.items()}
+
+
+def load_stock_splits(path: str | Path) -> dict[tuple[str, str], list[tuple[date, float]]]:
+    """stock_splits.csv → {(market, code): [(ex_date, ratio), ...]} — 날짜 오름차순.
+
+    형식 위반은 DictionaryError (contracts/dictionaries.md — 사전들과 같은 규약).
+
+    `ratio`는 분할 배수다. 4:1 분할이면 `4`이고, 주식수가 그 배로 늘어난다. 병합(역분할)은
+    1보다 작은 소수로 적는다. `1`은 아무것도 하지 않는 행이라 적는 실수로 보고 거절한다.
+
+    **날짜는 권리락일(ex-date)이다.** 공시일이 아니다 — `adjusted_shares`가 "이 공시 뒤에
+    분할이 있었는가"를 판정하는 기준이라 며칠이 밀리면 한 분기치 공시가 잘못 환산된다.
+    """
+    path = Path(path)
+    out: dict[tuple[str, str], list[tuple[date, float]]] = {}
+    with path.open(encoding="utf-8") as f:
+        reader = csv.DictReader(f, strict=True)
+        if reader.fieldnames != ["market", "code", "ex_date", "ratio", "note"]:
+            raise DictionaryError(
+                f"{path.name}: 헤더가 ['market','code','ex_date','ratio','note']가 아니다 "
+                f"— {reader.fieldnames}"
+            )
+        for row in reader:
+            if any(v is None or v.strip() == "" for v in row.values()):
+                raise DictionaryError(f"{path.name}: 빈 칸 — {row}")
+            market, code = row["market"].strip(), row["code"].strip()
+            if market not in MARKETS:
+                raise DictionaryError(f"{path.name}: 미지의 market '{market}' ({MARKETS})")
+            try:
+                ex_date = date.fromisoformat(row["ex_date"].strip())
+            except ValueError as e:
+                raise DictionaryError(f"{path.name}: ex_date가 YYYY-MM-DD가 아니다 — {row}") from e
+            try:
+                ratio = float(row["ratio"])
+            except ValueError as e:
+                raise DictionaryError(f"{path.name}: ratio가 수가 아니다 — {row}") from e
+            if ratio <= 0 or ratio == 1:
+                raise DictionaryError(f"{path.name}: ratio는 양수이고 1이 아니어야 한다 — {row}")
+            bucket = out.setdefault((market, code), [])
+            if any(d == ex_date for d, _ in bucket):
+                raise DictionaryError(f"{path.name}: ({market},{code}) {ex_date} 중복")
+            bucket.append((ex_date, ratio))
+    return {key: sorted(bucket) for key, bucket in out.items()}
+
+
+def adjusted_shares(fact: dict, splits: list[tuple[date, float]] | None) -> float:
+    """공시된 주식수를 **가격과 같은 기준**으로 환산한다 — 공시 뒤에 있었던 분할 배수를 곱한다.
+
+    `daily_price`는 분할이 **소급 반영된** 값이고 EDGAR 주식수는 공시 당시 그대로다. 둘을 그냥
+    곱하면 뒤에 분할한 종목의 시가총액이 그 배수만큼 작아지고, PER·PBR이 함께 틀린다.
+    2020-02-21 NVDA가 그랬다: 종가 7.3024(실제 그날 약 292달러) × 612,000,000주 = 45억 달러로
+    나오는데 실제 시가총액은 1,790억이었다. **40배 작다**(S15P21E103-278).
+
+    가격 쪽을 되돌리지 않는 이유는 원천이 조정가만 주기 때문이다. 그래서 주식수를 올린다.
+
+    <b>자르는 기준은 공시일이지 as-of가 아니다.</b> 공시와 커서 사이에 분할이 끼면 그 분할은
+    이미 가격에 반영돼 있는데 주식수에는 없다 — as-of로 자르면 그 한 분기를 놓친다.
+
+    분할이 없는 종목은 `splits`가 비어 있어 값이 그대로다. 사전에 없는 종목도 마찬가지다.
+    """
+    value = float(fact["value"])
+    for ex_date, ratio in splits or []:
+        if ex_date > fact["disclosed_on"]:
+            value *= ratio
+    return value
 
 
 def resolve_facts(
@@ -159,12 +225,17 @@ def _yoy(facts: list[dict], as_of: date | None) -> float | None:
 
 
 def compute_snapshot(
-    resolved: dict[str, list[dict]], price: float | None = None, as_of: date | None = None
+    resolved: dict[str, list[dict]],
+    price: float | None = None,
+    as_of: date | None = None,
+    splits: list[tuple[date, float]] | None = None,
 ) -> dict[str, float | int | None]:
     """지표 7종 계산. 결손은 None — 0 대체 절대 금지 (SC-010, FR-021).
 
     resolved: resolve_facts 결과(또는 facts_from_mock). price: 현재가(같은 통화) —
     없으면 PER·PBR만 None. as_of: 공시일 상한(2차 as-of 대비, 기본 = 전체).
+    splits: 그 종목의 [(권리락일, 분할 배수)] — `adjusted_shares`가 주식수를 가격과 같은
+    기준으로 올린다. 주지 않으면 공시된 주식수를 그대로 쓴다.
     """
     snap: dict[str, float | int | None] = dict.fromkeys(SNAPSHOT_COLUMNS)
 
@@ -189,8 +260,10 @@ def compute_snapshot(
         snap["ocf_sign"] = 1 if float(ocf["value"]) > 0 else -1
 
     shares = _latest(resolved.get("shares_outstanding", []), as_of)
-    if price is not None and float(price) > 0 and shares is not None and float(shares["value"]) > 0:
-        market_cap = float(price) * float(shares["value"])
+    # 공시 뒤의 분할을 주식수에 반영한다 — 가격은 이미 반영돼 있다(S15P21E103-278)
+    share_count = adjusted_shares(shares, splits) if shares is not None else 0.0
+    if price is not None and float(price) > 0 and share_count > 0:
+        market_cap = float(price) * share_count
         # PER 분모 = 최신 연간(FY) 순이익 — 분기 순이익으로 나누면 4배 왜곡
         ni_fy = _latest(
             [f for f in resolved.get("net_income", []) if f["fiscal_period"].endswith("FY")], as_of

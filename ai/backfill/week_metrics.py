@@ -48,6 +48,7 @@ from collector.financial import (
     SNAPSHOT_COLUMNS,
     compute_snapshot,
     load_financial_tags,
+    load_stock_splits,
     resolve_facts,
 )
 from common import config, pg
@@ -122,6 +123,7 @@ def build_week_rows(
     facts_by_company: dict[int, list[dict]],
     closes_by_company: dict[int, list[tuple[date, float]]],
     tags: dict[tuple[str, str], list[str]],
+    splits: dict[tuple[str, str], list[tuple[date, float]]] | None = None,
 ) -> list[dict]:
     """프리셋의 (주차 × 종목) 행을 만든다. 순수 함수 — DB를 만지지 않는다.
 
@@ -135,13 +137,18 @@ def build_week_rows(
     rows: list[dict] = []
     for week_no in range(1, int(preset["weeks"]) + 1):
         as_of = week_end_on(preset["start_on"], preset["end_on"], week_no)
-        for company_id, market, _code in companies:
+        for company_id, market, code in companies:
             source = SOURCE_BY_MARKET.get(market)
             if source is None:
                 raise ValueError(f"company {company_id}: 미지의 market '{market}'")
             resolved = resolve_facts(facts_by_company.get(company_id, []), tags, source)
             price = last_close_on_or_before(closes_by_company.get(company_id, []), as_of)
-            snap = compute_snapshot(resolved, price=price, as_of=as_of)
+            snap = compute_snapshot(
+                resolved,
+                price=price,
+                as_of=as_of,
+                splits=(splits or {}).get((market, code)),
+            )
             rows.append(
                 {
                     "preset_id": preset["id"],
@@ -223,6 +230,7 @@ def main(argv: list[str] | None = None) -> int:
         print("PG_DSN 없음", file=sys.stderr)
         return 2
     tags = load_financial_tags(Path(args.dictionaries) / "financial_tags.csv")
+    splits = load_stock_splits(Path(args.dictionaries) / "stock_splits.csv")
 
     with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
         preset = load_preset(cur, args.preset_id)
@@ -234,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
         companies = cur.execute(SELECT_COMPANIES).fetchall()
         facts = load_facts(cur, preset["end_on"])
         closes = load_closes(cur, preset["start_on"], preset["end_on"])
-        rows = build_week_rows(preset, companies, facts, closes, tags)
+        rows = build_week_rows(preset, companies, facts, closes, tags, splits)
 
         print(
             f"프리셋 {preset['id']} '{preset['title']}' {preset['start_on']} ~ {preset['end_on']} "

@@ -20,12 +20,18 @@ import psycopg  # noqa: E402
 from collector.financial import (  # noqa: E402
     compute_snapshot,
     load_financial_tags,
+    load_stock_splits,
     resolve_facts,
     upsert_snapshot,
 )
 from common import config  # noqa: E402
 
-TAGS_CSV = Path(__file__).resolve().parent.parent / "ai" / "dictionaries" / "financial_tags.csv"
+DICTIONARIES = Path(__file__).resolve().parent.parent / "ai" / "dictionaries"
+TAGS_CSV = DICTIONARIES / "financial_tags.csv"
+# 공시된 주식수를 분할 소급이 반영된 종가와 같은 기준으로 올린다(S15P21E103-278). 여기는
+# 오늘 값이라 대개 아무것도 곱하지 않지만, **분할 직후 아직 새 공시가 안 나온 동안**에는
+# 마지막 공시가 분할 전 주식수라 PER·PBR이 그 배수만큼 틀린다.
+SPLITS_CSV = DICTIONARIES / "stock_splits.csv"
 
 SELECT_FACTS = (
     "SELECT metric, fiscal_period, value, disclosed_on FROM financial_fact WHERE company_id = %s"
@@ -39,10 +45,11 @@ SELECT_PRICE = (
 
 def main() -> int:
     tags = load_financial_tags(TAGS_CSV)  # 형식 위반이면 여기서 거절 (contracts/dictionaries.md)
+    splits = load_stock_splits(SPLITS_CSV)
     n = 0
     with psycopg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
-        cur.execute("SELECT id, market FROM company ORDER BY id")
-        for company_id, market in cur.fetchall():
+        cur.execute("SELECT id, market, code FROM company ORDER BY id")
+        for company_id, market, code in cur.fetchall():
             cur.execute(SELECT_FACTS, (company_id,))
             raw = [
                 dict(zip(("metric", "fiscal_period", "value", "disclosed_on"), r, strict=True))
@@ -52,7 +59,9 @@ def main() -> int:
             row = cur.fetchone()
             price = row[0] if row else None  # 시세 없음 → PER·PBR만 None (FR-021)
             source = "edgar" if market == "US" else "dart"
-            snap = compute_snapshot(resolve_facts(raw, tags, source), price)
+            snap = compute_snapshot(
+                resolve_facts(raw, tags, source), price, splits=splits.get((market, code))
+            )
             upsert_snapshot(cur, company_id, snap)
             n += 1
     print(f"financial_normalize: {n} snapshots upserted")

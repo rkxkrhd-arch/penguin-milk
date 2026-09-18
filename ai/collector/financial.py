@@ -136,6 +136,44 @@ def load_stock_splits(path: str | Path) -> dict[tuple[str, str], list[tuple[date
     return {key: sorted(bucket) for key, bucket in out.items()}
 
 
+def load_edgar_cik_extra(path: str | Path) -> dict[str, list[int]]:
+    """edgar_cik_extra.csv → {ticker: [cik, ...]}. EDGAR는 미국뿐이라 market 칸이 없다.
+
+    형식 위반은 DictionaryError (contracts/dictionaries.md — 사전들과 같은 규약).
+
+    **여기 적은 CIK는 `company_tickers.json`이 주는 것을 대체하지 않고 더한다.** 회사가
+    법인을 새로 등록하면 SEC의 티커 표가 새 CIK를 가리키고 과거는 옛 CIK에 남는데, 새 쪽에만
+    있는 최근 분기도 함께 필요하기 때문이다. 같은 팩트가 양쪽에서 와도 `financial_fact`의
+    유니크 제약이 걸러 낸다.
+
+    XOM이 그 경우다 — 티커 표가 2115436(2025-06 등록, us-gaap 94태그)을 주는데 과거는
+    34088(438태그, Revenues 2009년부터)에 있다(S15P21E103-279).
+    """
+    path = Path(path)
+    out: dict[str, list[int]] = {}
+    with path.open(encoding="utf-8") as f:
+        reader = csv.DictReader(f, strict=True)
+        if reader.fieldnames != ["code", "cik", "note"]:
+            raise DictionaryError(
+                f"{path.name}: 헤더가 ['code','cik','note']가 아니다 — {reader.fieldnames}"
+            )
+        for row in reader:
+            if any(v is None or v.strip() == "" for v in row.values()):
+                raise DictionaryError(f"{path.name}: 빈 칸 — {row}")
+            code = row["code"].strip()
+            try:
+                cik = int(row["cik"])
+            except ValueError as e:
+                raise DictionaryError(f"{path.name}: cik이 정수가 아니다 — {row}") from e
+            if cik <= 0:
+                raise DictionaryError(f"{path.name}: cik은 양수여야 한다 — {row}")
+            bucket = out.setdefault(code, [])
+            if cik in bucket:
+                raise DictionaryError(f"{path.name}: {code} CIK {cik} 중복")
+            bucket.append(cik)
+    return out
+
+
 def adjusted_shares(fact: dict, splits: list[tuple[date, float]] | None) -> float:
     """공시된 주식수를 **가격과 같은 기준**으로 환산한다 — 공시 뒤에 있었던 분할 배수를 곱한다.
 
@@ -430,6 +468,7 @@ def collect_edgar(
     ua: str,
     sleep_s: float = 0.15,
     since: date | None = None,
+    extra_ciks: dict[str, list[int]] | None = None,
 ) -> int:
     """미국 종목 수집: companies = [(company_id, ticker)]. 반환 = insert 시도 행 수.
 
@@ -444,6 +483,10 @@ def collect_edgar(
 
     넓혀도 **HTTP 호출 수는 같다.** companyfacts 응답은 언제나 회사 전체 이력이라, 지금도
     받아 놓고 3년치만 남기고 버리는 중이다. 늘어나는 것은 파싱과 insert 시도뿐이다.
+
+    `extra_ciks`는 티커 표가 주는 CIK에 **더해서** 받을 CIK다(`load_edgar_cik_extra`). 법인을
+    새로 등록한 회사는 과거가 옛 CIK에 남는다. 양쪽을 합쳐 한 종목으로 넣고, 겹치는 팩트는
+    `financial_fact`의 유니크 제약이 걸러 낸다.
     """
     candidate_tags = {t for (_, s), lst in tags.items() if s == "edgar" for t in lst}
     cik = edgar_cik_map(ua)
@@ -453,17 +496,26 @@ def collect_edgar(
     tried: list[str] = []
     failed: list[str] = []
     for company_id, ticker in companies:
-        if ticker not in cik:
+        # 티커 표의 CIK + 사전이 더해 준 옛 CIK. 순서는 표가 먼저다(대개 그쪽이 최신이다).
+        ciks = [cik[ticker]] if ticker in cik else []
+        ciks += [c for c in (extra_ciks or {}).get(ticker, []) if c not in ciks]
+        if not ciks:
             continue
         tried.append(ticker)
-        time.sleep(sleep_s)
-        try:
-            rows = extract_edgar_facts(
-                _get_json(SEC_FACTS_URL.format(cik=cik[ticker]), ua), candidate_tags, min_end
-            )
-        except (OSError, ValueError) as e:  # HTTPError·URLError·timeout·JSON 파손
+        rows: list[dict] = []
+        broke = False
+        for one in ciks:
+            time.sleep(sleep_s)
+            try:
+                rows += extract_edgar_facts(
+                    _get_json(SEC_FACTS_URL.format(cik=one), ua), candidate_tags, min_end
+                )
+            except (OSError, ValueError) as e:  # HTTPError·URLError·timeout·JSON 파손
+                broke = True
+                log.warning("EDGAR %s CIK %s 실패 — %s", ticker, one, e)
+        # 한쪽만 실패하고 다른 쪽이 왔으면 적재한다 — 그 종목을 통째로 버릴 이유가 없다.
+        if broke and not rows:
             failed.append(ticker)
-            log.warning("EDGAR %s 실패 — %s (건너뛴다)", ticker, e)
             continue
         n += insert_facts(cur, company_id, rows)
     _report_failures("EDGAR", tried, failed)
@@ -775,6 +827,7 @@ def main() -> int:
         raise SystemExit("DART_API_KEY 없음 — .env에 채우고 다시 실행한다")
 
     tags = load_financial_tags(Path(args.dictionaries) / "financial_tags.csv")
+    extra_ciks = load_edgar_cik_extra(Path(args.dictionaries) / "edgar_cik_extra.csv")
     companies = load_companies(args.codes)
     us = [(cid, code) for cid, market, code in companies if market == "US"]
     kr = [(cid, code) for cid, market, code in companies if market == "KR"]
@@ -786,7 +839,7 @@ def main() -> int:
     def run(cur) -> int:
         n = 0
         if want_edgar and us:
-            n += collect_edgar(cur, us, tags, ua, since=args.since)
+            n += collect_edgar(cur, us, tags, ua, since=args.since, extra_ciks=extra_ciks)
         if want_dart and kr:
             # corpCode.xml은 수 MB라 기간마다 다시 내려받지 않는다 — 한 번만.
             dart_kr = dart_companies(kr, dart_corp_code_map(api_key))

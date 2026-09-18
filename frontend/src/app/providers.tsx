@@ -3,6 +3,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { useEffect, useState } from "react";
+import { MockGate } from "@/mocks/MockGate";
 import { makeQueryClient } from "@/lib/queryClient";
 import { useSessionSync } from "@/lib/auth";
 import { initGlobeEngine } from "@/lib/globe/engine";
@@ -38,7 +39,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <QueryClientProvider client={queryClient}>
       {/* 다른 탭의 로그아웃·탈퇴를 따라간다(T074) — QueryClientProvider 안이어야 한다. */}
       <SessionSync />
-      {children}
+      {/*
+        API 목업(MSW)을 켠 실행에서만 문이 닫혀 있다 — 워커가 붙은 뒤에 화면이 그려진다.
+        끈 실행에서는 `children`을 그대로 통과시키므로 여기 있다는 사실이 보이지 않는다.
+      */}
+      <MockGate>{children}</MockGate>
       {process.env.NODE_ENV !== "production" && <ReactQueryDevtools initialIsOpen={false} />}
     </QueryClientProvider>
   );

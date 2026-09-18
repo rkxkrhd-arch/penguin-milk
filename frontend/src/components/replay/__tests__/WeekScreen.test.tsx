@@ -88,7 +88,19 @@ beforeEach(() => {
   routes.map.set(WEEK_PATH, { ...WEEK, commentary: LEAKED_COMMENTARY });
   // 주문 창과 결과 창이 `#dialog-root`로 포털한다(`shell/DialogShell`). 없으면 아무것도 안 그려진다.
   document.body.innerHTML = '<div id="dialog-root"></div>';
+  // 처음 펼치는 건수는 **창 높이**가 정한다(`rowsForViewport`) — 재는 값을 테스트가 고정한다.
+  setViewportHeight(800);
 });
+
+/**
+ * 창 높이를 정한다. `WeekScreen`은 이 값을 **마운트 시점에 한 번** 읽으므로 렌더 전에 부른다.
+ *
+ * <p>jsdom 기본값은 768이고 그 높이의 초기 건수는 3이다. 경계에 걸린 값이라, 건수를 세는
+ * 테스트가 무엇을 재는지 분명하도록 시험마다 높이를 직접 준다.
+ */
+function setViewportHeight(height: number) {
+  Object.defineProperty(window, "innerHeight", { value: height, configurable: true });
+}
 
 describe("WeekScreen — 네 가지와 기준 시점 (FR-033·FR-040)", () => {
   it("네 구획과 as-of 배지·진행 표시를 그린다", async () => {
@@ -546,20 +558,55 @@ describe("WeekScreen — 업종 필터·더 보기 (S15P21E103-268 후속)", () 
     expect(screen.getByText("종목2")).toBeInTheDocument();
   });
 
-  it("② 토픽이 10건을 넘으면 `더 보기`가 뜨고 누르면 나머지가 나온다", async () => {
-    const topics = Array.from({ length: 12 }, (_, i) => topicOf(i + 1, "semiconductor"));
+  /** 지금 화면에 펴져 있는 토픽 수. 건수를 테스트에 박지 않으려고 세어서 쓴다. */
+  function visibleTopicCount(): number {
+    return screen.queryAllByText(/^토픽 \d+$/).length;
+  }
+
+  /*
+   * ★ **처음에는 일부만 펴고 나머지는 `더 보기` 뒤에 둔다**(2026-09-18 · FR-033-B 개정).
+   * 이 화면은 네 구획이 한 뷰포트에 함께 서야 해서 목록이 제 마음대로 길어질 수 없다.
+   *
+   * **건수를 단언하지 않는다.** 그 수는 창 높이에서 나오고(`rowsForViewport`) 경계값은 화면을
+   * 재서 다시 잡게 되는 값이다. 숫자를 박아 두면 밀도를 손볼 때마다 이 테스트가 의미 없이
+   * 깨지고, 그러면 고치는 사람이 기대값만 바꿔 넣게 되어 정작 지켜야 할 규칙을 못 지킨다.
+   */
+  it("② 토픽이 많으면 일부만 펴고 나머지는 `더 보기`가 연다", async () => {
+    setViewportHeight(800);
+    const topics = Array.from({ length: 30 }, (_, i) => topicOf(i + 1, "semiconductor"));
     routes.map.set(WEEK_PATH, { ...WEEK, topics });
     renderScreen();
     await screen.findByRole("heading", { name: /② 이 주에 발생한 토픽/ });
 
-    expect(screen.getByText("토픽 1")).toBeInTheDocument();
-    expect(screen.getByText("토픽 10")).toBeInTheDocument();
-    expect(screen.queryByText("토픽 11")).toBeNull();
+    const first = visibleTopicCount();
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(topics.length);
 
-    await userEvent.click(screen.getByRole("button", { name: "더 보기" }));
+    const topicCard = screen.getByRole("heading", { name: /② 이 주에 발생한 토픽/ }).parentElement!;
+    await userEvent.click(within(topicCard).getByRole("button", { name: "더 보기" }));
 
-    expect(screen.getByText("토픽 11")).toBeInTheDocument();
-    expect(screen.getByText("토픽 12")).toBeInTheDocument();
+    expect(visibleTopicCount()).toBeGreaterThan(first);
+  });
+
+  /*
+   * ★ **낮은 창은 더 적게 편다.** 한 숫자로 고정하면 1080p에서는 아래가 비고 768px 노트북에서는
+   * 넘친다. 그래서 건수가 창 높이를 따라간다 — 이 테스트가 그 연결을 지킨다.
+   */
+  it("② 창이 높으면 같은 데이터라도 더 많이 편다", async () => {
+    const topics = Array.from({ length: 30 }, (_, i) => topicOf(i + 1, "semiconductor"));
+    routes.map.set(WEEK_PATH, { ...WEEK, topics });
+
+    setViewportHeight(700);
+    const low = renderScreen();
+    await screen.findByRole("heading", { name: /② 이 주에 발생한 토픽/ });
+    const shown = visibleTopicCount();
+    low.unmount();
+
+    setViewportHeight(1200);
+    renderScreen();
+    await screen.findByRole("heading", { name: /② 이 주에 발생한 토픽/ });
+
+    expect(visibleTopicCount()).toBeGreaterThan(shown);
   });
 
   it("업종이 하나뿐이면 필터 칩을 그리지 않는다(거를 게 없다)", async () => {

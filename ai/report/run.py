@@ -192,9 +192,52 @@ def mock_generate(request: dict) -> dict:
     }
 
 
+def article_aliases(article_keys: list[str]) -> dict[str, str]:
+    """`{"a1": "https://...", ...}` — 모델에게 보여 줄 짧은 이름 → 진짜 article_key.
+
+    **모델에게 URL을 받아쓰게 하지 않는다.** 근거 ID로 60자짜리 URL을 그대로 돌려
+    달라고 했더니 `gemini-2.5-flash-lite`가 9건 중 1건을 이렇게 섞었다(2026-09-18
+    kr/2022-02-21 실측):
+
+        입력  https://www.donga.com/news/It/article/all/20220220/111950453/1
+        응답  https://www.donga.com/news/It/article/all/2022022012520002727
+                                                       └ 다른 기사 ID가 끼어들었다
+
+    검증은 부분집합이라 9건 중 1건이 어긋나면 제목이 통째로 버려진다(FR-017). 그래서
+    통과율이 계약서 목표 95%가 아니라 **0.75**였고(us/2026-09-14 실측), 실패마다
+    재시도까지 불러 크레딧을 두 배로 썼다. 두세 글자면 틀릴 자리가 없다.
+
+    순서는 `article_keys`의 순서이고 1부터 센다 — `custom_id`처럼 같은 입력이면 같은
+    별칭이라야 재실행이 멱등이다.
+    """
+    return {f"a{i}": key for i, key in enumerate(article_keys, start=1)}
+
+
+def decode_evidence(result: dict, request: dict) -> dict:
+    """응답의 별칭(`a1`)을 진짜 article_key로 되돌린다 — 검증 **전에** 부른다.
+
+    표에 없는 값은 그대로 둔다. 지어낸 ID는 URL이든 별칭이든 부분집합 검증에 걸려야
+    하고(FR-017), 모델이 별칭 대신 URL을 그대로 옮겨 적었다면 그건 맞는 답이므로
+    통과시키면 된다. 어느 쪽도 여기서 판정하지 않는다.
+    """
+    if not isinstance(result, dict) or "_state" in result:
+        return result
+    ids = result.get("evidence_article_ids")
+    if not isinstance(ids, list):
+        return result
+    table = article_aliases(request["article_keys"])
+    return {**result, "evidence_article_ids": [table.get(i, i) for i in ids]}
+
+
 def user_content(request: dict) -> str:
+    """기사 목록의 `article_key`를 별칭으로 바꿔 넣는다 (`article_aliases` 참고)."""
+    alias_of = {key: alias for alias, key in article_aliases(request["article_keys"]).items()}
+    articles = [
+        {**a, "article_key": alias_of.get(a["article_key"], a["article_key"])}
+        for a in request["articles"]
+    ]
     return json.dumps(
-        {"rep_keywords": request["rep_keywords"], "articles": request["articles"]},
+        {"rep_keywords": request["rep_keywords"], "articles": articles},
         ensure_ascii=False,
     )
 
@@ -331,16 +374,19 @@ def _call_llm(requests: list[dict]) -> dict[str, dict]:
         )
 
     system_prefix = PROMPT_PATH.read_text(encoding="utf-8")
-    prepared = [
-        (r["custom_id"], build_request(r, system_prefix, LLM_MODEL, api_key)) for r in requests
-    ]
+    prepared = [(r, build_request(r, system_prefix, LLM_MODEL, api_key)) for r in requests]
 
     with ThreadPoolExecutor(max_workers=LLM_CONCURRENCY) as pool:
         results = list(
             pool.map(lambda p: _post_message(*p[1], LLM_MODEL), prepared)
         )
 
-    out = {custom_id: result for (custom_id, _req), result in zip(prepared, results, strict=True)}
+    # 별칭을 되돌리는 것은 여기와 `_single_call` 두 곳뿐이다 — 검증·저장·로그는
+    # 전부 진짜 article_key만 본다.
+    out = {
+        req["custom_id"]: decode_evidence(result, req)
+        for (req, _built), result in zip(prepared, results, strict=True)
+    }
     _log_usage(out)
     return out
 
@@ -356,7 +402,8 @@ def _single_call(request: dict) -> dict:
     """
     api_key = os.environ.get("GMS_KEY", "")
     system_prefix = PROMPT_PATH.read_text(encoding="utf-8")
-    return _post_message(*build_request(request, system_prefix, LLM_MODEL, api_key), LLM_MODEL)
+    built = build_request(request, system_prefix, LLM_MODEL, api_key)
+    return decode_evidence(_post_message(*built, LLM_MODEL), request)
 
 
 def retry_for(request: dict, mock: bool) -> Callable[[], dict]:
@@ -509,9 +556,14 @@ def _emit_partition(
     검증까지 간 응답이 0이면(전량 전송 실패) 비율을 내지 않는다 — 0으로 밀면 모델이
     ID를 지어낸 것처럼 읽힌다.
     """
+    from backfill import guards
     from common import metrics
 
-    values = {metrics.LLM_CREDITS: float(requested)}
+    # 호출 수가 아니라 **크레딧**이다. `requested`를 그대로 밀고 있었는데 단가가 2라
+    # 이 지표가 실제의 절반이었다(2026-09-18, S15P21E103-65와 같은 뿌리). 단가 표는
+    # `backfill.guards` 한 곳에만 둔다 — 두 벌로 두면 또 한쪽만 고치게 된다.
+    _model, rate = guards.credits_for(LLM_MODEL)
+    values = {metrics.LLM_CREDITS: float(requested * rate)}
     verified = titled + invalid
     if verified:
         values[metrics.LLM_EVIDENCE_PASS_RATIO] = titled / verified

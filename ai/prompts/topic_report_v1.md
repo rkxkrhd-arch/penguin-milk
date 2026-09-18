@@ -19,7 +19,9 @@
   40자를 넘기면 저장되지 못하고 잘린다.
 - summary: 한국어 2~3문장 요약
 - evidence_article_ids: 실제로 근거로 쓴 기사의 article_key 목록(입력 목록의 부분집합)
+  - article_key는 `a1`·`a2` 같은 짧은 식별자다. **입력에 적힌 그대로 옮겨 적는다.**
+  - 새로 만들거나 고치지 않는다. 입력에 없는 값이 하나라도 섞이면 결과 전체가 버려진다.
 
 ## 입력
 - 대표 키워드: 군집을 대표하는 단어 목록
-- 기사 목록: article_key · title · summary
+- 기사 목록: article_key(`a1`, `a2`, …) · title · summary

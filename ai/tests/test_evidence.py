@@ -5,6 +5,8 @@ custom_id = report:{CC}:{date}:{cluster_id} — 재실행 멱등 매칭, 순서 
 폴백 → 정식 교체는 1회만(title IS NULL일 때만 쓴다).
 """
 
+import pytest
+
 from report.run import (
     build_custom_id,
     fallback_title,
@@ -191,3 +193,99 @@ def test_retry_for_is_not_identity(monkeypatch):
 
     assert len(posted) == 1, "재시도가 새 호출을 내지 않았다 — 항등 함수 회귀"
     assert out == _ok(INPUT_KEYS[:1]), "재호출 결과를 채택해야 한다"
+
+
+# --- 근거 ID를 URL로 받아쓰게 하지 않는다 (2026-09-18 회귀) ----------------
+
+
+def _request(keys=None):
+    keys = keys or INPUT_KEYS
+    return {
+        "custom_id": build_custom_id("kr", "2022-02-21", "9fb502a29426573f"),
+        "article_keys": keys,
+        "articles": [
+            {"article_key": k, "title": f"제목 {i}", "summary": "요약"}
+            for i, k in enumerate(keys)
+        ],
+        "rep_keywords": ["통신", "MWC"],
+    }
+
+
+def test_aliases_are_short_and_ordered():
+    from report.run import article_aliases
+
+    assert article_aliases(INPUT_KEYS) == {
+        "a1": INPUT_KEYS[0],
+        "a2": INPUT_KEYS[1],
+        "a3": INPUT_KEYS[2],
+    }
+
+
+def test_aliases_are_stable_across_runs():
+    """같은 입력이면 같은 별칭이라야 재실행이 멱등이다 (custom_id와 같은 이유)."""
+    from report.run import article_aliases
+
+    assert article_aliases(INPUT_KEYS) == article_aliases(list(INPUT_KEYS))
+
+
+def test_prompt_shows_aliases_not_urls():
+    """모델이 보는 본문에 URL이 없어야 받아쓰다 틀릴 자리도 없다."""
+    from report.run import user_content
+
+    body = user_content(_request())
+    assert '"article_key": "a1"' in body
+    for url in INPUT_KEYS:
+        assert url not in body
+
+
+def test_decoded_alias_becomes_the_real_key():
+    from report.run import decode_evidence
+
+    out = decode_evidence(_ok(["a1", "a3"]), _request())
+    assert out["evidence_article_ids"] == [INPUT_KEYS[0], INPUT_KEYS[2]]
+    assert validate_evidence(out["evidence_article_ids"], INPUT_KEYS) is True
+
+
+def test_a_url_typed_out_in_full_still_passes():
+    """별칭을 무시하고 URL을 정확히 옮겨 적었다면 그건 맞는 답이다 — 통과시킨다."""
+    from report.run import decode_evidence
+
+    out = decode_evidence(_ok(INPUT_KEYS[:2]), _request())
+    assert validate_evidence(out["evidence_article_ids"], INPUT_KEYS) is True
+
+
+def test_an_invented_id_still_fails():
+    """별칭을 써도 지어낸 값은 걸러야 한다 — 검증을 무르게 만든 게 아니다."""
+    from report.run import decode_evidence
+
+    out = decode_evidence(_ok(["a1", "a99"]), _request())
+    assert out["evidence_article_ids"] == [INPUT_KEYS[0], "a99"]
+    assert validate_evidence(out["evidence_article_ids"], INPUT_KEYS) is False
+
+
+def test_transport_failure_passes_through_untouched():
+    from report.run import decode_evidence
+
+    failed = {"_state": "timeout"}
+    assert decode_evidence(failed, _request()) is failed
+
+
+def test_the_2022_02_21_garbled_url_is_impossible_now(monkeypatch):
+    """실제로 막힌 그 군집 — 모델이 URL을 섞어 제목 하나가 영영 안 붙었다.
+
+    별칭을 쓰면 모델이 보는 것이 `a1`~`a9`뿐이라 URL을 섞을 입력 자체가 없다.
+    여기서는 배선을 본다: 별칭으로 답한 응답이 검증을 통과해 제목이 나오는가.
+    """
+    from report import run as report_run
+
+    keys = [f"https://example.com/news/{i}/verylongpath/{i * 7}" for i in range(1, 10)]
+    monkeypatch.setattr(
+        report_run,
+        "_post_message",
+        lambda url, headers, body, model: _ok(["a1", "a2", "a6"]),
+    )
+
+    out = report_run._single_call(_request(keys))
+
+    assert out["evidence_article_ids"] == [keys[0], keys[1], keys[5]]
+    assert handle_result(out, keys, lambda: pytest.fail("재시도가 필요 없다")) == out

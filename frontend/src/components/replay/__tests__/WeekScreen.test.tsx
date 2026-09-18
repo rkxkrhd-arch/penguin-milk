@@ -110,14 +110,45 @@ describe("WeekScreen — 네 가지와 기준 시점 (FR-033·FR-040)", () => {
     expect(screen.getByText("₩9,800,000")).toBeInTheDocument();
   });
 
-  it("업종 평균이 없는 지표는 그리지 않는다 (헌법 II)", async () => {
+  /**
+   * ★ 1차가 2026-09-07에 뒤집은 규칙을 주차 화면도 따른다(`spec/screens/s5-stock-detail.md`).
+   *
+   * 칸을 지우던 시절에는 재무 수집 전 업종에서 **일곱 개가 전부 사라져 제목만 남은 빈 상자**가
+   * 됐다. 헌법 II가 지키려는 것은 기준 없는 숫자를 보여주지 않는 것이지 지표의 존재와 설명까지
+   * 감추는 것이 아니다(S15P21E103-276).
+   */
+  it("★ 업종 평균이 없으면 숫자만 감추고 자리와 설명은 남긴다 (헌법 II)", async () => {
     renderScreen();
     await screen.findByRole("heading", { name: /③ 최신 공시 재무/ });
 
-    expect(screen.getByText("PER")).toBeInTheDocument();
-    // `debtRatio`의 업종 평균이 null이다 — 값이 있어도 자리를 만들지 않는다
-    expect(screen.queryByText("부채")).toBeNull();
+    // 일곱 자리가 전부 남는다
+    for (const label of ["PER", "PBR", "매출", "영익", "영익률", "부채", "현금흐름"]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+    // `debtRatio`의 업종 평균이 null이다 — 값(0.412)이 있어도 숫자는 내린다
+    expect(screen.getByText("업종 비교 불가")).toBeInTheDocument();
+    expect(screen.queryByText("41%")).toBeNull();
   });
+
+  /**
+   * ★ ③은 **한 종목만** 펼친다(S15P21E103-276). 그전에는 그 주차 종목을 전부 쌓아 1주차만
+   * 22장이었고, ①·②에 있는 업종 필터·`더 보기`(FR-033-B)가 여기에는 없었다.
+   */
+  it("★ ①에서 종목을 누르면 ③이 그 종목으로 바뀐다", async () => {
+    renderScreen();
+    await screen.findByRole("heading", { name: /③ 최신 공시 재무/ });
+
+    // 처음에는 보유 비중 1순위(Apple)가 펼쳐진다
+    const card = screen.getByRole("heading", { name: /③ 최신 공시 재무/ }).parentElement!;
+    expect(within(card).getByText("Apple")).toBeInTheDocument();
+    expect(within(card).queryByText("NVIDIA")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "NVIDIA 재무 보기" }));
+
+    expect(within(card).getByText("NVIDIA")).toBeInTheDocument();
+    expect(within(card).queryByText("Apple")).toBeNull();
+  });
+
 
   /**
    * ★ 비율 지표는 서버가 **0~1 소수**로 준다. 이 화면이 1차 `MetricStrip`과 다른 함수를 쓰던
@@ -326,6 +357,42 @@ describe("WeekScreen — 매매 (FR-030·FR-037·FR-047)", () => {
     // 체결되면 주문 창은 사라지고 그 자리를 결과 창이 받는다.
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Apple 주문" })).toBeNull());
     expect(await screen.findByRole("dialog", { name: /체결/ })).toBeInTheDocument();
+  });
+
+  /**
+   * ★ 확인 4항목의 `재무`는 1차와 같은 기준이다 — **지표 설명(ⓘ)을 하나라도 열었는가**
+   * (`stock/MetricStrip`의 `sawFin`). 카드가 보이는 것만으로 참이 되면 스펙보다 느슨해지고,
+   * 종목을 골랐다는 것만으로 참이 되면 첫 진입에 자동으로 고른 종목까지 세게 된다.
+   *
+   * <p>이 화면에 ③이 비어 있던 동안 `fin`은 `false`로 박혀 있었다(S15P21E103-276).
+   */
+  it("★ 지표 설명을 열어야 주문의 `재무` 확인이 참이 된다 (FR-046)", async () => {
+    setOrderPanel();
+    routes.onPost = (path) => {
+      if (path === "/api/replay/sessions/1/orders/preview") {
+        return { side: "buy", qty: 1, clientOrderId: "cid-1", companyId: 10 };
+      }
+      return {
+        orderId: 77,
+        side: "buy",
+        qty: 1,
+        company: WEEK.prices[0].company,
+        filledAt: "2020-03-13T20:00:00Z",
+        saw: { news: true, chart: false, volume: false, fin: true },
+      };
+    };
+    renderScreen();
+    await screen.findByRole("heading", { name: /③ 최신 공시 재무/ });
+
+    // PER 설명을 연다 — 이 한 번이 `fin`을 켠다
+    await userEvent.click(screen.getByRole("button", { name: "PER 설명" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Apple 매매" }));
+    await screen.findByRole("dialog", { name: "Apple 주문" });
+    await userEvent.click(screen.getByRole("button", { name: "매수하기" }));
+
+    await waitFor(() => expect(routes.posts).toHaveLength(2));
+    expect(routes.posts[1].body).toMatchObject({ saw: { fin: true } });
   });
 
   /** ★ 토글과 체결 버튼의 이름이 겹치면 보조 기술로 구분할 방법이 없다(`AGENTS.md §6`). */

@@ -1,10 +1,12 @@
 package com.penguinmilk.backend.replay.dto;
 
 import com.penguinmilk.backend.company.Countries;
+import com.penguinmilk.backend.company.MetricHelp;
 import com.penguinmilk.backend.order.dto.CompanyRef;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import org.springframework.lang.Nullable;
 
 /**
@@ -12,9 +14,12 @@ import org.springframework.lang.Nullable;
  * (FR-035 · SC-001). <b>해설 필드가 없다</b>(FR-049-A).
  *
  * @param tradable 그 주차에 미국 거래일이 하루라도 있는가. 없으면 매매를 막고 평가만(FR-030)
+ * @param metricHelp ③의 지표 설명 7종. 키는 계약 {@code Metric.metric} enum({@code revenue_yoy} 등)이고
+ *        값은 1차 스트립과 <b>같은 {@code metric_help} 행</b>이다. 종목마다 같으므로 한 벌만 싣는다
  */
 public record ReplayWeek(ReplaySessionView session, AsOfBadge asOf, boolean tradable, List<Price> prices,
-        List<Topic> topics, List<Metric> metrics, ReplayPortfolio portfolio) {
+        List<Topic> topics, List<Metric> metrics, Map<String, MetricHelp> metricHelp,
+        ReplayPortfolio portfolio) {
 
     /**
      * ① 그 주의 주가 변화 — 보유 종목 + 그 주차 토픽에 연결된 종목.

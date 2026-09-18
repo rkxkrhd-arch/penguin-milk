@@ -72,13 +72,9 @@ public class MetricService {
         }
     }
 
-    /** 계약 {@code Metric.help} — 사람이 쓴 고정 문구 3줄. */
-    public record Help(String whatIs, String whatToLook, String caveat) {
-    }
-
     /** 계약 {@code Metric}과 1:1. */
     public record MetricItem(String metric, BigDecimal value, BigDecimal industryAvg,
-            int industryCount, String verdict, Help help) {
+            int industryCount, String verdict, MetricHelp help) {
     }
 
     /** 계약 {@code /metrics} 응답 — {@code {items: [...]}}. */
@@ -101,7 +97,7 @@ public class MetricService {
         MetricRepository.SnapshotRow own = metricRepository.findSnapshot(companyId);
         List<MetricRepository.SnapshotRow> peers =
                 metricRepository.findIndustryPeers(company.getIndustry(), company.getMarket());
-        Map<String, Help> helps = helpByMetric();
+        Map<String, MetricHelp> helps = helpByMetric();
 
         List<MetricItem> items = new ArrayList<>(Metric.values().length);
         for (Metric metric : Metric.values()) {
@@ -118,7 +114,7 @@ public class MetricService {
              * 그래서 여기서 크게 실패시킨다. 그러면 `/metrics`만 500이 되고 참고 지표 영역에
              * `RetryCard`가 뜬다 — 헤더·차트·뉴스는 산다. 그게 FR-028이 요구하는 모양이다.
              */
-            Help help = helps.get(metric.wire);
+            MetricHelp help = helps.get(metric.wire);
             if (help == null) {
                 throw new CustomError(ErrorCode.INTERNAL,
                         "지표 도움말이 없습니다",
@@ -137,7 +133,8 @@ public class MetricService {
     }
 
     /**
-     * {@code metric_help} 7행을 지표별로.
+     * {@code metric_help} 7행을 지표별로. <b>과거 모의투자 주차 화면도 이것을 부른다</b>
+     * ({@code ReplayWeekService} — 계약 {@code ReplayWeek.metricHelp}). 같은 행을 쓰라고 공개했다.
      *
      * <p>⚠️ <b>{@code caveat}에서 `다만 ` 접두사를 벗긴다.</b> 화면은 `다만`을 <b>라벨</b>로
      * 쓰는데(`screens.md S5` 툴팁 3줄) 시드 문구 7행이 전부 `"다만 …"`으로 시작해
@@ -149,11 +146,11 @@ public class MetricService {
      * 계약이 약속한 모양(<i>"`다만` 줄"</i>)으로 내려가고, 시드가 고쳐지면 이 함수가
      * 아무것도 하지 않게 된다.
      */
-    private Map<String, Help> helpByMetric() {
-        Map<String, Help> out = new HashMap<>();
+    public Map<String, MetricHelp> helpByMetric() {
+        Map<String, MetricHelp> out = new HashMap<>();
         for (MetricRepository.HelpRow row : metricRepository.findAllHelp()) {
             out.put(row.getMetric(),
-                    new Help(row.getWhatIs(), row.getWhatToLook(), stripCaveatPrefix(row.getCaveat())));
+                    new MetricHelp(row.getWhatIs(), row.getWhatToLook(), stripCaveatPrefix(row.getCaveat())));
         }
         return out;
     }

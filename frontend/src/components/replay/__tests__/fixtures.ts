@@ -52,7 +52,27 @@ const APPLE = {
   currency: "USD",
 } as const;
 
+/** 보유하지 않은 둘째 종목 — ③이 고른 한 종목만 펼치는지 보려면 고를 것이 둘이어야 한다. */
+const NVIDIA = {
+  id: 11,
+  market: "US",
+  code: "NVDA",
+  name: "NVIDIA",
+  industry: "semiconductor",
+  currency: "USD",
+} as const;
+
 const STAT = (average: number | null) => ({ average, count: average === null ? 0 : 5 });
+
+/**
+ * 지표 설명 3줄 — 실제 문구는 DB `metric_help` 7행이고 서버가 실어 준다. 여기서는 모양만 맞춘다.
+ * `다만`(caveat)은 계약이 `minLength: 1`로 못박았다(헌법 II — 한계를 함께 말한다).
+ */
+const HELP = (label: string) => ({
+  whatIs: `${label}가 무엇인지`,
+  whatToLook: `${label}를 어떻게 보는지`,
+  caveat: `${label}를 믿으면 안 되는 경우`,
+});
 
 export const WEEK: ReplayWeek = {
   session: SESSION,
@@ -66,6 +86,14 @@ export const WEEK: ReplayWeek = {
       prevCloseLocal: 289.03,
       changePct: -3.83,
       held: true,
+    },
+    {
+      company: NVIDIA,
+      tradeDate: "2020-03-13",
+      closeLocal: 6.82,
+      prevCloseLocal: 7.45,
+      changePct: -8.46,
+      held: false,
     },
   ],
   topics: [
@@ -119,7 +147,39 @@ export const WEEK: ReplayWeek = {
         ocfSign: STAT(0.6),
       },
     },
+    {
+      company: NVIDIA,
+      asOfOn: "2020-01-28",
+      values: {
+        per: 58.2,
+        pbr: 12.4,
+        revenueYoy: -0.052,
+        opYoy: -0.252,
+        opMargin: 0.264,
+        debtRatio: 0.419,
+        ocfSign: 1,
+      },
+      prev: null,
+      industry: {
+        per: STAT(22.5),
+        pbr: STAT(6.1),
+        revenueYoy: STAT(0.042),
+        opYoy: STAT(0.033),
+        opMargin: STAT(0.198),
+        debtRatio: STAT(null),
+        ocfSign: STAT(0.6),
+      },
+    },
   ],
+  metricHelp: {
+    per: HELP("PER"),
+    pbr: HELP("PBR"),
+    revenue_yoy: HELP("매출"),
+    op_yoy: HELP("영익"),
+    op_margin: HELP("영익률"),
+    debt_ratio: HELP("부채"),
+    ocf_sign: HELP("현금흐름"),
+  },
   portfolio: {
     totalAssetKrw: 9_800_000,
     cashKrw: 6_500_000,

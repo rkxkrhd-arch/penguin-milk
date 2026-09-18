@@ -2486,12 +2486,14 @@ export interface components {
              * @enum {string}
              */
             verdict: "good" | "bad" | "na";
-            help: {
-                whatIs: string;
-                whatToLook: string;
-                /** @description `다만` — 생략 불가(헌법 II) */
-                caveat: string;
-            };
+            help: components["schemas"]["MetricHelp"];
+        };
+        /** @description 지표 하나의 고정 설명 3줄 — DB `metric_help` 7행(002 FR-021)이 원천이다. 1차 참고 지표 스트립과 009 주차 재무가 **같은 행**을 쓴다. 문구를 화면에 복제하면 두 곳이 갈린다 */
+        MetricHelp: {
+            whatIs: string;
+            whatToLook: string;
+            /** @description `다만` — 생략 불가(헌법 II) */
+            caveat: string;
         };
         OrderPanel: {
             market: {
@@ -3042,6 +3044,16 @@ export interface components {
                     ocfSign: components["schemas"]["IndustryStat"];
                 };
             }[];
+            /** @description ③의 지표 설명 7종 — 1차 `Metric.help`와 **같은 `metric_help` 행**이다. 값·업종 평균과 달리 종목마다 같으므로 응답에 한 벌만 싣는다. 키는 `Metric.metric` enum 그대로다 */
+            metricHelp: {
+                per: components["schemas"]["MetricHelp"];
+                pbr: components["schemas"]["MetricHelp"];
+                revenue_yoy: components["schemas"]["MetricHelp"];
+                op_yoy: components["schemas"]["MetricHelp"];
+                op_margin: components["schemas"]["MetricHelp"];
+                debt_ratio: components["schemas"]["MetricHelp"];
+                ocf_sign: components["schemas"]["MetricHelp"];
+            };
             portfolio: components["schemas"]["ReplayPortfolio"];
         };
         /** @description 지표 7종. 결손은 null — 0 금지(007 FR-021) */

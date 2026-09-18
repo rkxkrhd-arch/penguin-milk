@@ -542,7 +542,8 @@ pm Prometheus가 pma node-exporter(T048)를 사설망으로 scrape하는 통로.
 
 ### 후속 관찰·정리 대상 (2026-09-08 T048 종료 시점에 남긴 것)
 
-둘 다 지금 무엇이 깨지고 있는 것은 아니다. **고치지 않고 남긴 이유까지 적어 둔다.**
+1번은 지금 아무것도 깨뜨리지 않아서 남겨 둔 것이고, **고치지 않은 이유까지 적어 둔다.**
+2번은 2026-09-18에 재발해서 고쳤으므로 경위를 그대로 남겨 둔다.
 
 **1. pm HDFS `/checkpoint/stream_realtime` — legacy, 정리 대상**
 
@@ -559,7 +560,7 @@ mtime 05:49 고정).
 - **경로 이름이 한 글자 차이**라 `/checkpoints`를 지우면 pm 스트림이 죽는다. 단수/복수를
   두 번 확인할 것.
 
-**2. `dev #15` flaky 실패 — 반복되는지 관찰**
+**2. `verify`에서 `backend-blue`가 unhealthy로 죽던 문제 (2026-09-18 해소)**
 
 2026-09-08 `penguinmilk/dev #15`가 `verify` 스테이지에서 실패했다.
 
@@ -569,16 +570,48 @@ mtime 05:49 고정).
           dependency failed to start: container ...backend-blue-1 is unhealthy
 ```
 
-- **flaky로 본 근거**: 같은 커밋 집합으로 돈 `main #8`이 `verify`를 통과했다. 그 시각 pm은
-  pma 이미지 빌드(torch·kiwipiepy)로 부하가 높았다(load ~5.6). HANDOFF에 `#123`·`#124`가
-  flaky로 실패한 전례가 이미 있다.
-- **원인은 확정하지 않았다.** 같은 릴리스에 001의 `schema.sql`·백엔드 변경이 있었으므로
-  실제 결함일 가능성을 배제하지 못한다.
-- **관찰할 것**: `backend-blue`가 `verify`에서 또 unhealthy로 죽는지. 반복되면
-  `docker-compose.yml`의 backend healthcheck `start_period`를 본다 — 부하가 높을 때
-  기동이 57초를 넘기면 재시도가 소진된다.
-- **손대지 않은 이유**: 한 번 실패이고 재현되지 않았다. 임계값을 늘리는 것은 실제 기동
-  회귀를 가리는 거래라 근거 없이 하지 않는다.
+그때는 flaky로 보고 손대지 않았다. 같은 커밋 집합으로 돈 `main #8`이 `verify`를
+통과했고, 그 시각 pm은 pma 이미지 빌드(torch·kiwipiepy)로 부하가 높았기 때문이다
+(load 약 5.6). 임계값을 올리는 것은 실제 기동 회귀를 가리는 거래이므로, 한 번의
+실패만으로는 근거가 부족하다고 판단했다.
+
+**2026-09-18 `dev #205`에서 같은 실패가 재발했고, 이번에는 원인을 확정했다.**
+
+```
+12:18:50  penguinmilk-ci-205-backend-blue-1 Started
+12:20:58  Error dependency backend-blue failed to start
+          dependency failed to start: container ...backend-blue-1 is unhealthy
+```
+
+- **백엔드가 죽은 것이 아니라 아직 뜨는 중이었다.** compose가 남긴 문구가
+  `is unhealthy`이고 `exited`가 아니므로, 판정이 난 128초 시점에 JVM은 살아 있었다. #205가 담은 커밋은
+  프런트엔드만 바꿨고 백엔드 소스에는 한 줄도 닿지 않았으며, 바로 앞 빌드인 #204는 같은
+  백엔드로 `verify`를 통과했다.
+- **CI의 기동 조건은 로컬과 다르다.** `verify`가 `down --volumes`로 끝나기 때문에 다음
+  빌드의 `pgdata`는 항상 빈 볼륨이고, Flyway가 마이그레이션 14개를 처음부터 전부 돌린다.
+  2026-09-18에 유휴 개발 PC에서 재 보니, 기존 DB에서는 Spring Boot가 13초에서 17초
+  사이에 떴지만 빈 DB에서는 34.3초가 걸렸고 `/health`가 첫 200을 돌려줄 때까지는 39초가
+  걸렸다.
+- **판정 창이 110초였다.** `start_period` 60초에 `interval` 5초를 `retries` 10회만큼
+  더한 값이다. 빈 DB 기동에 드는 39초가 부하 때문에 세 배로 늘어나면 이 창을 넘긴다.
+  #205가 선 자리가 정확히 그 지점이고, 그 빌드에서 호스트가 실제로 느렸다는 증거도
+  남아 있다(#204와 비교하면 build가 2분 23초에서 6분 36초로, test가 48초에서 16분
+  19초로 늘었다).
+- **메모리 한도는 원인이 아니다.** 같은 재현에서 `--memory 1g` 안의 컨테이너가
+  `OOMKilled=false`로 정상 기동했다.
+
+**고친 내용**: `docker-compose.yml`의 `backend-blue`와 `backend-green` 양쪽에서
+`start_period`를 60초에서 180초로 올렸다(총 판정 창 230초). 이 변경은 정상 기동을 조금도
+늦추지 않는다. 유예 기간 중에 healthcheck가 한 번 성공하면 그 순간 바로 `healthy`로
+바뀌기 때문이고, 180초를 넣고 재 봤을 때 40초에 `healthy`가 되는 것을 확인했다. 넓힌
+값이 비용을 치르는 자리는 정말로 죽은 백엔드의 사망 판정이 늦어지는 것 하나뿐이며, 그
+비용은 CI에서 실패가 조금 늦게 드러나는 정도다.
+
+**이어서 볼 것**: `verify`는 빌드 번호를 compose 프로젝트 이름에 넣기 때문에 빌드마다
+`penguinmilk-ci-<번호>-{backend-blue,backend-green,frontend}` 이미지를 새로 만드는데,
+`down --volumes --remove-orphans`는 이미지를 지우지 않고 파이프라인 어디에도 정리 단계가
+없다. #205에서 호스트가 전반적으로 느렸던 배경에 이 누적이 있는지는 pm의 디스크 사용량과
+빌드 캐시를 재 봐야 안다.
 
 ---
 

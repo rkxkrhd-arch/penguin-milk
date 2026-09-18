@@ -342,10 +342,12 @@ def test_counts_and_ledger_come_from_stage_output(tmp_path):
     })
     summary = _chain(tmp_path, runner)
     assert summary["topics"] == 234 and summary["llm_requests"] == 195
-    assert summary["actual_credits"] == 195  # gemini-2.5-flash-lite = 토픽당 1
+    # **요청 수와 크레딧은 다르다.** `gemini-2.5-flash-lite`가 요청당 2 크레딧이다
+    # (GMS 콘솔 실측 2026-09-18). 이 둘을 같은 값으로 두었던 탓에 예산 추정이 절반이었다.
+    assert summary["actual_credits"] == 195 * 2
 
     ledger = [json.loads(x) for x in open(tmp_path / "credit-ledger.jsonl", encoding="utf-8")]
-    assert ledger[-1]["actual"]["credits"] == 195
+    assert ledger[-1]["actual"]["credits"] == 195 * 2
     assert ledger[-1]["source"] == "chain"
     assert ledger[-1]["days"] == {"requested": 2, "processed": 2, "already_done": 0}
 
@@ -361,7 +363,7 @@ def test_ledger_is_written_even_when_a_stage_fails(tmp_path):
     with pytest.raises(chain.StageFailed):
         _chain(tmp_path, runner)
     ledger = [json.loads(x) for x in open(tmp_path / "credit-ledger.jsonl", encoding="utf-8")]
-    assert ledger[-1]["actual"]["credits"] == 40
+    assert ledger[-1]["actual"]["credits"] == 40 * 2  # 요청 40건 × 단가 2
 
 
 def test_archive_reaches_back_one_day_for_after_close_articles(tmp_path):

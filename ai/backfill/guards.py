@@ -75,18 +75,26 @@ LOCAL_TEMP_FACTOR = 5.0
 
 LEDGER_PATH = os.environ.get("BACKFILL_LEDGER", "/state/credit-ledger.jsonl")
 
-# 예산 단위는 **달러가 아니라 GMS 크레딧**이다 (2026-09-03 GMS 전환). 팀 키가 총 10만이고
-# 만료가 있다. 2026-09-03 실측(기사 8건 군집 1개 · 입력 982토큰 · 출력 약 140토큰) 기준.
+# 예산 단위는 **달러가 아니라 GMS 크레딧**이다 (2026-09-03 GMS 전환). 팀 키가 총 10만이다.
+#
+# ⚠️ **값의 출처는 GMS 콘솔의 "1회 평균 크레딧"이다.** 2026-09-18에 키를 다 쓰고 나서야
+# 실제 단가를 봤는데, `gemini-2.5-flash-lite`가 **1이 아니라 2.0**이었다. 그 한 자리 때문에
+# 이 파일이 내던 추정이 전부 절반이었고, "예산이 넉넉하다"고 읽은 채로 키를 소진했다
+# (콘솔 실측 100,007 / 100,000). 호출 하나하나는 1.35~2.71로 흩어지고 평균이 2.0이다.
+#
+# **모르는 값을 1로 두지 않는다.** 콘솔에서 확인한 것만 적고, 나머지는 아래 기본값으로
+# 비싸게 잡는다. 콘솔에서 본 값(2026-09-18): flash-lite 2.0 · haiku 11.0 · opus 43.0.
 #
 # 여기 둔 이유: 같은 표를 컨테이너 안(`backfill.run`)과 pm 호스트(`backfill.chain`)가
 # 함께 읽는다. 호스트에는 pyarrow 같은 배치 의존이 없어 `backfill.run`을 import할 수 없다.
 CREDITS_PER_TOPIC = {
-    "gemini-2.5-flash-lite": 1,
+    "gemini-2.5-flash-lite": 2,             # 콘솔 실측 2.0 (2026-09-18)
+    "claude-haiku-4-5-20251001": 11,        # 콘솔 실측 11.0
+    "claude-opus-4-5-20251101": 43,         # 콘솔 실측 43.0
+    # 아래는 콘솔에서 확인하지 못했다. 옛 추정값이라 쓰기 전에 콘솔과 대조한다.
     "gemini-3.5-flash": 20,
-    "claude-haiku-4-5-20251001": 17,
     "claude-sonnet-4-5-20250929": 49,
     "claude-sonnet-4-6": 49,
-    "claude-opus-4-5-20251101": 86,
 }
 DEFAULT_CREDITS_PER_TOPIC = 86  # 모르는 모델은 비싸게 잡는다 — 가드는 보수적이어야
 
@@ -98,7 +106,10 @@ DEFAULT_CREDITS_PER_TOPIC = 86  # 모르는 모델은 비싸게 잡는다 — �
 # 생기므로, 평일인데 양쪽이 모두 쉬는 날은 드물다. 실제로 확정 창 셋은 평일 수와 거래일 수가
 # 60으로 같다(2026-09-16 `market_calendar` 실측). 남는 오차는 가드가 높게 잡는 쪽이다.
 WEEKDAYS = (0, 1, 2, 3, 4)
-DEFAULT_BUDGET_CREDITS = 60_000  # 10만 중 일일 운영분을 남긴다
+# 10만 중 일일 운영분을 남긴다. **이 값은 크레딧이지 요청 수가 아니다** — 단가가 2라서
+# 6만 크레딧은 요청 3만 건이다. 원장(`credit-ledger.jsonl`)의 `actual.credits`도 크레딧이므로
+# 둘을 그대로 견주면 된다.
+DEFAULT_BUDGET_CREDITS = 60_000
 # `report.run`의 기본 모델과 같은 값. 호스트에서는 그 모듈을 import할 수 없어 여기 적는다.
 DEFAULT_LLM_MODEL = "gemini-2.5-flash-lite"
 

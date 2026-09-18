@@ -53,7 +53,12 @@ class QuoteStreamMetricsTest {
     }
 
     private static QuoteTick tick(long companyId, Instant asOf) {
-        return new QuoteTick(companyId, new BigDecimal("71500"), new BigDecimal("70000"), "KRW", 0, asOf);
+        return tick(companyId, asOf, 0);
+    }
+
+    private static QuoteTick tick(long companyId, Instant asOf, int delayedMinutes) {
+        return new QuoteTick(companyId, new BigDecimal("71500"), new BigDecimal("70000"), "KRW",
+                delayedMinutes, asOf);
     }
 
     @Test
@@ -61,7 +66,7 @@ class QuoteStreamMetricsTest {
     void recordsLagFromSourceTime() {
         metrics.onTicks(List.of(tick(1L, Instant.now().minusMillis(300))));
 
-        var lag = registry.get("quote_stream_lag").timer();
+        var lag = registry.get("quote_stream_lag").tag("source", "live").timer();
         assertThat(lag.count()).isEqualTo(1);
         assertThat(lag.max(TimeUnit.MILLISECONDS)).isBetween(250.0, 5_000.0);
     }
@@ -71,7 +76,7 @@ class QuoteStreamMetricsTest {
     void dropsNegativeLag() {
         metrics.onTicks(List.of(tick(1L, Instant.now().plusSeconds(30))));
 
-        assertThat(registry.get("quote_stream_lag").timer().count()).isZero();
+        assertThat(registry.get("quote_stream_lag").tag("source", "live").timer().count()).isZero();
     }
 
     @Test
@@ -126,5 +131,25 @@ class QuoteStreamMetricsTest {
     @DisplayName("발행자가 아직 없어도 지표를 읽을 수 있다 — 지표가 기동을 막지 않는다")
     void survivesWithoutPublisher() {
         assertThat(registry.get("quote_stream_published_total").functionCounter().count()).isZero();
+    }
+/**
+     * ★ <b>원천이 건 지연을 전송 지연으로 읽으면 안 된다.</b> 미국 무료 시세는 15분 지연이라 900초
+     * 근처로 찍힌다. 태그 없이 합쳐 두었더니 2026-09-18 운영에서 평균 415초·최대 901초가 나왔고,
+     * 그 숫자로는 SC-001을 판정할 수 없었다.
+     */
+    @Test
+    @DisplayName("원천이 건 지연은 따로 센다 — 전송 지연과 섞지 않는다")
+    void separatesSourceDelayFromTransportLag() {
+        Instant now = Instant.now();
+        metrics.onTicks(List.of(
+                tick(1L, now.minusMillis(300)),
+                tick(2L, now.minusSeconds(900), 15)));
+
+        var live = registry.get("quote_stream_lag").tag("source", "live").timer();
+        var delayed = registry.get("quote_stream_lag").tag("source", "delayed").timer();
+        assertThat(live.count()).isEqualTo(1);
+        assertThat(live.max(TimeUnit.SECONDS)).as("SC-001은 이쪽으로 본다").isLessThan(10.0);
+        assertThat(delayed.count()).isEqualTo(1);
+        assertThat(delayed.max(TimeUnit.SECONDS)).isGreaterThan(600.0);
     }
 }

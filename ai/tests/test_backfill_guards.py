@@ -321,3 +321,36 @@ def test_the_window_estimate_matches_the_measured_run():
     assert guards.deviation_ratio(estimate.credits, measured) < 0.20, (
         estimate.credits, measured
     )
+
+
+# ── 단가는 콘솔 실측이다 (2026-09-18) ──────────────────────────────────────────
+
+
+def test_the_default_model_costs_two_credits_per_call():
+    """1로 적어 둔 탓에 추정이 전부 절반이었고 그 상태로 키를 다 썼다.
+
+    GMS 콘솔의 "1회 평균 크레딧"이 `gemini-2.5-flash-lite` 2.0이다. 호출 하나하나는
+    1.35~2.71로 흩어지고 평균이 2.0이라, 정수로는 2가 맞다.
+    """
+    name, rate = guards.credits_for("gemini-2.5-flash-lite")
+    assert (name, rate) == ("gemini-2.5-flash-lite", 2)
+
+
+def test_known_rates_match_the_console():
+    """콘솔에서 본 값만 표에 적는다 — 짐작으로 싸게 잡으면 같은 사고가 난다."""
+    assert guards.CREDITS_PER_TOPIC["claude-haiku-4-5-20251001"] == 11
+    assert guards.CREDITS_PER_TOPIC["claude-opus-4-5-20251101"] == 43
+
+
+def test_an_unknown_model_is_priced_high():
+    _name, rate = guards.credits_for("어디서도-본-적-없는-모델")
+    assert rate == guards.DEFAULT_CREDITS_PER_TOPIC == 86
+
+
+def test_a_window_estimate_doubled_with_the_real_rate():
+    """확정 창 하나가 거래일 60일이다. 단가가 2면 추정도 두 배다."""
+    est = guards.estimate_backfill(
+        date(2020, 2, 3), date(2020, 4, 26), ["kr", "us", "cn", "jp", "de"],
+        *reversed(guards.credits_for("gemini-2.5-flash-lite")),
+    )
+    assert est.credits == est.llm_requests * 2

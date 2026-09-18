@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -68,6 +70,15 @@ function headline(id: number, title: string, country: string, name: string, arti
     articleCount,
   };
 }
+
+/**
+ * 스타일시트 원본 — 마지막 describe가 읽는다.
+ *
+ * <p><b>jsdom은 Tailwind를 돌리지 않으므로 클래스가 무엇을 하는지 렌더 결과로는 알 수 없다.</b>
+ * `palette.test`가 토큰에 쓰는 것과 같은 수단이고, 이 파일을 읽는 이유는 그 describe의 문단에
+ * 있다.
+ */
+const GLOBALS_CSS = readFileSync(resolve(__dirname, "../../../app/globals.css"), "utf8");
 
 function renderPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -439,5 +450,65 @@ describe("뉴스 페이지 — 로그인 사용자 (001 FR-011)", () => {
     const link = await screen.findByRole("link", { name: /총 평가자산/ });
     expect(link).toHaveTextContent("₩10,240,000");
     expect(routes.called).toContain("/api/wallet");
+  });
+});
+
+/**
+ * ★ **브리핑 패널은 스크롤하되 막대를 그리지 않는다** (2026-09-14 오너 요청 · `screens.md §9`).
+ *
+ * <p>토픽이 많은 나라에서는 카드가 패널 높이를 넘으므로 **스크롤 자체는 남아야 합니다.**
+ * 막대만 감추는 것이라, `overflow-y-auto`를 걷어 내는 방식으로 이 요청을 만족시킬 수 없습니다.
+ * 둘을 함께 단언하는 이유가 그것입니다.
+ *
+ * <h2>⚠️ 이 가드는 2026-09-18에 한 겹 늘었다 — 전에는 이 회귀를 놓쳤다</h2>
+ *
+ * <p>2026-09-14의 가드는 <b>클래스 문자열만 보았습니다.</b> 그래서 딥 네이비 개편(`ba23b90`)이
+ * `globals.css`의 `@utility scrollbar-hidden`을 <b>이 파일의 테스트 둘과 함께 지우고 패널의
+ * 클래스만 남겼을 때</b>, 남은 스위트는 전부 초록이었고 화면에는 브라우저 기본 막대가 다시
+ * 섰습니다(2026-09-18 오너 보고 — *"토픽이 많으면 스크롤이 생긴다"*).
+ *
+ * <p><b>그래서 세 번째 테스트가 `globals.css`를 직접 읽습니다.</b> 클래스가 걸려 있다는 것과
+ * 그 클래스가 <b>무언가를 한다</b>는 것은 다른 사실이고, jsdom은 Tailwind를 돌리지 않으므로
+ * 후자를 렌더 결과로는 알 수 없습니다 — `palette.test`가 토큰에 쓰는 것과 같은 수단입니다.
+ *
+ * <p>⚠️ 막대가 실제로 그려지는지는 여전히 jsdom이 재지 못합니다. 여기서 지키는 것은 **선언이
+ * 있고 그것을 쓰는 상자가 있다**는 것까지이고, 모양은 `globals.css`가 갖습니다.
+ */
+describe("브리핑 패널 — 스크롤은 되고 막대는 없다 (2026-09-14 · 2026-09-18 복구)", () => {
+  it("★ 패널 안의 스크롤 상자가 막대를 감춘다", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /미국/ }));
+
+    const panel = await screen.findByRole("complementary", { name: /미국/ });
+    const scroller = panel.querySelector(".overflow-y-auto");
+
+    expect(scroller).not.toBeNull();
+    expect(scroller!.className).toContain("scrollbar-hidden");
+  });
+
+  it("★ 그렇다고 스크롤을 없애지는 않는다 — 카드가 패널 높이를 넘는 나라가 있다", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /미국/ }));
+
+    const panel = await screen.findByRole("complementary", { name: /미국/ });
+    // `scrollbar-hidden`만 남기고 `overflow-y-auto`를 걷으면 카드가 패널 밖으로 흘러
+    // 지구본이 밀려 올라간다 — 그 방식으로 만족시킬 수 없게 둘을 함께 본다.
+    expect(panel.querySelector(".scrollbar-hidden.overflow-y-auto")).not.toBeNull();
+  });
+
+  /**
+   * ★ **클래스가 걸려 있다는 것만으로는 막대가 사라지지 않는다.**
+   *
+   * <p>위 둘이 초록인 채로 막대가 섰던 나흘이 이 테스트의 이유입니다(위 ⚠️ 문단). 선언 두 줄을
+   * 각각 보는 것은 한쪽만 남아도 반쪽이 되기 때문입니다 — Firefox는 `scrollbar-width`를 읽고
+   * WebKit 계열은 가상 요소를 읽습니다.
+   */
+  it("★ `scrollbar-hidden` 유틸이 `globals.css`에 실제로 있다 — 클래스만 남은 적이 있다", () => {
+    const block = /@utility\s+scrollbar-hidden\s*\{([\s\S]*?)\n\}/.exec(GLOBALS_CSS)?.[1];
+
+    expect(block, "`globals.css`에 `@utility scrollbar-hidden` 블록이 없다").toBeDefined();
+    expect(block).toContain("scrollbar-width: none");
+    expect(block).toContain("::-webkit-scrollbar");
+    expect(block).toContain("display: none");
   });
 });

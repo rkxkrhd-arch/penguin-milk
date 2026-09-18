@@ -2,11 +2,8 @@
 
 import type { NewsGlobe } from "@/api/news";
 import { useGlobeStore } from "@/lib/globe/store";
-import { industryLabel } from "@/lib/industry";
-import { industryFillClass, industryTextClass } from "@/lib/industryColor";
-import { LinkRow } from "@/components/ui/Row";
-import { Meter } from "@/components/ui/Meter";
 import { screenerHref } from "@/lib/routes";
+import { IndustryRatioBar } from "./IndustryRatioBar";
 import { InsightCard, InsightCardHeader } from "./InsightCardHeader";
 
 type Industry = NonNullable<NewsGlobe["industries"]>[number];
@@ -26,65 +23,34 @@ type Industry = NonNullable<NewsGlobe["industries"]>[number];
  *
  * 클릭하면 스크리너(002)의 그 업종으로 간다.
  *
- * <h2>행의 색은 업종이 정한다 (2026-09-16 사용자 요청)</h2>
- * <p>라벨과 막대가 <b>그 업종의 포인트 컬러</b>를 쓴다(`lib/industryColor.ts`). 그전에는
- * 라벨이 2급 무채색, 막대가 전부 `neon-blue`였다 — 여섯 행이 같은 파랑이라 <b>막대는 길이만
- * 말하고 어느 업종인지는 왼쪽 글자 혼자</b> 지고 있었고, 그 파랑은 활성·강조의 의미색이라
- * "지금 고른 업종"으로 읽힐 여지도 있었다.
+ * <h2>2026-09-18 — 여섯 행에서 한 줄 막대로 (오너 요청)</h2>
+ * <p>*"관심도 높은 업종이 영역 차지를 너무 많이 해"*. 업종마다 한 행이라 카드가 여섯 줄이었고,
+ * 좌측 열에서 그 아래 카드를 밀어냈다. <b>그림과 규칙은 `IndustryRatioBar`가 갖는다</b> —
+ * 브리핑 패널의 업종 분포가 같은 것을 쓰므로 두 곳이 같은 모양이어야 한다.
  *
- * <p><b>건수는 1급 무채색 그대로다.</b> 색이 업종을 말하고 숫자가 크기를 말한다 — 숫자까지
- * 물들이면 여섯 행에서 비교해야 할 값이 저마다 다른 색이 되어 세로로 견주기 어려워진다.
+ * <p><b>이 카드가 남긴 것은 셋이다.</b> 카드 껍데기와 머리, 지구본 강조(FR-023)를 스토어에
+ * 잇는 배선, 스크리너 목적지. 나머지(길이·색·툴팁·범례)는 전부 그 컴포넌트로 내려갔다.
  */
 export function IndustryStatCard({ industries }: { industries: Industry[] }) {
   const highlight = useGlobeStore((s) => s.highlight);
 
-  // 바 길이는 **최다 업종 대비 비율**이다. 전체 합 대비로 하면 업종이 고를 때
-  // 모든 바가 짧아져 차이가 안 보인다.
-  const max = Math.max(...industries.map((i) => i.count));
-
   return (
     <InsightCard>
       {/*
-        ⚠️ **머리에 총계를 두지 않는다**(FR-023 · `S15P21E103-215`). 아래 막대는 접지 않은
+        ⚠️ **머리에 총계를 두지 않는다**(FR-023 · `S15P21E103-215`). 막대는 접지 않은
         업종별 토픽 수라, 그 합은 `GlobalSummaryCard`가 말하는 나라별 합과 다르다.
         둘을 한 화면에 나란히 두면 `N건`이라고 적힌 숫자 둘이 서로 다른 값을 말하게 된다.
-        행의 건수는 그대로 남으므로 업종별 규모를 읽는 데에는 잃는 것이 없다 — FR-023과
-        NW-08이 요구한 것도 행의 건수였다. `hint`는 아래 `OverlapCard`와 같은 `오늘`이다.
+        업종별 규모는 조각 폭과 툴팁이 말하므로 잃는 것이 없다. `hint`는 아래 `OverlapCard`와
+        같은 `오늘`이다.
       */}
       <InsightCardHeader title="관심도 높은 업종" hint="오늘" />
 
-      <ul
-        className="flex flex-col gap-2"
-        // 목록을 벗어나면 강조를 반드시 푼다. 행 단위로만 처리하면 커서가 카드 밖으로
-        // 빠르게 나갈 때 마지막 강조가 남아 지구본이 어두운 채로 굳는다.
-        onMouseLeave={() => highlight([])}
-      >
-        {industries.map((item) => (
-          <li key={item.industry}>
-            <LinkRow
-              href={screenerHref(item.industry)}
-              onMouseEnter={() => highlight(item.countries)}
-              onFocus={() => highlight(item.countries)}
-              onBlur={() => highlight([])}
-            >
-              {/* 업종 이름은 이 행에서 색 점이 없는 유일한 자리라 글자가 색을 받는다(`AssetMix` 범례와 갈린다). */}
-              <span className={`w-16 shrink-0 text-xs ${industryTextClass(item.industry)}`}>
-                {industryLabel(item.industry)}
-              </span>
-              {/*
-                바 자체에 테두리·배경을 주지 않는다 — 카드 안에 카드가 된다(FR-027).
-                건수는 바로 옆에 텍스트로 있으므로 막대에 라벨을 주지 않는다(장식이다).
-              */}
-              <Meter
-                percent={(item.count / max) * 100}
-                fillClass={industryFillClass(item.industry)}
-                className="flex-1"
-              />
-              <span className="num w-6 shrink-0 text-right text-xs text-ink">{item.count}</span>
-            </LinkRow>
-          </li>
-        ))}
-      </ul>
+      {/*
+        강조를 푸는 것도 같은 배선이다 — 컴포넌트가 상자를 벗어나는 순간 빈 배열을 준다.
+        `highlight`를 그대로 넘기는 것이 가능한 이유는 `IndustrySlice.countries`가 계약의
+        `CountryCode`로 좁혀져 있어서다 — 스토어가 받는 것과 같은 타입이라 캐스트가 없다.
+      */}
+      <IndustryRatioBar items={industries} hrefFor={screenerHref} onHighlight={highlight} />
     </InsightCard>
   );
 }

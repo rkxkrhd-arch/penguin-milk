@@ -83,12 +83,12 @@ describe("AssetMix — 현금 + 업종 한 막대", () => {
 
     // 클래스를 문자열로 조립하면 Tailwind가 빌드 때 못 보고 색이 통째로 빠진다(AGENTS.md §1)
     expect(segments(container).map((s) => s.color)).toEqual([
-      "h-2.5 w-full bg-industry-auto rounded-l-full ",
+      "h-2.5 w-full bg-industry-fill-auto rounded-l-full ",
       "h-2.5 w-full bg-cash  rounded-r-full",
     ]);
     const dots = container.querySelectorAll("li span[aria-hidden]");
     expect([...dots].map((d) => d.className)).toEqual([
-      "size-2 shrink-0 rounded-full bg-industry-auto",
+      "size-2 shrink-0 rounded-full bg-industry-fill-auto",
       "size-2 shrink-0 rounded-full bg-cash",
     ]);
   });

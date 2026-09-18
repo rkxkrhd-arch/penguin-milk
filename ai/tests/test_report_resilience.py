@@ -126,7 +126,8 @@ def test_partition_metrics_carry_country_and_date(monkeypatch):
     job, values, labels = calls[0]
     assert job == "report-generate"
     assert labels == {"country": "kr", "date": "2026-09-09"}
-    assert values["pipeline_llm_credits"] == 15.0
+    # 크레딧이지 호출 수가 아니다 — flash-lite 단가 2 (`backfill.guards`, 2026-09-18)
+    assert values["pipeline_llm_credits"] == 30.0
 
 
 def test_evidence_pass_ratio_excludes_transport_failures(monkeypatch):
@@ -144,4 +145,19 @@ def test_no_ratio_when_nothing_reached_validation(monkeypatch):
     report_run._emit_partition("jp", "2026-09-09", titled=0, transport=3, invalid=0, requested=3)
     _job, values, _labels = calls[0]
     assert "pipeline_llm_evidence_pass_ratio" not in values
-    assert values["pipeline_llm_credits"] == 3.0
+    assert values["pipeline_llm_credits"] == 6.0
+
+
+def test_credits_metric_uses_the_shared_rate_table(monkeypatch):
+    """단가를 여기에 따로 적어 두면 표가 두 벌이 되어 한쪽만 고치게 된다.
+
+    실제로 `guards`의 단가를 2로 바로잡은 뒤에도 이 지표만 호출 수를 그대로 밀어
+    절반을 보고했다(2026-09-18). 표는 `backfill.guards` 한 곳이다.
+    """
+    from backfill import guards
+
+    calls = _emitted(monkeypatch)
+    report_run._emit_partition("us", "2026-09-14", titled=3, transport=0, invalid=1, requested=4)
+    _job, values, _labels = calls[0]
+    _model, rate = guards.credits_for(report_run.LLM_MODEL)
+    assert values["pipeline_llm_credits"] == 4 * rate

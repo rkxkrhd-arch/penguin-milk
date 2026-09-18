@@ -60,7 +60,7 @@ function ReplaySessionRoute() {
 
   return (
     <>
-      <section className="mx-auto flex w-full max-w-[1400px] flex-col gap-3">
+      <section className="replay-zoom mx-auto flex w-full max-w-[1400px] flex-col gap-3">
         {Number.isInteger(sessionId) && sessionId > 0 ? (
           <WeekScreen
             sessionId={sessionId}

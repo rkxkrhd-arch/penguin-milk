@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { components } from "@/api/schema";
 import type {
   OrderResult,
@@ -13,7 +13,6 @@ import type {
 } from "@/api/replay";
 import { DirectionBadge, ImpactBadge, IndustryBadge } from "@/components/news/badges";
 import { AreaState } from "@/components/shell/AreaState";
-import { DialogShell } from "@/components/shell/DialogShell";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
@@ -213,17 +212,19 @@ function WeekBody({
 }) {
   const { asOf, tradable } = week;
   const recordView = useRecordView(sessionId);
-  /** 주문 창을 연 종목. 종목이 바뀌면 상자를 새로 세운다(`key`). */
-  const [ordering, setOrdering] = useState<CompanyRef | null>(null);
-  /** 방금 체결된 것. 주문 창이 닫힌 뒤에 결과를 띄우므로 이 화면이 들고 있는다. */
+  /** 방금 체결된 것. 결과 창은 거래창 위에 떠서 알리므로 이 화면이 들고 있는다. */
   const [result, setResult] = useState<OrderResult | null>(null);
   /**
-   * ③이 펼친 종목(FR-033 ③). `null`이면 아직 고른 적이 없어 `defaultFocusId`가 정한다.
+   * ① 목록에서 고른 종목(FR-033 ③ · FR-052 · 2026-09-19 오너 요청). `null`이면 아직 고른 적이
+   * 없어 `defaultFocusId`가 정한다. 주소가 종목을 지목했으면 그것이 첫 값이다.
    *
-   * <p>주차를 넘겨도 그대로 둔다 — 아래 `focused`가 그 주차의 목록에서 다시 찾고, 없으면
-   * 기본 규칙으로 떨어진다. 효과로 되돌리면 전진할 때마다 선택이 한 번 깜빡인다.
+   * <p><b>선택이 하나다.</b> ③ 참고 지표와 ⑤ 거래창이 같은 값을 본다 — 그전에는 ③을 고르는
+   * 조작과 주문 창을 여는 `매매` 버튼이 줄마다 따로 있었고, 둘이 다른 종목을 가리킬 수 있었다.
+   *
+   * <p>주차를 넘겨도 그대로 둔다. 아래 `selected`가 그 주차의 목록에서 다시 찾고, 없으면 기본
+   * 규칙으로 떨어진다. 효과로 되돌리면 전진할 때마다 선택이 한 번 깜빡인다.
    */
-  const [focusId, setFocusId] = useState<number | null>(focusCompanyId);
+  const [selectedId, setSelectedId] = useState<number | null>(focusCompanyId);
   /**
    * 이 주차에서 지표 설명(ⓘ)을 하나라도 열었는가 — 확인 4항목의 `재무`다(003 FR-007).
    *
@@ -234,11 +235,6 @@ function WeekBody({
   const [sawFin, setSawFin] = useState(false);
   const busy = advancing || finishing;
 
-  /** 그 주차의 재무 목록에서 펼칠 한 줄. 고른 것이 그 주차에 없으면 기본 규칙으로 돌아간다. */
-  const focused =
-    week.metrics.find((m) => m.company.id === focusId) ??
-    week.metrics.find((m) => m.company.id === defaultFocusId(week)) ??
-    null;
 
   /**
    * ① 목록 — **공시 자료가 하나도 없는 종목을 맨 아래로** 내린다(S15P21E103-280). 나머지 순서는
@@ -264,6 +260,21 @@ function WeekBody({
   */
   const replay: ReplayLinkContext = { sessionId, asOf: asOf.weekEndOn };
 
+  /**
+   * 지금 고른 줄. 고른 것이 그 주차에 없으면 기본 규칙으로, 그것도 없으면 첫 줄로 떨어진다.
+   *
+   * <p><b>재무가 아니라 주가 목록에서 고른다.</b> 거래창이 이 값을 쓰므로 공시 자료가 없는
+   * 종목도 고를 수 있어야 한다 — 재무가 없는 것과 거래할 수 없는 것은 다른 말이다.
+   */
+  const selected =
+    prices.find((row) => row.company.id === selectedId) ??
+    prices.find((row) => row.company.id === defaultFocusId(week)) ??
+    prices[0] ??
+    null;
+
+  /** 고른 줄의 그 주차 재무. 공시 자료가 없으면 `null`이고 ③이 그 사실을 적는다. */
+  const focused = week.metrics.find((m) => m.company.id === selected?.company.id) ?? null;
+
   const progressLabel = `${asOf.weekNo}주차 / ${asOf.totalWeeks}주`;
   const weekLabel = `${asOf.weekNo}주차 · ${asOf.weekEndOn} 체결`;
   /*
@@ -281,7 +292,18 @@ function WeekBody({
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    /*
+      **큰 화면에서는 이 상자가 창 높이를 그대로 쓴다**(2026-09-19 오너 요청). 문서가 길어지지
+      않으므로 페이지 스크롤이 없고, 목록은 각자 자기 카드 안에서 스크롤한다.
+
+      높이는 `replay-viewport-h`가 정한다(`globals.css`). 창 높이에서 이 상자 밖에서 쓰는 높이를
+      빼고 **화면 배율(110%)로 나눈** 값이다 — 배율과 그 나눗셈이 한 자리에 있어야 한쪽만
+      고쳐지지 않는다.
+
+      `lg` 아래에서는 걸지 않는다. 세 열이 세로로 쌓이는 폭에서 높이를 고정하면 카드마다
+      스크롤이 생겨 한 화면에 한 구획씩만 읽게 된다.
+    */
+    <div className="flex flex-col gap-3 lg:replay-viewport-h lg:overflow-hidden">
       {/*
         머리 — 어디쯤 왔는지(FR-031)와 기준 시점(FR-040). 둘 다 응답 값 그대로다.
 
@@ -331,55 +353,75 @@ function WeekBody({
         </nav>
       </Surface>
 
-      <div className="grid gap-3 lg:grid-cols-2">
-        <PricesSection
-          prices={prices}
-          tradable={tradable}
-          onOrder={(company) => setOrdering(company)}
-          focusedId={focused?.company.id ?? null}
-          hasMetrics={(id) => week.metrics.some((m) => m.company.id === id)}
-          onFocus={setFocusId}
-          focusIndustry={focusIndustry}
-          focusCompanyId={focusCompanyId}
-        />
+      {/*
+        ⚠️ **세 열이다**(2026-09-19 오너 요청). 열마다 하는 일이 하나다 — 1열은 그 주의 뉴스,
+        2열은 종목을 고르고 그 재무를 보는 자리, 3열은 사고팔고 그 결과를 보는 자리다.
+        그전에는 네 구획이 2×2 격자여서 읽는 것과 내 것이 칸마다 섞여 있었다.
+
+        ⚠️ **왼쪽 두 열의 폭은 업종 필터 칩 한 줄이 정한다.** 실측으로 칩 일곱 개가 347px이고
+        카드 좌우 패딩이 32px이라 379px이 필요하다. `24rem`(384px) **고정**이고, 모자라는 폭은
+        3열이 문다 — 레일을 펼치거나 창을 좁히면 줄어드는 것은 거래·포트폴리오 쪽이다. 앞의 두
+        열이 먼저 줄면 칩이 두 줄로 접히면서 두 목록이 동시에 짧아지는데, 그쪽이 더 자주 읽는
+        자리다.
+
+        `minmax(0, 1fr)`이라 3열은 0까지 줄 수 있다. 바닥을 두면 폭이 모자랄 때 격자가 통째로
+        넘쳐 가로 스크롤이 생긴다.
+      */}
+      <div className="grid min-h-0 gap-3 lg:flex-1 lg:grid-cols-[24rem_24rem_minmax(0,1fr)]">
         <TopicsSection
           topics={week.topics}
           onOpen={(id) => recordView.mutate(id)}
           focusIndustry={focusIndustry}
           replay={replay}
         />
-        <MetricsSection row={focused} help={week.metricHelp} onSawHelp={() => setSawFin(true)} />
-        <PortfolioSection portfolio={week.portfolio} />
-      </div>
 
-      {/*
-        주문은 **떠 있는 창이다**(2026-09-17 오너 요청). 그전에는 네 구획 아래 흐름 안에 상자가
-        생겼는데, `매매`를 누른 자리와 상자가 선 자리가 멀어 **눌러 놓고 찾아 내려가야 했다.**
+        {/*
+          2열 — **고르는 목록과 그 결과가 한 열에 있다.** ①에서 종목을 누르면 바로 아래 ③이 그
+          종목의 재무로 바뀌므로, 누른 자리와 바뀌는 자리 사이에서 눈이 열을 건너지 않는다.
+        */}
+        <div className="scrollbar-hidden flex min-h-0 flex-col gap-3 lg:overflow-y-auto">
+          <PricesSection
+            prices={prices}
+            selectedId={selected?.company.id ?? null}
+            onSelect={setSelectedId}
+            focusIndustry={focusIndustry}
+            focusCompanyId={focusCompanyId}
+          />
+          <MetricsSection
+            company={selected?.company ?? null}
+            row={focused}
+            help={week.metricHelp}
+            onSawHelp={() => setSawFin(true)}
+          />
+        </div>
 
-        `key`가 종목 id인 것은 그대로다 — 다른 종목을 고르면 방향·수량을 처음부터 세운다.
-      */}
-      {ordering && tradable && (
-        <DialogShell
-          title={`${ordering.name} 주문`}
-          onDismiss={() => setOrdering(null)}
-        >
-          <ReplayOrderBox
-            key={ordering.id}
+        {/*
+          3열 — 내가 할 일과 그래서 쥔 것이다. 거래창이 위, 포트폴리오가 아래다.
+
+          ⚠️ **이 열도 스스로 스크롤한다.** 거래창은 줄어들 수 없는 높이를 갖는데, 1024×668처럼
+          낮고 좁은 화면에서는 그것만으로 열을 거의 다 쓴다. 스크롤이 없으면 `overflow-hidden`이
+          아래쪽을 잘라 **`매수하기`에 닿을 수 없었다**(실측).
+        */}
+        <div className="scrollbar-hidden flex min-h-0 flex-col gap-3 lg:overflow-y-auto">
+          {/*
+            ⚠️ **주문이 떠 있는 창에서 이 열로 내려왔다**(2026-09-19 오너 요청). 2026-09-17에
+            떠 있는 창으로 올린 결정을 되돌린 것이다. 그때의 문제("`매매`를 누른 자리와 상자가
+            선 자리가 멀다")는 상자가 **항상 같은 자리에 보이면서** 사라진다 — 누를 것이 없다.
+
+            `key`가 종목 id인 것은 그대로다. 다른 종목을 고르면 방향·수량을 처음부터 세운다.
+          */}
+          <OrderSection
+            key={selected?.company.id ?? "none"}
             sessionId={sessionId}
             weekNo={asOf.weekNo}
-            company={ordering}
+            company={selected?.company ?? null}
+            tradable={tradable}
             saw={saw}
-            /*
-              체결되면 **창을 닫고 결과를 띄운다.** 결과를 상자 안에서 그리지 않는 이유가 이것이다 —
-              닫히는 상자와 함께 사라진다. 결과 창을 닫으면 아무것도 열려 있지 않은 처음 상태다.
-            */
-            onExecuted={(placed) => {
-              setOrdering(null);
-              setResult(placed);
-            }}
+            onExecuted={setResult}
           />
-        </DialogShell>
-      )}
+          <PortfolioSection portfolio={week.portfolio} />
+        </div>
+      </div>
 
       {result && (
         <TradeResultDialog result={result} weekLabel={weekLabel} onClose={() => setResult(null)} />
@@ -388,134 +430,39 @@ function WeekBody({
   );
 }
 
-/**
- * 처음에 펼칠 줄 수 — **창 높이가 정한다**(2026-09-18 오너 요청).
- *
- * <p>요청은 <i>"네 구획이 한 화면에 다 들어오고, 그보다 많으면 `더 보기`로 연다"</i>였다.
- * 그런데 줄 높이는 고정이고 <b>창 높이는 기기마다 다르다</b>. 10건으로 고정했던 동안
- * 1080p에서도 아래 두 구획이 화면 밖이었고, 건수를 5로 낮추면 이번에는 768px 노트북에서
- * 넘쳤다. 한 숫자로는 두 화면을 동시에 만족시킬 수 없다.
- *
- * <p>경계값은 이 화면을 실제로 재서 잡았다. 머리 상자·구획 제목·업종 칩·`더 보기`·면책 문구가
- * 고정으로 쓰는 높이가 약 460px이고, 남는 높이를 <b>두 구획이 세로로 나눠</b> 쓴다. 격자가
- * 2열이라 목록 한 줄이 늘면 화면은 두 줄만큼 길어진다.
- *
- * <p><b>한 번만 읽는다.</b> 창을 줄였다고 이미 편 목록을 도로 접지 않는다. `더 보기`로 편 것이
- * 창 크기 때문에 사라지면 사용자의 조작을 화면이 되돌리는 것이 된다.
- *
- * <p>서버에서는 가장 작은 값이다. 이 구획은 주차 응답이 온 뒤에야 그려지므로(그전에는
- * `ScreenSkeleton`) 실제로 서버에서 이 값이 쓰일 일은 없지만, 창을 모르는 채 큰 수를 고르면
- * 그쪽이 곧 넘치는 화면이다.
- */
-const VIEWPORT = {
-  /**
-   * 목록과 무관하게 늘 쓰는 높이 — 머리 상자, 구획 제목 넷, 업종 칩, `더 보기` 둘, 면책 문구,
-   * 그리고 격자·페이지 여백까지. 1366~1920 폭에서 재서 잡은 값이다.
-   */
-  chrome: 505,
-  /**
-   * 목록이 한 줄 늘 때 화면이 길어지는 높이.
-   *
-   * <p>격자 위 칸은 ②(토픽 두 줄, 48px)가, 아래 칸은 ④(보유 종목 한 줄, 33px)가 정한다. 둘이
-   * 같은 수만큼 함께 자라지만 화면 높이는 <b>더 큰 쪽만큼만</b> 는다. ③은 한 종목만 펴므로
-   * (S15P21E103-276) 이 계산에 들어오지 않는다.
-   */
-  row: 44,
-  /** 넘어도 이 이상은 펴지 않는다 — 화면이 남는다고 목록이 끝없이 길어질 자리가 아니다. */
-  max: 10,
-  /** 아무리 낮은 화면이어도 이보다 적게 보이면 목록이라고 할 수 없다. */
-  min: 3,
-} as const;
-
-function rowsForViewport(): number {
-  if (typeof window === "undefined") return VIEWPORT.min;
-  const fits = Math.floor((window.innerHeight - VIEWPORT.chrome) / VIEWPORT.row);
-  return Math.min(VIEWPORT.max, Math.max(VIEWPORT.min, fits));
-}
-
-/** 창 높이를 <b>마운트 시점에 한 번</b> 읽는다 — 위 docblock의 "한 번만 읽는다". */
-function useInitialRows(): number {
-  const [rows] = useState(rowsForViewport);
-  return rows;
-}
-
-/**
- * `더 보기`로 자라는 목록의 공통 부분 — 지금 보이는 만큼과, 더 있는지와, 늘리는 함수.
- *
- * <p>①·②·④가 이것을 쓴다. 자르는 자리가 셋으로 흩어지면 기본 건수를 바꿀 때 한 곳을
- * 빠뜨리고, 그러면 그 구획만 화면 밖으로 나간다. ③은 애초에 한 종목만 펴므로(S15P21E103-276)
- * 자를 것이 없다.
- */
-function useShowMore<T>(items: readonly T[], step: number, revealIndex = -1) {
-  // 링크가 지목한 줄이 첫 페이지 밖이면 **아무 일도 일어나지 않은 것처럼 보인다**.
-  // 그 줄까지 펼친 채로 시작한다 — 사용자가 `더 보기`를 몇 번 눌러 찾아야 할 이유가 없다.
-  const [visible, setVisible] = useState(() => Math.max(step, revealIndex + 1));
-  return {
-    page: items.slice(0, visible),
-    hasMore: items.length > visible,
-    showMore: () => setVisible((v) => v + step),
-    reset: () => setVisible(step),
-  };
-}
-
-/** `더 보기` 단추 — 셋이 같은 자리·같은 크기여야 구획끼리 높이가 어긋나지 않는다. */
-function ShowMoreButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Button variant="outline" size="xs" fullWidth onClick={onClick} className="mt-1">
-      더 보기
-    </Button>
-  );
-}
-
 /** 계약 업종 6개 중 이 목록에 실제로 나온 것만, 계약 순서 그대로. */
 const ALL_INDUSTRIES = Object.keys(INDUSTRY_LABEL) as Industry[];
 
 /**
- * 업종 필터 + `더 보기` 페이지네이션 — 주가·토픽 두 목록이 같은 조작을 공유한다.
+ * 업종 필터 — 주가·토픽 두 목록이 같은 조작을 공유한다(FR-033-B).
  *
- * <p>서버가 이미 한 응답에 그 주 전부를 실어 보내므로(FR-033) 다시 조회하지 않고 배열만
- * 자른다. 업종을 바꾸면 페이지도 처음으로 돌아간다 — 아니면 "반도체" 다섯 번째 화면에서
- * "자동차"로 바꿨을 때 그 목록의 다섯 번째 화면이 열려 버린다.
+ * <p>서버가 이미 한 응답에 그 주 전부를 실어 보내므로(FR-033) 다시 조회하지 않고 배열만 거른다.
+ *
+ * <p><b>자르지 않는다</b>(2026-09-19). `더 보기`로 열 건씩 늘리던 것과, 그것을 창 높이로 정하던
+ * 장치(`rowsForViewport`)를 함께 걷어냈다 — 두 목록이 이제 자기 카드 안에서 스크롤하므로 몇 건을
+ * 펼지 고르는 일 자체가 없어졌다.
+ *
+ * <p>같은 이유로 `reveal`(지목한 줄까지 펼치기)도 사라졌다. 그 줄은 이미 목록에 있고, 보이는
+ * 자리로 옮기는 일은 `PricesSection`이 스크롤로 한다.
  */
 function useIndustryPage<T>(
   items: readonly T[],
   industryOf: (item: T) => string,
-  {
-    extraRows = 0,
-    initialIndustry = null,
-    reveal,
-  }: {
-    /**
-     * 기본보다 더 펼 줄 수. **①이 1을 받는다** — 주가는 한 줄, 토픽은 두 줄이라 같은 수를 주면
-     * 격자 왼쪽 칸 아래가 비어 있게 된다. 그 빈 자리가 정확히 주가 한 줄이 넘는다.
-     */
-    extraRows?: number;
-    /** 주소가 지목한 업종(009 FR-051). 사용자가 칩을 누르면 그때부터 화면 상태가 이긴다 */
-    initialIndustry?: Industry | null;
-    /** 주소가 지목한 줄(009 FR-052). 첫 페이지 밖이어도 보이도록 그 줄까지 펼친다 */
-    reveal?: (item: T) => boolean;
-  } = {},
+  /** 주소가 지목한 업종(009 FR-051). 사용자가 칩을 누르면 그때부터 화면 상태가 이긴다 */
+  initialIndustry: Industry | null = null,
 ) {
   const [industry, setIndustry] = useState<Industry | null>(initialIndustry);
-  const rows = useInitialRows() + extraRows;
 
   const industries = useMemo(
     () => ALL_INDUSTRIES.filter((ind) => items.some((item) => industryOf(item) === ind)),
     [items, industryOf],
   );
-  const filtered = useMemo(
+  const page = useMemo(
     () => (industry === null ? items : items.filter((item) => industryOf(item) === industry)),
     [items, industry, industryOf],
   );
-  // 첫 렌더에서만 쓰인다(useState 초기화). 이후에는 사용자의 `더 보기`가 소유한다.
-  const shown = useShowMore(filtered, rows, reveal ? filtered.findIndex(reveal) : -1);
 
-  function select(next: Industry | null) {
-    setIndustry(next);
-    shown.reset();
-  }
-
-  return { industries, industry, select, ...shown };
+  return { industries, industry, select: setIndustry, page };
 }
 
 /** 업종이 하나뿐이면 거를 게 없으니 그리지 않는다. */
@@ -530,7 +477,7 @@ function IndustryFilterChips({
 }) {
   if (industries.length <= 1) return null;
   return (
-    <div className="mb-1.5 flex flex-wrap gap-1">
+    <div className="mb-1.5 shrink-0 flex flex-wrap gap-1">
       <Chip size="compact" idle="outline" active={selected === null} onClick={() => onSelect(null)}>
         전체
       </Chip>
@@ -549,35 +496,50 @@ function IndustryFilterChips({
   );
 }
 
-/** ① 그 주의 주가 변화 — 보유 종목 + 그 주차 토픽에 연결된 종목. 한국·미국 둘 다 온다(2026-09-17, FR-022 개정). */
+/**
+ * ① 그 주의 주가 변화 — 보유 종목 + 그 주차 토픽에 연결된 종목. 한국·미국 둘 다 온다
+ * (2026-09-17, FR-022 개정).
+ *
+ * <p><b>줄을 누르면 그 종목이 선택된다</b>(2026-09-19 오너 요청). ③ 참고 지표와 ⑤ 거래창이 그
+ * 선택을 함께 본다. 그전에는 줄마다 `매매` 버튼이 따로 있어 주문 창을 띄웠고, ③을 고르는 조작은
+ * 이름 글자에만 걸려 있었다 — 한 줄에 조작이 둘이었고 서로 다른 종목을 가리킬 수 있었다.
+ *
+ * <p><b>재무가 없는 종목도 고를 수 있다.</b> 그 종목도 거래할 수 있고, 골랐을 때 ③이 왜 비었는지
+ * 말한다. 읽음말이 `재무 보기`에서 `고르기`로 바뀐 것도 같은 이유다 — 누르는 일이 ③만 바꾸던
+ * 것에서 거래 대상까지 정하는 것으로 넓어졌다.
+ *
+ * <p>목록은 <b>카드 안에서 스크롤한다</b>. `더 보기`가 없으므로 그 주 전체가 여기 들어 있다.
+ */
 function PricesSection({
   prices,
-  tradable,
-  onOrder,
-  focusedId,
-  hasMetrics,
-  onFocus,
+  selectedId,
+  onSelect,
   focusIndustry,
   focusCompanyId,
 }: {
   prices: ReplayWeek["prices"];
-  tradable: boolean;
-  onOrder: (company: CompanyRef) => void;
-  /** ③이 지금 펼친 종목. 이 목록에서 눌린 줄이 그것이다 */
-  focusedId: number | null;
-  /** 그 주차 재무가 있는 종목인가. 없으면 눌러도 ③이 바뀌지 않으므로 버튼으로 만들지 않는다 */
-  hasMetrics: (companyId: number) => boolean;
-  onFocus: (companyId: number) => void;
+  /** 지금 고른 종목. ③과 거래창이 같은 값을 본다 */
+  selectedId: number | null;
+  onSelect: (companyId: number) => void;
   /** 주소가 지목한 업종(FR-051) */
   focusIndustry: Industry | null;
   /** 주소가 지목한 종목(FR-052) */
   focusCompanyId: number | null;
 }) {
-  const filter = useIndustryPage(prices, (row) => row.company.industry, {
-    extraRows: 1,
-    initialIndustry: focusIndustry,
-    reveal: focusCompanyId === null ? undefined : (row) => row.company.id === focusCompanyId,
-  });
+  const filter = useIndustryPage(prices, (row) => row.company.industry, focusIndustry);
+
+  /*
+   * 이 주에 등락률이 있는 줄이 하나라도 있는가.
+   *
+   * **없으면 그 칸을 아예 두지 않는다**(2026-09-19 오너 요청). 1주차에는 직전 종가가 없어 모든
+   * 줄이 비는데, 빈 칸을 폭만 남겨 두면 금액이 줄의 오른쪽 끝에서 64px 떨어져 뜬다. 한 줄이라도
+   * 값이 있으면 칸을 유지한다 — 그때는 값이 있는 줄과 없는 줄의 오른쪽 끝이 맞아야 한다.
+   *
+   * 거른 뒤가 아니라 **받은 전체**로 판단한다. 업종을 바꿀 때마다 칸이 생겼다 사라지면 금액
+   * 위치가 흔들린다.
+   */
+  const hasAnyChange = prices.some((row) => row.changePct !== null);
+
   /*
     ⚠️ **없는 종목이 오면 그 사실을 말한다.** 계약상 영향 종목은 이 목록(보유 + 그 주차 토픽
     연결 종목) 안에 있어야 하므로 이론상 일어나지 않지만, 주소는 사람이 고칠 수 있고 토픽이
@@ -590,11 +552,25 @@ function PricesSection({
   const missing =
     focusCompanyId !== null && !prices.some((row) => row.company.id === focusCompanyId);
 
+  /*
+    ⚠️ **주소가 지목한 줄을 보이는 자리로 옮긴다**(FR-052 · 2026-09-19).
+
+    그전에는 `더 보기`로 그 줄까지 펼쳐서 보였는데, 목록이 카드 안에서 스크롤하게 되면서 펼칠
+    것이 없어졌다. 줄은 이미 DOM에 있고 <b>보이는 자리에 없을 뿐</b>이라, 같은 목적을 스크롤로
+    이룬다. 그 일을 하지 않으면 링크를 타고 온 사람에게는 아무 일도 일어나지 않은 것으로 보인다.
+
+    첫 렌더 한 번만이다 — 이후 사용자가 다른 줄을 고르면 그 선택이 소유한다.
+  */
+  const revealRef = useRef<HTMLLIElement | null>(null);
+  useEffect(() => {
+    // jsdom에는 배치가 없어 이 메서드 자체가 없다 — 테스트에서 화면이 통째로 죽지 않게 한다.
+    revealRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
+
   return (
-    <SectionCard title="① 이 주의 주가 변화" pad="sm">
-      {!tradable && <p className="mb-2 text-xs text-ink-faint">{NOT_TRADABLE_MESSAGE}</p>}
+    <SectionCard title="① 이 주의 주가 변화" pad="sm" className="flex min-h-64 flex-1 flex-col">
       {missing && (
-        <p className="mb-2 text-xs text-ink-dim" data-testid="focus-company-missing">
+        <p className="mb-2 shrink-0 text-xs text-ink-dim" data-testid="focus-company-missing">
           찾으시는 종목이 이 주의 목록에 없습니다
         </p>
       )}
@@ -608,70 +584,68 @@ function PricesSection({
             onSelect={filter.select}
           />
           {/*
-            **한 종목이 한 줄이다** — 줄바꿈을 허용하지 않는다(2026-09-18). `flex-wrap`이던
-            시절에는 이름이 길거나 `보유`가 붙은 줄에서 `매매` 단추만 다음 줄로 넘어가 목록의
-            줄 높이가 제각각이었고, 그래서 몇 줄이 화면에 들어오는지 미리 알 수 없었다. 이름만
-            `truncate`로 줄고 나머지 칸은 폭을 지킨다 — 숫자와 단추는 잘리면 안 된다.
+            **한 종목이 한 줄이다** — 줄바꿈을 허용하지 않는다(2026-09-18). 이름만 `truncate`로
+            줄고 나머지 칸은 폭을 지킨다. 숫자는 잘리면 안 된다.
 
-            날짜는 좁은 화면에서 접는다. 그 주 안의 체결일이라 같은 주차에서는 대부분 같은
-            값이고, 잃어도 줄이 뜻을 잃지 않는 유일한 칸이다.
+            **누르는 것은 이름이다.** 줄 전체를 버튼으로 만들면 버튼의 읽음말이 이름·종가·등락률을
+            이어 붙인 한 덩이가 되어 무엇을 하는 조작인지를 말하지 못한다(`AGENTS.md §6`). 이름
+            칸이 남는 폭을 전부 받으므로 누를 자리는 줄의 대부분이다.
           */}
-          <ul>
-            {filter.page.map((row) => (
-              <li
-                key={row.company.id}
-                className="flex items-center gap-x-2 border-b border-line-faint/30 py-1.5 last:border-0"
-              >
-                {/*
-                  종목 이름이 ③을 고르는 조작이다(FR-033 ③). 줄 전체를 버튼으로 만들면 안쪽의
-                  `매매` 버튼과 중첩되므로 이름만 누를 수 있게 한다. 재무가 없는 종목은 눌러도
-                  바뀔 것이 없어 그냥 글자로 둔다.
-                */}
-                {hasMetrics(row.company.id) ? (
+          <ul className="scrollbar-hidden min-h-0 flex-1 overflow-y-auto">
+            {filter.page.map((row) => {
+              const picked = selectedId === row.company.id;
+              return (
+                <li
+                  key={row.company.id}
+                  ref={row.company.id === focusCompanyId ? revealRef : undefined}
+                  className={`flex items-center gap-x-2 border-b border-line-faint/30 py-1.5 last:border-0 ${
+                    picked ? "bg-void-2" : ""
+                  }`}
+                >
                   <button
                     type="button"
-                    aria-pressed={focusedId === row.company.id}
-                    onClick={() => onFocus(row.company.id)}
-                    aria-label={`${row.company.name} 재무 보기`}
+                    aria-pressed={picked}
+                    onClick={() => onSelect(row.company.id)}
+                    aria-label={`${row.company.name} 고르기`}
                     className={`min-w-0 flex-1 truncate rounded text-left text-sm font-semibold underline-offset-4 hover:underline ${
-                      focusedId === row.company.id ? "text-neon-blue underline" : "text-ink"
+                      picked ? "text-neon-blue underline" : "text-ink"
                     }`}
                   >
                     {row.company.name}
                   </button>
-                ) : (
-                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
-                    {row.company.name}
+                  {row.held && <Badge tone="soft">보유</Badge>}
+                  {/*
+                    **체결일은 줄에 없다**(2026-09-19 오너 요청). 그 주 안의 날짜라 같은 주차에서는
+                    대부분 같은 값이고, 기준 시점은 머리 상자의 배지가 이미 말한다.
+
+                    금액은 폭을 고정해 오른쪽 끝을 맞춘다 — 그래야 `₩116,065`와 `$8.68`의 오른쪽
+                    끝이 한 줄에 서고, 위아래로 훑을 때 자릿수가 눈에 들어온다.
+                  */}
+                  <span className="num w-24 shrink-0 text-right text-sm text-ink">
+                    {price(row.closeLocal, row.company.currency)}
                   </span>
-                )}
-                {row.held && <Badge tone="soft">보유</Badge>}
-                <span className="num hidden shrink-0 text-xs text-ink-faint sm:inline">
-                  {row.tradeDate}
-                </span>
-                <span className="num shrink-0 text-sm text-ink">
-                  {price(row.closeLocal, row.company.currency)}
-                </span>
-                <span
-                  className={`num w-16 shrink-0 text-right text-sm ${
-                    row.changePct === null ? "text-ink-dim" : pctTone(row.changePct)
-                  }`}
-                >
-                  {row.changePct === null ? NO_VALUE : formatSignedPct(row.changePct)}
-                </span>
-                {tradable && (
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    onClick={() => onOrder(row.company)}
-                    aria-label={`${row.company.name} 매매`}
-                  >
-                    매매
-                  </Button>
-                )}
-              </li>
-            ))}
+                  {/*
+                    ⚠️ **등락률이 없으면 칸을 비운다**(2026-09-19 오너 요청). `AGENTS.md §3`은 없는
+                    값에 `—`를 놓으라고 하는데, 이 목록에서는 "이 종목만 값이 없다"를 말하지 못하고
+                    같은 기호를 열 개 세우는 일이 된다.
+
+                    폭(`w-16`)은 그대로 둔다 — 값이 있는 줄과 없는 줄이 섞일 때 숫자 오른쪽 끝이
+                    어긋나면 두 열을 눈으로 견줄 수 없다. 다만 **한 줄도 값이 없으면 칸 자체를
+                    두지 않는다**(`hasAnyChange`). 그래야 금액이 줄의 오른쪽 끝에 붙는다.
+                  */}
+                  {hasAnyChange && (
+                    <span
+                      className={`num w-16 shrink-0 text-right text-sm ${
+                        row.changePct === null ? "text-ink-dim" : pctTone(row.changePct)
+                      }`}
+                    >
+                      {row.changePct === null ? "" : formatSignedPct(row.changePct)}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
-          {filter.hasMore && <ShowMoreButton onClick={filter.showMore} />}
         </>
       )}
     </SectionCard>
@@ -695,12 +669,10 @@ function TopicsSection({
   /** 여는 토픽 상세에 실어 보낼 세션 맥락(FR-050~053) */
   replay: ReplayLinkContext;
 }) {
-  const filter = useIndustryPage(topics, (topic) => topic.industry, {
-    initialIndustry: focusIndustry,
-  });
+  const filter = useIndustryPage(topics, (topic) => topic.industry, focusIndustry);
 
   return (
-    <SectionCard title="② 이 주에 발생한 토픽" pad="sm">
+    <SectionCard title="② 이 주에 발생한 토픽" pad="sm" className="flex min-h-0 flex-col">
       {topics.length === 0 ? (
         <EmptyState message="이 주에 발생한 토픽이 없습니다" />
       ) : (
@@ -719,13 +691,17 @@ function TopicsSection({
             `truncate`로 잘라 버리면 목록의 값이 사라진다. 긴 제목은 두 줄이 되고, 그만큼
             구획이 자란다.
           */}
-          <ul>
+          <ul className="scrollbar-hidden min-h-0 flex-1 overflow-y-auto">
             {filter.page.map((topic) => (
               <li key={topic.id} className="border-b border-line-faint/30 last:border-0">
                 <Link
                   href={replayTopicHref(replay, topic.id)}
                   onClick={() => onOpen(topic.id)}
-                  className="flex w-full flex-col gap-0.5 rounded-lg py-1 transition-colors hover:bg-void-2"
+                  /*
+                    줄 사이에 숨 쉴 자리를 둔다(2026-09-19 오너 요청). `py-1`이던 동안에는 토픽
+                    열 건이 한 덩어리로 보여 어디서 한 건이 끝나는지 눈으로 끊기 어려웠다.
+                  */
+                  className="flex w-full flex-col gap-1 rounded-lg py-2 transition-colors hover:bg-void-2"
                 >
                   <span className="flex flex-wrap items-center gap-1">
                     {/* 줄 전체가 링크라 업종 배지는 링크가 아니다(앵커 중첩 금지, AGENTS.md §8) */}
@@ -741,7 +717,6 @@ function TopicsSection({
               </li>
             ))}
           </ul>
-          {filter.hasMore && <ShowMoreButton onClick={filter.showMore} />}
         </>
       )}
     </SectionCard>
@@ -824,10 +799,19 @@ function defaultFocusId(week: ReplayWeek): number | null {
  * 화면에 복제하지 않는다 — 복제하면 한쪽만 고쳐져 같은 지표에 다른 설명이 붙는다.
  */
 function MetricsSection({
+  company,
   row,
   help,
   onSawHelp,
 }: {
+  /** ① 목록에서 고른 종목. 그 주에 보여 줄 종목이 없으면 `null`이다 */
+  company: CompanyRef | null;
+  /**
+   * 고른 종목의 그 주차 재무. **`null`일 수 있다** — 그 종목의 공시 자료가 아직 없는 경우다.
+   *
+   * <p>2026-09-19 전에는 이 값이 `null`인 상태가 드물었다. ①에서 재무가 있는 줄만 고를 수
+   * 있었기 때문이다. 이제 모든 줄을 고를 수 있으므로(거래 대상을 함께 정한다) 흔한 상태가 됐다.
+   */
   row: ReplayWeekMetric | null;
   help: ReplayWeek["metricHelp"];
   /** 설명을 열었다고 알린다 — 확인 4항목의 `재무`가 이걸로 참이 된다(003 FR-007). */
@@ -839,18 +823,20 @@ function MetricsSection({
   useEscapeToClose(open !== null, close);
 
   return (
-    <SectionCard title="③ 최신 공시 재무 (참고 지표)" pad="sm">
-      {row === null ? (
-        <p className="text-sm text-ink-faint">공시 자료 없음</p>
+    <SectionCard title="③ 최신 공시 재무 (참고 지표)" pad="sm" className="shrink-0">
+      {company === null ? (
+        <p className="text-sm text-ink-faint">고를 종목이 없습니다</p>
       ) : (
         <>
           <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-            <span className="font-semibold text-ink">{row.company.name}</span>
-            <span className="text-xs text-ink-faint">{industryLabel(row.company.industry)}</span>
+            <span className="font-semibold text-ink">{company.name}</span>
+            <span className="text-xs text-ink-faint">{industryLabel(company.industry)}</span>
             {/* 그 주차 종료일이다 — 이 종목이 그날 공시했다는 뜻이 아니다(`as_of_on` = 공시일 상한) */}
-            <span className="num ml-auto text-xs text-ink-faint">기준 {row.asOfOn}</span>
+            {row !== null && (
+              <span className="num ml-auto text-xs text-ink-faint">기준 {row.asOfOn}</span>
+            )}
           </p>
-          {hasFinancials(row) ? (
+          {hasFinancials(row ?? undefined) ? (
             <p className="mt-1 text-xs text-ink-faint">
               ① 목록에서 종목을 누르면 그 종목의 재무가 여기 펼쳐집니다.
             </p>
@@ -859,6 +845,10 @@ function MetricsSection({
               값이 하나도 없다 — 업종 비교의 문제가 아니라 **이 종목의 공시 자료가 없는** 것이다
               (S15P21E103-280). 문구는 `screens.md §7`이 정한 것을 쓴다. 일곱 자리와 설명(ⓘ)은
               그대로 남긴다 — 지표가 무엇인지는 자료가 없어도 읽을 수 있어야 한다(헌법 II).
+
+              ⚠️ **재무 자체가 오지 않은 종목도 여기로 온다**(2026-09-19). 그전에는 그 경우 카드가
+              한 줄로 접혀 일곱 자리와 ⓘ가 통째로 사라졌는데, 모든 줄을 고를 수 있게 되면서 그
+              상태가 흔해졌다. 같은 규칙을 그 자리에도 적용한다.
             */
             <p className="mt-2 text-sm text-ink-faint">공시 자료 없음</p>
           )}
@@ -871,11 +861,18 @@ function MetricsSection({
 
             자리 수는 그대로 일곱이다(S15P21E103-276·280). 줄어든 것은 칸 사이 여백뿐이다.
           */}
-          <dl className="mt-2 grid grid-cols-4 gap-x-2 gap-y-1.5 sm:grid-cols-7">
+          {/*
+            **네 열로 접는다**(2026-09-19). 2026-09-18에 일곱 자리를 한 줄로 폈는데, 그때는 이
+            구획이 격자의 절반 폭(약 660px)이었다. 세 열 배치에서 이 칸의 폭은 `24rem`이라
+            일곱 열을 세우면 라벨이 `영...`·`현...`으로 잘린다.
+
+            자리 수는 그대로 일곱이다(S15P21E103-276·280). 두 줄로 접히는 것뿐이다.
+          */}
+          <dl className="mt-2 grid grid-cols-4 gap-x-2 gap-y-1.5">
             {METRICS.map((m) => {
-              const value = row.values[m.key];
-              const stat = row.industry[m.key];
-              const prev = row.prev?.[m.key] ?? null;
+              const value = row?.values[m.key] ?? null;
+              const stat = row?.industry[m.key] ?? { average: null, count: 0 };
+              const prev = row?.prev?.[m.key] ?? null;
               /*
                * ★ **업종 평균이 없으면 값이 있어도 `—`다.** 헌법 II가 금지한 것은 기준 없는
                * 3급 숫자이고, 그 판정이 `value` 검사보다 먼저 와야 한다. 1차 `formatValue`와
@@ -934,17 +931,29 @@ function MetricsSection({
 
 /** ④ 내 포트폴리오 변화 — 지난주 대비. 평가는 주차 종가·주차 환율로만(FR-037·FR-039). */
 function PortfolioSection({ portfolio }: { portfolio: ReplayWeek["portfolio"] }) {
-  /* 비중이 큰 것부터 — 처음 화면에서 잘리는 것은 언제나 가장 작은 보유다(`더 보기`가 마저 편다). */
+  /* 비중이 큰 것부터 — 위에서 아래로 읽으면 무엇이 내 회차를 움직이는지가 먼저 보인다. */
   const positions = useMemo(
     () => [...portfolio.positions].sort((a, b) => b.weightPct - a.weightPct),
     [portfolio.positions],
   );
-  const rows = useInitialRows();
-  const shown = useShowMore(positions, rows);
 
   return (
-    <SectionCard title="④ 내 포트폴리오 변화" pad="sm">
-      <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-sm">
+    <SectionCard
+      title="④ 내 포트폴리오 변화"
+      pad="sm"
+      /*
+        ⚠️ **숫자로 된 최소 높이를 주지 않는다**(2026-09-19 실측). `min-h-*`를 주면 flex의 기본값
+        `min-height: auto`를 덮어써서 **카드가 내용보다 작아질 수 있게** 되고, `Surface`에는
+        `overflow` 규칙이 없으므로 그만큼이 테두리 밖으로 흘러나온다 — 1366×668에서 104px,
+        1280×668에서 255px이 밖에 있었다.
+
+        `flex-1`만 두면 최소 높이가 내용에서 나온다. 열이 좁아 그만큼도 못 줄 때는 **열의
+        스크롤**이 받는다. 잘라 없애지 않는다.
+      */
+      className="flex flex-1 flex-col"
+    >
+      {/* 요약 넷은 줄어들지 않는다 — 줄어드는 자리는 아래 목록이다. */}
+      <dl className="flex shrink-0 flex-wrap gap-x-4 gap-y-0.5 text-sm">
         <Stat label="총 평가자산" layout="inline">
           <span className="num text-ink">{formatKrw(portfolio.totalAssetKrw)}</span>
         </Stat>
@@ -965,14 +974,23 @@ function PortfolioSection({ portfolio }: { portfolio: ReplayWeek["portfolio"] })
         </Stat>
       </dl>
 
-      <h3 className="mt-2 mb-1 text-xs font-semibold text-ink-faint">보유 종목</h3>
-      {positions.length === 0 ? (
-        <EmptyState message="아직 보유한 종목이 없습니다." />
-      ) : (
-        <>
-          {/* ① 주가 목록과 같은 한 줄 규칙이다 — 줄바꿈 없이, 이름만 줄어든다. */}
+      <h3 className="mt-2 mb-1 shrink-0 text-xs font-semibold text-ink-faint">보유 종목</h3>
+      {/*
+        ⚠️ **보유가 있든 없든 같은 상자다**(2026-09-19 오너 요청). 줄어들 수 있고, 넘치면 그 안에서
+        스크롤한다. 그전에는 빈 상태만 상자 밖에 있어서 카드가 눌릴 때 문구가 테두리 밖으로
+        밀려났다.
+
+        `pb-2`는 바닥에서 숨 쉴 자리다. 카드 패딩을 키우면 목록이 그만큼 짧아지므로 **스크롤되는
+        안쪽**에 준다.
+      */}
+      <div className="scrollbar-hidden min-h-10 flex-1 overflow-y-auto pb-2">
+        {positions.length === 0 ? (
+          // 문구는 `screens.md §7`이 정한 것을 쓴다 — 0주·₩0으로 채우지 않는다.
+          <EmptyState message="아직 보유한 종목이 없습니다." />
+        ) : (
+          /* ① 주가 목록과 같은 한 줄 규칙이다 — 줄바꿈 없이, 이름만 줄어든다. */
           <ul>
-            {shown.page.map((pos) => (
+            {positions.map((pos) => (
               <li
                 key={pos.company.id}
                 className="flex items-center gap-x-2 border-b border-line-faint/30 py-1.5 last:border-0"
@@ -991,7 +1009,60 @@ function PortfolioSection({ portfolio }: { portfolio: ReplayWeek["portfolio"] })
               </li>
             ))}
           </ul>
-          {shown.hasMore && <ShowMoreButton onClick={shown.showMore} />}
+        )}
+      </div>
+    </SectionCard>
+  );
+}
+
+/**
+ * ⑤ 거래창 — **고른 종목을 그 자리에서 사고판다** (2026-09-19 오너 요청).
+ *
+ * <p>2026-09-17에 떠 있는 창으로 올렸던 것을 이 열로 내렸다. 그때의 문제는 <i>"`매매`를 누른
+ * 자리와 상자가 선 자리가 멀어 눌러 놓고 찾아 내려가야 한다"</i>였는데, 상자가 <b>언제나 같은
+ * 자리에 보이면</b> 누를 것이 없으므로 그 거리도 없다. 줄마다 있던 `매매` 버튼도 함께 사라졌다.
+ *
+ * <p>거래 대상은 ① 목록에서 고른 종목이고 ③ 참고 지표와 같은 값이다. 종목을 바꾸면 부르는 쪽이
+ * `key`로 상자를 새로 세워 방향·수량이 처음으로 돌아간다.
+ *
+ * <p>거래일이 없는 주차에는 조작 대신 사유를 적는다(FR-030). 그전에는 ① 목록 위에 적혀 있었는데,
+ * 매매를 못 한다는 말이 서는 자리는 매매하는 자리다.
+ */
+function OrderSection({
+  sessionId,
+  weekNo,
+  company,
+  tradable,
+  saw,
+  onExecuted,
+}: {
+  sessionId: number;
+  weekNo: number;
+  /** ① 목록에서 고른 종목. 그 주에 보여 줄 종목이 없으면 `null`이다 */
+  company: CompanyRef | null;
+  tradable: boolean;
+  saw: Saw;
+  onExecuted: (result: OrderResult) => void;
+}) {
+  return (
+    <SectionCard title="⑤ 거래" pad="sm" className="shrink-0">
+      {company === null ? (
+        <p className="text-sm text-ink-faint">고를 종목이 없습니다</p>
+      ) : !tradable ? (
+        <p className="text-sm text-ink-faint">{NOT_TRADABLE_MESSAGE}</p>
+      ) : (
+        <>
+          <p className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm">
+            <span className="font-semibold text-ink">{company.name}</span>
+            <span className="text-xs text-ink-faint">{industryLabel(company.industry)}</span>
+          </p>
+          <ReplayOrderBox
+            sessionId={sessionId}
+            weekNo={weekNo}
+            company={company}
+            saw={saw}
+            onExecuted={onExecuted}
+          />
         </>
       )}
     </SectionCard>
@@ -1000,14 +1071,19 @@ function PortfolioSection({ portfolio }: { portfolio: ReplayWeek["portfolio"] })
 
 function ScreenSkeleton() {
   return (
-    <div role="status" className="flex flex-col gap-3">
+    <div role="status" className="flex flex-col gap-3 lg:replay-viewport-h">
       <span className="sr-only">주차 화면을 불러오는 중</span>
-      <Skeleton radius="lg" className="h-24" />
-      <div className="grid gap-3 lg:grid-cols-2">
-        <Skeleton radius="lg" className="h-64" />
-        <Skeleton radius="lg" className="h-64" />
-        <Skeleton radius="lg" className="h-64" />
-        <Skeleton radius="lg" className="h-64" />
+      <Skeleton radius="lg" className="h-20 shrink-0" />
+      <div className="grid min-h-0 gap-3 lg:flex-1 lg:grid-cols-[24rem_24rem_minmax(0,1fr)]">
+        <Skeleton radius="lg" className="h-64 lg:h-auto" />
+        <div className="flex min-h-0 flex-col gap-3">
+          <Skeleton radius="lg" className="h-48 lg:flex-1" />
+          <Skeleton radius="lg" className="h-32 shrink-0" />
+        </div>
+        <div className="flex min-h-0 flex-col gap-3">
+          <Skeleton radius="lg" className="h-48 shrink-0" />
+          <Skeleton radius="lg" className="h-40 lg:flex-1" />
+        </div>
       </div>
     </div>
   );

@@ -9,10 +9,26 @@ import type { NextConfig } from "next";
  */
 const BACKEND_ORIGIN = process.env.BACKEND_ORIGIN ?? "http://localhost:18080";
 
+/**
+ * API 목업(MSW)을 켠 실행인가 — `pnpm dev:mock`이 `NEXT_PUBLIC_API_MOCKING=enabled`를 준다.
+ */
+const MOCKING = process.env.NEXT_PUBLIC_API_MOCKING === "enabled";
+
 const nextConfig: NextConfig = {
   // standalone 출력은 Docker 빌드에서만 켠다(frontend/Dockerfile이 BUILD_STANDALONE=1을 준다).
   // 로컬에서 켜 두면 `next start`가 "does not work with output: standalone" 경고를 낸다.
   ...(process.env.BUILD_STANDALONE === "1" ? { output: "standalone" as const } : {}),
+  /*
+   * 목업 실행은 **빌드 디렉터리를 따로 쓴다.**
+   *
+   * `NEXT_PUBLIC_*`은 컴파일할 때 클라이언트 번들에 박히고, 개발 서버는 그 결과를 `.next`에
+   * 캐시한다. `pnpm dev`와 `pnpm dev:mock`이 같은 디렉터리를 보면 **먼저 컴파일한 쪽의 값이
+   * 남아** 목업을 켰는데도 꺼진 번들이 그대로 나간다. 실제로 그렇게 됐고, 화면은 조용히
+   * 백엔드를 보고 있어서 원인을 찾는 데 한참 걸렸다.
+   *
+   * 둘을 동시에 띄우는 일이 드물지 않다 — 목업 화면과 실제 데이터를 나란히 놓고 보게 된다.
+   */
+  ...(MOCKING ? { distDir: ".next-mock" } : {}),
   reactStrictMode: true,
   async rewrites() {
     /*

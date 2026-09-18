@@ -52,12 +52,30 @@ pnpm dev              # http://localhost:3000
 grafana가 사용하는 자리이므로, 개발 서버가 그 포트로 옮겨 가면 안 되기 때문입니다.
 
 > **처음 한 번은 서비스 워커를 정리해야 합니다.** `localhost:3000`은 이 컴퓨터의 모든 Node
-> 프로젝트가 공유하는 오리진입니다. 다른 프로젝트가 등록해 둔 서비스 워커(예를 들면 MSW)가 남아
-> 있으면 이 프로젝트의 `/api` 요청을 가로채서 원인을 알기 어려운 실패를 만듭니다.
-> DevTools → Application → Service Workers에서 해당 항목을 **Unregister** 하시기 바랍니다
-> (또는 `chrome://serviceworker-internals`를 사용합니다).
-> 증상은 다음과 같습니다: 개발 서버 콘솔에 `GET /mockServiceWorker.js 404`가 반복해서 찍히고,
-> 화면에는 `일시적으로 불러올 수 없습니다`가 표시됩니다.
+> 프로젝트가 공유하는 오리진입니다. 다른 프로젝트가 등록해 둔 서비스 워커가 남아 있으면 이
+> 프로젝트의 `/api` 요청을 가로채서 원인을 알기 어려운 실패를 만듭니다.
+> DevTools → Application → Service Workers에서 이 프로젝트의 것이 아닌 항목을 **Unregister**
+> 하시기 바랍니다(또는 `chrome://serviceworker-internals`를 사용합니다).
+> 증상은 다음과 같습니다: `/api` 요청이 백엔드에 닿지 않고, 화면에는 `일시적으로 불러올 수
+> 없습니다`가 표시됩니다.
+>
+> 이 프로젝트가 등록하는 `mockServiceWorker.js`는 남아 있어도 괜찮습니다. 목업을 켠 화면이
+> 없으면 그 워커는 요청을 그대로 통과시킵니다.
+
+### 백엔드 없이 화면만 띄우기 (API 목업)
+
+백엔드나 데이터베이스를 띄우지 않고 화면을 확인하려면 API 목업을 켭니다.
+
+```bash
+cd frontend
+pnpm dev:mock         # http://localhost:3000, /api를 MSW가 가로챕니다
+```
+
+로그인한 상태로 시작하므로 구글 로그인을 지나지 않아도 되고, 과거 모의투자는 시나리오 선택부터
+채점표까지 그대로 돌아갑니다. 무엇을 덮고 무엇을 덮지 않는지는
+[`frontend/AGENTS.md`](frontend/AGENTS.md)의 **API 목업** 절에 있습니다.
+
+목업은 브라우저 안에서만 돕니다 — **데이터베이스를 읽지도 쓰지도 않습니다.**
 
 ## 프로파일
 

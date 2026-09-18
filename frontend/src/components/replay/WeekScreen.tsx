@@ -244,37 +244,48 @@ function WeekBody({
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       {/*
         머리 — 어디쯤 왔는지(FR-031)와 기준 시점(FR-040). 둘 다 응답 값 그대로다.
 
-        ⚠️ **진행 조작이 이 상자 안으로 들어왔다**(2026-09-17 오너 요청). 그전에는 화면 맨 아래
-        별도 상자였는데, 네 구획을 다 읽고 스크롤을 내려야 `다음 주로`에 닿았다. 주차를 넘기는 일은
-        이 화면에서 가장 자주 하는 조작이라 **어디쯤 왔는지를 말하는 상자**가 함께 갖는 것이 맞다.
+        ⚠️ **진행 조작이 이 상자 안에 있다**(2026-09-17 오너 요청). 그전에는 화면 맨 아래 별도
+        상자였는데, 네 구획을 다 읽고 스크롤을 내려야 `다음 주로`에 닿았다. 주차를 넘기는 일은 이
+        화면에서 가장 자주 하는 조작이라 **어디쯤 왔는지를 말하는 상자**가 함께 갖는 것이 맞다.
 
-        `다음 주로`가 왼쪽 아래, `종료`가 오른쪽 아래다 — 앞으로 가는 길과 나가는 길을 양끝으로
-        갈라 둔다. 되돌리는 조작은 여전히 없다(FR-029 · SC-012).
+        ⚠️ **그 상자가 2026-09-18에 한 줄이 됐다**(오너 요청 — 네 구획이 한 뷰포트에 들어와야
+        한다). 제목 줄·진행 바 줄·조작 줄로 세 줄이던 동안 약 106px을 썼고, 그 높이는 목록 한
+        줄이 아니라 **두 줄**과 맞바꾼 값이다(격자가 2열이라 위아래 구획이 함께 는다).
+
+        `다음 주로`와 `종료`는 여전히 **양끝**이다 — 아래위가 아니라 좌우로 갈렸고, 그 사이를
+        진행 바가 채운다. 되돌리는 조작은 여전히 없다(FR-029 · SC-012).
       */}
-      <Surface as="header" radius="lg" pad="md" className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-lg font-bold text-ink">
-            <span className="sr-only">과거 모의투자 · </span>
-            <span className="num">{progressLabel}</span>
-          </h1>
-          <AsOfBadge asOf={asOf} />
-        </div>
-        {/* 진행 바 — 값은 주차 번호 대 총 주 수의 비율이고 `Meter`가 라벨로 읽어 준다(S86) */}
-        <Meter percent={(asOf.weekNo / asOf.totalWeeks) * 100} size="md" label={`진행 ${progressLabel}`} />
+      <Surface as="header" radius="lg" pad="sm" className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h1 className="text-base font-bold text-ink">
+          <span className="sr-only">과거 모의투자 · </span>
+          <span className="num">{progressLabel}</span>
+        </h1>
+        <AsOfBadge asOf={asOf} />
 
-        <nav aria-label="진행" className="flex flex-wrap items-center gap-2 pt-1">
-          <Button size="lg" onClick={() => onAdvance(asOf.weekNo)} disabled={busy}>
+        <nav aria-label="진행" className="flex min-w-72 flex-1 flex-wrap items-center gap-2">
+          <Button size="md" onClick={() => onAdvance(asOf.weekNo)} disabled={busy}>
             {advancing ? "넘어가는 중…" : "다음 주로"}
           </Button>
-          <Button variant="outline" onClick={onSkip} disabled={busy}>
+          <Button variant="outline" size="sm" onClick={onSkip} disabled={busy}>
             남은 기간 건너뛰고 결과 보기
           </Button>
-          {/* `ml-auto`가 이 버튼만 오른쪽 끝으로 민다 — 나가는 길은 앞으로 가는 길과 붙지 않는다. */}
-          <Button variant="outline" onClick={onQuit} disabled={busy} className="ml-auto">
+          {/*
+            진행 바 — 값은 주차 번호 대 총 주 수의 비율이고 `Meter`가 라벨로 읽어 준다(S86).
+
+            **앞으로 가는 길과 나가는 길 사이에 선다.** 남는 폭을 전부 받으므로 두 길이 양끝으로
+            갈리고, 동시에 그 폭이 곧 진행률의 길이가 된다 — 자기 줄을 갖지 않아도 읽힌다.
+          */}
+          <Meter
+            percent={(asOf.weekNo / asOf.totalWeeks) * 100}
+            size="sm"
+            label={`진행 ${progressLabel}`}
+            className="min-w-24 flex-1"
+          />
+          <Button variant="outline" size="sm" onClick={onQuit} disabled={busy}>
             종료
           </Button>
           {(advanceError ?? finishError) && (
@@ -283,7 +294,7 @@ function WeekBody({
         </nav>
       </Surface>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid gap-3 lg:grid-cols-2">
         <PricesSection
           prices={prices}
           tradable={tradable}
@@ -333,8 +344,82 @@ function WeekBody({
   );
 }
 
-/** 한 페이지에 보여줄 개수 — 넘으면 `더 보기`로 자란다(`MyOrdersList`와 같은 자리). */
-const PAGE_SIZE = 10;
+/**
+ * 처음에 펼칠 줄 수 — **창 높이가 정한다**(2026-09-18 오너 요청).
+ *
+ * <p>요청은 <i>"네 구획이 한 화면에 다 들어오고, 그보다 많으면 `더 보기`로 연다"</i>였다.
+ * 그런데 줄 높이는 고정이고 <b>창 높이는 기기마다 다르다</b>. 10건으로 고정했던 동안
+ * 1080p에서도 아래 두 구획이 화면 밖이었고, 건수를 5로 낮추면 이번에는 768px 노트북에서
+ * 넘쳤다. 한 숫자로는 두 화면을 동시에 만족시킬 수 없다.
+ *
+ * <p>경계값은 이 화면을 실제로 재서 잡았다. 머리 상자·구획 제목·업종 칩·`더 보기`·면책 문구가
+ * 고정으로 쓰는 높이가 약 460px이고, 남는 높이를 <b>두 구획이 세로로 나눠</b> 쓴다. 격자가
+ * 2열이라 목록 한 줄이 늘면 화면은 두 줄만큼 길어진다.
+ *
+ * <p><b>한 번만 읽는다.</b> 창을 줄였다고 이미 편 목록을 도로 접지 않는다. `더 보기`로 편 것이
+ * 창 크기 때문에 사라지면 사용자의 조작을 화면이 되돌리는 것이 된다.
+ *
+ * <p>서버에서는 가장 작은 값이다. 이 구획은 주차 응답이 온 뒤에야 그려지므로(그전에는
+ * `ScreenSkeleton`) 실제로 서버에서 이 값이 쓰일 일은 없지만, 창을 모르는 채 큰 수를 고르면
+ * 그쪽이 곧 넘치는 화면이다.
+ */
+const VIEWPORT = {
+  /**
+   * 목록과 무관하게 늘 쓰는 높이 — 머리 상자, 구획 제목 넷, 업종 칩, `더 보기` 둘, 면책 문구,
+   * 그리고 격자·페이지 여백까지. 1366~1920 폭에서 재서 잡은 값이다.
+   */
+  chrome: 505,
+  /**
+   * 목록이 한 줄 늘 때 화면이 길어지는 높이.
+   *
+   * <p>격자 위 칸은 ②(토픽 두 줄, 48px)가, 아래 칸은 ④(보유 종목 한 줄, 33px)가 정한다. 둘이
+   * 같은 수만큼 함께 자라지만 화면 높이는 <b>더 큰 쪽만큼만</b> 는다. ③은 한 종목만 펴므로
+   * (S15P21E103-276) 이 계산에 들어오지 않는다.
+   */
+  row: 44,
+  /** 넘어도 이 이상은 펴지 않는다 — 화면이 남는다고 목록이 끝없이 길어질 자리가 아니다. */
+  max: 10,
+  /** 아무리 낮은 화면이어도 이보다 적게 보이면 목록이라고 할 수 없다. */
+  min: 3,
+} as const;
+
+function rowsForViewport(): number {
+  if (typeof window === "undefined") return VIEWPORT.min;
+  const fits = Math.floor((window.innerHeight - VIEWPORT.chrome) / VIEWPORT.row);
+  return Math.min(VIEWPORT.max, Math.max(VIEWPORT.min, fits));
+}
+
+/** 창 높이를 <b>마운트 시점에 한 번</b> 읽는다 — 위 docblock의 "한 번만 읽는다". */
+function useInitialRows(): number {
+  const [rows] = useState(rowsForViewport);
+  return rows;
+}
+
+/**
+ * `더 보기`로 자라는 목록의 공통 부분 — 지금 보이는 만큼과, 더 있는지와, 늘리는 함수.
+ *
+ * <p>①·②·④가 이것을 쓴다. 자르는 자리가 셋으로 흩어지면 기본 건수를 바꿀 때 한 곳을
+ * 빠뜨리고, 그러면 그 구획만 화면 밖으로 나간다. ③은 애초에 한 종목만 펴므로(S15P21E103-276)
+ * 자를 것이 없다.
+ */
+function useShowMore<T>(items: readonly T[], step: number) {
+  const [visible, setVisible] = useState(step);
+  return {
+    page: items.slice(0, visible),
+    hasMore: items.length > visible,
+    showMore: () => setVisible((v) => v + step),
+    reset: () => setVisible(step),
+  };
+}
+
+/** `더 보기` 단추 — 셋이 같은 자리·같은 크기여야 구획끼리 높이가 어긋나지 않는다. */
+function ShowMoreButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button variant="outline" size="xs" fullWidth onClick={onClick} className="mt-1">
+      더 보기
+    </Button>
+  );
+}
 
 /** 계약 업종 6개 중 이 목록에 실제로 나온 것만, 계약 순서 그대로. */
 const ALL_INDUSTRIES = Object.keys(INDUSTRY_LABEL) as Industry[];
@@ -346,9 +431,17 @@ const ALL_INDUSTRIES = Object.keys(INDUSTRY_LABEL) as Industry[];
  * 자른다. 업종을 바꾸면 페이지도 처음으로 돌아간다 — 아니면 "반도체" 다섯 번째 화면에서
  * "자동차"로 바꿨을 때 그 목록의 다섯 번째 화면이 열려 버린다.
  */
-function useIndustryPage<T>(items: readonly T[], industryOf: (item: T) => string) {
+function useIndustryPage<T>(
+  items: readonly T[],
+  industryOf: (item: T) => string,
+  /**
+   * 기본보다 더 펼 줄 수. **①이 1을 받는다** — 주가는 한 줄, 토픽은 두 줄이라 같은 수를 주면
+   * 격자 왼쪽 칸 아래가 비어 있게 된다. 그 빈 자리가 정확히 주가 한 줄이 넘는다.
+   */
+  extraRows = 0,
+) {
   const [industry, setIndustry] = useState<Industry | null>(null);
-  const [visible, setVisible] = useState(PAGE_SIZE);
+  const rows = useInitialRows() + extraRows;
 
   const industries = useMemo(
     () => ALL_INDUSTRIES.filter((ind) => items.some((item) => industryOf(item) === ind)),
@@ -358,20 +451,14 @@ function useIndustryPage<T>(items: readonly T[], industryOf: (item: T) => string
     () => (industry === null ? items : items.filter((item) => industryOf(item) === industry)),
     [items, industry, industryOf],
   );
+  const shown = useShowMore(filtered, rows);
 
   function select(next: Industry | null) {
     setIndustry(next);
-    setVisible(PAGE_SIZE);
+    shown.reset();
   }
 
-  return {
-    industries,
-    industry,
-    select,
-    page: filtered.slice(0, visible),
-    hasMore: filtered.length > visible,
-    showMore: () => setVisible((v) => v + PAGE_SIZE),
-  };
+  return { industries, industry, select, ...shown };
 }
 
 /** 업종이 하나뿐이면 거를 게 없으니 그리지 않는다. */
@@ -386,7 +473,7 @@ function IndustryFilterChips({
 }) {
   if (industries.length <= 1) return null;
   return (
-    <div className="mb-3 flex flex-wrap gap-1.5">
+    <div className="mb-1.5 flex flex-wrap gap-1">
       <Chip size="compact" idle="outline" active={selected === null} onClick={() => onSelect(null)}>
         전체
       </Chip>
@@ -423,11 +510,11 @@ function PricesSection({
   hasMetrics: (companyId: number) => boolean;
   onFocus: (companyId: number) => void;
 }) {
-  const filter = useIndustryPage(prices, (row) => row.company.industry);
+  const filter = useIndustryPage(prices, (row) => row.company.industry, 1);
 
   return (
-    <SectionCard title="① 이 주의 주가 변화">
-      {!tradable && <p className="mb-3 text-sm text-ink-faint">{NOT_TRADABLE_MESSAGE}</p>}
+    <SectionCard title="① 이 주의 주가 변화" pad="sm">
+      {!tradable && <p className="mb-2 text-xs text-ink-faint">{NOT_TRADABLE_MESSAGE}</p>}
       {prices.length === 0 ? (
         <EmptyState message="이 주에 보여 줄 종목이 없습니다" />
       ) : (
@@ -437,11 +524,20 @@ function PricesSection({
             selected={filter.industry}
             onSelect={filter.select}
           />
+          {/*
+            **한 종목이 한 줄이다** — 줄바꿈을 허용하지 않는다(2026-09-18). `flex-wrap`이던
+            시절에는 이름이 길거나 `보유`가 붙은 줄에서 `매매` 단추만 다음 줄로 넘어가 목록의
+            줄 높이가 제각각이었고, 그래서 몇 줄이 화면에 들어오는지 미리 알 수 없었다. 이름만
+            `truncate`로 줄고 나머지 칸은 폭을 지킨다 — 숫자와 단추는 잘리면 안 된다.
+
+            날짜는 좁은 화면에서 접는다. 그 주 안의 체결일이라 같은 주차에서는 대부분 같은
+            값이고, 잃어도 줄이 뜻을 잃지 않는 유일한 칸이다.
+          */}
           <ul>
             {filter.page.map((row) => (
               <li
                 key={row.company.id}
-                className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line-faint/30 py-3 last:border-0"
+                className="flex items-center gap-x-2 border-b border-line-faint/30 py-1.5 last:border-0"
               >
                 {/*
                   종목 이름이 ③을 고르는 조작이다(FR-033 ③). 줄 전체를 버튼으로 만들면 안쪽의
@@ -454,22 +550,26 @@ function PricesSection({
                     aria-pressed={focusedId === row.company.id}
                     onClick={() => onFocus(row.company.id)}
                     aria-label={`${row.company.name} 재무 보기`}
-                    className={`rounded font-semibold underline-offset-4 hover:underline ${
+                    className={`min-w-0 flex-1 truncate rounded text-left text-sm font-semibold underline-offset-4 hover:underline ${
                       focusedId === row.company.id ? "text-neon-blue underline" : "text-ink"
                     }`}
                   >
                     {row.company.name}
                   </button>
                 ) : (
-                  <span className="font-semibold text-ink">{row.company.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
+                    {row.company.name}
+                  </span>
                 )}
                 {row.held && <Badge tone="soft">보유</Badge>}
-                <span className="num text-xs text-ink-faint">{row.tradeDate}</span>
-                <span className="num ml-auto text-sm text-ink">
+                <span className="num hidden shrink-0 text-xs text-ink-faint sm:inline">
+                  {row.tradeDate}
+                </span>
+                <span className="num shrink-0 text-sm text-ink">
                   {price(row.closeLocal, row.company.currency)}
                 </span>
                 <span
-                  className={`num w-20 text-right text-sm ${
+                  className={`num w-16 shrink-0 text-right text-sm ${
                     row.changePct === null ? "text-ink-dim" : pctTone(row.changePct)
                   }`}
                 >
@@ -488,11 +588,7 @@ function PricesSection({
               </li>
             ))}
           </ul>
-          {filter.hasMore && (
-            <Button variant="outline" fullWidth onClick={filter.showMore} className="mt-3">
-              더 보기
-            </Button>
-          )}
+          {filter.hasMore && <ShowMoreButton onClick={filter.showMore} />}
         </>
       )}
     </SectionCard>
@@ -513,7 +609,7 @@ function TopicsSection({
   const filter = useIndustryPage(topics, (topic) => topic.industry);
 
   return (
-    <SectionCard title="② 이 주에 발생한 토픽">
+    <SectionCard title="② 이 주에 발생한 토픽" pad="sm">
       {topics.length === 0 ? (
         <EmptyState message="이 주에 발생한 토픽이 없습니다" />
       ) : (
@@ -523,33 +619,38 @@ function TopicsSection({
             selected={filter.industry}
             onSelect={filter.select}
           />
+          {/*
+            **한 토픽이 두 줄이다** — 배지·날짜·기사 수가 윗줄, 제목이 아랫줄 (2026-09-18).
+            기사 수가 자기 줄을 갖고 있었는데, 그 한 줄이 목록 다섯 건에서 100px가 되어 아래
+            구획을 화면 밖으로 밀었다. 배지 줄에 남는 폭이 있으므로 거기로 옮긴다.
+
+            **제목은 줄이지 않는다.** 이 화면에서 사람이 실제로 읽는 유일한 문장이라
+            `truncate`로 잘라 버리면 목록의 값이 사라진다. 긴 제목은 두 줄이 되고, 그만큼
+            구획이 자란다.
+          */}
           <ul>
             {filter.page.map((topic) => (
               <li key={topic.id} className="border-b border-line-faint/30 last:border-0">
                 <Link
                   href={topicHref(topic.id)}
                   onClick={() => onOpen(topic.id)}
-                  className="flex w-full flex-col gap-1.5 rounded-lg py-3 transition-colors hover:bg-void-2"
+                  className="flex w-full flex-col gap-0.5 rounded-lg py-1 transition-colors hover:bg-void-2"
                 >
-                  <span className="flex flex-wrap items-center gap-1.5">
+                  <span className="flex flex-wrap items-center gap-1">
                     {/* 줄 전체가 링크라 업종 배지는 링크가 아니다(앵커 중첩 금지, AGENTS.md §8) */}
                     <IndustryBadge industry={topic.industry} link={false} />
                     <DirectionBadge direction={topic.direction} />
                     <ImpactBadge impact={topic.impact} />
                     <span className="num text-xs text-ink-faint">{topic.occurredOn}</span>
+                    <span className="num text-xs text-ink-faint">기사 {topic.articleCount}건</span>
                     {topic.viewed && <Badge tone="outline">열어 봄</Badge>}
                   </span>
                   <span className="text-sm font-semibold text-ink">{topic.title}</span>
-                  <span className="num text-xs text-ink-faint">기사 {topic.articleCount}건</span>
                 </Link>
               </li>
             ))}
           </ul>
-          {filter.hasMore && (
-            <Button variant="outline" fullWidth onClick={filter.showMore} className="mt-3">
-              더 보기
-            </Button>
-          )}
+          {filter.hasMore && <ShowMoreButton onClick={filter.showMore} />}
         </>
       )}
     </SectionCard>
@@ -647,7 +748,7 @@ function MetricsSection({
   useEscapeToClose(open !== null, close);
 
   return (
-    <SectionCard title="③ 최신 공시 재무 (참고 지표)">
+    <SectionCard title="③ 최신 공시 재무 (참고 지표)" pad="sm">
       {row === null ? (
         <p className="text-sm text-ink-faint">공시 자료 없음</p>
       ) : (
@@ -671,7 +772,15 @@ function MetricsSection({
             <p className="mt-2 text-sm text-ink-faint">공시 자료 없음</p>
           )}
 
-          <dl className="mt-3 grid grid-cols-3 gap-x-3 gap-y-3 sm:grid-cols-4">
+          {/*
+            **일곱 자리가 한 줄에 선다**(2026-09-18). 3~4열이면 두 줄로 접혀 이 구획 혼자
+            ④보다 높아지고, 격자 아래 칸의 높이는 둘 중 큰 쪽이 정하므로 그만큼 화면이
+            길어진다. 좁은 화면에서는 여전히 네 열로 접힌다 — 그때는 구획이 세로로 하나씩
+            서므로 폭이 넉넉하다.
+
+            자리 수는 그대로 일곱이다(S15P21E103-276·280). 줄어든 것은 칸 사이 여백뿐이다.
+          */}
+          <dl className="mt-2 grid grid-cols-4 gap-x-2 gap-y-1.5 sm:grid-cols-7">
             {METRICS.map((m) => {
               const value = row.values[m.key];
               const stat = row.industry[m.key];
@@ -734,9 +843,17 @@ function MetricsSection({
 
 /** ④ 내 포트폴리오 변화 — 지난주 대비. 평가는 주차 종가·주차 환율로만(FR-037·FR-039). */
 function PortfolioSection({ portfolio }: { portfolio: ReplayWeek["portfolio"] }) {
+  /* 비중이 큰 것부터 — 처음 화면에서 잘리는 것은 언제나 가장 작은 보유다(`더 보기`가 마저 편다). */
+  const positions = useMemo(
+    () => [...portfolio.positions].sort((a, b) => b.weightPct - a.weightPct),
+    [portfolio.positions],
+  );
+  const rows = useInitialRows();
+  const shown = useShowMore(positions, rows);
+
   return (
-    <SectionCard title="④ 내 포트폴리오 변화">
-      <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+    <SectionCard title="④ 내 포트폴리오 변화" pad="sm">
+      <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-sm">
         <Stat label="총 평가자산" layout="inline">
           <span className="num text-ink">{formatKrw(portfolio.totalAssetKrw)}</span>
         </Stat>
@@ -757,28 +874,34 @@ function PortfolioSection({ portfolio }: { portfolio: ReplayWeek["portfolio"] })
         </Stat>
       </dl>
 
-      <h3 className="mt-4 mb-2 text-xs font-semibold text-ink-faint">보유 종목</h3>
-      {portfolio.positions.length === 0 ? (
+      <h3 className="mt-2 mb-1 text-xs font-semibold text-ink-faint">보유 종목</h3>
+      {positions.length === 0 ? (
         <EmptyState message="아직 보유한 종목이 없습니다." />
       ) : (
-        <ul>
-          {[...portfolio.positions]
-            .sort((a, b) => b.weightPct - a.weightPct)
-            .map((pos) => (
+        <>
+          {/* ① 주가 목록과 같은 한 줄 규칙이다 — 줄바꿈 없이, 이름만 줄어든다. */}
+          <ul>
+            {shown.page.map((pos) => (
               <li
                 key={pos.company.id}
-                className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line-faint/30 py-3 last:border-0"
+                className="flex items-center gap-x-2 border-b border-line-faint/30 py-1.5 last:border-0"
               >
-                <span className="font-semibold text-ink">{pos.company.name}</span>
-                <span className="num text-sm text-ink-dim">비중 {formatPct(pos.weightPct)}</span>
-                <span className="num text-sm text-ink-dim">{pos.qty}주</span>
-                <span className="num ml-auto text-sm text-ink">{formatKrw(pos.valueKrw)}</span>
-                <span className={`num w-20 text-right text-sm ${pctTone(pos.pnlPct)}`}>
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
+                  {pos.company.name}
+                </span>
+                <span className="num hidden shrink-0 text-xs text-ink-dim sm:inline">
+                  비중 {formatPct(pos.weightPct)}
+                </span>
+                <span className="num shrink-0 text-xs text-ink-dim">{pos.qty}주</span>
+                <span className="num shrink-0 text-sm text-ink">{formatKrw(pos.valueKrw)}</span>
+                <span className={`num w-16 shrink-0 text-right text-sm ${pctTone(pos.pnlPct)}`}>
                   {formatSignedPct(pos.pnlPct)}
                 </span>
               </li>
             ))}
-        </ul>
+          </ul>
+          {shown.hasMore && <ShowMoreButton onClick={shown.showMore} />}
+        </>
       )}
     </SectionCard>
   );
@@ -786,14 +909,14 @@ function PortfolioSection({ portfolio }: { portfolio: ReplayWeek["portfolio"] })
 
 function ScreenSkeleton() {
   return (
-    <div role="status" className="flex flex-col gap-5">
+    <div role="status" className="flex flex-col gap-3">
       <span className="sr-only">주차 화면을 불러오는 중</span>
-      <Skeleton radius="lg" className="h-20" />
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Skeleton radius="lg" className="h-48" />
-        <Skeleton radius="lg" className="h-48" />
-        <Skeleton radius="lg" className="h-48" />
-        <Skeleton radius="lg" className="h-48" />
+      <Skeleton radius="lg" className="h-24" />
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Skeleton radius="lg" className="h-64" />
+        <Skeleton radius="lg" className="h-64" />
+        <Skeleton radius="lg" className="h-64" />
+        <Skeleton radius="lg" className="h-64" />
       </div>
     </div>
   );

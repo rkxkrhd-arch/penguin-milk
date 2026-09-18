@@ -19,6 +19,11 @@ import { replayHref } from "@/lib/routes";
  * 없다 — 페이지가 내려가면 띠도 함께 내려간다.
  *
  * <p>주소에 주차 번호가 없다 — 커서는 서버가 소유한다(FR-042). 그래서 주소를 고쳐 다른 주차를 열 방법도 없다.
+ *
+ * <p><b>폭 제한이 `max-w-4xl`(896px)에서 1400px로 넓어졌다</b>(2026-09-18 · FR-033-C). 네 구획이
+ * 한 화면에 함께 서야 하는데, 읽기 폭으로 묶어 두면 목록 한 줄에 들어갈 것이 줄어 같은 내용이
+ * 세로로 길어진다. 셸이 화면 단계마다 거는 최대 폭(1024·1200·1700)보다 좁은 값이라 이 화면은
+ * 넓은 모니터에서도 1400px에서 멈춘다.
  */
 export default function ReplaySessionPage() {
   const params = useParams<{ sessionId: string }>();
@@ -27,7 +32,7 @@ export default function ReplaySessionPage() {
   return (
     <RequireAuth>
       <SessionGlow />
-      <section className="mx-auto flex max-w-4xl flex-col gap-5">
+      <section className="mx-auto flex w-full max-w-[1400px] flex-col gap-3">
         {Number.isInteger(sessionId) && sessionId > 0 ? (
           <WeekScreen sessionId={sessionId} />
         ) : (

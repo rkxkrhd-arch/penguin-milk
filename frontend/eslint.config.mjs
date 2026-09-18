@@ -20,7 +20,11 @@ const config = [
   {
     ignores: [
       ".next/**",
+      // `pnpm dev:mock`의 빌드 산출물. 목업 실행이 `.next`와 섞이지 않도록 나눠 둔 자리다.
+      ".next-mock/**",
       "next-env.d.ts",
+      // msw가 만든 서비스 워커 스크립트(`npx msw init public/`). 손대지 않는다.
+      "public/mockServiceWorker.js",
       "src/api/schema.d.ts", // openapi-typescript 생성물. 손대지 않는다.
     ],
   },

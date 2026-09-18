@@ -828,6 +828,15 @@ paths:
           in: query
           description: 추이 그래프 막대 클릭 — 그 날짜 하루로 기간을 좁힌다(FR-007). `period`보다 우선.
           schema: { type: string, format: date }
+        - name: asOf
+          in: query
+          description: >-
+            기준 시점(006 FR-017 · 009 FR-053). 과거 모의투자 세션에서 키워드 칩을 눌러 들어올 때
+            그 주차의 종료일이 실린다. `period`와 `date`가 **기준으로 삼는 날짜**를 바꾸므로
+            우선순위 표(`date` > `period`)는 그대로다. 동시에 **상한이기도 하다** —
+            `occurred_on <= asOf`가 함께 걸려 그 시점 이후 토픽이 결과에 들어오지 않는다.
+            생략하면 오늘(KST) 기준이다. 오늘보다 뒤면 400 `VALIDATION`.
+          schema: { type: string, format: date }
         - { $ref: '#/components/parameters/Page' }
       responses:
         '200':
@@ -836,7 +845,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/SearchResult' }
         '400':
-          description: "`VALIDATION` — 2자 미만·공백"
+          description: "`VALIDATION` — 2자 미만·공백, 미래 `asOf`, `asOf`보다 뒤인 `date`"
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }

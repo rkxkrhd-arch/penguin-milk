@@ -168,3 +168,84 @@ export function replaySessionHref(sessionId: number): string {
 export function replayScorecardHref(runId: string): string {
   return `/replay/runs/${encodeURIComponent(runId)}`;
 }
+
+// ── 세션 안에서 여는 링크 (009 FR-051~053 · S15P21E103-282) ──────────
+
+/**
+ * 지금 어느 세션의 어느 시점을 보고 있는가.
+ *
+ * <p><b>이 값이 있으면 칩의 목적지가 달라진다.</b> 세션에서 연 토픽의 칩이 현 시점 화면으로
+ * 나가면 `3주차 · 2020-06-20 기준` 배지를 보다가 2026년 시세를 보게 된다. as-of 배지가 없는
+ * 화면이라 SC-002를 문자 그대로 어기지는 않지만, <b>그 조항이 막으려는 것이 그대로 일어난다.</b>
+ *
+ * <p>두 값 다 <b>서버가 준 것</b>이다(`ReplaySession`의 `id`·`weekEndOn`). 화면이 주차에서
+ * 날짜를 역산하지 않는다 — `AsOfBadge`가 적어 둔 경계와 같은 것이다.
+ *
+ * @property sessionId 진행 중인 회차
+ * @property asOf 그 주차의 종료일. 커서이자 as-of 게이트의 유일한 기준이다(FR-035)
+ */
+export type ReplayLinkContext = { sessionId: number; asOf: string };
+
+/**
+ * 세션에서 연 토픽 상세(FR-050·FR-051~053).
+ *
+ * <p><b>세션 전용 경로를 만들지 않는다.</b> `/replay/{id}/topics/{id}`로 나누면 158줄짜리
+ * 화면이 두 벌이 되고, 그 페이지는 *"이 화면에서만 쓰는 레이아웃이라 컴포넌트로 뺄 이유가
+ * 없다"*고 판단해 직접 조립한 것이다. 두 벌이 되면 한쪽만 고치는 날이 온다.
+ *
+ * <p>쿼리가 없으면 지금과 똑같이 동작하므로 <b>1차 화면이 달라지지 않는다</b>(FR-050).
+ * 주소만으로 열리는 성질도 그대로다 — 세션에서 온 주소를 복사해 열어도 같은 화면이 나온다.
+ *
+ * <p>`asOf`를 싣지 않는 이유: 토픽 상세가 세션 번호로 서버에 물어 그 값을 받는다. 주소에
+ * 실어 보내면 <b>사람이 고칠 수 있는 값이 as-of의 근거</b>가 된다.
+ */
+export function replayTopicHref(replay: ReplayLinkContext, topicId: number): string {
+  return `${topicHref(topicId)}?${new URLSearchParams({ replay: String(replay.sessionId) })}`;
+}
+
+/**
+ * 업종 칩이 세션 안에서 가는 곳(FR-051) — 그 주차의 같은 업종 목록이다.
+ *
+ * <p>갈 자리를 새로 만들지 않았다. 주차 화면의 ①·②가 업종 필터를 이미 갖고 있다
+ * (`WeekScreen`의 `useIndustryPage`).
+ */
+export function replayIndustryHref(replay: ReplayLinkContext, industry: string): string {
+  return `${replaySessionHref(replay.sessionId)}?${new URLSearchParams({ industry })}`;
+}
+
+/**
+ * 영향 종목 칩이 세션 안에서 가는 곳(FR-052) — 그 시점 시세를 보이는 자리다.
+ *
+ * <p>그 자리도 이미 있다. 주차 응답의 `prices`가 *"보유 종목 + 그 주차 토픽에 연결된 종목"*의
+ * 그 시점 시세를 싣고, 영향 종목은 <b>정의상 그 목록 안에 있다</b> — 같은 연결에서 나오기
+ * 때문이다.
+ *
+ * <p><b>`/stocks`에 기준 시점을 실어 보내지 않는다</b>(2026-09-18 오너 결정). 그 화면 하나가
+ * 두 시점을 모두 다루면 시세·지표·차트가 전부 as-of를 지켜야 하고, 하나라도 놓치면 미래 값이
+ * 새는 곳이 그만큼 는다. 나가는 문을 줄이는 쪽이 지킬 자리가 적다.
+ */
+export function replayCompanyHref(replay: ReplayLinkContext, companyId: number): string {
+  return `${replaySessionHref(replay.sessionId)}?${new URLSearchParams({
+    [COMPANY_PARAM]: String(companyId),
+  })}`;
+}
+
+/**
+ * 세션 안에서 쓰는 검색 창(009 FR-053 · 006 FR-017).
+ *
+ * <p><b>1개월이다.</b> 게임 한 판이 4주로 고정됐으므로(2026-09-18 오너) 마지막 주차에서
+ * 거슬러도 판 전체를 덮는다. `3m`은 12주짜리 사건 창을 벗어나 기사가 아예 없는 구간을 보게
+ * 되고, 그러면 <b>결과가 비는데 사용자에게는 검색이 고장 난 것으로 보인다.</b>
+ *
+ * <p>기간 어휘를 그대로 쓰고 기준일만 바꾼다 — 검색 쪽은 `SearchPeriod`가 이미 "어떤 날짜를
+ * 받아 거꾸로 센다"는 함수라 계산을 고칠 것이 없었다.
+ */
+export const REPLAY_SEARCH_PERIOD = "1m";
+
+export function replaySearchHref(replay: ReplayLinkContext, term: string): string {
+  return `/search?${new URLSearchParams({
+    q: term,
+    period: REPLAY_SEARCH_PERIOD,
+    asOf: replay.asOf,
+  })}`;
+}

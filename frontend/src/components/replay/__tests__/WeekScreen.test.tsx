@@ -61,13 +61,19 @@ const weekHasNoCommentary: NoCommentaryInWeek = true;
 /** 서버가 실수로 해설을 실어 보내도 화면이 그리지 않아야 한다(SC-018 진행 중 노출 0건). */
 const LEAKED_COMMENTARY = "이 해설은 진행 중에 보이면 안 된다";
 
-function renderScreen() {
+function renderScreen(
+  focus: { industry?: Parameters<typeof WeekScreen>[0]["focusIndustry"]; companyId?: number } = {},
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <WeekScreen sessionId={1} />
+      <WeekScreen
+        sessionId={1}
+        focusIndustry={focus.industry ?? null}
+        focusCompanyId={focus.companyId ?? null}
+      />
     </QueryClientProvider>,
   );
 }
@@ -614,5 +620,107 @@ describe("WeekScreen — 업종 필터·더 보기 (S15P21E103-268 후속)", () 
     await screen.findByRole("heading", { name: /② 이 주에 발생한 토픽/ });
 
     expect(screen.queryByRole("button", { name: "전체" })).toBeNull();
+  });
+});
+
+/**
+ * 세션 안에서 연 토픽의 칩이 돌아오는 자리(009 FR-051·FR-052 · S15P21E103-282).
+ *
+ * <p>그 칩들이 예전에는 현 시점 종목 화면으로 나갔다 — ~3주차 · 2020-06-20 기준~ 배지를 보다가
+ * 2026년 시세를 보게 되는 것이 고치려는 증상이다. <b>새 화면을 만들지 않았다</b>: 갈 곳은
+ * 이미 이 화면 안에 있었고 주소가 그 자리를 지목한다.
+ */
+describe("WeekScreen — 세션 링크가 돌아오는 자리 (FR-051·FR-052)", () => {
+  it("업종을 주면 ①과 ②가 그 업종으로 걸린 채 열린다", async () => {
+    routes.map.set(WEEK_PATH, {
+      ...WEEK,
+      topics: [topicOf(1, "semiconductor"), topicOf(2, "auto")],
+      prices: [priceOf(1, "semiconductor"), priceOf(2, "auto")],
+    });
+    renderScreen({ industry: "auto" });
+    await screen.findByRole("heading", { name: /② 이 주에 발생한 토픽/ });
+
+    expect(screen.queryByText("토픽 1")).toBeNull();
+    expect(screen.getByText("토픽 2")).toBeInTheDocument();
+    expect(screen.queryByText("종목1")).toBeNull();
+    expect(screen.getByText("종목2")).toBeInTheDocument();
+  });
+
+  /** 진입값일 뿐이다 — 사용자가 칩을 누르면 그때부터 화면이 이긴다. */
+  it("걸린 업종을 사용자가 풀 수 있다", async () => {
+    routes.map.set(WEEK_PATH, {
+      ...WEEK,
+      topics: [topicOf(1, "semiconductor"), topicOf(2, "auto")],
+      prices: [priceOf(1, "semiconductor"), priceOf(2, "auto")],
+    });
+    renderScreen({ industry: "auto" });
+    await screen.findByRole("heading", { name: /② 이 주에 발생한 토픽/ });
+
+    const topicCard = screen.getByRole("heading", { name: /② 이 주에 발생한 토픽/ }).parentElement!;
+    await userEvent.click(within(topicCard).getAllByRole("button", { name: "전체" })[0]);
+
+    expect(screen.getByText("토픽 1")).toBeInTheDocument();
+  });
+
+  it("종목을 주면 ①의 그 줄이 골라진 채 열린다", async () => {
+    routes.map.set(WEEK_PATH, {
+      ...WEEK,
+      prices: [priceOf(1, "semiconductor"), priceOf(2, "semiconductor")],
+      metrics: [{ ...WEEK.metrics[0], company: priceOf(2, "semiconductor").company }],
+    });
+    renderScreen({ companyId: 2 });
+    await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ });
+
+    expect(screen.getByRole("button", { name: "종목2 재무 보기" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  /**
+   * ★ <b>첫 페이지 밖의 줄도 보여야 한다.</b> 안 그러면 링크를 눌렀는데 아무 일도 일어나지
+   * 않은 것처럼 보이고, 사용자는 ~더 보기~를 몇 번 눌러 그 종목을 찾아야 한다.
+   */
+  it("지목한 종목이 첫 페이지 밖이면 그 줄까지 펼친 채로 연다", async () => {
+    setViewportHeight(700);
+    const prices = Array.from({ length: 30 }, (_, i) => priceOf(i + 1, "semiconductor"));
+    routes.map.set(WEEK_PATH, { ...WEEK, prices, metrics: [] });
+
+    const plain = renderScreen();
+    await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ });
+    expect(screen.queryByText("종목28")).toBeNull();
+    plain.unmount();
+
+    renderScreen({ companyId: 28 });
+    await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ });
+    expect(screen.getByText("종목28")).toBeInTheDocument();
+  });
+
+  /**
+   * ⚠️ <b>없는 종목이 오면 그 사실을 말한다.</b> 계약상 일어나지 않아야 하지만 주소는 사람이
+   * 고칠 수 있다. 아무 반응이 없으면 사용자는 링크가 고장 난 것으로 읽는다.
+   */
+  it("지목한 종목이 목록에 없으면 그 사실을 알린다", async () => {
+    routes.map.set(WEEK_PATH, { ...WEEK, prices: [priceOf(1, "semiconductor")], metrics: [] });
+    renderScreen({ companyId: 999 });
+    await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ });
+
+    expect(screen.getByTestId("focus-company-missing")).toBeInTheDocument();
+    // 목록 자체는 그대로다 — 한 종목을 못 찾았다고 그 주의 주가를 통째로 가리지 않는다
+    expect(screen.getByText("종목1")).toBeInTheDocument();
+  });
+
+  it("주소에 아무것도 없으면 지금 그대로다", async () => {
+    routes.map.set(WEEK_PATH, {
+      ...WEEK,
+      topics: [topicOf(1, "semiconductor"), topicOf(2, "auto")],
+      prices: [priceOf(1, "semiconductor"), priceOf(2, "auto")],
+    });
+    renderScreen();
+    await screen.findByRole("heading", { name: /② 이 주에 발생한 토픽/ });
+
+    expect(screen.getByText("토픽 1")).toBeInTheDocument();
+    expect(screen.getByText("토픽 2")).toBeInTheDocument();
+    expect(screen.queryByTestId("focus-company-missing")).toBeNull();
   });
 });

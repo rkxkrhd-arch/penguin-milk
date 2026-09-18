@@ -1,7 +1,7 @@
 import { Badge, BadgeLink } from "@/components/ui/Badge";
 import { industryLabel } from "@/lib/industry";
 import { industryTintClass } from "@/lib/industryColor";
-import { screenerHref } from "@/lib/routes";
+import { replayIndustryHref, screenerHref, type ReplayLinkContext } from "@/lib/routes";
 import { directionLabel, directionTone, impactLabel } from "@/lib/topicMeta";
 
 /**
@@ -45,7 +45,20 @@ import { directionLabel, directionTone, impactLabel } from "@/lib/topicMeta";
  * 클라이언트 렌더의 트리가 어긋난다(`AGENTS.md §8`). 모양·색·말은 같고 `<Link>`가 `<span>`이
  * 될 뿐이라, 업종 배지가 두 벌이 되지 않게 여기서 가른다.
  */
-export function IndustryBadge({ industry, link = true }: { industry: string; link?: boolean }) {
+export function IndustryBadge({
+  industry,
+  link = true,
+  replay = null,
+}: {
+  industry: string;
+  link?: boolean;
+  /**
+   * 세션 안에서 열렸으면 그 주차의 같은 업종 목록으로 간다(009 FR-051).
+   *
+   * <p>`link={false}`면 쓰이지 않는다 — 링크가 아닌 자리에는 목적지 자체가 없다.
+   */
+  replay?: ReplayLinkContext | null;
+}) {
   const label = industryLabel(industry);
   const tint = industryTintClass(industry);
   if (!link)
@@ -58,7 +71,11 @@ export function IndustryBadge({ industry, link = true }: { industry: string; lin
   // `pointer-events-auto` — 토픽 카드의 배지 줄이 클릭을 통과시키므로(`TopicCard`, -211) 링크인
   // 이 배지만 다시 받는다. 다른 자리(레포트 헤더)에서는 부모가 통과시키지 않아 아무 효과가 없다.
   return (
-    <BadgeLink href={screenerHref(industry)} tone="none" className={`pointer-events-auto ${tint}`}>
+    <BadgeLink
+      href={replay ? replayIndustryHref(replay, industry) : screenerHref(industry)}
+      tone="none"
+      className={`pointer-events-auto ${tint}`}
+    >
       {label}
     </BadgeLink>
   );

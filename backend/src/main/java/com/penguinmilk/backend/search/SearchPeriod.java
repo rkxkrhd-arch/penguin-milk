@@ -14,10 +14,14 @@ import java.util.stream.Collectors;
  * <table>
  *   <tr><th>{@code period}</th><th>라벨</th><th>조건</th></tr>
  *   <tr><td>{@code all}(기본)</td><td>전체</td><td>조건 없음</td></tr>
- *   <tr><td>{@code 1w}</td><td>1주</td><td>{@code occurred_on >= 오늘 - 7일}</td></tr>
- *   <tr><td>{@code 1m}</td><td>1개월</td><td>{@code occurred_on >= 오늘 - 1개월}</td></tr>
- *   <tr><td>{@code 3m}</td><td>3개월</td><td>{@code occurred_on >= 오늘 - 3개월}</td></tr>
+ *   <tr><td>{@code 1w}</td><td>1주</td><td>{@code occurred_on >= 기준일 - 7일}</td></tr>
+ *   <tr><td>{@code 1m}</td><td>1개월</td><td>{@code occurred_on >= 기준일 - 1개월}</td></tr>
+ *   <tr><td>{@code 3m}</td><td>3개월</td><td>{@code occurred_on >= 기준일 - 3개월}</td></tr>
  * </table>
+ *
+ * <p><b>기준일은 평소에 오늘이고 과거 모의투자 세션에서는 그 주차의 종료일이다</b>(006 FR-017).
+ * 이 enum이 고칠 것이 없었던 이유가 그것이다 — 애초에 "어떤 날짜를 받아 거꾸로 센다"는 함수라
+ * 부르는 쪽이 넘기는 날짜만 달라지면 된다({@link #startFrom}).
  *
  * <p><b>{@code ScreenerSort}(002)와 같은 모양이다</b> — 파라미터 이름·검증·기본값·창 계산이 한
  * 상수에 붙어 있다. 그 클래스가 적어 둔 실패를 되풀이하지 않으려는 것이다: 어휘가 검증 {@code Set}과
@@ -35,13 +39,13 @@ import java.util.stream.Collectors;
 enum SearchPeriod {
 
     /** 조건 없음. 계약 {@code period} enum의 default. */
-    ALL("all", today -> null),
+    ALL("all", anchor -> null),
 
-    ONE_WEEK("1w", today -> today.minusDays(7)),
+    ONE_WEEK("1w", anchor -> anchor.minusDays(7)),
 
-    ONE_MONTH("1m", today -> today.minusMonths(1)),
+    ONE_MONTH("1m", anchor -> anchor.minusMonths(1)),
 
-    THREE_MONTHS("3m", today -> today.minusMonths(3));
+    THREE_MONTHS("3m", anchor -> anchor.minusMonths(3));
 
     /** 계약 {@code period} enum의 default. 이 값이 기본값의 유일한 출처다. */
     static final SearchPeriod DEFAULT = ALL;
@@ -83,12 +87,13 @@ enum SearchPeriod {
     /**
      * 이 기간의 시작 날짜 — {@code occurred_on >= 여기}.
      *
-     * @param today 오늘. <b>인자로 받는다</b> — {@code LocalDate.now()}를 안에서 부르면 창 계산을
-     *     DB도 시계도 없이 검증할 수 없다. 존을 고정하는 책임은 부르는 쪽에 있다
-     *     ({@code SearchService} — UTC 컨테이너에서 KST 00~09시에 하루가 밀린다)
+     * @param anchor 기준일 — 평소에는 오늘, 세션 안에서는 그 주차의 종료일. <b>인자로 받는다</b> —
+     *     {@code LocalDate.now()}를 안에서 부르면 창 계산을 DB도 시계도 없이 검증할 수 없고,
+     *     과거 시점으로 옮길 방법도 사라진다. 존을 고정하는 책임은 부르는 쪽에 있다
+     *     ({@code SearchController} — UTC 컨테이너에서 KST 00~09시에 하루가 밀린다)
      * @return {@code all}이면 {@code null} = 조건 없음
      */
-    LocalDate startFrom(LocalDate today) {
-        return start.apply(today);
+    LocalDate startFrom(LocalDate anchor) {
+        return start.apply(anchor);
     }
 }

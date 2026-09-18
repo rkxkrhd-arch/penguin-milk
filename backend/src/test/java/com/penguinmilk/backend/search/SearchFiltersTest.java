@@ -31,7 +31,7 @@ class SearchFiltersTest {
     /** 기본 전체(FR-005) — 파라미터가 하나도 없으면 조건이 하나도 붙지 않는다. */
     @Test
     void noParamsMeansNoFilters() {
-        SearchFilters filters = SearchFilters.of(null, null, null, null, null, TODAY);
+        SearchFilters filters = SearchFilters.of(null, null, null, null, null, null, TODAY);
 
         assertThat(filters.any()).isFalse();
         assertThat(filters.country()).isNull();
@@ -39,13 +39,14 @@ class SearchFiltersTest {
         assertThat(filters.companyId()).isNull();
         assertThat(filters.from()).isNull();
         assertThat(filters.on()).isNull();
-        // today는 필터가 아니라 추이 창의 기준일이라 "필터 없음"에도 채워져 있다(계약 §10)
-        assertThat(filters.today()).isEqualTo(TODAY);
+        assertThat(filters.until()).isNull();
+        // anchor는 필터가 아니라 추이 창의 기준일이라 "필터 없음"에도 채워져 있다(계약 §10)
+        assertThat(filters.anchor()).isEqualTo(TODAY);
     }
 
     @Test
     void periodBecomesAStartDate() {
-        SearchFilters filters = SearchFilters.of("1w", null, null, null, null, TODAY);
+        SearchFilters filters = SearchFilters.of("1w", null, null, null, null, null, TODAY);
 
         assertThat(filters.from()).isEqualTo(LocalDate.of(2026, 8, 26));
         assertThat(filters.on()).isNull();
@@ -63,7 +64,7 @@ class SearchFiltersTest {
     void dateBeatsPeriod() {
         LocalDate clicked = LocalDate.of(2026, 5, 1);   // 1주 창 바깥의 막대
 
-        SearchFilters filters = SearchFilters.of("1w", null, null, null, clicked, TODAY);
+        SearchFilters filters = SearchFilters.of("1w", null, null, null, clicked, null, TODAY);
 
         assertThat(filters.on()).isEqualTo(clicked);
         assertThat(filters.from()).as("period가 함께 걸리면 1주 밖의 막대가 0건이 된다").isNull();
@@ -74,7 +75,7 @@ class SearchFiltersTest {
     void dateAloneFixesOneDay() {
         LocalDate clicked = LocalDate.of(2026, 8, 30);
 
-        SearchFilters filters = SearchFilters.of(null, null, null, null, clicked, TODAY);
+        SearchFilters filters = SearchFilters.of(null, null, null, null, clicked, null, TODAY);
 
         assertThat(filters.on()).isEqualTo(clicked);
         assertThat(filters.from()).isNull();
@@ -82,7 +83,7 @@ class SearchFiltersTest {
 
     @Test
     void countryAndIndustryPassThroughWhenValid() {
-        SearchFilters filters = SearchFilters.of(null, "kr", "semiconductor", 7L, null, TODAY);
+        SearchFilters filters = SearchFilters.of(null, "kr", "semiconductor", 7L, null, null, TODAY);
 
         assertThat(filters.country()).isEqualTo("kr");
         assertThat(filters.industry()).isEqualTo("semiconductor");
@@ -96,7 +97,7 @@ class SearchFiltersTest {
     @ParameterizedTest
     @ValueSource(strings = {"xx", "KR", "kor", "k", "대한민국"})
     void unknownCountryIsRejected(String country) {
-        assertThatThrownBy(() -> SearchFilters.of(null, country, null, null, null, TODAY))
+        assertThatThrownBy(() -> SearchFilters.of(null, country, null, null, null, null, TODAY))
                 .isInstanceOf(CustomError.class)
                 .extracting(error -> ((CustomError) error).code())
                 .isEqualTo(ErrorCode.VALIDATION);
@@ -106,7 +107,7 @@ class SearchFiltersTest {
     @ParameterizedTest
     @ValueSource(strings = {"bio", "SEMICONDUCTOR", "반도체", "semi"})
     void unknownIndustryIsRejected(String industry) {
-        assertThatThrownBy(() -> SearchFilters.of(null, null, industry, null, null, TODAY))
+        assertThatThrownBy(() -> SearchFilters.of(null, null, industry, null, null, null, TODAY))
                 .isInstanceOf(CustomError.class)
                 .extracting(error -> ((CustomError) error).code())
                 .isEqualTo(ErrorCode.VALIDATION);
@@ -115,7 +116,113 @@ class SearchFiltersTest {
     /** 종목 스코프만 걸려 있어도 "필터가 있다" — 0건일 때 제안을 주지 않는 판단에 쓰인다(FR-009). */
     @Test
     void companyScopeCountsAsAFilter() {
-        assertThat(SearchFilters.of(null, null, null, 7L, null, TODAY).any()).isTrue();
+        assertThat(SearchFilters.of(null, null, null, 7L, null, null, TODAY).any()).isTrue();
+    }
+
+    // ────────────────────────────────────────────────────────────────────────
+    // 기준 시점(006 FR-017 · 009 FR-053) — 과거 모의투자 세션에서 들어올 때
+    // ────────────────────────────────────────────────────────────────────────
+
+    /** 2020-06-20 주차. 게임 한 판이 4주라 1개월 창이 판 전체를 덮는다(009 FR-053). */
+    private static final LocalDate AS_OF = LocalDate.of(2020, 6, 20);
+
+    /**
+     * <b>기준 시점은 창의 출발점을 옮긴다.</b> 같은 {@code 1m}인데 오늘이 아니라 그 주차에서
+     * 거꾸로 센다 — 이 하나가 006 FR-017의 전부다.
+     */
+    @Test
+    void asOfMovesTheWindowBackwards() {
+        SearchFilters filters = SearchFilters.of("1m", null, null, null, null, AS_OF, TODAY);
+
+        assertThat(filters.from()).isEqualTo(LocalDate.of(2020, 5, 20));
+        assertThat(filters.anchor()).as("추이 그래프도 그 주차에서 끝나야 한다").isEqualTo(AS_OF);
+    }
+
+    /**
+     * <b>그리고 상한이 된다.</b> 이것이 없으면 {@code asOf}가 창의 시작만 옮겨
+     * <b>2020년 주차에서 검색했는데 2026년 기사가 맨 위에 온다</b> — 파라미터의 존재 이유와
+     * 정면으로 어긋난다.
+     */
+    @Test
+    void asOfCapsTheFuture() {
+        SearchFilters filters = SearchFilters.of("1m", null, null, null, null, AS_OF, TODAY);
+
+        assertThat(filters.until()).isEqualTo(AS_OF);
+    }
+
+    /**
+     * {@code all}은 시작이 없으므로 <b>상한만 남는다</b> — "그 시점 이전 전부".
+     *
+     * <p>기간이 {@code all}이어도 {@link SearchFilters#any()}가 참인 것이 요점이다. 거짓이면
+     * 0건일 때 "요즘 급증한 키워드"가 뜬다 — 2020년을 보는 사람에게 2026년을 권하는 셈이다.
+     */
+    @Test
+    void asOfAloneLeavesOnlyTheUpperBound() {
+        SearchFilters filters = SearchFilters.of(null, null, null, null, null, AS_OF, TODAY);
+
+        assertThat(filters.from()).isNull();
+        assertThat(filters.until()).isEqualTo(AS_OF);
+        assertThat(filters.any()).as("기준 시점도 필터로 센다(FR-009)").isTrue();
+    }
+
+    /**
+     * <b>우선순위 표를 다시 쓰지 않는다.</b> {@code date}는 여전히 {@code period}를 이기고,
+     * {@code asOf}는 그 위에 상한으로 얹힌다 — 셋이 겨루는 것이 아니다.
+     */
+    @Test
+    void asOfRidesOnTopOfTheExistingPriority() {
+        LocalDate clicked = LocalDate.of(2020, 6, 18);
+
+        SearchFilters filters = SearchFilters.of("1w", null, null, null, clicked, AS_OF, TODAY);
+
+        assertThat(filters.on()).isEqualTo(clicked);
+        assertThat(filters.from()).as("date가 period를 이기는 규칙은 그대로다").isNull();
+        assertThat(filters.until()).as("상한은 그래도 걸린다").isEqualTo(AS_OF);
+    }
+
+    /** 기준 시점이 없으면 지금 동작 그대로다 — 세션 밖 검색이 달라지지 않는다(009 FR-050). */
+    @Test
+    void withoutAsOfNothingChanges() {
+        SearchFilters filters = SearchFilters.of("1w", null, null, null, null, null, TODAY);
+
+        assertThat(filters.from()).isEqualTo(LocalDate.of(2026, 8, 26));
+        assertThat(filters.until()).isNull();
+        assertThat(filters.anchor()).isEqualTo(TODAY);
+    }
+
+    /**
+     * 미래를 기준으로 삼는 것은 <b>400</b>이다. 조용히 오늘로 당기면 화면이 {@code 2027년 기준}이라
+     * 말하면서 오늘 결과를 그린다.
+     */
+    @Test
+    void futureAsOfIsRejected() {
+        assertThatThrownBy(() ->
+                SearchFilters.of(null, null, null, null, null, TODAY.plusDays(1), TODAY))
+                .isInstanceOf(CustomError.class)
+                .extracting(error -> ((CustomError) error).code())
+                .isEqualTo(ErrorCode.VALIDATION);
+    }
+
+    /**
+     * 기준 시점보다 뒤인 {@code date}도 <b>400</b>이다. 막대는 기준 시점까지만 그려지므로 화면에서는
+     * 나올 수 없는 조합인데, <b>주소는 사람이 고칠 수 있다.</b> 그대로 두면 상한과 부딪쳐 0건이
+     * 되고, 빈 목록은 이유를 말하지 않는다.
+     */
+    @Test
+    void dateAfterAsOfIsRejected() {
+        assertThatThrownBy(() ->
+                SearchFilters.of(null, null, null, null, AS_OF.plusDays(1), AS_OF, TODAY))
+                .isInstanceOf(CustomError.class)
+                .extracting(error -> ((CustomError) error).code())
+                .isEqualTo(ErrorCode.VALIDATION);
+    }
+
+    /** 오늘을 기준으로 삼는 것은 미래가 아니다 — 경계는 열려 있다. */
+    @Test
+    void todayItselfIsAllowed() {
+        SearchFilters filters = SearchFilters.of(null, null, null, null, null, TODAY, TODAY);
+
+        assertThat(filters.until()).isEqualTo(TODAY);
     }
 
     /**

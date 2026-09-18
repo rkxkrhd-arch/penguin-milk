@@ -2,7 +2,7 @@ import type { TopicReport } from "@/api/news";
 import { Badge } from "@/components/ui/Badge";
 import { ChipLink } from "@/components/ui/Chip";
 import { formatSignedPct } from "@/lib/format";
-import { companyHref } from "@/lib/routes";
+import { companyHref, replayCompanyHref, type ReplayLinkContext } from "@/lib/routes";
 import { pctTone } from "@/lib/tone";
 
 type Impacted = TopicReport["companies"][number];
@@ -18,12 +18,29 @@ type Impacted = TopicReport["companies"][number];
  *
  * 후자를 전자로 오해하면 사용자는 없는 근거로 매수한다. 그래서 **눈에 보이는 표시**를 단다.
  */
-export function AffectedStockChip({ item }: { item: Impacted }) {
+export function AffectedStockChip({
+  item,
+  replay = null,
+}: {
+  item: Impacted;
+  /**
+   * 세션 안에서 열렸으면 그 주차 화면의 시세 목록으로 간다(009 FR-052).
+   *
+   * <p>현 시점 종목 화면으로 나가면 `3주차 · 2020-06-20 기준` 배지를 보다가 2026년 시세를
+   * 보게 된다. 그 화면에 기준 시점을 실어 보내지 않은 이유는 `replayCompanyHref`에 있다.
+   */
+  replay?: ReplayLinkContext | null;
+}) {
   const change = item.changePct;
   const company = item.company;
 
   return (
-    <ChipLink href={companyHref(company.id)} size="md" idle="filled" className="gap-1.5">
+    <ChipLink
+      href={replay ? replayCompanyHref(replay, company.id) : companyHref(company.id)}
+      size="md"
+      idle="filled"
+      className="gap-1.5"
+    >
       {item.representative && (
         // 배지 하나로 끝낸다. 툴팁이나 각주에 숨기면 아무도 안 읽는다.
         <Badge tone="nested">업종 대표</Badge>

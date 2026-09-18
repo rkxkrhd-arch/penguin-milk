@@ -94,19 +94,7 @@ beforeEach(() => {
   routes.map.set(WEEK_PATH, { ...WEEK, commentary: LEAKED_COMMENTARY });
   // 주문 창과 결과 창이 `#dialog-root`로 포털한다(`shell/DialogShell`). 없으면 아무것도 안 그려진다.
   document.body.innerHTML = '<div id="dialog-root"></div>';
-  // 처음 펼치는 건수는 **창 높이**가 정한다(`rowsForViewport`) — 재는 값을 테스트가 고정한다.
-  setViewportHeight(800);
 });
-
-/**
- * 창 높이를 정한다. `WeekScreen`은 이 값을 **마운트 시점에 한 번** 읽으므로 렌더 전에 부른다.
- *
- * <p>jsdom 기본값은 768이고 그 높이의 초기 건수는 3이다. 경계에 걸린 값이라, 건수를 세는
- * 테스트가 무엇을 재는지 분명하도록 시험마다 높이를 직접 준다.
- */
-function setViewportHeight(height: number) {
-  Object.defineProperty(window, "innerHeight", { value: height, configurable: true });
-}
 
 describe("WeekScreen — 네 가지와 기준 시점 (FR-033·FR-040)", () => {
   it("네 구획과 as-of 배지·진행 표시를 그린다", async () => {
@@ -169,9 +157,9 @@ describe("WeekScreen — 네 가지와 기준 시점 (FR-033·FR-040)", () => {
     const list = (await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ })).parentElement!;
 
     const order = within(list)
-      .getAllByRole("button", { name: /재무 보기$/ })
+      .getAllByRole("button", { name: /고르기$/ })
       .map((b) => b.getAttribute("aria-label"));
-    expect(order).toEqual(["Apple 재무 보기", "NVIDIA 재무 보기", "KB금융 재무 보기"]);
+    expect(order).toEqual(["Apple 고르기", "NVIDIA 고르기", "KB금융 고르기"]);
   });
 
   it("★ 자료가 없는 종목을 누르면 ③이 `공시 자료 없음`을 적고 일곱 자리는 남긴다", async () => {
@@ -184,7 +172,7 @@ describe("WeekScreen — 네 가지와 기준 시점 (FR-033·FR-040)", () => {
     const card = (await screen.findByRole("heading", { name: /③ 최신 공시 재무/ })).parentElement!;
     expect(within(card).queryByText("공시 자료 없음")).toBeNull();
 
-    await userEvent.click(screen.getByRole("button", { name: "KB금융 재무 보기" }));
+    await userEvent.click(screen.getByRole("button", { name: "KB금융 고르기" }));
 
     expect(within(card).getByText("KB금융")).toBeInTheDocument();
     // 업종 비교의 문제가 아니라 그 종목의 자료가 없는 것이다 — 다른 이유를 말하지 않는다
@@ -214,7 +202,12 @@ describe("WeekScreen — 네 가지와 기준 시점 (FR-033·FR-040)", () => {
     expect(within(card).queryByText("공시 자료 없음")).toBeNull();
   });
 
-  it("★ ①에서 종목을 누르면 ③이 그 종목으로 바뀐다", async () => {
+  /**
+   * ★ **선택이 하나다**(2026-09-19 오너 요청). ①에서 고른 종목이 ③ 참고 지표와 ⑤ 거래창을
+   * 함께 움직인다. 그전에는 ③을 고르는 조작과 주문 창을 여는 `매매` 버튼이 줄마다 따로 있었고,
+   * 둘이 서로 다른 종목을 가리킬 수 있었다.
+   */
+  it("★ ①에서 종목을 누르면 ③과 ⑤가 함께 그 종목으로 바뀐다", async () => {
     renderScreen();
     await screen.findByRole("heading", { name: /③ 최신 공시 재무/ });
 
@@ -223,10 +216,20 @@ describe("WeekScreen — 네 가지와 기준 시점 (FR-033·FR-040)", () => {
     expect(within(card).getByText("Apple")).toBeInTheDocument();
     expect(within(card).queryByText("NVIDIA")).toBeNull();
 
-    await userEvent.click(screen.getByRole("button", { name: "NVIDIA 재무 보기" }));
+    /*
+     * ⑤는 종목이 바뀌면 `key`로 새로 세워진다(방향·수량을 처음부터 잡는다). 그래서 카드
+     * 요소를 미리 붙잡아 두면 클릭 뒤에는 떨어져 나간 노드를 보게 된다 — 그때마다 다시 찾는다.
+     */
+    const orderCard = () => screen.getByRole("heading", { name: /⑤ 거래/ }).parentElement!;
+    expect(within(orderCard()).getByText("Apple")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "NVIDIA 고르기" }));
 
     expect(within(card).getByText("NVIDIA")).toBeInTheDocument();
     expect(within(card).queryByText("Apple")).toBeNull();
+    // 거래창도 같은 값을 본다 — 고른 것과 사고파는 것이 갈리면 안 된다.
+    expect(within(orderCard()).getByText("NVIDIA")).toBeInTheDocument();
+    expect(within(orderCard()).queryByText("Apple")).toBeNull();
   });
 
 
@@ -334,16 +337,22 @@ describe("WeekScreen — 되돌릴 수 없다 (FR-029 · FR-042 · SC-012)", () 
 });
 
 describe("WeekScreen — 매매 (FR-030·FR-037·FR-047)", () => {
-  it("거래일이 없는 주차에는 매매 버튼이 없고 그 이유가 적힌다", async () => {
+  /**
+   * 거래일이 없는 주차에는 조작 대신 사유가 선다(FR-030).
+   *
+   * <p><b>사유가 서는 자리가 ⑤ 거래창으로 옮겨졌다</b>(2026-09-19). 그전에는 ① 목록 위였는데,
+   * 매매를 못 한다는 말이 서야 하는 자리는 매매하는 자리다.
+   */
+  it("거래일이 없는 주차에는 ⑤에 조작 대신 이유가 선다", async () => {
     routes.map.set(WEEK_PATH, { ...WEEK, tradable: false });
     renderScreen();
-    await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ });
+    const order = (await screen.findByRole("heading", { name: /⑤ 거래/ })).parentElement!;
 
-    expect(screen.getByText("이 주에는 거래일이 없어 매매할 수 없습니다")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /매매/ })).toBeNull();
+    expect(within(order).getByText("이 주에는 거래일이 없어 매매할 수 없습니다")).toBeInTheDocument();
+    expect(within(order).queryByRole("button", { name: "매수하기" })).toBeNull();
   });
 
-  /** 주문 패널을 응답에 넣어 둔다 — 창이 열리면 이 값으로 그린다. */
+  /** 주문 패널을 응답에 넣어 둔다 — ⑤가 이 값으로 그린다. */
   function setOrderPanel() {
     routes.map.set("/api/replay/sessions/1/order-panel?companyId=10", {
       asOf: WEEK.asOf,
@@ -357,14 +366,14 @@ describe("WeekScreen — 매매 (FR-030·FR-037·FR-047)", () => {
     });
   }
 
-  it("★ 매매 창은 세션 주문 패널만 읽고 실시간 경로는 부르지 않는다 (FR-037 · SC-011)", async () => {
+  it("★ ⑤ 거래창은 세션 주문 패널만 읽고 실시간 경로는 부르지 않는다 (FR-037 · SC-011)", async () => {
     setOrderPanel();
     renderScreen();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Apple 매매" }));
+    // 누를 것이 없다 — 처음 고른 종목의 거래창이 이미 서 있다.
+    await screen.findByRole("heading", { name: /⑤ 거래/ });
 
-    expect(await screen.findByRole("dialog", { name: "Apple 주문" })).toBeInTheDocument();
-    expect(screen.getByText("₩1,219.30")).toBeInTheDocument();
+    expect(await screen.findByText("₩1,219.30")).toBeInTheDocument();
     expect(routes.gets).toContain("/api/replay/sessions/1/order-panel?companyId=10");
     expect(routes.gets.some((p) => p.startsWith("/api/companies") || p.startsWith("/api/quotes") || p.startsWith("/api/fx"))).toBe(
       false,
@@ -372,21 +381,23 @@ describe("WeekScreen — 매매 (FR-030·FR-037·FR-047)", () => {
   });
 
   /**
-   * ★★ **매매 창은 떠 있는 층이다** (2026-09-17 오너 요청).
+   * ★★ **거래창은 떠 있는 층이 아니라 세 번째 열의 한 칸이다** (2026-09-19 오너 요청).
    *
-   * <p>흐름 안의 상자로 두면 `매매`를 누른 자리와 상자가 선 자리가 멀어 눌러 놓고 찾아 내려가야
-   * 한다. 바깥을 눌러 닫는 것도 그 자리에서 되어야 한다.
+   * <p>2026-09-17에는 반대였다. 그때 떠 있는 창으로 올린 이유는 <i>"`매매`를 누른 자리와 상자가
+   * 선 자리가 멀어 눌러 놓고 찾아 내려가야 한다"</i>였는데, 상자가 <b>언제나 같은 자리에
+   * 보이면</b> 누를 것이 없으므로 그 거리도 없다.
+   *
+   * <p>이 시험이 지키는 것은 <b>열지 않아도 이미 있다</b>는 것이다. 다이얼로그로 되돌리면
+   * 처음 화면에 조작이 없으므로 여기서 깨진다.
    */
-  it("★★ 매매 창이 떠 있고 바깥을 누르면 아무것도 바꾸지 않고 닫힌다", async () => {
+  it("★★ 거래창은 다이얼로그가 아니고 열지 않아도 이미 서 있다", async () => {
     setOrderPanel();
     renderScreen();
-    await userEvent.click(await screen.findByRole("button", { name: "Apple 매매" }));
-    const dialog = await screen.findByRole("dialog", { name: "Apple 주문" });
+    const order = (await screen.findByRole("heading", { name: /⑤ 거래/ })).parentElement!;
 
-    await userEvent.click(dialog.parentElement!);
-
-    expect(screen.queryByRole("dialog", { name: "Apple 주문" })).toBeNull();
-    // 닫기만 한 것이라 주문이 나가지 않는다(FR-022와 같은 판단).
+    expect(await within(order).findByRole("button", { name: "매수하기" })).toBeEnabled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // 서 있기만 한 것이라 주문이 나가지 않는다.
     expect(routes.posts.some((p) => p.path.includes("/orders"))).toBe(false);
   });
 
@@ -399,7 +410,7 @@ describe("WeekScreen — 매매 (FR-030·FR-037·FR-047)", () => {
    * <p><b>견적은 여전히 부른다</b> — 확정에 실을 멱등 키가 거기서 나온다. 두 요청이 순서대로
    * 나가는 것까지 본다: 견적을 건너뛰면 `clientOrderId` 없이 확정이 나간다.
    */
-  it("★★ 매수를 누르면 확인 창 없이 견적→확정이 나가고, 창이 닫히며 결과가 뜬다", async () => {
+  it("★★ 매수를 누르면 확인 창 없이 견적→확정이 나가고 결과가 뜬다", async () => {
     setOrderPanel();
     routes.onPost = (path) => {
       if (path === "/api/replay/sessions/1/orders/preview") {
@@ -419,11 +430,8 @@ describe("WeekScreen — 매매 (FR-030·FR-037·FR-047)", () => {
       return undefined;
     };
     renderScreen();
-    await userEvent.click(await screen.findByRole("button", { name: "Apple 매매" }));
-    await screen.findByRole("dialog", { name: "Apple 주문" });
-
     // 토글도 `매수`라 이름이 겹치면 안 된다 — 체결 버튼은 동사가 붙어 있다(`ReplayOrderBox`).
-    await userEvent.click(screen.getByRole("button", { name: "매수하기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "매수하기" }));
 
     // 확인 다이얼로그를 거치지 않는다 — 거치면 이 두 요청 사이에 사람이 한 번 눌러야 한다.
     await waitFor(() =>
@@ -434,8 +442,7 @@ describe("WeekScreen — 매매 (FR-030·FR-037·FR-047)", () => {
     );
     // 견적이 준 멱등 키를 그대로 실어 보낸다.
     expect(routes.posts[1].body).toMatchObject({ clientOrderId: "cid-1", qty: 1, side: "buy" });
-    // 체결되면 주문 창은 사라지고 그 자리를 결과 창이 받는다.
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Apple 주문" })).toBeNull());
+    // 체결되면 결과 창이 뜬다. 거래창은 닫히지 않고 그대로 서 있다 — 닫을 것이 아니다.
     expect(await screen.findByRole("dialog", { name: /체결/ })).toBeInTheDocument();
   });
 
@@ -467,9 +474,7 @@ describe("WeekScreen — 매매 (FR-030·FR-037·FR-047)", () => {
     // PER 설명을 연다 — 이 한 번이 `fin`을 켠다
     await userEvent.click(screen.getByRole("button", { name: "PER 설명" }));
 
-    await userEvent.click(screen.getByRole("button", { name: "Apple 매매" }));
-    await screen.findByRole("dialog", { name: "Apple 주문" });
-    await userEvent.click(screen.getByRole("button", { name: "매수하기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "매수하기" }));
 
     await waitFor(() => expect(routes.posts).toHaveLength(2));
     expect(routes.posts[1].body).toMatchObject({ saw: { fin: true } });
@@ -479,11 +484,10 @@ describe("WeekScreen — 매매 (FR-030·FR-037·FR-047)", () => {
   it("★ 방향 토글과 체결 버튼의 이름이 겹치지 않는다", async () => {
     setOrderPanel();
     renderScreen();
-    await userEvent.click(await screen.findByRole("button", { name: "Apple 매매" }));
-    const dialog = await screen.findByRole("dialog", { name: "Apple 주문" });
+    const order = (await screen.findByRole("heading", { name: /⑤ 거래/ })).parentElement!;
 
-    expect(within(dialog).getByRole("button", { name: "매수" })).toHaveAttribute("aria-pressed");
-    expect(within(dialog).getByRole("button", { name: "매수하기" })).toBeEnabled();
+    expect(await within(order).findByRole("button", { name: "매수" })).toHaveAttribute("aria-pressed");
+    expect(within(order).getByRole("button", { name: "매수하기" })).toBeEnabled();
   });
 
   it("토픽을 열면 그 주차의 열람을 남긴다 (FR-047)", async () => {
@@ -497,7 +501,7 @@ describe("WeekScreen — 매매 (FR-030·FR-037·FR-047)", () => {
   });
 });
 
-/** 업종이 하나뿐인 기본 픽스처(`WEEK`)로는 칩도 `더 보기`도 뜨지 않는다 — 아래는 그걸 늘린다. */
+/** 업종이 하나뿐인 기본 픽스처(`WEEK`)로는 필터 칩이 뜨지 않는다 — 아래는 그걸 늘린다. */
 function topicOf(id: number, industry: ReplayWeekTopic["industry"]): ReplayWeekTopic {
   return {
     id,
@@ -524,7 +528,7 @@ function priceOf(id: number, industry: ReplayWeekPrice["company"]["industry"]): 
   };
 }
 
-describe("WeekScreen — 업종 필터·더 보기 (S15P21E103-268 후속)", () => {
+describe("WeekScreen — 업종 필터 (S15P21E103-268 후속)", () => {
   it("② 토픽이 여러 업종에 걸치면 필터 칩이 뜨고, 고르면 그 업종만 남는다", async () => {
     routes.map.set(WEEK_PATH, {
       ...WEEK,
@@ -547,72 +551,43 @@ describe("WeekScreen — 업종 필터·더 보기 (S15P21E103-268 후속)", () 
     expect(screen.getByText("토픽 1")).toBeInTheDocument();
   });
 
+  /*
+   * ★ **① 카드 안에서 본다.** 고른 종목의 이름은 ③ 참고 지표와 ⑤ 거래창 머리에도 나오므로
+   * (2026-09-19) 화면 전체에서 이름을 찾으면 걸러졌는지를 판정할 수 없다.
+   */
   it("① 주가 목록도 같은 방식으로 업종 필터가 걸린다", async () => {
     routes.map.set(WEEK_PATH, {
       ...WEEK,
       prices: [priceOf(1, "semiconductor"), priceOf(2, "oil")],
     });
     renderScreen();
-    await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ });
+    const list = (await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ })).parentElement!;
 
-    expect(screen.getByText("종목1")).toBeInTheDocument();
-    expect(screen.getByText("종목2")).toBeInTheDocument();
+    expect(within(list).getByText("종목1")).toBeInTheDocument();
+    expect(within(list).getByText("종목2")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "석유" }));
+    await userEvent.click(within(list).getByRole("button", { name: "석유" }));
 
-    expect(screen.queryByText("종목1")).toBeNull();
-    expect(screen.getByText("종목2")).toBeInTheDocument();
+    expect(within(list).queryByText("종목1")).toBeNull();
+    expect(within(list).getByText("종목2")).toBeInTheDocument();
   });
 
-  /** 지금 화면에 펴져 있는 토픽 수. 건수를 테스트에 박지 않으려고 세어서 쓴다. */
-  function visibleTopicCount(): number {
-    return screen.queryAllByText(/^토픽 \d+$/).length;
-  }
-
   /*
-   * ★ **처음에는 일부만 펴고 나머지는 `더 보기` 뒤에 둔다**(2026-09-18 · FR-033-B 개정).
-   * 이 화면은 네 구획이 한 뷰포트에 함께 서야 해서 목록이 제 마음대로 길어질 수 없다.
+   * ★ **자르지 않는다**(2026-09-19 오너 요청). `더 보기`로 열 건씩 늘리던 것과, 창 높이로 처음
+   * 건수를 정하던 장치를 함께 걷어냈다. 두 목록이 이제 자기 카드 안에서 스크롤하므로 몇 건을
+   * 펼지 고르는 일 자체가 없다.
    *
-   * **건수를 단언하지 않는다.** 그 수는 창 높이에서 나오고(`rowsForViewport`) 경계값은 화면을
-   * 재서 다시 잡게 되는 값이다. 숫자를 박아 두면 밀도를 손볼 때마다 이 테스트가 의미 없이
-   * 깨지고, 그러면 고치는 사람이 기대값만 바꿔 넣게 되어 정작 지켜야 할 규칙을 못 지킨다.
+   * <p>스크롤이 실제로 생기는지는 여기서 잴 수 없다(jsdom에 배치가 없다). 이 시험이 지키는 것은
+   * **그 주 전체가 DOM에 있다**는 것이다 — 자르는 장치가 돌아오면 여기서 깨진다.
    */
-  it("② 토픽이 많으면 일부만 펴고 나머지는 `더 보기`가 연다", async () => {
-    setViewportHeight(800);
+  it("② 토픽이 많아도 자르지 않고 그 주 전체를 그린다", async () => {
     const topics = Array.from({ length: 30 }, (_, i) => topicOf(i + 1, "semiconductor"));
     routes.map.set(WEEK_PATH, { ...WEEK, topics });
     renderScreen();
-    await screen.findByRole("heading", { name: /② 이 주에 발생한 토픽/ });
+    const card = (await screen.findByRole("heading", { name: /② 이 주에 발생한 토픽/ })).parentElement!;
 
-    const first = visibleTopicCount();
-    expect(first).toBeGreaterThan(0);
-    expect(first).toBeLessThan(topics.length);
-
-    const topicCard = screen.getByRole("heading", { name: /② 이 주에 발생한 토픽/ }).parentElement!;
-    await userEvent.click(within(topicCard).getByRole("button", { name: "더 보기" }));
-
-    expect(visibleTopicCount()).toBeGreaterThan(first);
-  });
-
-  /*
-   * ★ **낮은 창은 더 적게 편다.** 한 숫자로 고정하면 1080p에서는 아래가 비고 768px 노트북에서는
-   * 넘친다. 그래서 건수가 창 높이를 따라간다 — 이 테스트가 그 연결을 지킨다.
-   */
-  it("② 창이 높으면 같은 데이터라도 더 많이 편다", async () => {
-    const topics = Array.from({ length: 30 }, (_, i) => topicOf(i + 1, "semiconductor"));
-    routes.map.set(WEEK_PATH, { ...WEEK, topics });
-
-    setViewportHeight(700);
-    const low = renderScreen();
-    await screen.findByRole("heading", { name: /② 이 주에 발생한 토픽/ });
-    const shown = visibleTopicCount();
-    low.unmount();
-
-    setViewportHeight(1200);
-    renderScreen();
-    await screen.findByRole("heading", { name: /② 이 주에 발생한 토픽/ });
-
-    expect(visibleTopicCount()).toBeGreaterThan(shown);
+    expect(within(card).queryAllByText(/^토픽 \d+$/)).toHaveLength(topics.length);
+    expect(within(card).queryByRole("button", { name: "더 보기" })).toBeNull();
   });
 
   it("업종이 하나뿐이면 필터 칩을 그리지 않는다(거를 게 없다)", async () => {
@@ -642,8 +617,10 @@ describe("WeekScreen — 세션 링크가 돌아오는 자리 (FR-051·FR-052)",
 
     expect(screen.queryByText("토픽 1")).toBeNull();
     expect(screen.getByText("토픽 2")).toBeInTheDocument();
-    expect(screen.queryByText("종목1")).toBeNull();
-    expect(screen.getByText("종목2")).toBeInTheDocument();
+    // 고른 종목의 이름은 ③·⑤ 머리에도 나오므로 ① 카드 안에서 본다(2026-09-19)
+    const list = screen.getByRole("heading", { name: /① 이 주의 주가 변화/ }).parentElement!;
+    expect(within(list).queryByText("종목1")).toBeNull();
+    expect(within(list).getByText("종목2")).toBeInTheDocument();
   });
 
   /** 진입값일 뿐이다 — 사용자가 칩을 누르면 그때부터 화면이 이긴다. */
@@ -671,29 +648,56 @@ describe("WeekScreen — 세션 링크가 돌아오는 자리 (FR-051·FR-052)",
     renderScreen({ companyId: 2 });
     await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ });
 
-    expect(screen.getByRole("button", { name: "종목2 재무 보기" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "종목2 고르기" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
   });
 
   /**
-   * ★ <b>첫 페이지 밖의 줄도 보여야 한다.</b> 안 그러면 링크를 눌렀는데 아무 일도 일어나지
-   * 않은 것처럼 보이고, 사용자는 ~더 보기~를 몇 번 눌러 그 종목을 찾아야 한다.
+   * ★ <b>지목한 줄이 보이는 자리에 와야 한다.</b> 안 그러면 링크를 눌렀는데 아무 일도 일어나지
+   * 않은 것처럼 보인다.
+   *
+   * <p><b>방식이 2026-09-19에 바뀌었다.</b> 그전에는 `더 보기`로 그 줄까지 <i>펼쳤는데</i>,
+   * 목록이 카드 안에서 스크롤하게 되면서 펼칠 것이 없어졌다 — 그 주 전체가 이미 목록에 있고
+   * 보이는 자리에 없을 뿐이다. 그래서 같은 목적을 <b>스크롤</b>로 이룬다.
+   *
+   * <p>jsdom에는 배치가 없어 "보이는가"를 잴 수 없다. 대신 <b>그 줄에 스크롤을 요청했는가</b>를
+   * 본다 — 실제로 일어난 일을 단언하는 자리다(`AGENTS.md §9`).
    */
-  it("지목한 종목이 첫 페이지 밖이면 그 줄까지 펼친 채로 연다", async () => {
-    setViewportHeight(700);
+  it("지목한 종목을 보이는 자리로 스크롤한다", async () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      value: scrollIntoView,
+      configurable: true,
+      writable: true,
+    });
     const prices = Array.from({ length: 30 }, (_, i) => priceOf(i + 1, "semiconductor"));
     routes.map.set(WEEK_PATH, { ...WEEK, prices, metrics: [] });
 
-    const plain = renderScreen();
-    await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ });
-    expect(screen.queryByText("종목28")).toBeNull();
-    plain.unmount();
-
     renderScreen({ companyId: 28 });
     await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ });
-    expect(screen.getByText("종목28")).toBeInTheDocument();
+
+    // 그 줄이 목록에 있고(자르지 않는다), 그 줄에 스크롤을 요청했다
+    expect(screen.getByRole("button", { name: "종목28 고르기" })).toBeInTheDocument();
+    expect(scrollIntoView).toHaveBeenCalled();
+    const target = scrollIntoView.mock.instances[0] as HTMLElement;
+    expect(target.textContent).toContain("종목28");
+  });
+
+  it("지목한 종목이 없으면 아무 줄도 스크롤하지 않는다", async () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      value: scrollIntoView,
+      configurable: true,
+      writable: true,
+    });
+    routes.map.set(WEEK_PATH, { ...WEEK, prices: [priceOf(1, "semiconductor")], metrics: [] });
+
+    renderScreen();
+    await screen.findByRole("heading", { name: /① 이 주의 주가 변화/ });
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
   /**
@@ -707,7 +711,8 @@ describe("WeekScreen — 세션 링크가 돌아오는 자리 (FR-051·FR-052)",
 
     expect(screen.getByTestId("focus-company-missing")).toBeInTheDocument();
     // 목록 자체는 그대로다 — 한 종목을 못 찾았다고 그 주의 주가를 통째로 가리지 않는다
-    expect(screen.getByText("종목1")).toBeInTheDocument();
+    const list = screen.getByRole("heading", { name: /① 이 주의 주가 변화/ }).parentElement!;
+    expect(within(list).getByText("종목1")).toBeInTheDocument();
   });
 
   it("주소에 아무것도 없으면 지금 그대로다", async () => {

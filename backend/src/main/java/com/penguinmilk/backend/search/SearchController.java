@@ -46,6 +46,10 @@ public class SearchController {
      *     바로가기(FR-016)와 <b>다른 것이다</b> — 이건 좁히고 그건 넓힌다({@link SearchFilters})
      * @param date 그 하루로 좁힌다(FR-007 막대 클릭). <b>{@code period}보다 우선</b>. 날짜 형식이
      *     아니면 전역 핸들러가 {@code VALIDATION}으로 낸다
+     * @param asOf 기준 시점(FR-017 · 009 FR-053). 과거 모의투자 세션에서 키워드 칩을 눌러 들어올 때
+     *     그 주차의 종료일이 실린다. <b>우선순위를 겨루는 셋째 축이 아니다</b> — {@code period}와
+     *     {@code date}가 기준으로 삼는 날짜를 바꾸고, 같은 값이 상한으로도 걸린다
+     *     ({@link SearchFilters}). 없으면 오늘 기준이라 지금 동작이 그대로다
      */
     @GetMapping("/api/search")
     public SearchResponse search(@RequestParam String q,
@@ -54,7 +58,8 @@ public class SearchController {
             @RequestParam(required = false) String country,
             @RequestParam(required = false) String industry,
             @RequestParam(required = false) Long companyId,
-            @RequestParam(required = false) LocalDate date) {
+            @RequestParam(required = false) LocalDate date,
+            @RequestParam(required = false) LocalDate asOf) {
         if (KeywordMatcher.normalize(q).isEmpty()) {
             throw new CustomError(ErrorCode.VALIDATION, "2자 이상 입력하세요",
                     Map.of("q", "%d~%d자, 공백만은 불가"
@@ -68,7 +73,10 @@ public class SearchController {
         }
         // 존을 고정한다 — UTC 컨테이너에서 `LocalDate.now()`는 KST 00~09시에 하루가 밀려
         // `1주` 창이 매일 두 번 흔들린다. 002 ScreenerService가 이미 같은 이유로 이렇게 한다.
-        SearchFilters filters = SearchFilters.of(period, country, industry, companyId, date,
+        //
+        // `asOf`는 그 오늘을 대신하는 것이지 여기서 해소하지 않는다. 미래인지 판정하려면
+        // 오늘이 필요하고, 그 판정과 창 계산이 갈리면 둘이 다른 날짜를 보게 된다.
+        SearchFilters filters = SearchFilters.of(period, country, industry, companyId, date, asOf,
                 LocalDate.now(FxStaleRule.KST));
         return searchService.search(q, page, filters);
     }

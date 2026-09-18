@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { use, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, use, useEffect } from "react";
 import { ApiError } from "@/api/client";
 import { AffectedStockChip } from "@/components/news/AffectedStockChip";
 import { ArticleGroup } from "@/components/news/ArticleGroup";
@@ -12,6 +13,7 @@ import { SUMMARY_PENDING_MESSAGE, SummaryPendingBadge } from "@/components/shell
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useTopicReport } from "@/lib/news";
+import { useReplayLinkContext } from "@/lib/replay";
 import { markScreenReady, SCREEN_ENTRY } from "@/lib/perf";
 
 /**
@@ -23,13 +25,40 @@ import { markScreenReady, SCREEN_ENTRY } from "@/lib/perf";
  *
  * 페이지가 직접 조립한다. 별도 `TopicReportView`를 두지 않는다 — 이 화면에서만 쓰는
  * 레이아웃이라 컴포넌트로 뺄 이유가 없다(`AGENTS.md §10`).
+ *
+ * <h2>`?replay={sessionId}` — 세션 안에서 열렸다는 표시 (009 FR-050~053)</h2>
+ * 과거 모의투자에서 이 화면을 열면 칩 셋(업종·키워드·영향 종목)이 <b>세션 밖 현 시점
+ * 화면으로 나갔다</b>(S15P21E103-282). `3주차 · 2020-06-20 기준` 배지를 보다가 2026년 시세를
+ * 보게 되는 것이 그 증상이다.
+ *
+ * <p><b>세션 전용 경로를 만들지 않았다.</b> 위에 적힌 대로 이 화면은 주소만으로 열려야 하고
+ * 직접 조립한 158줄이라, 경로를 나누면 두 벌이 되어 한쪽만 고치는 날이 온다. 쿼리 하나로
+ * 맥락을 나르고 <b>쿼리가 없으면 지금과 똑같이 동작한다</b>(FR-050).
  */
 export default function TopicReportPage({
   params,
 }: {
   params: Promise<{ topicId: string }>;
 }) {
+  /*
+    `useSearchParams`가 Suspense 경계를 요구한다. 경계가 없으면 이 라우트 전체가 CSR로
+    내려간다(`app/search/page.tsx`가 같은 이유로 같은 모양이다).
+  */
+  return (
+    <Suspense fallback={null}>
+      <TopicReportRoute params={params} />
+    </Suspense>
+  );
+}
+
+function TopicReportRoute({ params }: { params: Promise<{ topicId: string }> }) {
   const { topicId } = use(params);
+  /*
+    주소의 세션 번호를 서버가 아는 "지금 내 세션"과 대조해 믿을 수 있는 값만 남긴다.
+    남의 번호를 손으로 넣었거나 이미 끝난 회차면 `null`이고, 그때 칩은 지금처럼 현 시점
+    화면으로 간다 — 그것이 맞는 동작이다(FR-050).
+  */
+  const replay = useReplayLinkContext(useSearchParams().get("replay"));
   const parsed = Number(topicId);
   const report = useTopicReport(Number.isFinite(parsed) ? parsed : null);
 
@@ -96,7 +125,7 @@ export default function TopicReportPage({
     <article className="mx-auto flex max-w-[720px] flex-col gap-6 py-8">
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          <IndustryBadge industry={r.industry} />
+          <IndustryBadge industry={r.industry} replay={replay} />
           <DirectionBadge direction={r.direction} />
           <ImpactBadge impact={r.impact} />
           {r.fallback && <SummaryPendingBadge />}
@@ -126,7 +155,7 @@ export default function TopicReportPage({
           <h2 className="text-sm font-bold text-ink-dim">대표 키워드</h2>
           <div className="flex flex-wrap gap-1">
             {r.keywords.map((k) => (
-              <KeywordChip key={k.id} term={k.term} />
+              <KeywordChip key={k.id} term={k.term} replay={replay} />
             ))}
           </div>
         </section>
@@ -137,7 +166,7 @@ export default function TopicReportPage({
           <h2 className="text-sm font-bold text-ink-dim">영향 종목</h2>
           <div className="flex flex-wrap gap-1.5">
             {r.companies.map((c) => (
-              <AffectedStockChip key={c.company.id} item={c} />
+              <AffectedStockChip key={c.company.id} item={c} replay={replay} />
             ))}
           </div>
         </section>

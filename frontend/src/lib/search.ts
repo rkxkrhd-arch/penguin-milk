@@ -53,6 +53,13 @@ export type SearchFilterState = {
   industry: SearchIndustry | null;
   companyId: number | null;
   date: string | null;
+  /**
+   * 과거 모의투자 세션에서 들어올 때 그 주차의 종료일(FR-017 · 009 FR-053).
+   *
+   * <p><b>나머지 넷과 성질이 다르다.</b> 사용자가 고르는 필터가 아니라 그 시점 이후를 막는
+   * 장치라서 화면에 칩이 없고, `전체 해제`에도 지워지지 않는다({@link clearedFilters}).
+   */
+  asOf: string | null;
 };
 
 /** 기본 전체(FR-005). */
@@ -62,7 +69,21 @@ export const NO_FILTERS: SearchFilterState = {
   industry: null,
   companyId: null,
   date: null,
+  asOf: null,
 };
+
+/**
+ * 필터를 전부 해제한다. <b>기준 시점만 남는다.</b>
+ *
+ * <p>`NO_FILTERS`를 그대로 넣으면 세션 안에서 `전체 해제`를 누른 순간 기준 시점이 사라져
+ * <b>2020년 세션을 보던 사람 앞에 2026년 기사가 뜬다.</b> 이 기능이 막으려던 바로 그 장면이
+ * 해제 버튼 하나로 뚫린다.
+ *
+ * <p>세션 밖에서는 `asOf`가 `null`이라 `NO_FILTERS`와 같은 것을 돌려준다.
+ */
+export function clearedFilters(filters: SearchFilterState): SearchFilterState {
+  return { ...NO_FILTERS, asOf: filters.asOf };
+}
 
 /**
  * 필터가 하나라도 걸려 있는가.
@@ -70,6 +91,13 @@ export const NO_FILTERS: SearchFilterState = {
  * <p>0건일 때 <b>무엇을 안내할지</b>가 여기서 갈린다. 필터가 걸려 있으면 "필터를 해제해
  * 보세요"이고, 없으면 다른 키워드 제안이다(FR-009). 필터 때문에 0건인데 다른 키워드를
  * 제안하면, 걷어내면 결과가 있는데 엉뚱한 곳을 가리키는 안내가 된다.
+ *
+ * <p><b>기준 시점은 세지 않는다.</b> 이 함수가 답하는 물음은 "해제할 것이 있는가"인데
+ * `asOf`는 해제 대상이 아니다({@link clearedFilters}). 세면 세션 안에서 `1개월` 창이 사건 창
+ * 밖으로 나가 0건이 됐을 때 <b>풀 수 없는 것을 풀라고 안내하게 된다.</b>
+ *
+ * <p>서버 쪽 `SearchFilters.any()`는 반대로 기준 시점을 센다. 그쪽이 답하는 물음은 "급증
+ * 키워드를 제안해도 되는가"이고, 2020년을 보는 사람에게 2026년 키워드를 권할 수는 없다.
  */
 export function hasFilters(filters: SearchFilterState): boolean {
   return (
@@ -97,7 +125,24 @@ export function searchParams(q: string, filters: SearchFilterState): string {
   if (filters.industry) params.set("industry", filters.industry);
   if (filters.companyId !== null) params.set("companyId", String(filters.companyId));
   if (filters.date) params.set("date", filters.date);
+  if (filters.asOf) params.set("asOf", filters.asOf);
   return params.toString();
+}
+
+/**
+ * `?asOf=` 진입값을 기준 시점으로 바꾼다(FR-017).
+ *
+ * <p><b>`companyIdOrNull`과 반대로 판정한다.</b> 그쪽은 값이 이상하면 스코프 없이 열었다 —
+ * 스코프는 덤이고 없으면 전체에서 찾으면 되기 때문이다. 기준 시점은 덤이 아니라 <b>그
+ * 시점 이후를 막는 장치</b>라서, 조용히 버리면 세션에서 들어온 사람에게 현재 기사가 뜬다.
+ * 그래서 값이 이상하면 <b>그대로 서버에 넘겨 400을 받는다</b> — 요란하게 실패하는 쪽이 낫다.
+ *
+ * <p>그러므로 이 함수가 하는 일은 판정이 아니라 <b>빈 값 정리</b>뿐이다. `?asOf=`처럼 값이
+ * 없는 경우만 없는 것으로 친다.
+ */
+export function asOfOrNull(raw: string | null): string | null {
+  const value = raw?.trim() ?? "";
+  return value === "" ? null : value;
 }
 
 /**

@@ -89,7 +89,7 @@ public class SearchService {
     @Transactional(readOnly = true)
     public SearchResponse search(String q, int page, SearchFilters filters) {
         SearchResponse.DailyWindow window =
-                SearchResponse.DailyWindow.of(filters.today(), TREND_DAYS);
+                SearchResponse.DailyWindow.of(filters.anchor(), TREND_DAYS);
 
         List<Word> words = KeywordMatcher.normalize(q);
         if (words.isEmpty()) {
@@ -142,13 +142,14 @@ public class SearchService {
 
         List<SearchRepository.TopicHit> hits = searchRepository.findTopics(
                 texts, wordKeywordIds, keywordIdCsv, industryCsv, aliasCompanyId,
-                filters.country(), filters.industry(), filters.from(), filters.on(), filters.companyId(),
-                PAGE_SIZE + 1, page * PAGE_SIZE);
+                filters.country(), filters.industry(), filters.from(), filters.until(), filters.on(),
+                filters.companyId(), PAGE_SIZE + 1, page * PAGE_SIZE);
 
         boolean hasMore = hits.size() > PAGE_SIZE;
         List<SearchRepository.TopicHit> pageHits = hasMore ? hits.subList(0, PAGE_SIZE) : hits;
         long total = searchRepository.countTopics(texts, keywordIdCsv, industryCsv, aliasCompanyId,
-                filters.country(), filters.industry(), filters.from(), filters.on(), filters.companyId());
+                filters.country(), filters.industry(), filters.from(), filters.until(), filters.on(),
+                filters.companyId());
 
         List<SearchResponse.Item> items = toItems(pageHits);
 
@@ -162,10 +163,12 @@ public class SearchService {
         }
 
         // ── 추이 그래프 (FR-007) — 매칭 키워드가 없으면 그릴 것이 없다 ──
-        // 기준일은 필터가 들고 있는 것과 같은 것을 쓴다. 결과 목록과 그래프가 다른 "오늘"을 보면
-        // 그래프만 하루 어긋난다(SearchRepository.findDailyCounts 주석).
+        // 기준일은 필터가 들고 있는 것과 같은 것을 쓴다. 결과 목록과 그래프가 다른 기준일을 보면
+        // 그래프만 하루 어긋난다(SearchRepository.findDailyCounts 주석). 세션 안에서는 그 값이
+        // `asOf`라 그래프도 그 주차에서 끝난다 — 막대를 눌렀을 때(FR-007) 상한 밖 날짜가
+        // 나올 수 없는 근거가 이것이다.
         List<SearchResponse.DailyPoint> daily = keywordIds.isEmpty() ? List.of()
-                : toDaily(searchRepository.findDailyCounts(keywordIdCsv, TREND_DAYS, filters.today()));
+                : toDaily(searchRepository.findDailyCounts(keywordIdCsv, TREND_DAYS, filters.anchor()));
 
         // ── 0건 제안 (FR-009) — 두 종류의 0건을 가른다 ──
         //
@@ -178,7 +181,7 @@ public class SearchService {
         // 빈 화면에 문구만 남아 SC-004("0건 화면 100%에 제안 또는 해제 안내")를 어긴다.
         // 그래서 조건을 `필터 없이 0건`으로 넓혔다 — 계약 §8에 그 판단을 적어 두었다.
         List<KeywordChip> suggestions = total == 0 && !filters.any()
-                ? searchRepository.findSpikingKeywords(filters.today(), TREND_DAYS,
+                ? searchRepository.findSpikingKeywords(filters.anchor(), TREND_DAYS,
                                 SUGGESTION_RECENT_DAYS, SUGGESTIONS)
                         .stream()
                         .map(k -> new KeywordChip(k.getId(), k.getTerm()))

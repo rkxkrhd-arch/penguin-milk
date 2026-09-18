@@ -9,6 +9,7 @@ import {
   type ReplaySession,
 } from "@/api/replay";
 import { invalidateAfterReplayTrade, qk } from "./queryKeys";
+import type { ReplayLinkContext } from "./routes";
 
 /**
  * 009 과거 모의투자 훅 (S43 · FR-018~FR-049-A).
@@ -37,6 +38,41 @@ export function useReplayPresets(enabled: boolean) {
  * 진행 중인 내 세션(FR-027·FR-029). **없으면 `null`** — 204는 `api.get`이 `undefined`로 돌려주는데
  * TanStack Query는 `undefined`를 "데이터 없음"으로 보고 에러를 내므로 여기서 `null`로 정리한다.
  */
+/**
+ * 주소의 `?replay={sessionId}`를 <b>믿을 수 있는</b> 세션 컨텍스트로 바꾼다
+ * (009 FR-050~053 · S15P21E103-282).
+ *
+ * <h2>왜 주소의 값을 그대로 쓰지 않는가</h2>
+ * 링크가 만들어 주는 값만 쓰므로 실수로 들어올 일은 없지만 <b>주소는 사용자가 고칠 수 있다.</b>
+ * 남의 세션 번호를 손으로 넣으면 그 세션의 주차를 가리키는 링크가 만들어진다.
+ *
+ * <p>그래서 <b>서버가 아는 "지금 내 세션"과 대조한다.</b> 번호가 다르거나 이미 끝난 회차면
+ * 세션 밖으로 친다 — 칩은 지금처럼 현 시점 화면으로 가고, 그것이 맞는 동작이다(FR-050).
+ * 조회가 하나 늘지만 그 응답은 주차 화면이 이미 캐시에 올려 둔 것이라 대개 다시 나가지 않는다.
+ *
+ * <h2>기준 시점도 여기서 온다</h2>
+ * `weekEndOn`은 커서이자 as-of 게이트의 유일한 기준이다(FR-035). <b>주소에 싣지 않는다</b> —
+ * 실으면 사람이 고칠 수 있는 값이 as-of의 근거가 된다.
+ *
+ * @param raw 주소에서 읽은 `replay` 값. 없으면 조회조차 하지 않는다
+ */
+export function useReplayLinkContext(raw: string | null): ReplayLinkContext | null {
+  const sessionId = canonicalSessionId(raw);
+  const session = useCurrentSession(sessionId !== null);
+  const current = session.data ?? null;
+
+  if (sessionId === null || current === null) return null;
+  if (current.id !== sessionId || current.status !== "active") return null;
+  return { sessionId, asOf: current.weekEndOn };
+}
+
+/** 양의 정수 표기 하나만 받는다 — `routes.ts`의 `canonicalCompanyId`와 같은 규칙이다. */
+function canonicalSessionId(raw: string | null): number | null {
+  if (raw === null || !/^[1-9][0-9]*$/.test(raw)) return null;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) ? id : null;
+}
+
 export function useCurrentSession(enabled: boolean) {
   return useQuery<ReplaySession | null>({
     queryKey: qk.replaySession,

@@ -10,6 +10,8 @@ import {
   MAX_QUERY_LENGTH,
   MIN_QUERY_LENGTH,
   NO_FILTERS,
+  PERIODS,
+  clearedFilters,
   hasFilters,
   useSearch,
   type SearchFilterState,
@@ -49,10 +51,36 @@ function dateMismatchNotice(date: string): string {
   return date + "로 묶인 뉴스가 없습니다. " + DATE_MISMATCH_REASON;
 }
 
+/**
+ * 하단 범위 안내(FR-008) — <b>항상 참이어야 한다.</b>
+ *
+ * <p>세션에서 들어오면 `최근 3개월 이후 뉴스에서 찾습니다`가 거짓이 된다. 화면이 2020년 기사를
+ * 보여 주면서 최근 3개월에서 찾는다고 적혀 있으면 사용자는 결과를 믿지 못한다. 그래서 기준
+ * 시점이 걸려 있을 때는 그 기준과 범위를 말한다(006 FR-017 · 009 FR-053).
+ *
+ * <p>기간 라벨을 여기서 짓지 않고 `PERIODS`에서 꺼내는 이유: 라벨의 주인은 계약이고, 기간이
+ * 하나 늘었을 때 칩과 이 문장이 갈리면 <b>화면이 스스로 다른 말을 한다.</b>
+ */
+function scopeNotice(filters: SearchFilterState): string {
+  if (filters.asOf === null) {
+    return "최근 3개월 이후 뉴스에서 찾습니다";
+  }
+  // `date`가 `period`를 이긴다(계약 §7). 그때 기간을 말하면 화면이 걸지 않은 조건을 말하게 된다.
+  if (filters.date !== null) {
+    return filters.date + " 하루의 뉴스에서 찾습니다";
+  }
+  if (filters.period === "all") {
+    return filters.asOf + " 이전 뉴스에서 찾습니다";
+  }
+  const label = PERIODS.find((period) => period.value === filters.period)?.label;
+  return filters.asOf + " 기준 " + label + " 이내 뉴스에서 찾습니다";
+}
+
 export function SearchScreen({
   initialQuery = "",
   initialCompanyId = null,
   initialIndustry = null,
+  initialAsOf = null,
 }: {
   initialQuery?: string;
   initialCompanyId?: number | null;
@@ -61,6 +89,14 @@ export function SearchScreen({
    * 필요하지 않다</b> — 필터 바 업종 줄의 `전체` 칩이 이미 그 일을 한다.
    */
   initialIndustry?: SearchIndustry | null;
+  /**
+   * `?asOf=` 진입값 — 과거 모의투자 세션의 그 주차 종료일(FR-017 · 009 FR-053).
+   *
+   * <p><b>앞의 둘과 달리 해제 장치가 없다.</b> 종목 스코프는 풀 수 있어야 진입이 안전했지만
+   * (사용자가 갇힌다), 기준 시점은 풀 수 있으면 <b>막으려던 것이 그대로 새어 나온다.</b>
+   * 나가는 방법은 그 주소를 떠나는 것이다.
+   */
+  initialAsOf?: string | null;
 }) {
   const [draft, setDraft] = useState(initialQuery);
   const [submitted, setSubmitted] = useState(initialQuery);
@@ -70,6 +106,7 @@ export function SearchScreen({
     ...NO_FILTERS,
     companyId: initialCompanyId,
     industry: initialIndustry,
+    asOf: initialAsOf,
   });
 
   const { result, error, isLoading, canSearch, refetch, hasMore, isLoadingMore, loadMore } =
@@ -249,11 +286,11 @@ export function SearchScreen({
               <NoResultForDate
                 date={filters.date}
                 onClearDate={() => setFilters({ ...filters, date: null })}
-                onClearAll={() => setFilters({ ...NO_FILTERS })}
+                onClearAll={() => setFilters(clearedFilters(filters))}
                 hasOtherFilters={hasFilters({ ...filters, date: null })}
               />
             ) : result.total === 0 && hasFilters(filters) ? (
-              <NoResultForFilters onClear={() => setFilters({ ...NO_FILTERS })} />
+              <NoResultForFilters onClear={() => setFilters(clearedFilters(filters))} />
             ) : result.total === 0 ? (
               <NoResultForQuery suggestions={result.suggestions} onPick={run} />
             ) : (
@@ -268,9 +305,14 @@ export function SearchScreen({
         </AreaState>
       )}
 
-      {/* FR-008 — 범위는 항상 알린다. 결과가 있든 없든 하단에 남는다 */}
+      {/*
+        FR-008 — 범위는 항상 알린다. 결과가 있든 없든 하단에 남는다.
+
+        세션에서 들어오면 문장이 달라진다(FR-017). 문구를 고정해 두면 화면이 2020년 기사를
+        보여 주면서 최근 3개월에서 찾는다고 적혀 있게 된다 — 사용자가 결과를 믿지 못한다.
+      */}
       {canSearch && (
-        <p className="text-xs text-ink-dim">최근 3개월 이후 뉴스에서 찾습니다</p>
+        <p className="text-xs text-ink-dim" data-testid="search-scope">{scopeNotice(filters)}</p>
       )}
     </div>
   );

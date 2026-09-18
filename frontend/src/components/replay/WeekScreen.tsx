@@ -44,7 +44,13 @@ import {
   useReplayWeek,
 } from "@/lib/replay";
 import { markWeekAdvance, markWeekReady } from "@/lib/perf";
-import { newsHref, replayHref, replayScorecardHref, topicHref } from "@/lib/routes";
+import {
+  newsHref,
+  replayHref,
+  replayScorecardHref,
+  replayTopicHref,
+  type ReplayLinkContext,
+} from "@/lib/routes";
 import type { Saw } from "@/lib/saw";
 import { useAuth } from "@/lib/session";
 import { pctTone, signTone } from "@/lib/tone";
@@ -82,7 +88,22 @@ const NO_INDUSTRY = "업종 비교 불가";
  * 보내는데, 종목 상세는 **오늘 값**을 보이는 1차 화면이라 세션 도중에 그 길을 열면 커서 이후의
  * 가격이 눈에 들어온다(FR-035가 지키려는 것). 그래서 링크 없는 목록이다.
  */
-export function WeekScreen({ sessionId }: { sessionId: number }) {
+export function WeekScreen({
+  sessionId,
+  focusIndustry = null,
+  focusCompanyId = null,
+}: {
+  sessionId: number;
+  /**
+   * 주소가 지목한 업종(009 FR-051). 세션에서 연 토픽의 업종 칩이 실어 보낸다.
+   *
+   * <p><b>진입값일 뿐이다.</b> 사용자가 칩을 누르면 그때부터 화면 상태가 이기고, 주소는
+   * 따라가지 않는다 — 여기서 URL을 다시 쓰면 뒤로 가기가 필터 이력으로 채워진다.
+   */
+  focusIndustry?: Industry | null;
+  /** 주소가 지목한 종목(009 FR-052). ①에서 그 줄로 가고 ③이 그 종목의 재무를 편다 */
+  focusCompanyId?: number | null;
+}) {
   const router = useRouter();
   const { nicknameConfirmed } = useAuth();
   const session = useCurrentSession(nicknameConfirmed);
@@ -143,6 +164,8 @@ export function WeekScreen({ sessionId }: { sessionId: number }) {
         <WeekBody
           sessionId={sessionId}
           week={week.data}
+          focusIndustry={focusIndustry}
+          focusCompanyId={focusCompanyId}
           advancing={advance.isPending}
           advanceError={advance.error?.message ?? null}
           finishing={finish.isPending}
@@ -166,6 +189,8 @@ export function WeekScreen({ sessionId }: { sessionId: number }) {
 function WeekBody({
   sessionId,
   week,
+  focusIndustry,
+  focusCompanyId,
   advancing,
   advanceError,
   finishing,
@@ -176,6 +201,8 @@ function WeekBody({
 }: {
   sessionId: number;
   week: ReplayWeek;
+  focusIndustry: Industry | null;
+  focusCompanyId: number | null;
   advancing: boolean;
   advanceError: string | null;
   finishing: boolean;
@@ -196,7 +223,7 @@ function WeekBody({
    * <p>주차를 넘겨도 그대로 둔다 — 아래 `focused`가 그 주차의 목록에서 다시 찾고, 없으면
    * 기본 규칙으로 떨어진다. 효과로 되돌리면 전진할 때마다 선택이 한 번 깜빡인다.
    */
-  const [focusId, setFocusId] = useState<number | null>(null);
+  const [focusId, setFocusId] = useState<number | null>(focusCompanyId);
   /**
    * 이 주차에서 지표 설명(ⓘ)을 하나라도 열었는가 — 확인 4항목의 `재무`다(003 FR-007).
    *
@@ -226,6 +253,16 @@ function WeekBody({
     const empty = (id: number) => !hasFinancials(byId.get(id));
     return [...week.prices].sort((a, b) => Number(empty(a.company.id)) - Number(empty(b.company.id)));
   }, [week.prices, week.metrics]);
+
+  /*
+    ② 목록이 여는 토픽 상세에 **지금 세션 안이라는 사실**을 실어 보낸다(FR-050~053).
+    그것이 없으면 그 화면의 칩 셋이 현 시점 종목·검색으로 나가고, 배지는 2020년을 가리키는데
+    화면은 2026년을 보이는 상태가 된다(S15P21E103-282).
+
+    기준 시점을 주소에 싣지 않는다 — 토픽 상세가 세션 번호로 서버에 물어 받는다
+    (`useReplayLinkContext`). 실어 보내면 사람이 고칠 수 있는 값이 as-of의 근거가 된다.
+  */
+  const replay: ReplayLinkContext = { sessionId, asOf: asOf.weekEndOn };
 
   const progressLabel = `${asOf.weekNo}주차 / ${asOf.totalWeeks}주`;
   const weekLabel = `${asOf.weekNo}주차 · ${asOf.weekEndOn} 체결`;
@@ -302,8 +339,15 @@ function WeekBody({
           focusedId={focused?.company.id ?? null}
           hasMetrics={(id) => week.metrics.some((m) => m.company.id === id)}
           onFocus={setFocusId}
+          focusIndustry={focusIndustry}
+          focusCompanyId={focusCompanyId}
         />
-        <TopicsSection topics={week.topics} onOpen={(id) => recordView.mutate(id)} />
+        <TopicsSection
+          topics={week.topics}
+          onOpen={(id) => recordView.mutate(id)}
+          focusIndustry={focusIndustry}
+          replay={replay}
+        />
         <MetricsSection row={focused} help={week.metricHelp} onSawHelp={() => setSawFin(true)} />
         <PortfolioSection portfolio={week.portfolio} />
       </div>
@@ -402,8 +446,10 @@ function useInitialRows(): number {
  * 빠뜨리고, 그러면 그 구획만 화면 밖으로 나간다. ③은 애초에 한 종목만 펴므로(S15P21E103-276)
  * 자를 것이 없다.
  */
-function useShowMore<T>(items: readonly T[], step: number) {
-  const [visible, setVisible] = useState(step);
+function useShowMore<T>(items: readonly T[], step: number, revealIndex = -1) {
+  // 링크가 지목한 줄이 첫 페이지 밖이면 **아무 일도 일어나지 않은 것처럼 보인다**.
+  // 그 줄까지 펼친 채로 시작한다 — 사용자가 `더 보기`를 몇 번 눌러 찾아야 할 이유가 없다.
+  const [visible, setVisible] = useState(() => Math.max(step, revealIndex + 1));
   return {
     page: items.slice(0, visible),
     hasMore: items.length > visible,
@@ -434,13 +480,23 @@ const ALL_INDUSTRIES = Object.keys(INDUSTRY_LABEL) as Industry[];
 function useIndustryPage<T>(
   items: readonly T[],
   industryOf: (item: T) => string,
-  /**
-   * 기본보다 더 펼 줄 수. **①이 1을 받는다** — 주가는 한 줄, 토픽은 두 줄이라 같은 수를 주면
-   * 격자 왼쪽 칸 아래가 비어 있게 된다. 그 빈 자리가 정확히 주가 한 줄이 넘는다.
-   */
-  extraRows = 0,
+  {
+    extraRows = 0,
+    initialIndustry = null,
+    reveal,
+  }: {
+    /**
+     * 기본보다 더 펼 줄 수. **①이 1을 받는다** — 주가는 한 줄, 토픽은 두 줄이라 같은 수를 주면
+     * 격자 왼쪽 칸 아래가 비어 있게 된다. 그 빈 자리가 정확히 주가 한 줄이 넘는다.
+     */
+    extraRows?: number;
+    /** 주소가 지목한 업종(009 FR-051). 사용자가 칩을 누르면 그때부터 화면 상태가 이긴다 */
+    initialIndustry?: Industry | null;
+    /** 주소가 지목한 줄(009 FR-052). 첫 페이지 밖이어도 보이도록 그 줄까지 펼친다 */
+    reveal?: (item: T) => boolean;
+  } = {},
 ) {
-  const [industry, setIndustry] = useState<Industry | null>(null);
+  const [industry, setIndustry] = useState<Industry | null>(initialIndustry);
   const rows = useInitialRows() + extraRows;
 
   const industries = useMemo(
@@ -451,7 +507,8 @@ function useIndustryPage<T>(
     () => (industry === null ? items : items.filter((item) => industryOf(item) === industry)),
     [items, industry, industryOf],
   );
-  const shown = useShowMore(filtered, rows);
+  // 첫 렌더에서만 쓰인다(useState 초기화). 이후에는 사용자의 `더 보기`가 소유한다.
+  const shown = useShowMore(filtered, rows, reveal ? filtered.findIndex(reveal) : -1);
 
   function select(next: Industry | null) {
     setIndustry(next);
@@ -500,6 +557,8 @@ function PricesSection({
   focusedId,
   hasMetrics,
   onFocus,
+  focusIndustry,
+  focusCompanyId,
 }: {
   prices: ReplayWeek["prices"];
   tradable: boolean;
@@ -509,12 +568,36 @@ function PricesSection({
   /** 그 주차 재무가 있는 종목인가. 없으면 눌러도 ③이 바뀌지 않으므로 버튼으로 만들지 않는다 */
   hasMetrics: (companyId: number) => boolean;
   onFocus: (companyId: number) => void;
+  /** 주소가 지목한 업종(FR-051) */
+  focusIndustry: Industry | null;
+  /** 주소가 지목한 종목(FR-052) */
+  focusCompanyId: number | null;
 }) {
-  const filter = useIndustryPage(prices, (row) => row.company.industry, 1);
+  const filter = useIndustryPage(prices, (row) => row.company.industry, {
+    extraRows: 1,
+    initialIndustry: focusIndustry,
+    reveal: focusCompanyId === null ? undefined : (row) => row.company.id === focusCompanyId,
+  });
+  /*
+    ⚠️ **없는 종목이 오면 그 사실을 말한다.** 계약상 영향 종목은 이 목록(보유 + 그 주차 토픽
+    연결 종목) 안에 있어야 하므로 이론상 일어나지 않지만, 주소는 사람이 고칠 수 있고 토픽이
+    여러 주차에 걸쳐 있으면 다른 주차의 종목을 가리킬 수도 있다.
+
+    조용히 아무 일도 일어나지 않게 두지 않는다 — 아무 반응이 없으면 사용자는 링크가 고장 난
+    것으로 읽는다. 목록 자체는 그대로 보인다: 종목 하나를 못 찾았다고 그 주의 주가를 통째로
+    가리는 것은 나쁜 거래다.
+  */
+  const missing =
+    focusCompanyId !== null && !prices.some((row) => row.company.id === focusCompanyId);
 
   return (
     <SectionCard title="① 이 주의 주가 변화" pad="sm">
       {!tradable && <p className="mb-2 text-xs text-ink-faint">{NOT_TRADABLE_MESSAGE}</p>}
+      {missing && (
+        <p className="mb-2 text-xs text-ink-dim" data-testid="focus-company-missing">
+          찾으시는 종목이 이 주의 목록에 없습니다
+        </p>
+      )}
       {prices.length === 0 ? (
         <EmptyState message="이 주에 보여 줄 종목이 없습니다" />
       ) : (
@@ -602,11 +685,19 @@ function PricesSection({
 function TopicsSection({
   topics,
   onOpen,
+  focusIndustry,
+  replay,
 }: {
   topics: readonly ReplayWeekTopic[];
   onOpen: (topicId: number) => void;
+  /** 주소가 지목한 업종(FR-051) — 업종 칩이 가리키는 것은 ①과 ② 둘 다다 */
+  focusIndustry: Industry | null;
+  /** 여는 토픽 상세에 실어 보낼 세션 맥락(FR-050~053) */
+  replay: ReplayLinkContext;
 }) {
-  const filter = useIndustryPage(topics, (topic) => topic.industry);
+  const filter = useIndustryPage(topics, (topic) => topic.industry, {
+    initialIndustry: focusIndustry,
+  });
 
   return (
     <SectionCard title="② 이 주에 발생한 토픽" pad="sm">
@@ -632,7 +723,7 @@ function TopicsSection({
             {filter.page.map((topic) => (
               <li key={topic.id} className="border-b border-line-faint/30 last:border-0">
                 <Link
-                  href={topicHref(topic.id)}
+                  href={replayTopicHref(replay, topic.id)}
                   onClick={() => onOpen(topic.id)}
                   className="flex w-full flex-col gap-0.5 rounded-lg py-1 transition-colors hover:bg-void-2"
                 >

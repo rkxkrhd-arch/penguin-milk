@@ -84,6 +84,10 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
      * <p>{@code from}과 {@code on}은 동시에 채워지지 않는다 — {@code date}가 {@code period}를
      * 이기는 규칙을 {@link SearchFilters}가 이미 해소했다. 그래서 여기서는 둘을 그냥 얹는다.
      *
+     * <p><b>{@code until}은 그 둘과 함께 걸린다</b>(006 FR-017). 기준 시점은 {@code period}·
+     * {@code date}와 겨루는 셋째 축이 아니라 <b>그 위에 얹는 상한</b>이라서다. 이것이 없으면
+     * {@code asOf}가 창의 시작만 옮겨 2020년 주차에서 2026년 기사가 딸려 온다.
+     *
      * <p>{@code scopeCompanyId}의 "관련" 정의는 002 FR-017 그대로 — 직접 영향 ∪ 그 종목의 업종.
      * {@link #PRIMARY_MATCH}의 별칭 분기와 <b>같은 조건이고 방향만 반대다</b>({@code is null or}
      * 대 {@code is not null and}). 한쪽만 고치면 검색 진입과 필터가 다른 집합을 보게 된다.
@@ -99,6 +103,7 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
             and (cast(:country as text) is null or t.country_code = cast(:country as text))
             and (cast(:industryFilter as text) is null or t.industry = cast(:industryFilter as text))
             and (cast(:fromDate as date) is null or t.occurred_on >= cast(:fromDate as date))
+            and (cast(:untilDate as date) is null or t.occurred_on <= cast(:untilDate as date))
             and (cast(:onDate as date) is null or t.occurred_on = cast(:onDate as date))
             and (cast(:scopeCompanyId as bigint) is null
                  or exists (select 1 from topic_company tc
@@ -337,6 +342,7 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
                               @Param("country") String country,
                               @Param("industryFilter") String industryFilter,
                               @Param("fromDate") LocalDate fromDate,
+                              @Param("untilDate") LocalDate untilDate,
                               @Param("onDate") LocalDate onDate,
                               @Param("scopeCompanyId") Long scopeCompanyId,
                               @Param("limit") int limit,
@@ -359,6 +365,7 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
                      @Param("country") String country,
                      @Param("industryFilter") String industryFilter,
                      @Param("fromDate") LocalDate fromDate,
+                     @Param("untilDate") LocalDate untilDate,
                      @Param("onDate") LocalDate onDate,
                      @Param("scopeCompanyId") Long scopeCompanyId);
 

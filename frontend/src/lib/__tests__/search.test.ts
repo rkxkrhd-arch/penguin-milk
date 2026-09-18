@@ -4,6 +4,8 @@ import { INDUSTRY_LABEL } from "../industry";
 import {
   NO_FILTERS,
   PERIODS,
+  asOfOrNull,
+  clearedFilters,
   companyIdOrNull,
   hasFilters,
   searchParams,
@@ -70,6 +72,74 @@ describe("searchParams", () => {
     const b = searchParams("반도체", filters({ period: "1m", country: "us" }));
 
     expect(a).toBe(b);
+  });
+});
+
+/**
+ * 기준 시점(006 FR-017 · 009 FR-053) — 과거 모의투자 세션에서 들어올 때.
+ *
+ * <p>이 세 묶음이 지키는 것은 하나다: <b>기준 시점은 사용자가 풀 수 없다.</b> 풀리는 순간
+ * 2020년 세션을 보던 사람 앞에 2026년 기사가 뜨고, 그것이 이 기능이 막으려던 장면이다.
+ */
+describe("기준 시점", () => {
+  const filters = (over: Partial<SearchFilterState> = {}): SearchFilterState => ({
+    ...NO_FILTERS,
+    ...over,
+  });
+
+  it("쿼리에 실린다", () => {
+    expect(searchParams("amd", filters({ asOf: "2020-06-20", period: "1m" })))
+      .toBe("q=amd&period=1m&asOf=2020-06-20");
+  });
+
+  /**
+   * <b>전체 해제가 기준 시점을 남긴다.</b> `NO_FILTERS`를 그대로 넣으면 해제 버튼 하나로
+   * 세션 밖 기사가 들어온다.
+   */
+  it("전체 해제해도 기준 시점은 남는다", () => {
+    const cleared = clearedFilters(filters({ asOf: "2020-06-20", period: "1w", country: "us" }));
+
+    expect(cleared.asOf).toBe("2020-06-20");
+    expect(cleared.period).toBe("all");
+    expect(cleared.country).toBeNull();
+  });
+
+  it("세션 밖에서는 전체 해제가 지금 그대로다", () => {
+    expect(clearedFilters(filters({ period: "1w" }))).toEqual(NO_FILTERS);
+  });
+
+  /**
+   * <b>해제할 것이 있는가</b>에 기준 시점은 세지 않는다. 세면 사건 창 밖으로 나가 0건이 됐을 때
+   * 풀 수 없는 것을 풀라고 안내하게 된다.
+   */
+  it("해제 대상을 세는 판정에는 들어가지 않는다", () => {
+    expect(hasFilters(filters({ asOf: "2020-06-20" }))).toBe(false);
+    expect(hasFilters(filters({ asOf: "2020-06-20", period: "1m" }))).toBe(true);
+  });
+});
+
+/**
+ * `?asOf=` 진입(FR-017).
+ *
+ * <p><b>`companyIdOrNull`과 반대다.</b> 그쪽은 이상한 값을 버리고 열었지만(스코프는 덤이다),
+ * 기준 시점은 막는 장치라 조용히 버리면 현재 기사가 뜬다. 그래서 그대로 넘겨 서버가 400을
+ * 내게 둔다 — 요란하게 실패하는 쪽이 낫다.
+ */
+describe("asOfOrNull", () => {
+  it("값이 있으면 그대로 넘긴다", () => {
+    expect(asOfOrNull("2020-06-20")).toBe("2020-06-20");
+  });
+
+  it("없거나 빈 값이면 null이다", () => {
+    expect(asOfOrNull(null)).toBeNull();
+    expect(asOfOrNull("")).toBeNull();
+    expect(asOfOrNull("   ")).toBeNull();
+  });
+
+  /** 이상한 값을 버리지 않는다 — 버리면 막으려던 것이 그대로 새어 나간다. */
+  it("형식이 틀려도 버리지 않는다", () => {
+    expect(asOfOrNull("어제")).toBe("어제");
+    expect(asOfOrNull("2020-13-45")).toBe("2020-13-45");
   });
 });
 

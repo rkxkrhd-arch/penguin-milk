@@ -11,6 +11,7 @@ import com.penguinmilk.backend.company.Company;
 import com.penguinmilk.backend.company.CompanyRepository;
 import com.penguinmilk.backend.support.PostgresRedisContainers;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -279,6 +280,122 @@ class SearchFilterIT extends PostgresRedisContainers {
     }
 
     // ── 도우미 ────────────────────────────────────────────────────
+
+    // ── 기준 시점 (006 FR-017 · 009 FR-053) ────────────────────────
+
+    /**
+     * <b>기준 시점 이후의 토픽은 결과에 들어오지 않는다.</b> 이 하나가 006 FR-017의 존재 이유다.
+     *
+     * <p>seed의 토픽 날짜가 {@code current_date - N}이라 21일 전 토픽을 기준으로 삼으면 그보다
+     * 최근인 토픽들이 미래가 된다. 날짜를 박지 않고 제목으로 찾는 이유가 그것이다.
+     */
+    @Test
+    @DisplayName("기준 시점 이후의 토픽은 빠진다")
+    void asOfExcludesLaterTopics() throws Exception {
+        String twentyOneDaysAgo = dateOf(search("반도체", "period", "3m"), "메모리 단가 하락 우려");
+        String recent = "반도체 수출 회복세";
+
+        assertThat(titles(search("반도체")))
+                .as("기준 시점 없이는 최근 토픽이 보인다 — 이 전제가 깨지면 아래 단언이 무의미하다")
+                .contains(recent);
+
+        JsonNode result = search("반도체", "asOf", twentyOneDaysAgo);
+
+        assertThat(titles(result))
+                .as("기준 시점 이후 토픽이 남아 있으면 상한이 안 걸린 것이다")
+                .doesNotContain(recent);
+        assertThat(titles(result)).contains("메모리 단가 하락 우려");
+    }
+
+    /** 경계일은 <b>포함</b>이다 — {@code occurred_on <= asOf}. 그날 토픽이 사라지면 안 된다. */
+    @Test
+    @DisplayName("기준 시점 당일의 토픽은 포함된다")
+    void asOfBoundaryIsInclusive() throws Exception {
+        String day = dateOf(search("반도체", "period", "3m"), "메모리 단가 하락 우려");
+
+        assertThat(items(search("반도체", "asOf", day)))
+                .as("기준 시점 당일이 빠지면 사용자는 그 주차 기사를 못 본다")
+                .anySatisfy(item -> assertThat(item.get("date").asText()).isEqualTo(day));
+    }
+
+    /**
+     * <b>{@code total}과 {@code items}가 같은 조건을 본다.</b> 상한을 {@code MATCH_WHERE} 한 곳에
+     * 넣은 것이 그 근거인데, 한쪽에만 들어가면 화면이 건수와 목록으로 다른 말을 한다.
+     */
+    @Test
+    @DisplayName("기준 시점이 건수와 목록에 똑같이 걸린다")
+    void asOfAppliesToTotalAndItems() throws Exception {
+        String day = dateOf(search("반도체", "period", "3m"), "메모리 단가 하락 우려");
+
+        JsonNode capped = search("반도체", "asOf", day);
+
+        assertThat(total(capped)).isLessThan(total(search("반도체")));
+        assertThat(items(capped))
+                .allSatisfy(item -> assertThat(item.get("date").asText()).isLessThanOrEqualTo(day));
+    }
+
+    /**
+     * <b>기간은 기준 시점에서 거꾸로 센다.</b> 오늘에서 세면 2020년 주차에서 {@code 1w}를 골랐을 때
+     * 0건이 나온다 — 창과 상한이 서로 만나지 않기 때문이다.
+     */
+    @Test
+    @DisplayName("기간이 기준 시점에서 거꾸로 센다")
+    void periodCountsBackFromAsOf() throws Exception {
+        String day = dateOf(search("반도체", "period", "3m"), "메모리 단가 하락 우려");
+
+        JsonNode window = search("반도체", "asOf", day, "period", "1w");
+
+        assertThat(total(window))
+                .as("오늘에서 거꾸로 세면 그 창이 상한 밖이라 0건이 된다")
+                .isPositive();
+        assertThat(items(window))
+                .allSatisfy(item -> assertThat(item.get("date").asText()).isLessThanOrEqualTo(day));
+    }
+
+    /**
+     * 기준 시점이 없으면 지금 그대로다 — 세션 밖 검색이 달라지지 않는다(009 FR-050).
+     *
+     * <p>오늘을 기준으로 삼은 것과 같은 결과라야 한다. 갈리면 상한이 경계에서 하루를 먹었다는
+     * 뜻이고, 그건 목록을 보고는 알 수 없다.
+     */
+    @Test
+    @DisplayName("오늘을 기준으로 삼는 것은 기준 시점이 없는 것과 같다")
+    void todayAsOfEqualsNoAsOf() throws Exception {
+        long plain = total(search("반도체", "period", "1m"));
+
+        assertThat(plain).isPositive();
+        assertThat(total(search("반도체", "period", "1m", "asOf", LocalDate.now().toString())))
+                .isEqualTo(plain);
+    }
+
+    /**
+     * 미래를 기준으로 삼으면 <b>400</b>이다. 조용히 오늘로 당기면 화면이 미래 시점을 말하면서
+     * 오늘 결과를 그린다.
+     */
+    @Test
+    @DisplayName("미래 기준 시점은 400이다")
+    void futureAsOfIsRejected() throws Exception {
+        mvc.perform(get("/api/search").param("q", "반도체")
+                        .param("asOf", LocalDate.now().plusYears(1).toString()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION"));
+    }
+
+    /**
+     * 기준 시점보다 뒤인 {@code date}도 <b>400</b>이다. 막대는 기준 시점까지만 그려지므로 화면에서는
+     * 나올 수 없지만 <b>주소는 사람이 고칠 수 있고</b>, 그대로 두면 0건이 되어 이유를 말하지 않는다.
+     */
+    @Test
+    @DisplayName("기준 시점보다 뒤인 날짜는 400이다")
+    void dateAfterAsOfIsRejected() throws Exception {
+        String day = dateOf(search("반도체", "period", "3m"), "메모리 단가 하락 우려");
+
+        mvc.perform(get("/api/search").param("q", "반도체")
+                        .param("asOf", day)
+                        .param("date", LocalDate.parse(day).plusDays(1).toString()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION"));
+    }
 
     /** {@code companyId}는 seed가 시퀀스로 넣으므로 코드로 찾는다 — 숫자를 박으면 seed에 묶인다. */
     private long companyId(String industry, String market, String code) {

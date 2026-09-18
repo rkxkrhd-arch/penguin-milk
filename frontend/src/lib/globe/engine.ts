@@ -382,7 +382,7 @@ function start(): void {
 function step(dtMs: number): void {
   if (!engine || dtMs <= 0) return;
   const state = useGlobeStore.getState();
-  const { hoveredCountry, selectedCountry, highlightedCountries, spotlightCountry, topicCountries } =
+  const { hoveredCountry, selectedCountry, highlightedCountries, spotlightCountry } =
     state;
 
   /*
@@ -483,7 +483,6 @@ function step(dtMs: number): void {
     hoveredCountry,
     highlights,
     selectedCountry,
-    topicCountries,
   );
 
   /*

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COUNTRY_FILL_ALPHA } from "../light";
-import { countryFillAlpha, shouldLabelCountry } from "../render";
+import { shouldLabelCountry } from "../render";
 
 /**
  * 지구본이 나라를 어떻게 다루는가 (2026-09-15 오너 요청) — 캔버스가 아니라 **판단**을 잰다.
@@ -10,48 +10,35 @@ import { countryFillAlpha, shouldLabelCountry } from "../render";
  */
 describe("열람국을 얼마나 진하게 칠하는가", () => {
   /**
-   * ★ **오늘 볼 것이 있는 나라와 없는 나라가 갈린다.** 오너가 지목한 문제가 *"토픽 있는
-   * 국가와 없는 국가의 시각 차이가 명확하지 않다"*였다.
+   * ⚠️ **토픽 수로 가르던 단언 넷이 2026-09-18에 사라졌다.**
    *
-   * <p><b>고른 나라는 여기서 가르지 않는다</b>(2026-09-15). 그 신호는 전적으로 테두리가
-   * 맡는다 — 채움까지 갈라 두면 0건인 나라를 골랐을 때 "골랐는데 옅은" 상태와 "오늘 볼 것이
-   * 있는" 상태가 같은 세기로 만나 서로를 지운다.
+   * <p>`countryFillAlpha`가 오늘 토픽이 없는 나라를 18%로 칠해 "열람 대상이지만 볼 것이
+   * 없다"를 말했다(2026-09-15 오너 요청 — *"토픽 있는 국가와 없는 국가의 시각 차이가 명확하지
+   * 않다"*). 영토가 국기로 덮이면서 그 장치가 <b>국기를 희석하는 값</b>이 되었고, 오너가
+   * *"국기들은 토픽 수 상관 없이 잘 보이도록"*으로 걷기로 했다. 함수도 함께 사라졌다.
+   *
+   * <p><b>남은 단언은 상호작용뿐이다.</b> 비추는 나라와 물러난 나라의 차이는 여전히 채움이
+   * 말한다(005 FR-004·023) — 그건 희석이 아니라 후퇴라서 국기에도 성립한다.
    */
-  it("★ 토픽이 있는 나라가 없는 나라보다 진하다", () => {
-    expect(countryFillAlpha(false, COUNTRY_FILL_ALPHA.rest)).toBeLessThan(
-      countryFillAlpha(true, COUNTRY_FILL_ALPHA.rest),
-    );
+  it("평상시 국기는 제 색이다 — 흐리면 흐린 국기가 아니라 다른 색이 된다", () => {
+    expect(COUNTRY_FILL_ALPHA.rest).toBe(1);
   });
 
   /**
-   * 오늘 볼 것이 없는 나라도 **칠해진다**. 아무것도 칠하지 않으면 일반 육지와 같아져
-   * "고를 수 있는 곳"이라는 사실이 지구본에서 사라진다 — 그때는 하단 목록만이 유일한 단서다.
+   * ★ **비추는 나라와 나머지는 갈린다** (005 FR-004·023). 랜딩이 나라를 하나씩 비출 때
+   * 나머지가 물러나지 않으면 목록에서 나라를 넘겨도 지구본이 가만히 있는 것처럼 보인다.
    */
-  it("토픽이 없어도 0이 아니다 — 열람국이라는 사실은 남는다", () => {
-    const idle = countryFillAlpha(false, COUNTRY_FILL_ALPHA.rest);
-    expect(idle).toBeGreaterThan(0);
-    // 다만 토픽이 있는 나라보다는 확실히 옅다 — 그래야 둘이 갈린다.
-    expect(idle).toBeLessThan(COUNTRY_FILL_ALPHA.rest / 2);
+  it("★ 물러난 나라는 확실히 옅다 — 대비로 강조한다", () => {
+    expect(COUNTRY_FILL_ALPHA.dimmed).toBeLessThan(COUNTRY_FILL_ALPHA.rest);
+    expect(COUNTRY_FILL_ALPHA.dimmed).toBeLessThanOrEqual(COUNTRY_FILL_ALPHA.rest / 2);
   });
 
   /**
-   * 호버와 업종 행 강조는 `countryPaint`가 정해서 넘긴다(`light.ts`). 그 값이 여기서 무시되면
-   * 업종 통계에 마우스를 올려도 지구본이 반응하지 않는다.
+   * 가리킴과 고름은 <b>테두리</b>가 말한다(`targetLineWidth`의 굵기와 번짐). 채움이 같은 말을
+   * 한 번 더 하면 국기가 상태에 따라 색이 변하는 그림이 된다.
    */
-  it("토픽이 있는 나라는 `countryPaint`가 정한 세기를 그대로 쓴다", () => {
-    for (const alpha of [COUNTRY_FILL_ALPHA.rest, COUNTRY_FILL_ALPHA.focus, COUNTRY_FILL_ALPHA.dimmed]) {
-      expect(countryFillAlpha(true, alpha)).toBe(alpha);
-    }
-  });
-
-  /**
-   * ★ 오늘 볼 것이 없는 나라는 **호버해도 진해지지 않는다**. 그 나라의 세기는 `countryPaint`를
-   * 지나지 않으므로, 이 단언이 깨지면 0건인 나라가 마우스만 올려도 토픽이 있는 것처럼 보인다.
-   */
-  it("★ 토픽이 없으면 호버·강조와 무관하게 같은 세기다", () => {
-    for (const alpha of [COUNTRY_FILL_ALPHA.rest, COUNTRY_FILL_ALPHA.focus, COUNTRY_FILL_ALPHA.dimmed]) {
-      expect(countryFillAlpha(false, alpha)).toBe(countryFillAlpha(false, 0));
-    }
+  it("가리켜도 채움은 그대로다 — 그 신호는 테두리가 맡는다", () => {
+    expect(COUNTRY_FILL_ALPHA.focus).toBe(COUNTRY_FILL_ALPHA.rest);
   });
 });
 
@@ -81,10 +68,14 @@ describe("국기를 얹은 뒤의 알파 사다리", () => {
   /**
    * 흐려진 나라는 기본 상태보다 옅다. 이 순서가 뒤집히면 업종 행에 마우스를 올렸을 때 목록
    * **밖**의 나라가 더 밝아진다.
+   *
+   * <p>⚠️ <b>`rest < focus`는 2026-09-18에 빠졌다.</b> 그 둘이 같아진 것이 의도이기 때문이다
+   * (오너 요청 — *"국기들은 토픽 수 상관 없이 잘 보이도록"*). 가리킴과 고름은 테두리가 말하고,
+   * 채움이 지는 물음은 <b>"지금 주인공인가"</b> 하나만 남았다. 셋을 다시 갈라야 한다면 채움이
+   * 아니라 국기 위에 덮는 층으로 해야 한다.
    */
-  it("흐림 < 기본 < 비춤 순서가 유지된다", () => {
+  it("흐림이 기본보다 옅다 — 물러난 나라가 더 밝아지지 않는다", () => {
     expect(COUNTRY_FILL_ALPHA.dimmed).toBeLessThan(COUNTRY_FILL_ALPHA.rest);
-    expect(COUNTRY_FILL_ALPHA.rest).toBeLessThan(COUNTRY_FILL_ALPHA.focus);
   });
 });
 

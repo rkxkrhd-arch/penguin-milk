@@ -172,29 +172,17 @@ export function targetLineWidth(isSelected: boolean, isHovered: boolean): number
   return isHovered ? TARGET_LINE_WIDTH.hovered : TARGET_LINE_WIDTH.rest;
 }
 
-/**
- * 오늘 토픽이 <b>없는</b> 열람국의 옅은 칠 (2026-09-15 오너 요청).
+/*
+ * ⚠️ **`countryFillAlpha`와 `IDLE_COUNTRY_ALPHA`가 2026-09-18에 사라졌다.**
  *
- * <p>그전에는 아무것도 칠하지 않아 일반 육지와 똑같았고, 그래서 "오늘 볼 것이 없는 나라"가
- * 아니라 <b>고를 수 없는 땅</b>으로 보였다. 이 값은 그 나라가 열람 대상이라는 것만 말할 만큼
- * 옅다 — 토픽색(72%)과 섞이지 않는다.
+ * <p>그 둘은 오늘 토픽이 없는 열람국을 18%로 칠해 "열람 대상이지만 볼 것이 없다"를 말했다
+ * (2026-09-15 오너 요청). 영토가 국기로 덮이면서 그 장치가 <b>국기를 희석하는 값</b>이 되었고,
+ * 오너가 *"국기들은 토픽 수 상관 없이 잘 보이도록"*으로 걷기로 했다.
+ *
+ * <p><b>되살릴 때는 알파가 아니어야 한다.</b> 그림을 옅게 그리면 흐린 국기가 아니라 다른
+ * 색이 된다. 상태를 말하려면 국기를 제 색으로 그린 <b>뒤에 어둡게 덮는 층</b>이어야 하고,
+ * 그래야 "꺼진 국기"로 읽힌다. 이 자리에서 알파로 두 번 같은 실수를 만들지 않는다.
  */
-const IDLE_COUNTRY_ALPHA = 0.18;
-
-/**
- * 열람국을 얼마나 진하게 칠할 것인가 (2026-09-15 오너 요청).
- *
- * <p><b>채움은 "오늘 볼 것이 있는가"만 말한다.</b> 있으면 `countryPaint`가 정한 세기
- * 그대로이고(호버·업종 강조가 여기로 들어온다), 없으면 <b>있다는 것만</b> 말할 만큼 옅다 —
- * 아무것도 칠하지 않으면 일반 육지와 같아져 "고를 수 있는 곳"이 사라진다.
- *
- * <p><b>고른 나라를 여기서 가르지 않는다.</b> 그 신호는 전적으로 테두리가 맡는다
- * (`targetLineWidth`의 굵기와 번짐). 채움까지 갈라 두면 0건인 나라를 골랐을 때 "골랐는데
- * 옅은" 상태와 "오늘 볼 것이 있는" 상태가 같은 세기로 만나 서로를 지운다.
- */
-export function countryFillAlpha(hasTopics: boolean, paintAlpha: number): number {
-  return hasTopics ? paintAlpha : IDLE_COUNTRY_ALPHA;
-}
 
 /**
  * 이 나라에 코드를 적을 것인가 (2026-09-15 오너 요청 — *"국가 코드 라벨은 hover / selected 시에만"*).
@@ -280,8 +268,6 @@ export function renderGlobe(
   highlighted: readonly CountryCode[] = [],
   /** 지금 고른 나라. 시안으로 칠한다(2026-09-15). */
   selected: CountryCode | null = null,
-  /** 오늘 토픽이 있는 나라. 청록으로 칠한다 — 나머지는 육지색 그대로 둔다. */
-  withTopics: readonly CountryCode[] = [],
 ): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -357,11 +343,11 @@ export function renderGlobe(
      * ── 열람 5개국 — **영토를 국기로 덮는다** (2026-09-17 오너 결정).
      *
      * 식별색 → 상태색(2026-09-15) → 국기로 왔다. 색이 말하던 "어느 나라인가"를 이제 국기가
-     * 말하므로, 채움에 남은 물음은 **오늘 볼 것이 있는가**(알파)뿐이고 **지금 보고 있는가**는
-     * 선이 맡는다. 국기를 회전에 흔들리지 않게 얹는 방법은 `flags.ts`의 파일 주석에 있다.
+     * 말한다. 국기를 회전에 흔들리지 않게 얹는 방법은 `flags.ts`의 파일 주석에 있다.
      *
-     * 토픽이 없는 나라도 국기는 나온다 — 옅게. 아예 안 그리면 일반 육지와 같아져 "고를 수
-     * 있는 곳"이 지구본에서 사라진다(`countryFillAlpha`).
+     * ⚠️ **채움은 더 이상 "오늘 볼 것이 있는가"를 말하지 않는다** (2026-09-18 오너 결정 —
+     * *"국기들은 토픽 수 상관 없이 잘 보이도록"*). 국기는 <b>그림</b>이라 옅게 칠하면 흐린
+     * 국기가 아니라 다른 색이 된다. 상태를 말하는 것은 이제 <b>선 하나</b>다(`targetLineWidth`).
      */
     for (const country of geo.countries) {
       ctx.save();
@@ -369,13 +355,11 @@ export function renderGlobe(
       path(country.feature);
       const isSelected = selected === country.code;
       const isHovered = hovered === country.code;
-      const hasTopics = withTopics.includes(country.code);
       /*
        * 알파와 glow는 **한 곳에서** 정한다 — `light.ts`의 `countryPaint`. 여기서 각각 계산하면
        * "흐려졌는데 번진다" 같은 어긋난 조합이 생기고, 캔버스 안이라 테스트로 잡히지도 않는다.
        */
       const paint = countryPaint(country.code, hovered, highlighted);
-      const fillAlpha = countryFillAlpha(hasTopics, paint.alpha);
 
       /*
        * ── **채움은 그 나라의 국기다** (2026-09-17 오너 결정 — *"영토에 색상을 넣는 대신
@@ -404,7 +388,28 @@ export function renderGlobe(
        * 나머지는 더 흐려진다</b> — 강조는 "밝게"가 아니라 "대비"로 만들어야 눈에 띈다.
        */
       const flag = flagImage(country.code);
-      ctx.globalAlpha = fillAlpha;
+      ctx.globalAlpha = paint.alpha;
+      /*
+       * ⚠️ **국기는 불투명하게 그린다** (2026-09-18 오너 보고 — *"국기 색상이 다 투명하게 나온다"*).
+       *
+       * <p>`fillAlpha`는 <b>식별색 채움을 위해 만든 장치다.</b> 그때 칠하던 것은 평평한 색
+       * 하나였고, 알파를 낮추면 아래 육지가 비쳐 "이 땅에 색을 입혔다"로 읽혔다. 그 자리에
+       * 국기 <b>그림</b>이 들어오면서 같은 알파가 도안을 통째로 희석했다 — 평상시 72%,
+       * 오늘 토픽이 없는 나라는 <b>18%</b>라 국기가 거의 보이지 않았다.
+       *
+       * <p><b>그림은 색이 아니다.</b> 태극기의 흰 바탕이 72%로 깔리면 아래 육지의 청록이 배어
+       * 회청색이 되고, 그건 흐린 태극기가 아니라 <b>다른 색</b>이다. 국기를 쓰기로 한 이상
+       * 도안은 그 나라가 쓰는 색이어야 한다.
+       *
+       * <p>⚠️ <b>그래서 채움이 상태를 말하지 못하게 되었다.</b> `fillAlpha`가 지고 있던
+       * "오늘 볼 것이 있는가"(72% 대 18%)와 "다른 나라가 강조 중"(50%)이 국기 나라에서는
+       * 사라진다. 지금 그 신호를 받는 것은 <b>테두리 하나뿐</b>이다(`targetLineWidth`).
+       * 되살리려면 알파가 아니라 <b>어둡게 덮는 층</b>이어야 한다 — 알파는 이 자리에서 두 번
+       * 같은 실수를 만든다.
+       *
+       * <p>식별색으로 떨어지는 분기(국기가 아직 없거나 404)는 <b>그대로 알파를 쓴다.</b>
+       * 거기서는 알파가 원래 의도대로 동작한다.
+       */
       if (flag) {
         const matrix = flagTransform(projection, country.centroid, flagSpanDeg(country.code), {
           width: flag.naturalWidth,

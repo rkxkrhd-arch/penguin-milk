@@ -145,7 +145,19 @@ export function countryPaint(
  * <p>⚠️ <b>대비 테스트는 `focus`(100%)로 잰다</b>(`industryColor.test.ts`). 그쪽이 국가색이 가장
  * 진한 최악의 경우라서, 이 값을 올려도 카드 글자의 대비 근거는 흔들리지 않는다.
  */
-export const COUNTRY_FILL_ALPHA = { rest: 0.72, focus: 1, dimmed: 0.5 } as const;
+/*
+ * ⚠️ **`rest`가 2026-09-18에 0.72에서 1이 되었다** (오너 요청 — *"국기들은 토픽 수 상관 없이
+ * 잘 보이도록"*). 영토를 국기가 채우게 된 뒤로 이 알파는 <b>그림을 희석하는 값</b>이 되었다.
+ * 72%로 깔린 태극기는 흐린 태극기가 아니라 아래 육지의 청록이 배어든 <b>다른 색</b>이다.
+ *
+ * <p><b>`rest`와 `focus`가 같아진 것은 의도다.</b> 가리킴과 고름은 이미 <b>테두리</b>가
+ * 굵기와 번짐으로 말한다(`render.ts`의 `targetLineWidth`). 채움이 같은 말을 한 번 더 하면
+ * 국기가 상태에 따라 색이 변하는 그림이 된다.
+ *
+ * <p><b>`dimmed`는 남는다.</b> 랜딩이 한 나라를 비출 때 나머지가 물러나는 신호이고(005 FR-004·023),
+ * 그건 "이 국기가 지금 주인공이 아니다"라서 흐려지는 것이라 희석이 아니라 <b>후퇴</b>다.
+ */
+export const COUNTRY_FILL_ALPHA = { rest: 1, focus: 1, dimmed: 0.5 } as const;
 
 export interface Sphere {
   readonly cx: number;

@@ -324,6 +324,72 @@ describe("축이 섞이지 않는다", () => {
   });
 });
 
+/**
+ * ── 채움 축 (2026-09-18 오너 요청 — *"묵직하게"*).
+ *
+ * <p><b>왜 축이 둘이 되었나.</b> 글자용 여섯은 4.5:1을 지켜야 해서 어두운 바닥에서 밝을 수밖에
+ * 없고, 그 밝기를 1%만 내려도 `자동차↔석유`(ΔE 29.13, 하한 29)가 먼저 무너진다. 채움 위에는
+ * 글자가 앉지 않으므로 그 제약이 없다 — 그래서 채움만 내렸다.
+ *
+ * <p>여기서 붙잡는 것은 <b>내리면서 잃지 않기로 한 둘</b>이다. 문장은 `globals.css`에 있고
+ * 이 파일은 숫자를 단언한다.
+ */
+describe("업종 채움 — 내려도 잃지 않는 둘", () => {
+  const fill = (code: string) => rgb(token(`industry-fill-${code}`));
+
+  /** 미달인 짝만 남긴다 — 위 대비 블록의 같은 이름 함수와 한 쌍이다(그쪽은 그 블록의 지역 함수다). */
+  const below = (pairs: [string, number][], floor: number) =>
+    pairs.filter(([, v]) => v < floor).map(([name, v]) => `${name}: ${v.toFixed(2)}`);
+
+  /** 막대 트랙 — 카드 위 `bg-line-faint/25`. `Meter`·`IndustryRatioBar`가 같은 값을 쓴다. */
+  const TRACK = over(rgb(token("line-faint")), 0.25, card(VOID));
+
+  it("여섯 채움 토큰이 `globals.css`에 리터럴로 있다", () => {
+    for (const code of INDUSTRIES) expect(token(`industry-fill-${code}`)).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+
+  /**
+   * ★ **채움은 글자보다 어둡다.** 이 방향이 뒤집히면 "묵직하게"가 조용히 사라지는데, 두 토큰이
+   * 따로 있으니 누가 한쪽만 고쳐도 아무 테스트가 말해 주지 않는다.
+   */
+  it("★ 여섯 모두 글자용보다 어둡다 — 절반 가까이 내린 값이다", () => {
+    for (const code of INDUSTRIES) {
+      const dark = luminance(fill(code));
+      const bright = luminance(industry(code));
+      expect(dark, `${code}`).toBeLessThan(bright);
+      // 휘도를 선형 공간에서 ×0.5 한 값이라 여유를 두고 0.7배 아래여야 한다.
+      expect(dark, `${code}`).toBeLessThan(bright * 0.7);
+    }
+  });
+
+  /**
+   * ★ **조각끼리 갈린다 — 하한이 글자용(29)보다 좁은 20이다.**
+   *
+   * <p>좁혀도 되는 이유는 채움이 혼자 업종을 말하지 않기 때문이다 — 막대 아래 범례가 색과
+   * 이름을 짝지어 주고 조각의 읽음말이 업종과 건수를 갖는다. <b>그 둘이 없는 자리에 이 색을
+   * 쓰면 이 하한이 근거를 잃는다.</b>
+   */
+  it("★ 채움끼리 ΔE 20 이상 — 누적 막대에서 조각이 갈린다", () => {
+    const pairs: [string, number][] = [];
+    for (let a = 0; a < INDUSTRIES.length; a += 1) {
+      for (let b = a + 1; b < INDUSTRIES.length; b += 1) {
+        pairs.push([`${INDUSTRIES[a]}↔${INDUSTRIES[b]}`, deltaE(fill(INDUSTRIES[a]!), fill(INDUSTRIES[b]!))]);
+      }
+    }
+    expect(below(pairs, 20)).toEqual([]);
+  });
+
+  /**
+   * ★ **막대가 트랙에 녹지 않는다.** 여기가 깨지면 조각이 있는 자리와 없는 자리가 구분되지
+   * 않아 <b>비율 막대가 비율을 말하지 못한다.</b> 실측하면 휘도를 65%까지 내릴 때 3 아래로
+   * 떨어진다 — 그것이 더 내리지 않은 이유다.
+   */
+  it("★ 여섯 채움이 막대 트랙과 3:1 이상 갈린다", () => {
+    const pairs: [string, number][] = INDUSTRIES.map((code) => [code, contrast(fill(code), TRACK)]);
+    expect(below(pairs, 3)).toEqual([]);
+  });
+});
+
 /*
  * ── 표 — **클래스를 문자열로 조립하지 않는다**(`AGENTS.md §1`).
  *
@@ -331,9 +397,15 @@ describe("축이 섞이지 않는다", () => {
  * enum을 따라오는지, 그리고 `MAP[key] ?? fallback`의 함정(`lib/lookup`)을 지나는지를 본다.
  */
 describe("클래스 표", () => {
-  it("계약 업종 여섯이 세 표에 다 있고, 토큰 이름과 짝이 맞는다", () => {
+  /**
+   * ★ **채움은 글자와 다른 토큰을 쓴다**(2026-09-18 — `industry-fill-*`).
+   *
+   * <p>배지의 tint는 <b>글자용</b>을 쓴다 — 같은 요소 안에서 면과 글자가 한 색의 농담이어야
+   * 하고, 그 면에는 글자가 앉으므로 어두워지면 대비 근거(위 tint 합성 단언)가 흔들린다.
+   */
+  it("★ 채움은 `industry-fill-*`, 글자·배지는 `industry-*`다", () => {
     for (const code of INDUSTRIES) {
-      expect(industryFillClass(code)).toBe(`bg-industry-${code}`);
+      expect(industryFillClass(code)).toBe(`bg-industry-fill-${code}`);
       expect(industryTextClass(code)).toBe(`text-industry-${code}`);
       expect(industryTintClass(code)).toBe(`bg-industry-${code}/10 text-industry-${code}`);
     }

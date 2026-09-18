@@ -1,3 +1,4 @@
+import { newsHandlers } from "./news";
 import { replayHandlers } from "./replay";
 import { shellHandlers } from "./shell";
 
@@ -11,4 +12,4 @@ import { shellHandlers } from "./shell";
  * <p>넓히는 순서는 <b>화면 단위</b>가 맞다 — 경로 하나를 덮어 놓고 그 화면의 나머지 경로를 비우면
  * 반쯤 빈 화면이 나와서, 목업이 덜 된 것인지 화면이 깨진 것인지 구분되지 않는다.
  */
-export const handlers = [...shellHandlers, ...replayHandlers];
+export const handlers = [...shellHandlers, ...newsHandlers, ...replayHandlers];

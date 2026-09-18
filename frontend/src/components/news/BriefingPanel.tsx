@@ -5,12 +5,10 @@ import { AreaState } from "@/components/shell/AreaState";
 import { useEffect } from "react";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { countryFlag } from "@/lib/country";
-import { industryLabel } from "@/lib/industry";
-import { industryFillClass, industryTextClass } from "@/lib/industryColor";
-import { Meter } from "@/components/ui/Meter";
 import { useCountryTopics } from "@/lib/news";
 import { markPanelReady } from "@/lib/perf";
 import { NOT_PREPARED_MESSAGE } from "./DayNotReadyNotice";
+import { IndustryRatioBar } from "./IndustryRatioBar";
 import { TopicCard } from "./TopicCard";
 
 /**
@@ -37,38 +35,39 @@ import { TopicCard } from "./TopicCard";
  * <p><b>세는 대상은 화면에 그려진 카드다.</b> 따로 조회하지 않는다 — 같은 응답을 두 번 읽으면
  * 머리의 숫자와 아래 목록이 어긋날 수 있고, 그 어긋남은 사용자가 셀 수 있는 자리에서 드러난다.
  *
- * <p>막대 길이는 <b>최다 업종 대비 비율</b>이다(`IndustryStatCard`와 같은 규칙). 전체 대비로
- * 하면 업종이 고르게 하나씩일 때 모든 막대가 짧아져 아무것도 견줄 수 없다.
+ * <p><b>2026-09-18에 한 줄 누적 막대가 되었다</b>(오너 요청). 그전에는 업종마다 한 행이었고
+ * 막대 길이가 <b>최다 업종 대비</b>였는데, 조각이 트랙을 나눠 갖는 모양에서는 분모가 합계여야
+ * 한다 — 근거는 `IndustryRatioBar`의 파일 주석에 있다.
  *
- * <p><b>색도 그 카드와 같은 규칙이다</b>(2026-09-16 · `AGENTS.md §1 ③`) — 라벨과 막대가 업종
- * 포인트 컬러를 쓴다. 이 행만 무채색 글자 + `neon-blue` 막대로 남으면 <b>같은 '반도체'가
- * 지구본 뒤 카드에서는 초록, 그 위에 열린 패널에서는 회색</b>이 된다 — `lib/industryColor.ts`가
- * 존재하는 이유로 든 바로 그 어긋남이다. 파란 막대는 활성·강조의 의미색이기도 하다.
+ * <p><b>색은 좌측 카드와 같은 규칙이다</b>(2026-09-16 · `AGENTS.md §1 ③`) — 조각과 범례 점이
+ * 업종 포인트 컬러를 쓴다. 여기만 `neon-blue`로 남으면 <b>같은 '반도체'가 지구본 뒤 카드에서는
+ * 초록, 그 위에 열린 패널에서는 파랑</b>이 된다 — `lib/industryColor.ts`가 존재하는 이유로 든
+ * 바로 그 어긋남이다. 파랑은 활성·강조의 의미색이기도 하다.
  */
 function IndustrySpread({ items }: { items: { industry: string }[] }) {
   const counts = new Map<string, number>();
   for (const item of items) counts.set(item.industry, (counts.get(item.industry) ?? 0) + 1);
+  // 큰 업종이 먼저다 — 막대 왼쪽부터 굵은 조각이 놓여야 "오늘 어디가 컸나"가 먼저 읽힌다.
   const rows = [...counts.entries()].sort((a, b) => b[1] - a[1]);
-  const max = rows[0]?.[1] ?? 1;
 
   return (
     <section className="shrink-0 border-b border-glass-border px-5 py-3">
       <h3 className="mb-2 text-xs font-bold text-ink-dim">오늘의 산업 분포</h3>
-      <ul className="flex flex-col gap-1.5">
-        {rows.map(([industry, count]) => (
-          <li key={industry} className="flex items-center gap-2">
-            <span className={`w-14 shrink-0 truncate text-xs ${industryTextClass(industry)}`}>
-              {industryLabel(industry)}
-            </span>
-            <Meter
-              percent={(count / max) * 100}
-              fillClass={industryFillClass(industry)}
-              className="flex-1"
-            />
-            <span className="num w-4 shrink-0 text-right text-xs text-ink">{count}</span>
-          </li>
-        ))}
-      </ul>
+      {/*
+        **좌측 카드와 같은 그림이다**(2026-09-18 오너 요청 — *"뉴스 패널에서도 보여주자"*).
+        업종마다 한 행이던 것을 한 줄 누적 막대 + 범례로 바꿨고, 규칙은 전부
+        `IndustryRatioBar`가 갖는다.
+
+        ⚠️ **여기는 `hrefFor`도 `onHighlight`도 넘기지 않는다.**
+
+        - 스크리너로 가는 링크를 두지 않는 것은, 이 패널이 **지구본 위에 덮여 있는 것**이라
+          나라를 고른 흐름 중간에 다른 화면으로 나가는 문이 되기 때문이다. 업종에서 종목으로
+          가는 길은 카드 안의 업종 배지가 이미 갖고 있다(`badges.tsx`의 `IndustryBadge`).
+        - 지구본 강조(FR-023)를 걸지 않는 것은 **이 패널에는 나라가 하나뿐**이라서다. 그 나라는
+          이미 골라져 정면에 있고, 강조할 다른 나라가 없다 — 좌측 카드가 그것을 하는 것은
+          거기서는 다섯 나라가 후보이기 때문이다.
+      */}
+      <IndustryRatioBar items={rows.map(([industry, count]) => ({ industry, count }))} />
     </section>
   );
 }

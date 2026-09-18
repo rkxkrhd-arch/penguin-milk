@@ -26,14 +26,28 @@ import { lookup } from "./lookup";
  * 그 범례의 그림이라 접근성 트리에서 뺀다.
  */
 
-/** 채움 — 누적 막대 조각 · 범례 점 · 비율 막대. 계약 `Industry` enum 6개 + 현금. */
+/**
+ * 채움 — 누적 막대 조각 · 범례 점 · 비율 막대. 계약 `Industry` enum 6개 + 현금.
+ *
+ * <p><b>글자와 다른 토큰을 쓴다</b>(2026-09-18 오너 요청 — *"묵직하게"*). `industry-fill-*`은
+ * `industry-*`의 휘도를 절반으로 내리고 채도를 10% 뺀 값이고, 나눈 이유와 그 값에서 남는
+ * 여유는 `globals.css`의 토큰 주석에 있다 — <b>요점은 채움 위에 글자가 앉지 않아 4.5:1
+ * 제약이 없다는 것</b>이다.
+ *
+ * <p>⚠️ <b>이 색만으로 업종을 말하는 자리에 쓰면 안 된다.</b> 조각끼리 ΔE가 글자용(29)보다
+ * 좁은 20이므로, <b>이름을 글자로 함께 주는 범례나 읽음말이 있어야 한다</b>
+ * (`news/IndustryRatioBar`·`ui/Meter`의 `AssetMix`가 둘 다 갖고 있다 · `AGENTS.md §6`).
+ *
+ * <p><b>현금은 그대로다.</b> 애초에 밝히지 않은 무채색이고(`--color-cash`) 채움 전용이라
+ * 나눌 것이 없다.
+ */
 const INDUSTRY_FILL: Record<string, string> = {
-  semiconductor: "bg-industry-semiconductor",
-  auto: "bg-industry-auto",
-  oil: "bg-industry-oil",
-  finance: "bg-industry-finance",
-  telecom: "bg-industry-telecom",
-  renewable: "bg-industry-renewable",
+  semiconductor: "bg-industry-fill-semiconductor",
+  auto: "bg-industry-fill-auto",
+  oil: "bg-industry-fill-oil",
+  finance: "bg-industry-fill-finance",
+  telecom: "bg-industry-fill-telecom",
+  renewable: "bg-industry-fill-renewable",
   cash: "bg-cash",
 };
 

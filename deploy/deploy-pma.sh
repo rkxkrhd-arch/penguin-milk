@@ -228,8 +228,15 @@ fi
 # pm은 pma 키를 갖지 않는다)을 지키기 위해서다. 자세한 구조와 pm 쪽 준비는
 # infra/backup/README.md.
 #
-# 06:30 — pm 새벽 체인(05:30 시작, 실측 약 18분)이 끝난 뒤. 08:30 — 체인이 늦은 날의 보험.
+# 06:30 KST — pm 새벽 체인(05:30 시작, 실측 약 18분)이 끝난 뒤. 08:30 KST — 체인이 늦은 날의 보험.
 # 둘 다 성공하면 같은 내용을 다시 넣는 것이라 해가 없다(멱등).
+#
+# **크론 시각은 UTC로 적는다.** pma 호스트의 시간대가 `Etc/UTC`이고(2026-09-20 실측) crontab에는
+# 시간대 지정이 없다. `30 6`이라고 적으면 06:30 UTC = 15:30 KST에 돌아, pm 체인이 끝난 지 10시간
+# 뒤에야 뉴스가 넘어온다 — 월요일 아침 6시에 pma를 열면 전날 뉴스가 보인다(S15P21E103-287).
+# pm 스케줄러는 컨테이너 안에서 `TZ=Asia/Seoul`이라 같은 숫자가 KST로 읽힌다. 그 착각이 이
+# 버그의 원인이다. 그래서 06:30 KST → 21:30 UTC, 08:30 KST → 23:30 UTC로 적는다.
+# `CRON_TZ`를 쓰지 않는 이유: 크론 구현에 따라 무시되고, 무시되면 조용히 UTC로 돈다.
 # 선행 조건 둘이 없으면 크론을 등록하지 않고 말만 한다 — 배포가 여기서 막히면 안 된다.
 #   - shared/.env 의 PM_PRIVATE_IP (pm 사설 IP)
 #   - ~/.ssh/penguinmilk-pm-sync (pma의 개인키. 공개키는 pm authorized_keys에 forced command로)
@@ -241,9 +248,9 @@ if [ -n "$PM_HOST" ] && [ -f "$HOME/.ssh/penguinmilk-pm-sync" ]; then
   SYNC_ENV="PM_SYNC_HOST=$PM_HOST COMPOSE_PROJECT_NAME=$PROJECT_NAME SNAPSHOT_DIR=$SYNC_OUT POSTGRES_DB=$PG_DB POSTGRES_USER=$PG_USER"
   SYNC_CMD="flock -n /tmp/pma-pipeline-sync.lock sh $DEPLOY_ROOT/current/infra/backup/sync-pipeline-from-pm.sh >> $SYNC_OUT/sync.log 2>&1 $SYNC_TAG"
   { crontab -l 2>/dev/null | grep -vF "$SYNC_TAG" || true
-    echo "30 6 * * * $SYNC_ENV $SYNC_CMD"
-    echo "30 8 * * * $SYNC_ENV $SYNC_CMD"; } | crontab -
-  echo "pma 파이프라인 동기화 cron 등록: 06:30 · 08:30 KST ← pm($PM_HOST) → $SYNC_OUT"
+    echo "30 21 * * * $SYNC_ENV $SYNC_CMD"
+    echo "30 23 * * * $SYNC_ENV $SYNC_CMD"; } | crontab -
+  echo "pma 파이프라인 동기화 cron 등록: 06:30 · 08:30 KST(호스트는 UTC라 21:30 · 23:30) ← pm($PM_HOST) → $SYNC_OUT"
 else
   echo "pma 동기화 cron 미등록 — shared/.env 의 PM_PRIVATE_IP 와 ~/.ssh/penguinmilk-pm-sync 가 둘 다 있어야 한다(infra/backup/README.md)"
 fi

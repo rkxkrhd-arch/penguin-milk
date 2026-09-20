@@ -4,13 +4,13 @@
 | --- | --- | --- |
 | `pg_backup.sh` | pm(scheduler crond 03:30) · pma(호스트 crontab 03:30) | DB 전체 `pg_dump -Fc`, 볼륨 밖 보관, 7일 |
 | `snapshot-pipeline-tables.sh` | pm은 `dump`/`dump-stream`, pma는 `restore` | 파이프라인 산출물 표만 pm → pma로 옮긴다 |
-| `sync-pipeline-from-pm.sh` | pma(호스트 crontab 06:30 · 08:30) | pm에 ssh로 붙어 `dump-stream`을 받아 `restore`까지 한다 |
+| `sync-pipeline-from-pm.sh` | pma(호스트 crontab 21:30 · 23:30 UTC = 06:30 · 08:30 KST) | pm에 ssh로 붙어 `dump-stream`을 받아 `restore`까지 한다 |
 | `macro96/` | 일회성 | `macro_daily` 목 96행 교정 |
 
 ## pma가 매일 pm 뉴스를 받는 구조 (S15P21E103-284)
 
 ```
-pma crontab 06:30, 08:30
+pma crontab 21:30, 23:30 UTC (= 06:30, 08:30 KST — 호스트가 UTC라 크론에는 UTC로 적는다)
   └─ sync-pipeline-from-pm.sh
        ├─ ssh -i ~/.ssh/penguinmilk-pm-sync ubuntu@<pm 사설 IP>   ← forced command: dump-stream
        │     pm: snapshot-pipeline-tables.sh dump-stream → tar(stdout)

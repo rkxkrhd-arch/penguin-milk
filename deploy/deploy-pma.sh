@@ -137,6 +137,30 @@ if [ "$bootstrapped" = false ] && [ "${PLATFORM_CHANGED:-false}" = true ]; then
   wait_http "$HTTP_BASE_URL/" "pma frontend route"
 fi
 
+# ── core 컨테이너의 재시작 정책 ──────────────────────────────────────────────
+# 2026-09-20 실측: kafka·수집기·스트림은 `unless-stopped`인데 nginx·frontend·postgres·redis·
+# backend 둘은 `no`였다. 서버가 재부팅되면 시세 수집은 살아나고 웹과 DB는 꺼진 채로 남는다.
+#
+# compose 오버레이에 `restart:`를 쓰지 않고 `docker update`로 건다. 오버레이에 쓰면 그 서비스의
+# config-hash가 바뀌어, 다음 `up -d`가 postgres·redis까지 재생성한다(pma 실측: postgres의 컨테이너
+# 해시와 compose 해시가 지금은 같다). `docker update`는 재생성도 재기동도 없이 정책만 바꾸고,
+# 매 배포 끝에 다시 걸므로 컨테이너가 재생성돼도 정책이 이어진다.
+#
+# backend는 **활성 쪽만** 건다. 대기 쪽은 롤백용으로 이전 이미지를 들고 있는데, 이전 이미지가
+# `core,seed`로 뜨면 재부팅 때 R__004의 TRUNCATE가 돌 수 있다(2026-09-08 pm 사고와 같은 경로).
+# 대기 쪽은 다음 배포에서 새 코드로 교체된 뒤, 그때의 이 단계가 건다.
+ACTIVE_COLOR="$(docker compose exec -T nginx cat /etc/nginx/runtime/backend-upstream.conf 2>/dev/null \
+  | sed -nE 's/.*backend-(blue|green):8080.*/\1/p' || true)"
+for svc in postgres redis nginx frontend ${ACTIVE_COLOR:+"backend-$ACTIVE_COLOR"}; do
+  cid="$(docker compose ps -q "$svc" 2>/dev/null || true)"
+  if [ -n "$cid" ]; then
+    docker update --restart unless-stopped "$cid" >/dev/null
+    echo "재시작 정책 unless-stopped: $svc"
+  else
+    echo "재시작 정책을 건너뜀(컨테이너 없음): $svc"
+  fi
+done
+
 # ── pma 최종 프로파일: Kafka + 경량 수집기 + local[*] 스트림 + node-exporter ──────
 # (008 T048, FR-024). core와 함께 상주한다. 상주 정책은 compose.pma.yml에 있고,
 # 한 번도 뜨지 않은 컨테이너는 restart 정책으로 살아나지 않으므로 배포마다 `up -d`를 한다.

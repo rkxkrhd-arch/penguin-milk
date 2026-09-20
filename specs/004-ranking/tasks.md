@@ -44,7 +44,7 @@ description: "Task list for 004-ranking implementation (origin/dev 69897a8 basel
   ZADD 직후 `r.set(RANKING_UPDATED_AT_KEY, int(time.time()))` 1줄 + 상수 + 키 이름 assert.
   `pytest ai/tests/test_valuation.py` 16 passed · `ruff check ai jobs` clean
   (로컬에 pytest·ruff가 없어 스크래치패드 venv로 돌렸다 — 사용자 환경은 건드리지 않았다).
-- **T066 — Cushion 3건 반영.**
+- **T066 — 기획 문서 3건 반영.**
   ① `arch/infra.md §5`에 `ranking:updated_at` 행 추가, "TTL을 걸지 않는 두 개" → **세 개**,
      갱신 시각을 왜 별도 키로 두는지 소절 추가.
   ② `arch/architecture.md §1-2`를 **전량 적재 + 애플리케이션 정렬**로 정정하고 제목을
@@ -385,7 +385,7 @@ US4에서 포트폴리오를 그 단언에 더한다.
 - Frontend: `frontend/src/app/ranking/page.tsx`(스텁 교체) · `frontend/src/app/portfolio/[userId]/page.tsx`(신규) · `frontend/src/features/ranking/` · `frontend/src/lib/ranking.ts` · `frontend/src/lib/format.ts`(★ 001) · `frontend/src/features/trade/CutInLayer.tsx`(★ 003)
 - **스키마 변경 없음 · 새 seed 파일 없음 · 새 의존성 없음** (`V1__baseline.sql`·`seed/R__006_users.sql` 재사용, `data-model.md §0·§5`)
 
-## 외부 의존 (태스크 아님, 조율 사항 — `plan.md` "001 · 003 · 007 · Cushion 조율")
+## 외부 의존 (태스크 아님, 조율 사항 — `plan.md` "001 · 003 · 007 · 기획 문서 조율")
 
 | 의존 | 상태 | 처리 |
 | --- | --- | --- |
@@ -403,7 +403,7 @@ US4에서 포트폴리오를 그 단언에 더한다.
 
 **Purpose**: 계약 정합(US1 차단) + 스케줄러 활성화 + 패키지 골격 + 계약 1:1 DTO + 공용 포맷
 
-- [X] T001 **001 계약 정합 docs MR (US1 차단 — 먼저 머지)** — `specs/001-foundation/contracts/openapi.yaml`: ① `POST /api/rivals` `201` description에 "이미 등록된 상대면 상태 변경 없이 같은 응답(멱등)" + `409` description에서 "이미 등록됨" 삭제 ② **`Ranking.fx`를 `oneOf [FxRate, null]`**(성공값 전무 시 null → 화면 `환율 정보 없음`, stale은 null 아님) ③ `Ranking.me` description에 null 조건(신규 가입자 포함, 자가 복구 실패 시에만 null) ④(선택) `GET /api/ranking`·`GET /api/users/{userId}/portfolio`에 `'503': { $ref: '#/components/responses/Unavailable' }` → 머지 후 `cd frontend && pnpm gen:api`로 `frontend/src/api/schema.d.ts` 재생성 in `specs/001-foundation/contracts/openapi.yaml` (`contracts/README.md §2` — **②를 먼저 넣지 않으면 T022가 계약을 어긴 응답을 내리고 프런트 타입이 비널이라 `fx.rate`에서 깨진다**. `RankingContractTest`는 속성 이름만 비교해 못 잡는다. 001 스펙 오너 승인, 004 코드 MR과 분리. Cushion `arch/api.md §3` 동기화 포함)
+- [X] T001 **001 계약 정합 docs MR (US1 차단 — 먼저 머지)** — `specs/001-foundation/contracts/openapi.yaml`: ① `POST /api/rivals` `201` description에 "이미 등록된 상대면 상태 변경 없이 같은 응답(멱등)" + `409` description에서 "이미 등록됨" 삭제 ② **`Ranking.fx`를 `oneOf [FxRate, null]`**(성공값 전무 시 null → 화면 `환율 정보 없음`, stale은 null 아님) ③ `Ranking.me` description에 null 조건(신규 가입자 포함, 자가 복구 실패 시에만 null) ④(선택) `GET /api/ranking`·`GET /api/users/{userId}/portfolio`에 `'503': { $ref: '#/components/responses/Unavailable' }` → 머지 후 `cd frontend && pnpm gen:api`로 `frontend/src/api/schema.d.ts` 재생성 in `specs/001-foundation/contracts/openapi.yaml` (`contracts/README.md §2` — **②를 먼저 넣지 않으면 T022가 계약을 어긴 응답을 내리고 프런트 타입이 비널이라 `fx.rate`에서 깨진다**. `RankingContractTest`는 속성 이름만 비교해 못 잡는다. 001 스펙 오너 승인, 004 코드 MR과 분리. `arch/api.md §3` 동기화 포함)
 - [X] T002 [P] `SchedulingConfig`(`@Configuration` + `@EnableScheduling`) in `backend/src/main/java/com/penguinmilk/backend/common/config/SchedulingConfig.java` — 001·003에 스케줄러가 없었다. `@Scheduled` 두 잡(T031·T055)의 전제. 테스트는 잡 메서드를 직접 호출하므로 비활성화 프로퍼티 불필요 (`data-model.md §1-8`)
 - [X] T003 [P] `backend.scoring` 패키지 + `package-info.java` in `backend/src/main/java/com/penguinmilk/backend/scoring/package-info.java` — "채점 엔진 단일 모듈, Redis 접근 없음, 트리거와 분리"(SC-01, 헌법 VI). `ConstitutionArchTest`의 `com.penguinmilk.backend` 스코프 안
 - [X] T004 [P] 랭킹 응답 DTO 레코드 — `RankingResponse{tab, updatedAt, fx, total, rivalCount, me, top, around}` · `RankingRowDto{rank, userId, nickname, totalAssetKrw, returnPct, checkRatePct, isRival, isMe}` · `PortfolioResponse{userId, nickname, rank, totalAssetKrw, returnPct, checkRatePct, cashRatioPct, holdings, isRival, isMe, scorecard, cutIn}` · `HoldingDto{company, weightPct, returnPct, valueKrw}` · `ScorecardDto{cumulativeReturnPct, checkRatePct, mddPct, contributions}` · `ContributionDto{company, pctPoints}` · `CutInDto{key}` · `RivalCountResponse{rivalCount}` in `backend/src/main/java/com/penguinmilk/backend/ranking/dto/` — 001 `openapi.yaml` `Ranking`·`RankingRow`·`Portfolio` 스키마와 **필드 이름 1:1**(`ContractDocs`가 최상위 속성 이름을 대조). `CompanyRef`는 003 `order.dto.CompanyRef` 재사용. **`HoldingDto`에 `qty`·`avgPriceLocal`·`avgFxRate`·`priceEffectKrw`·`fxEffectKrw` 필드를 두지 않는다**(FR-015)
@@ -574,7 +574,7 @@ US4에서 포트폴리오를 그 단언에 더한다.
 **Purpose**: 타 스펙 요청, 문서 정합, 최종 검증·측정
 
 - [X] T065 [P] 007 요청 — `jobs/stream_realtime.py` `process_batch()`의 `r.zadd(RANKING_KEY, …)` 직후 `r.set("ranking:updated_at", int(time.time()))` 1줄 + `RANKING_UPDATED_AT_KEY` 상수 + `ai/tests/test_valuation.py`에 상수 assert 1건 — 007 오너 코드 MR. 요청 근거는 `specs/004-ranking/contracts/internal.md §1` (R-03 — 반영 전까지 `updatedAt`은 004 갱신만 반영)
-- [X] T066 [P] Cushion 문서 3건 — ① `arch/infra.md` `## 5. Redis 키 네이밍` 표에 `ranking:updated_at | String | 없음 | 랭킹 마지막 갱신 시각(epochSeconds) — ZSET 쓰기 주체(004 RankingBoard·007 stream-realtime)가 함께 SET` 행 추가, "TTL을 걸지 않는 두 개" → 세 개 ② **`arch/architecture.md` `## 1. 1차의 구조적 특징 4개` §1-2 랭킹 연산 표를 전량 적재 + 애플리케이션 정렬로 갱신** — `ZREVRANK`/`ZREVRANGE` 창 방식과 `ZSCORE × 21` 라이벌 조회는 동점 규칙(FR-001) 때문에 채택하지 않았다(research R-02, analyze I2) ③ `arch/architecture.md` `## 8. 남은 결정` "랭킹 ZSET 갱신 주기" 체크(008 clarify 2026-08-28 5초 마이크로배치) — `doc_get`으로 sha 확보 후 `doc_put(heading, base_sha)` (`cushion` 스킬 규칙). 008 data-model.md §3 "Redis 키 10종" 갱신은 008 오너에게 알림
+- [X] T066 [P] 기획 문서 3건 — ① `arch/infra.md` `## 5. Redis 키 네이밍` 표에 `ranking:updated_at | String | 없음 | 랭킹 마지막 갱신 시각(epochSeconds) — ZSET 쓰기 주체(004 RankingBoard·007 stream-realtime)가 함께 SET` 행 추가, "TTL을 걸지 않는 두 개" → 세 개 ② **`arch/architecture.md` `## 1. 1차의 구조적 특징 4개` §1-2 랭킹 연산 표를 전량 적재 + 애플리케이션 정렬로 갱신** — `ZREVRANK`/`ZREVRANGE` 창 방식과 `ZSCORE × 21` 라이벌 조회는 동점 규칙(FR-001) 때문에 채택하지 않았다(research R-02, analyze I2) ③ `arch/architecture.md` `## 8. 남은 결정` "랭킹 ZSET 갱신 주기" 체크(008 clarify 2026-08-28 5초 마이크로배치). 008 data-model.md §3 "Redis 키 10종" 갱신은 008 오너에게 알림
 - [X] T067 [P] `spec.md` 정정 요청 docs MR — ① FR-006 "반영 지연 30초 이내"에 프로파일 조건 한 줄(현재가 트리거는 007 스트림이 도는 `data`·`full`에서 성립. `core`에는 시세 틱 원천이 없다 — research R-15, analyze U1) ② Key Entities의 "**랭킹 스냅샷(RankingSnap)** — 이 스펙이 생성"을 "001 `schema.sql`이 이미 보유, 004는 적재·복원"으로(analyze T1) in `specs/004-ranking/spec.md` (**스펙 오너 승인 필요, 코드 MR과 분리** — 헌법 개발 워크플로. 둘 다 구현 비차단)
 - [X] T068 [P] `ConstitutionArchTest` 통과 확인 + 필요 시 규칙 1개 추가 — `scoring` 패키지가 `RedisTemplate|StringRedisTemplate`에 의존하지 않음(기존 `lowLevelDataAccessOnlyInAllowedPlaces`가 이미 잡는지 확인, 잡으면 추가 없음) · 004 컨트롤러 4개가 리포지토리 미주입 · `fx_rate` 미접근 in `backend/src/test/java/com/penguinmilk/backend/arch/ConstitutionArchTest.java` (헌법 III·VI — ★ 001 파일, 변경 없으면 확인만)
 - [X] T069 [P] `RankingContractTest` 최종 — T009 골격의 5 operation을 전부 "구현 필수"로 승격(미구현 = 실패), `ContractDocs.assertMatchesContract` 통과 확인. T001 계약 정정이 머지된 상태를 전제로 한다 in `backend/src/test/java/com/penguinmilk/backend/contract/RankingContractTest.java` (헌법 I)
@@ -683,7 +683,7 @@ Task: "RankingTable.test.tsx in frontend/src/features/ranking/__tests__/RankingT
 4. US3 → 시나리오 3 → 데모(라이벌 탭)
 5. US4 → 시나리오 4 → 데모(포트폴리오 열람, 비노출 확인)
 6. US5 → 시나리오 5 → 데모(T+1 채점, 성적표, 컷인)
-7. Polish → 007 1줄·Cushion·spec 정정·최종 검증과 성능 실측
+7. Polish → 007 1줄·기획 문서·spec 정정·최종 검증과 성능 실측
 
 ### 돈 경로 규칙 (헌법 IX·워크플로)
 
@@ -764,7 +764,7 @@ SC-003(30초 반영, 007 `data` 프로파일 필요)·SC-009 화면 진입 p95�
 - [X] T085 `features/ranking/UserSearchResults.tsx` + `RankingTable`에서 표 틀(`RankingRowsTable`) 분리 — 결과가 순위표와 **같은 머리글·같은 행**을 쓴다. 0건·잘림·조회 실패 처리는 `AreaState`
 - [X] T086 `features/ranking/RankingHeader.tsx` — 탭 두 개를 한 알약 박스(`glass rounded-full p-1`)로 묶고 맞은편에 검색 슬롯(`justify-between`). `app/ranking/page.tsx`가 확정된 검색어를 들고 무엇을 그릴지 정한다
 - [X] T087 [P] 프론트 테스트 22개 — `UserSearchBox` 8 · `UserSearchResults` 9 · `app/ranking/page.test.tsx` 5. 페이지 테스트는 **호출 수를 센다**(SC-011): 타이핑 중 검색 0건, 엔터에 1건
-- [X] T088 Cushion 스펙 반영 — `spec/features.md §8` RK-16·17, `spec/screens.md` S8 화면·§6 인벤토리·§7 상태 3종
+- [X] T088 기획 문서 스펙 반영 — `spec/features.md §8` RK-16·17, `spec/screens.md` S8 화면·§6 인벤토리·§7 상태 3종
 
 **검증 결과** — 백엔드 129 pass / 0 fail(Testcontainers), 프론트 478 pass · tsc 0 · eslint 0 · `next build` 통과. 가드 파괴 확인: 디바운스를 지우면 T087의 2개, `change`에서도 검색을 확정하면 4개가 실패한다.
 

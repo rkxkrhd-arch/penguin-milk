@@ -196,8 +196,16 @@ class OrderServiceIT extends PostgresRedisContainers {
         assertThat(positionRepository.findByWalletIdAndCompanyId(penguin2WalletId, samsungId)).isEmpty();
     }
 
+    /**
+     * 다이얼로그가 떠 있는 동안 장이 마감되면 <b>거부하지 않고 종가로 체결한다</b>
+     * (003 spec Edge Case, 2026-09-17 개정).
+     *
+     * <p>종전에는 이 자리가 {@code 409 MARKET_CLOSED}였다. 단언을 지우지 않고 뒤집어 두는 것은
+     * 이 경계가 <b>의도해서 바뀐 자리</b>임을 남기기 위해서다 — 나중에 누가 "마감 중 체결이 왜
+     * 되지?"라고 물으면 이 테스트가 답한다.
+     */
     @Test
-    void confirm_rejects_when_market_closed_during_confirm_dialog() throws Exception {
+    void confirm_fills_at_close_when_market_shuts_during_confirm_dialog() throws Exception {
         String clientOrderId = objectMapper.readTree(mvc.perform(post("/api/orders/preview")
                         .with(penguin2()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -212,10 +220,10 @@ class OrderServiceIT extends PostgresRedisContainers {
                         .with(penguin2()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(confirmBody(clientOrderId, 3)))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("MARKET_CLOSED"));
+                .andExpect(status().isCreated());
 
-        assertThat(orderRepository.findByClientOrderId(UUID.fromString(clientOrderId))).isEmpty();
+        Order order = orderRepository.findByClientOrderId(UUID.fromString(clientOrderId)).orElseThrow();
+        assertThat(order.isAfterHours()).isTrue();
     }
 
     // ── 멱등: 같은 clientOrderId 재도착 시 이중 체결 없음 ─────────────
@@ -246,7 +254,7 @@ class OrderServiceIT extends PostgresRedisContainers {
                 .isEqualTo(9_786_368L); // 두 번 빠지지 않았다
         assertThat(positionRepository.findByWalletIdAndCompanyId(penguin2WalletId, samsungId)
                 .map(Position::getQty).orElseThrow()).isEqualTo(3);
-        assertThat(orderRepository.findByUserIdOrderByExecutedAtDesc(penguin2Id,
+        assertThat(orderRepository.findLiveByUserIdOrderByExecutedAtDesc(penguin2Id,
                 org.springframework.data.domain.Pageable.ofSize(10))).hasSize(1);
     }
 
@@ -305,6 +313,83 @@ class OrderServiceIT extends PostgresRedisContainers {
 
         assertThat(orderRepository.findByClientOrderId(UUID.fromString(clientOrderId)).orElseThrow()
                 .getFxRate()).isEqualByComparingTo(BigDecimal.ONE);
+    }
+
+    // ── 003 FR-007: 체결 시점 지표 (V5) ─────────────────────────────
+
+    /**
+     * 체결 시점의 PER·PBR이 주문에 남는다.
+     *
+     * <p><b>스냅샷이라는 것까지 증명한다.</b> 값이 그때 것과 같은지만 보면 조회 때마다 현재값을
+     * 읽어 오는 구현도 통과한다 — 그 구현은 다음 새벽에 `financial_normalize`가 덮어쓰는 순간
+     * 틀린 수를 보여 준다. 그래서 체결 뒤에 원천을 바꿔 보고 주문 행이 따라 움직이지 않는지 본다.
+     */
+    @Test
+    void buy_stores_the_metrics_as_of_execution_and_they_do_not_follow_the_source() throws Exception {
+        BigDecimal perAtOrder = metric("per", samsungId);
+        BigDecimal pbrAtOrder = metric("pbr", samsungId);
+        assertThat(perAtOrder).isNotNull(); // 삼성전자는 seed에서 결손이 아니다 — 아래 테스트가 결손을 본다
+
+        String clientOrderId = confirmDomesticBuy(3);
+
+        Order stored = orderRepository.findByClientOrderId(UUID.fromString(clientOrderId)).orElseThrow();
+        assertThat(stored.isMetricRecorded()).isTrue();
+        assertThat(stored.getMetricPer()).isEqualByComparingTo(perAtOrder);
+        assertThat(stored.getMetricPbr()).isEqualByComparingTo(pbrAtOrder);
+
+        // 새벽 정규화가 원천을 갈아도 주문에 박힌 수는 그대로다.
+        em.createNativeQuery("UPDATE financial_snapshot SET per = 999.0, pbr = 888.0 WHERE company_id = :id")
+                .setParameter("id", samsungId).executeUpdate();
+        em.flush();
+        em.clear();
+
+        Order reread = orderRepository.findByClientOrderId(UUID.fromString(clientOrderId)).orElseThrow();
+        assertThat(reread.getMetricPer()).isEqualByComparingTo(perAtOrder);
+        assertThat(reread.getMetricPbr()).isEqualByComparingTo(pbrAtOrder);
+    }
+
+    /**
+     * 지표 자료가 없는 종목도 <b>기록은 한다</b>.
+     *
+     * <p>값의 {@code null}만으로는 "그때 자료가 없었다"와 "V5 이전 주문이라 기록할 방법이 없었다"를
+     * 가를 수 없다. {@code metric_recorded}가 그 둘을 가르고, 화면이 다른 문구를 적는다.
+     * 0으로 채우지 않는 것은 헌법 II다.
+     */
+    @Test
+    void metrics_are_recorded_even_when_the_company_has_no_snapshot() throws Exception {
+        em.createNativeQuery("DELETE FROM financial_snapshot WHERE company_id = :id")
+                .setParameter("id", samsungId).executeUpdate();
+        em.flush();
+
+        String clientOrderId = confirmDomesticBuy(3);
+
+        Order stored = orderRepository.findByClientOrderId(UUID.fromString(clientOrderId)).orElseThrow();
+        assertThat(stored.isMetricRecorded()).isTrue();
+        assertThat(stored.getMetricPer()).isNull();
+        assertThat(stored.getMetricPbr()).isNull();
+    }
+
+    /** {@code financial_snapshot}의 한 지표를 읽는다 — 값을 테스트에 적어 두면 seed가 바뀔 때 어긋난다. */
+    private BigDecimal metric(String column, long companyId) {
+        return (BigDecimal) em.createNativeQuery(
+                        "SELECT " + column + " FROM financial_snapshot WHERE company_id = :id")
+                .setParameter("id", companyId).getSingleResult();
+    }
+
+    /** 국내 매수 한 건을 끝까지 돌리고 {@code clientOrderId}를 준다. */
+    private String confirmDomesticBuy(int qty) throws Exception {
+        String clientOrderId = objectMapper.readTree(mvc.perform(post("/api/orders/preview")
+                        .with(penguin2()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(previewBody(qty)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString())
+                .get("clientOrderId").asText();
+
+        mvc.perform(post("/api/orders").with(penguin2()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(confirmBody(clientOrderId, qty)))
+                .andExpect(status().isCreated());
+        return clientOrderId;
     }
 
     @Test
@@ -516,31 +601,62 @@ class OrderServiceIT extends PostgresRedisContainers {
                 .andExpect(jsonPath("$.cutIn", nullValue()));
     }
 
-    // ── 장 마감 (T047, US3) — FR-004, spec Edge Case ────────────────
+    // ── 장 마감 (T047, US3) — FR-004·FR-031, spec Edge Case ─────────
 
     @Test
     void order_panel_when_market_closed_carries_next_open_at() throws Exception {
         clock.set("2026-08-31T20:00:00+09:00"); // KR 15:30 마감 이후
 
-        JsonNode market = objectMapper.readTree(mvc.perform(
+        JsonNode panel = objectMapper.readTree(mvc.perform(
                         get("/api/companies/{id}/order-panel", samsungId).with(penguin2()))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString())
-                .get("market");
+                .andReturn().getResponse().getContentAsString());
+        JsonNode market = panel.get("market");
 
         assertThat(market.get("open").asBoolean()).isFalse();
         assertThat(market.get("nextOpenAt").isNull()).isFalse(); // 닫혀 있으면 다음 개장 안내
         assertThat(market.get("closesAt").isNull()).isTrue();    // 닫혀 있으면 마감 시각 없음
+
+        // 개폐가 닫혀 있어도 매매는 한다(FR-004) — 화면이 `MAX`와 종가 문구를 그리는 데 필요한
+        // 값이 전부 있어야 한다. 종전에는 여기서 버튼을 내렸으므로 검사할 이유가 없던 자리다.
+        assertThat(panel.get("priceBasis").asText()).isEqualTo("close");
+        assertThat(panel.get("quote").isNull()).isFalse();
+        assertThat(panel.get("maxBuyQty").isNull()).isFalse();
     }
 
+    /**
+     * 마감 중 견적은 거부가 아니라 <b>종가</b>다 (FR-004·FR-031, 2026-09-17 개정).
+     * 종전 {@code 409 MARKET_CLOSED} 단언을 뒤집어 남긴다.
+     */
     @Test
-    void preview_rejects_with_market_closed_when_market_shut() throws Exception {
+    void preview_quotes_at_close_when_market_shut() throws Exception {
         clock.set("2026-08-31T20:00:00+09:00");
+        String body = mvc.perform(post("/api/orders/preview").with(penguin2()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(previewBody(3)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.priceBasis").value("close"))
+                .andReturn().getResponse().getContentAsString();
+
+        // 체결 기준값은 현재가 계약이 주는 그 값이다 — 종가 전용 조회 경로를 두지 않았다(FR-031).
+        JsonNode preview = objectMapper.readTree(body);
+        JsonNode quote = objectMapper.readTree(mvc.perform(
+                        get("/api/companies/{id}/order-panel", samsungId).with(penguin2()))
+                .andReturn().getResponse().getContentAsString())
+                .get("quote");
+        assertThat(preview.get("priceLocal").decimalValue())
+                .isEqualByComparingTo(quote.get("price").decimalValue());
+    }
+
+    /** 장중 견적은 그대로 `live`다 — 경계가 반대편에서도 서는지 본다. */
+    @Test
+    void preview_quotes_live_while_market_open() throws Exception {
+        clock.set("2026-08-31T11:00:00+09:00"); // KR 장중
         mvc.perform(post("/api/orders/preview").with(penguin2()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewBody(3)))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("MARKET_CLOSED"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.priceBasis").value("live"));
     }
 
     // ── helpers ───────────────────────────────────────────────────

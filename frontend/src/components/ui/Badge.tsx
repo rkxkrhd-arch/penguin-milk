@@ -19,17 +19,25 @@ import { lookup } from "@/lib/lookup";
  * 미국 토픽이 호재면 국가 배지는 orange, 방향 배지는 emerald다. `mixed`(혼조)에는 의미색을
  * 쓰지 않는다 — 오른 것도 내린 것도 아니다.
  *
- * <h2>분류에는 색을 주지 않는다</h2>
- * 업종·영향(직접/간접)은 <b>분류일 뿐 좋고 나쁨이 아니다</b>. 무채색 위에서 색이 보이면
- * 사용자는 의미를 찾는다(`AGENTS.md §1`).
+ * <h2>분류에는 의미색을 주지 않는다</h2>
+ * 업종·영향(직접/간접)은 <b>분류일 뿐 좋고 나쁨이 아니다</b>. 그래서 이 표에는 업종색이
+ * 없다 — 영향은 지금도 무채색이고, <b>업종은 2026-09-16부터 세 번째 축의 색을 쓴다</b>
+ * (`lib/industryColor.ts`). 업종색은 "어느 업종인가"만 말하고 좋고 나쁨은 말하지 않으므로
+ * 의미색 금지 규칙과 부딪히지 않는다.
+ *
+ * <h2>색을 바깥에서 받는 자리는 `tone="none"`이다</h2>
+ * 업종색은 업종마다 다르므로 이 표에 담을 수 없다. `tone`에 값을 주면서 `className`으로 색을
+ * 덮으면 <b>같은 특이도의 클래스가 둘</b>이 되어 어느 쪽이 이기는지는 Tailwind 출력 순서가
+ * 정한다 — 화면에서는 "가끔 무채색으로 보이는 배지"가 된다. `none`은 색 클래스를 아예 내지
+ * 않아 그 다툼이 생기지 않는다.
  */
 const TONE = {
   /** 분류 — 업종처럼 채워진 무채색 */
   neutral: "bg-void-2 text-ink-dim",
   /** 분류 — 영향처럼 테두리만 */
-  outline: "border border-glass-border text-ink-faint",
+  outline: "sheen border border-glass-border text-ink-faint",
   /** 분류 — 테두리 + 바닥. S5 헤더의 업종 칩처럼 한 단계 무게가 있는 자리 */
-  soft: "border border-glass-border bg-void-2 text-ink-dim",
+  soft: "sheen border border-glass-border bg-void-2 text-ink-dim",
   /** 이미 `void-2` 위에 얹히는 배지. 한 단계 더 밝은 바닥으로 떼어 놓는다 */
   nested: "bg-void text-ink-faint",
   /** 의미색 — 호재·이익 */
@@ -38,6 +46,12 @@ const TONE = {
   down: "bg-neon-pink/10 text-neon-pink",
   /** 의미색 없음 — 혼조·판단 불가 */
   mixed: "bg-void-2 text-ink-dim",
+  /**
+   * 색을 내지 않는다 — **부르는 쪽이 `className`으로 채운다.** 업종 배지처럼 색이 값마다
+   * 다른 자리 전용이고(`lib/industryColor.ts`의 `industryTintClass`), 모양과 크기는 그대로
+   * 이 컴포넌트가 준다. 색을 직접 적고 싶어서 쓰는 문이 아니다 — 위 docblock을 볼 것.
+   */
+  none: "",
 } as const;
 
 const SIZE = {

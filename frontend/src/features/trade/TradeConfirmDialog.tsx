@@ -20,18 +20,33 @@ type OrderPreview = components["schemas"]["OrderPreview"];
  *   <li>미국 매도: 양도차익·양도소득세 블록 — <b>표시 전용</b>, 총 입금액·현금 어디에도 반영되지 않는다(FR-026)</li>
  * </ul>
  *
+ * <p><b>금액은 창을 열어 둔 동안 시세를 따라 움직인다</b>(`useOrderPreview`, 5초).
+ * 다섯 줄이 한 견적에서 나오므로 가격이 바뀌면 수수료·세금·총액도 같이 바뀐다 —
+ * 화면 안에서 서로 다른 시각의 숫자가 섞이지 않는다.
+ * 값이 스스로 움직이는 자리라 숫자 묶음을 `aria-live`로 감싼다: 눈으로 보는 사람에게 일어나는 일이
+ * 스크린리더에도 일어나야 한다(AGENTS.md §6).
+ *
  * <p>`취소`·바깥 클릭·ESC는 아무것도 바꾸지 않는다(SC-010).
+ *
+ * <p><b>세션 주문은 같은 창에 주차 표기만 더한다</b>(009 FR-034 · S63). `weekLabel`이 오면 시세
+ * 갱신 안내 자리에 그 말이 선다 — 세션의 체결가는 그 주차 종가라 시간이 흘러도 바뀌지 않으므로
+ * "5초마다 시세를 다시 받습니다"가 거짓이 되기 때문이다. 없으면 1차와 한 글자도 다르지 않다.
  */
 export function TradeConfirmDialog({
   preview,
   pending,
   error,
+  refreshFailed = false,
+  weekLabel,
   onCancel,
   onConfirm,
 }: {
   preview: OrderPreview;
   pending: boolean;
   error: ApiError | null;
+  refreshFailed?: boolean;
+  /** `3주차 · 2020-03-13 체결` — 세션 주문만 넘긴다(009 FR-034). */
+  weekLabel?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -59,12 +74,46 @@ export function TradeConfirmDialog({
         </>
       }
     >
-      <p className="text-sm text-ink-dim">
-        <span className="font-semibold text-ink">{preview.company.name}</span>{" "}
-        {preview.qty}주 × {price(preview.priceLocal, currency)}
-      </p>
+      {/*
+       * 가격과 비용 다섯 줄은 같은 견적에서 나온 한 덩어리다. 갱신도 함께 일어나므로
+       * 라이브 영역도 하나로 묶는다 — 줄마다 나누면 스크린리더가 같은 갱신을 여러 번 읽는다.
+       */}
+      <div aria-live="polite" className="flex flex-col gap-4">
+        <p className="text-sm text-ink-dim">
+          <span className="font-semibold text-ink">{preview.company.name}</span>{" "}
+          <span className="num">
+            {preview.qty}주 × {price(preview.priceLocal, currency)}
+          </span>
+        </p>
 
-      <FeeBreakdown costs={preview} side={preview.side} currency={currency} />
+        <FeeBreakdown costs={preview} side={preview.side} currency={currency} />
+      </div>
+
+      {/*
+       * 값이 저절로 움직이는 화면에서는 **왜 움직이는지**를 적어야 한다. 안 적으면 사용자는
+       * 자기가 뭘 잘못 눌렀다고 읽는다. 갱신에 실패했을 때도 조용히 옛 값을 세워 두지 않는다 —
+       * 다만 금액이 살아 있으므로 실패를 카드째 에러로 바꾸지는 않는다(FR-029).
+       */}
+      {/*
+       * 마감 중이면 **이 값이 실시간이 아님을 말한다**(003 FR-004 · SC-013). 패널에만 적고 여기서
+       * 빠뜨리면 확정 직전 화면에서 그 사실이 사라진다 — 사용자가 마지막으로 보는 곳이 이 창이다.
+       * 세션(`weekLabel`)은 이미 주차로 같은 말을 하고 있으므로 겹쳐 적지 않는다.
+       *
+       * ⚠️ **"종가"라고 쓰지 않는다.** 국내장은 16:00~18:00에 시간외단일가가 돌아서 마감 뒤에도
+       * 값이 움직인다 — 2026-09-17 실측으로 15:31에 252,500이던 값이 16:42에 254,000이 됐고 그
+       * 가격에 체결됐다. 그 구간에 "종가"라고 적으면 화면이 말과 다른 값으로 체결한다.
+       * 정규장 종가가 아니라 **마지막으로 거래된 가격**이 맞는 이름이고, 15:30~16:00처럼 거래가
+       * 없는 구간에서는 그것이 곧 정규장 종가라 어느 시각에도 틀리지 않는다.
+       */}
+      <p className="text-xs text-ink-faint">
+        {weekLabel !== undefined
+          ? `${weekLabel} · 체결가는 그 주차 종가입니다`
+          : preview.priceBasis === "close"
+            ? "장 마감 · 체결가는 마지막으로 거래된 가격입니다 · 확정하면 바로 체결됩니다"
+            : refreshFailed
+              ? "시세를 갱신하지 못했습니다 · 위 금액은 마지막으로 받은 값입니다"
+              : "창을 열어 두면 5초마다 시세를 다시 받습니다 · 체결가는 확정 시점 시세로 정해집니다"}
+      </p>
 
       {preview.fx && (
         // ⚠ 문구는 001 셸의 배지를 그대로 쓴다 — 헤더·환율 라벨과 같은 경고여야 한다(FR-021)

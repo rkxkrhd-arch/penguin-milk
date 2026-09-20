@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | 상시 수집기 4종 — `collector-news-gdelt`·`collector-news-rss`·`collector-price`·`collector-fx` (데몬별 컨테이너, 008 T054) | GDELT·RSS·KIS·수출입은행 | Kafka `ingest.news`·`ingest.price.us/kr`·`ingest.fx` | 오프셋 기록(FR-027 — GDELT는 처리한 파일명, RSS는 피드별 ETag. 둘 다 공유 `./data/collector-state`에 남아 배포를 넘어 이어진다), URL·시각 자연키는 하류에서 |
 | collector-batch | EDGAR·DART·매크로·캘린더·일봉 | `financial_fact`(insert) · `macro_daily`·`market_calendar`·`daily_price`(upsert) | 자연키 PK |
-| 스트림 잡 stream-realtime (`jobs/`, spark-client → YARN 제출) | `ingest.price.*`·`ingest.fx` + `wallet`·`position`(읽기) | Redis `price:{mkt}:{code}`(60s) · `fx_rate`(insert, `as_of` PK) · **총 평가자산 재계산 → `ranking:live` ZSET**(산식 001 FR-026, 환율은 `fx:usdkrw:last` 읽기 전용 — 헌법 III, 008 담당 합의 2026-08-31) | `as_of`·최신값 덮어쓰기 |
+| 스트림 잡 stream-realtime (`jobs/`, spark-client → YARN 제출) | `ingest.price.*`·`ingest.fx` + `wallet`·`position`(읽기) | Redis `price:{mkt}:{code}`(300s — 갱신 주기 `루프+60초`보다 길어야 한다, 2026-09-09 정정) · `fx_rate`(insert, `as_of` PK) · **총 평가자산 재계산 → `ranking:live` ZSET**(산식 001 FR-026, 환율은 `fx:usdkrw:last` 읽기 전용 — 헌법 III, 008 담당 합의 2026-08-31) | `as_of`·최신값 덮어쓰기 |
 | Spark ETL (`jobs/`) | `ingest.news` 누적 + 필터 파일 | HDFS `raw/news` Parquet — 매체 필터·URL 정규화 병합(FR-003·005)·거래일 귀속(FR-004) | 파티션 overwrite + `_SUCCESS` |
 | Spark 재무 정규화 (`jobs/`) | `financial_fact` + 태그 사전 | `financial_snapshot`(upsert, 결손 NULL) — 뷰 `industry_metric_avg`는 자동 | `company_id` PK |
 | ai-batch ①~④ | `raw/news` + 사전 6종 + `macro_daily` | HDFS `emb`·`topics` Parquet → PostgreSQL `topic`·`topic_article`·`topic_company`·`keyword`·`keyword_alias`·`topic_keyword`·`keyword_related`·`keyword_daily` | `cluster_id` 기반 upsert(아래 §2) |
@@ -46,6 +46,11 @@
 
 배치 라벨은 공통 `{country, date}`. 이름은 도메인 `토픽`과 Kafka를 구분(헌법 VIII).
 
+**라벨에는 값의 종류만 둔다.** 건수처럼 실행마다 달라지는 숫자를 라벨 값으로 실으면
+Prometheus가 push마다 새 시계열로 세어 끝없이 쌓인다 — 2026-09-10에
+`pipeline_ingest_relevance_ratio`가 7일에 1,030개까지 늘어 있었다(S15P21E103-222).
+건수는 값 자리에 두고, 분해가 필요하면 `reason`처럼 값의 집합이 닫힌 라벨을 쓴다.
+
 | 지표 | 메트릭 | 목표 |
 | --- | --- | --- |
 | 노이즈 비율 | `pipeline_cluster_noise_ratio` | ≤ 0.30 |
@@ -53,7 +58,8 @@
 | 블랙리스트 히트율 | `pipeline_keyword_blacklist_hit_ratio` | 하락 추세 |
 | 근거 ID 검증 통과율 | `pipeline_llm_evidence_pass_ratio` | ≥ 0.95 |
 | 매핑 확신 분포 | `pipeline_mapping_confidence`(histogram, `{impact}`) | — |
-| 수집 관련성 통과율 | `pipeline_ingest_relevance_ratio`(`{source}`, 분해 라벨 `direct\|macro\|none\|theme`) | ★ 실측 후 |
+| 수집 관련성 통과율 | `pipeline_ingest_relevance_ratio`(`{source}`) | ★ 실측 후 |
+| 게이트 판정별 기사 수 | `pipeline_ingest_gate_articles`(`{source, reason=direct\|macro\|none\|nocountry\|theme}`) | 관찰 |
 | 업종 커버리지 (a) | `pipeline_industry_coverage_ratio`(`{path=direct\|indirect\|none}`) | ≈ 1.0 (게이트 후 불변식) |
 | 업종 커버리지 (b) | `pipeline_country_industry_cell_ratio` | ★ 실측 후 |
 | 업종명 잔존율 | `pipeline_industry_term_retention_ratio` | 관찰 |
@@ -63,3 +69,14 @@
 | QA 위반(FR-029) | `pipeline_qa_violations`(`{check=schema\|null\|dup\|range}`) | 0 |
 
 오매핑 건수·주 20건 검수(SC-004)는 사람 검수 기록 — 메트릭이 아니라 검수 문서(운영 런북, tasks에서).
+
+**아직 방출하지 않는 지표 네 개.** 2026-09-11 기준으로 아래 넷은 `ai/common/metrics.py`에 이름만
+있고 레포 어디에도 `emit` 지점이 없다. Prometheus 계열이 0개이므로 **대시보드에 올리지 않는다**
+(S15P21E103-227에서 `data-quality.json`에서 걷어냈다). 방출을 구현하기 전에 이 표를 먼저 고친다.
+
+| 지표 | 상태 |
+| --- | --- |
+| `pipeline_mapping_confidence` | `quality/metrics.py`의 `mapping_confidence_buckets`가 값을 이미 계산하지만 `batch/run.py`가 로그로만 남긴다. 값의 모양이 0~1 비율이 아니라 다섯 구간(`0.0-0.3`…`0.9-1.0`)의 **건수**라, 방출하려면 `{bucket}` 라벨과 건수용 패널이 함께 필요하다 — 이 표의 `(histogram, {impact})`도 실제 구현과 어긋난다 |
+| `pipeline_keyword_blacklist_hit_ratio` | 계산하는 코드가 없다 |
+| `pipeline_cluster_doc_count` | 계산하는 코드가 없다 |
+| `pipeline_title_keyword_overlap_ratio` | 계산하는 코드가 없다 |

@@ -1,5 +1,5 @@
 import { api } from "./client";
-import type { paths } from "./schema";
+import type { components, paths } from "./schema";
 
 /**
  * 005 소유 경로 3개의 타입 바인딩 (T012 · `specs/005-news-globe/contracts/README.md §1`).
@@ -26,8 +26,16 @@ export type TopicReport =
   paths["/api/topics/{topicId}"]["get"]["responses"]["200"]["content"]["application/json"];
 export type NewsOverlaps =
   paths["/api/news/overlaps"]["get"]["responses"]["200"]["content"]["application/json"];
+/** 오늘의 헤드라인 — 기사 수 상위 토픽. **국가를 넘나든다**(FR-037). */
+export type NewsHeadlines =
+  paths["/api/news/headlines"]["get"]["responses"]["200"]["content"]["application/json"];
 export type TrendingKeywords =
   paths["/api/keywords/trending"]["get"]["responses"]["200"]["content"]["application/json"];
+/** 열람 가능한 날짜 — 백필이 실제로 채운 날과 그것을 접은 구간(009 FR-008·FR-014). */
+export type NewsCoverage =
+  paths["/api/news/coverage"]["get"]["responses"]["200"]["content"]["application/json"];
+/** 그 날이 백필됐는가 — 네 뉴스 응답이 함께 싣는다(009 FR-013). `prepared=false`면 미생성이다. */
+export type NewsDayStatus = components["schemas"]["NewsDayStatus"];
 
 /** `kr | us | cn | jp | de` — 계약의 `CountryCode`. 화면이 문자열을 지어내지 못하게 한다. */
 export type CountryCode = NonNullable<
@@ -41,19 +49,47 @@ export type CountryCode = NonNullable<
  */
 export const COUNTRY_ORDER: readonly CountryCode[] = ["kr", "us", "cn", "jp", "de"] as const;
 
-export const newsApi = {
-  /** 지구본 — 5개국 × (국가 정보 + 오늘 토픽 건수). **항상 5행**이 온다(FR-003·004). */
-  globe: () => api.get<NewsGlobe>("/api/news/globe"),
+/**
+ * 쿼리 문자열이 비면 `?`도 붙이지 않는다 — `/api/news/globe?`와 `/api/news/globe`는 서버에는 같은
+ * 요청이지만 테스트의 경로 맵과 사람 눈에는 다른 것이고, 009 FR-009가 요구하는 것은 "아무것도
+ * 조작하지 않으면 1차와 **똑같은** 요청"이다.
+ */
+function withQuery(path: string, query: string): string {
+  return query === "" ? path : `${path}?${query}`;
+}
 
-  /** 한 국가의 오늘 토픽 — 업종당 1건, 최대 6장(FR-008·009). */
-  countryTopics: (country: CountryCode) =>
-    api.get<CountryTopics>(`/api/news/topics?country=${encodeURIComponent(country)}`),
+/**
+ * 날짜를 받는 네 경로는 **쿼리 문자열을 통째로 받는다**(009 S25). 조립은 `@/lib/news`의
+ * `newsQuery()` 한 곳이 하고 같은 문자열이 쿼리 키에도 들어간다 — 여기서 `date`를 따로 붙이기
+ * 시작하면 요청 URL과 캐시 키가 갈릴 수 있다.
+ */
+export const newsApi = {
+  /** 지구본 — 5개국 × (국가 정보 + 그 날 토픽 건수). **항상 5행**이 온다(FR-003·004). */
+  globe: (query = "") => api.get<NewsGlobe>(withQuery("/api/news/globe", query)),
+
+  /** 한 국가의 그 날 토픽 — 업종당 1건, 최대 6장(FR-008·009). `query`에 `country`가 들어 있다. */
+  countryTopics: (query: string) => api.get<CountryTopics>(withQuery("/api/news/topics", query)),
 
   /** 토픽 레포트 — 배지·요약·기사 그룹·키워드·영향 종목(FR-012~016). */
   report: (topicId: number) => api.get<TopicReport>(`/api/topics/${topicId}`),
 
-  /** 오늘의 겹침 — 뉴스와 거래량이 같이 튄 종목(FR-024). 없으면 빈 배열. */
-  overlaps: () => api.get<NewsOverlaps>("/api/news/overlaps"),
+  /**
+   * 오늘의 헤드라인 — 기사가 가장 많이 붙은 토픽(FR-037).
+   *
+   * ⚠️ **`countryTopics`와 헷갈리지 않는다.** 저쪽은 한 국가의 업종당 1건이고 이쪽은
+   * 국가·업종을 좁히지 않은 그 날의 상위 N건이다. 답하는 질문이 달라 경로도 다르다.
+   */
+  headlines: (query: string) => api.get<NewsHeadlines>(withQuery("/api/news/headlines", query)),
+
+  /** 그 날의 겹침 — 뉴스와 거래량이 같이 튄 종목(FR-024). 없으면 빈 배열. */
+  overlaps: (query = "") => api.get<NewsOverlaps>(withQuery("/api/news/overlaps", query)),
+
+  /**
+   * 열람 가능한 날짜(009 FR-008). 날짜 선택기가 **이것 하나만** 읽는다 — 달력의 어느 날이 열리는지를
+   * 화면이 따로 추정하지 않는다. 창 셋 사이가 비어 있는 것이 정상이라 최솟값·최댓값이 아니라 날짜
+   * 목록과 구간 목록이 온다.
+   */
+  coverage: () => api.get<NewsCoverage>("/api/news/coverage"),
 
   /**
    * 최근 7일 급증 키워드(FR-025).

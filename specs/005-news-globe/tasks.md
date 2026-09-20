@@ -34,7 +34,7 @@
 | 5 | **계약 정정 ①** (`/api/topics/{topicId}`의 `503`) | ✅ **2026-09-02 반영**(005가 직접) — ~~미반영~~ — [contracts/README.md §2](contracts/README.md). **`T060`을 막는다.** 나머지는 진행 가능 |
 | 6 | **계약 추가 ②③④** (globe `industries[]` · `/api/news/overlaps` · `/api/keywords/trending`) | ✅ **2026-09-02 반영**(005가 직접) — ~~미반영~~ — [contracts/README.md §3](contracts/README.md). **US5 전체(`T066`~`T078`)를 막는다.** US1~US4는 막지 않는다 |
 | 7 | **시드에 `current_date` 토픽이 없다** | ⚠️ 최신이 `current_date - 2`짜리 미국 1건. **`T035`·`T048`·`T078` 수동 확인을 막는다** — [quickstart.md §0](quickstart.md)의 ⓐ 또는 ⓑ |
-| 8 | **드리프트 docs MR** | ✅ **2026-09-02 반영** — `spec.md`에 US5·FR-022~FR-028이 들어왔다. 남은 것은 Cushion 문서(D-7·D-8)·Jira(D-9)·오너 승인(D-11)이고 **코드를 막지 않는다** |
+| 8 | **드리프트 docs MR** | ✅ **2026-09-02 반영** — `spec.md`에 US5·FR-022~FR-028이 들어왔다. 남은 것은 Jira(D-9)·오너 승인(D-11)이고 **코드를 막지 않는다**. 기획 문서(D-7·D-8)는 2026-09-17에 닫혔다 |
 
 > **이 문서에 아직 없는 것**: `이 토픽을 보는 시각`(NW-17) · 국가 간 연결선(NW-10). 둘 다 `S15P21E103-106` 종속이고 **1차 파이프라인에 데이터가 없어** `spec.md` Out of Scope에 명시했다 — 없는 것이 맞다.
 >

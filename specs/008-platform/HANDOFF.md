@@ -5,11 +5,19 @@
 이어받은 사람은 §3을 먼저 실측으로 갱신한 뒤 §6 순서를 따른다.
 
 관련 문서: `specs/008-platform/tasks.md`(태스크 상태), `spec.md`(요구사항), `adr/0001`(서버
-배치, Cushion). 커밋/MR 본문 규칙은 `mr` 스킬, 한국어 문서 문체는 `fluent-korean`.
+배치). 커밋/MR 본문 규칙은 `mr` 스킬, 한국어 문서 문체는 `fluent-korean`.
 
 ---
 
 ## 1. 현재 한 줄 상태
+
+**2026-09-08 갱신(2차): T048까지 닫혔다 — pma 최종 프로파일이 실기동으로 검증됐다.**
+오너가 pma `shared/.env`에 `KIS_*`·`KOREAEXIM_API_KEY`를 채워 재배포했고(main #8 SUCCESS,
+릴리스 `a1933c8`) 여섯 서비스가 다 떴다. 그 과정에서 **`local[*]`인데 체크포인트가 pm
+HDFS로 가던 결함**을 찾아 `file:///`로 고쳤다(MR !232). 지금 남은 008 작업은 자율로 못
+고치는 NF-01 머지 차단 게이트(§5)뿐이다. 아래 1차 갱신 내용은 이력으로 남긴다.
+
+<details><summary>2026-09-08 1차 갱신</summary>
 
 **2026-09-08 갱신: dev→main 머지와 pma 배포가 끝나 T048·T057·FR-018 pma가 닫혔다.**
 pm은 `8a96d62`(dev HEAD), pma는 `8f78c7c`(= main HEAD)를 들고 있고 Jenkins dev #12·main #6이
@@ -17,6 +25,8 @@ pm은 `8a96d62`(dev HEAD), pma는 `8f78c7c`(= main HEAD)를 들고 있고 Jenkin
 실제로 들어온다. 열린 MR은 없다. 남은 것은 (a) 오너가 pma `shared/.env`에 `KIS_*`·
 `KOREAEXIM_API_KEY`를 넣고 재배포해야 pma 수집기·스트림 3종이 뜬다(그때 T048 메모리 만재
 실측이 닫힌다), (b) 자율로 못 고치는 NF-01 머지 차단 게이트(§5). 아래 옛 요약은 이력으로 남긴다.
+
+</details>
 
 <details><summary>2026-09-07 시점 요약</summary>
 
@@ -142,16 +152,16 @@ NF-01 머지 차단 게이트(§5).
 
 ---
 
-## 3. 현재 서버 상태 (2026-09-08 12:25 KST 기준 — 이어받은 사람이 실측으로 갱신할 것)
+## 3. 현재 서버 상태 (2026-09-08 14:55 KST 기준 — 이어받은 사람이 실측으로 갱신할 것)
 
 | 항목 | 값 |
 |---|---|
 | pm current commit | **`8a96d62`** (= dev HEAD, Jenkins dev #12로 배포) |
-| pma current commit | **`8f78c7c`** (= main HEAD) — 2026-09-08 첫 pma 프로파일 배포 |
+| pma current commit | **`a1933c8`** (= main HEAD) — pma 최종 프로파일 실기동(T048 완료) |
 | Jenkins dev 최신 | **#12 SUCCESS** (`8a96d62`). |
-| Jenkins main 최신 | **#6 SUCCESS** (`8f78c7c`). #5는 `deploy-pma.sh` 프로파일 결함으로 FAILURE(§3 scrape 항목). |
+| Jenkins main 최신 | **#8 SUCCESS** (`a1933c8`). #5는 `deploy-pma.sh` 프로파일 결함으로 FAILURE(§3 scrape 항목). |
 | dev↔main 차이 | main이 dev보다 머지 커밋 4개 앞. dev에만 있는 것은 없다. |
-| 열린 MR | **없음.** !224·!225·!227(관측·CI·pma 프로파일)과 !226·!228(dev→main 릴리스) 머지 완료. |
+| 열린 MR | **없음.** !224·!225·!227·!232(관측·CI·pma 프로파일·체크포인트)와 !226·!228·!230·!233(릴리스) 머지 완료. |
 
 ### pm 컨테이너 (25종 + jenkins)
 
@@ -203,6 +213,25 @@ bring-up이 한 줄도 실행되지 않았다(MR !227로 `--profile core --profi
 
 ### pma 상태
 
+- 컨테이너 **11종**: core 6종 + `pma-kafka`(healthy) + `pma-node-exporter` +
+  **`pma-collector-price`·`pma-collector-fx`·`pma-stream-realtime`**(2026-09-08 신규).
+  `pma-kafka-init`·`pma-nginx-config-init` `Exited(0)`. unhealthy 0 · restarting 0 ·
+  RestartCount 전부 0. 메모리는 컨테이너 합 **2.10 GiB** / 호스트 사용 4.72 GiB · 여유 10.70 GiB.
+- **스트림 체크포인트는 pma 로컬이다** — `shared/data/stream-checkpoint/stream_realtime/`에
+  `offsets/`·`commits/`가 쌓인다(uid 185). 2026-09-08 첫 기동에서는 `STREAM_CHECKPOINT`가
+  스킴 없는 `/checkpoint/...`라 `/opt/hadoop-conf`의 `fs.defaultFS`(`hdfs://172.26.6.120:8020`)로
+  해소돼 **pm HDFS로 갔고**, pma 자신의 DataNode에 컨테이너가 못 닿아 쓰기마다 60초를 버렸다
+  (`ConnectTimeoutException` 40건, 마이크로배치 ~2분/회). `file:///`를 명시해 고쳤다(MR !232) —
+  지금은 `resolved to hdfs://` 0건 · 타임아웃 0건 · 배치 간격 5~6초(트리거 설계값 5초).
+  **pm HDFS의 `/checkpoint/stream_realtime`(파일 40개, 최신 mtime 05:49 UTC)은 버려진 것이라
+  정리 대상이다** — pm 자신의 스트림은 `/checkpoints/`(복수)를 쓰므로 겹치지 않는다.
+- 실데이터: `ingest.price.kr`·`ingest.price.us` **각 1,080**, 스트림이 Redis에 `price:*`
+  **48키**(샘플 `price:KR:316140 = 34000|34200|1788846873`, 실측 43초 전). 수집기 ERROR 0건.
+  **`ingest.fx`는 0 · `fx_rate` 1행** — `collector-fx`가 오류 없이 다음 수집
+  (`2026-09-09 11:00 KST`)을 기다리는 중이라 환율 경로만 아직 관통하지 않았다.
+
+<details><summary>2026-09-08 12:25 시점 pma 상태</summary>
+
 - 컨테이너 **8종**: core 6종(`pma-backend-blue/green`·`pma-frontend`·`pma-nginx`·
   `pma-postgres`·`pma-redis`) + **`pma-kafka`**(healthy) + **`pma-node-exporter`**.
   `pma-nginx-config-init`·`pma-kafka-init` Exited(0)(1회용 잡, 정상).
@@ -221,11 +250,31 @@ bring-up이 한 줄도 실행되지 않았다(MR !227로 `--profile core --profi
   규칙이 있어 node-exporter scrape가 통한다 — 추가 작업이 없다(옛 기록의 "9100 허용 규칙
   없음"은 이 포괄 규칙을 놓친 것이다).
 
+</details>
+
 ---
 
 ## 4. 아직 남은 SPEC 008 작업
 
-### T048 — pma 최종 프로파일 ⚠️ 2026-09-08 거의 완료 (오너 키만 남음)
+### T048 — pma 최종 프로파일 ✅ 2026-09-08 완료
+
+- **완료 판정 셋을 실측으로 대조했다**(릴리스 `a1933c8`, main #8 SUCCESS): ① 여섯 서비스
+  `Up`(`kafka` healthy · `node-exporter` · `collector-price` · `collector-fx` ·
+  `stream-realtime` running, `kafka-init` `Exited(0)`), unhealthy 0 · restarting 0 ·
+  RestartCount 전부 0. ② 스트림이 `local[*]`로 마이크로배치를 돌고 체크포인트가 **pma 로컬
+  볼륨**의 `offsets/`·`commits/`(0..3)에 쌓인다. ③ 컨테이너 메모리 합 **2.10 GiB**(호스트
+  사용 4.72 GiB / 여유 10.70 GiB) — 상주 상한 7.38 GiB, 스펙 "≈7G" 충족.
+- **하류까지 실데이터로 확인했다**: `ingest.price.kr`·`ingest.price.us` 504 → **1,080**,
+  Redis `price:*` **48키**(샘플 43초 전). 수집기 ERROR·Traceback 0건.
+- **환율 경로만 미관통**: `ingest.fx` 0 · `fx_rate` 1행. `collector-fx`가 오류 없이 다음
+  수집(`2026-09-09 11:00 KST`)을 예약하고 대기 중이다 — 완료 판정에 없는 항목이라 과제는
+  닫았지만, 내일 11시 이후 `fx_rate` 증가를 한 번 확인해 두면 좋다.
+- **두 번째 결함을 여기서 찾았다**: `local[*]`인데 체크포인트가 pm HDFS로 갔다.
+  `STREAM_CHECKPOINT`가 스킴 없는 절대 경로라 `fs.defaultFS`로 해소된 것이고, FR-024가
+  막으려던 pm 의존이 조용히 생긴 상태였다. `file:///` 명시 + `submit.sh` 가드에 `file://`
+  허용으로 고쳤다(MR !232·!233). 자세한 경위와 배포 후 실측은 §3 pma 상태에 있다.
+
+<details><summary>2026-09-08 12:25 시점 기록 (키 대기 중)</summary>
 
 - **닫힌 것 둘**: ① 실기동 — pma 릴리스 `8f78c7c`로 `kafka`·`node-exporter`가 떴다
   (§3 pma 상태). ② `stream_realtime.py`는 마스터 URL을 하드코딩하지 않는다 —
@@ -238,6 +287,8 @@ bring-up이 한 줄도 실행되지 않았다(MR !227로 `--profile core --profi
   (지금은 8종 1.23 GiB로 만재가 아니다. 상주 상한 계산은 §3).
 - **첫 배포는 실패했다**: `deploy-pma.sh`의 프로파일 검증 결함(MR !227). 경위는 §3의
   "pm Prometheus scrape" 항목에 적었다 — 같은 실수를 다시 하지 않으려면 그쪽을 볼 것.
+
+</details>
 
 <details><summary>2026-09-07 시점 기록</summary>
 
@@ -342,6 +393,93 @@ bring-up이 한 줄도 실행되지 않았다(MR !227로 `--profile core --profi
 
 ## 5. 내가 직접 하지 않고 남긴 작업 (권한·팀 영향)
 
+### Jenkins BuildKit 전환 적용 (S15P21E103-219) — **코드는 준비됨, 적용은 사람이**
+
+`infra/jenkins/`의 두 파일은 MR로 들어가 있지만 **운영 Jenkins에는 아직 적용하지
+않았습니다.** 컨테이너를 다시 띄워야 하고 그 사이 빌드가 끊기기 때문입니다.
+
+2026-09-10 pm A/B 실측입니다. 같은 컨텍스트·같은 호스트에서 ai 이미지 7종을 쟀습니다.
+
+| 단계 | classic | BuildKit |
+| --- | --- | --- |
+| 증분 7종 동시(CI에서 겪는 경로) | 180초 | **7초** |
+| 5종 웜 계보 | 841초 | 3초 |
+| 콜드 단일 ai-batch | 232초 | **338초** (콜드는 더 느리다) |
+
+#### 적용 순서
+
+조용한 시간에 합니다. 각 단계를 확인하고 다음으로 넘어갑니다.
+
+1. Jenkins에서 `penguinmilk-deploy-dev` 잡을 **Disable**합니다. 전환 중에 배포가 끼지
+   않게 하는 것입니다.
+2. 실행 중인 빌드가 없는지 확인합니다.
+3. `cd <레포>/infra/jenkins && docker compose up -d --build`
+4. Jenkins가 뜰 때까지 기다립니다. healthcheck의 `start_period`가 60초입니다.
+   `docker ps`에서 `healthy`가 될 때까지 봅니다.
+5. **워밍업 빌드를 사람이 먼저 돌립니다. 이 단계를 건너뛰지 마십시오.**
+
+       cd "$(readlink /home/ubuntu/penguinmilk-deploy/current)"
+       docker compose --profile data build
+       docker compose --profile core build
+
+   **BuildKit은 레거시가 만든 레이어를 캐시로 인식하지 못합니다.** 워밍업 없이 켜면
+   전환 후 첫 CI와 첫 배포가 전부 콜드로 돌아 각각 10분 이상 길어집니다. 그 비용을
+   CI가 아니라 사람이 미리 치르는 것입니다.
+6. `penguinmilk-deploy-dev` 잡을 **Enable**합니다.
+
+#### 확인
+
+- 다음 빌드의 이미지에 `com.docker.compose.image.builder=classic` 라벨이 **없어야**
+  합니다: `docker inspect -f '{{index .Config.Labels "com.docker.compose.image.builder"}}' s15p21e103-ai-batch`
+- `AI_CHANGED`가 켜진 빌드의 이미지 빌드 시간(종전 296초)
+- `deploy-pm.sh` 경로도 정상인지 — 빌드 호출 12곳 중 6곳이 배포 스크립트에 있습니다
+
+#### 롤백
+
+`infra/jenkins/compose.yml`의 `DOCKER_BUILDKIT`을 `"0"`으로 바꾸고 `docker compose up -d`
+합니다. **Dockerfile을 되돌리거나 이미지를 다시 지을 필요가 없습니다.** buildx 플러그인이
+들어 있어도 이 값이 `"0"`이면 레거시 빌더로 돕니다.
+
+되돌린 뒤 첫 빌드가 한 번 콜드일 수 있습니다. 레거시가 BuildKit이 만든 레이어를 캐시로
+쓸 수 있는지는 확인하지 못했습니다.
+
+#### 새로 생기는 운영 항목
+
+BuildKit은 `/var/lib/docker/buildkit`에 자체 캐시를 쌓습니다. 증가 속도는 측정하지
+않았습니다. 디스크가 조이면 `docker builder prune`으로 정리합니다.
+
+
+### Jenkins CD 잡 `penguinmilk-deploy-dev` 생성 (T065, S15P21E103-214) — **머지 직후 필요**
+
+2026-09-10에 CI와 pm 배포를 잡 두 개로 나눴다. `Jenkinsfile`은 검증만 하고, pm 배포는
+새 `Jenkinsfile.deploy`가 맡는다. **잡 생성은 레포에서 할 수 없으므로 사람이 만들어야
+한다.** 만들기 전까지 CI는 정상 통과하지만 pm 자동 배포가 돌지 않는다(CI 로그에
+"pm 배포 요청에 실패했다"가 남고 빌드는 SUCCESS로 끝난다 — 검증 결과와 배포 예약을
+분리한 의도적 동작이다).
+
+T064 MR이 dev에 머지된 **뒤에** 만든다. 그 전에는 dev에 `Jenkinsfile.deploy`가 없어
+잡이 스크립트를 읽지 못한다.
+
+    Jenkins → New Item → 이름 `penguinmilk-deploy-dev` → Pipeline → OK
+    Pipeline → Definition: Pipeline script from SCM
+      SCM: Git
+      Repository URL: 멀티브랜치 `penguinmilk`와 같은 HTTPS 주소
+      Credentials: gitlab-api-token
+      Branches to build: */dev
+      Additional Behaviours: **Shallow clone을 쓰지 않는다**
+      Script Path: Jenkinsfile.deploy
+    Build Triggers: 아무것도 켜지 않는다 (CI가 build 스텝으로 부른다)
+    Save
+
+잡 이름을 다르게 지으려면 `Jenkinsfile`의 `build job: '/penguinmilk-deploy-dev'`도 같이
+고쳐야 한다. 잡이 멀티브랜치 폴더 안이 아니라 최상위에 있어야 그 경로가 맞다.
+
+Shallow clone을 끄는 이유는 CD가 "CI를 통과한 최신 SHA"를 체크아웃하기 때문이다. 그
+커밋이 클론에 없으면 배포를 거부한다 — 다른 것을 배포하는 것보다 거르는 편이 안전하다.
+
+만든 뒤 확인할 다섯 가지는 `tasks.md` T065에 적어 두었다.
+
+
 ### NF-01 강제 게이트 (헌법 IX · FR-016 · T031②) — **가장 큰 남은 blocker**
 
 현재 "NF-01 실패 시 dev 머지 차단"이 강제되지 않는다(§2 T031② 참조). 고치려면 아래 셋을
@@ -352,7 +490,7 @@ bring-up이 한 줄도 실행되지 않았다(MR !227로 `--profile core --profi
    request with the current target branch revision"), `RegexSCMHeadFilterTrait`를 MR head
    (`MR-*`)도 통과하도록 조정. 이렇게 하면 gitlab-branch-source 플러그인이 MR 파이프라인
    상태를 GitLab commit status로 자동 보고한다. Jenkins 잡 설정은 저장소에 코드로 있지 않다
-   (`infra/jenkins/init.groovy.d/`에는 executor 설정만) — **Cushion `runbook/ci-cd-status.md`에
+   (`infra/jenkins/init.groovy.d/`에는 executor 설정만) — **`runbook/ci-cd-status.md`에
    변경을 기록해야 한다.**
 2. **GitLab 프로젝트 설정** `only_allow_merge_if_pipeline_succeeds = true`(Maintainer 이상).
    **1번이 된 다음에** 켠다 — 지금 켜면 파이프라인이 없는 모든 MR이 막혀 전 팀이 멈춘다.
@@ -360,25 +498,120 @@ bring-up이 한 줄도 실행되지 않았다(MR !227로 `--profile core --profi
    가능). `backend/*`만 `Nf01FxConsistencyIT`를 돌리는 것도 같은 성격의 구멍이나, 산식이
    두 곳(`jobs/`·`backend/`)에 있어 둘 다 항상 돌게 하려면 별도 판단이 필요하다.
 
-### pma `shared/.env` secret 추가 (오너)
+### pma `shared/.env` secret 추가 (오너) ✅ 2026-09-08 완료
 
 `ssh pma`로 `~/penguinmilk-deploy/shared/.env`에 pm에서 다음을 복사(값 노출 주의):
 `KIS_APP_KEY`, `KIS_APP_SECRET`, `KIS_ACCOUNT_NO`, `KOREAEXIM_API_KEY`.
 없으면 pma `collector-price`(기동 거부)·`collector-fx`·`stream-realtime`이 안 뜨고
 `deploy-pma.sh`가 "키 없어 건너뛴다"를 찍는다. 키를 넣고 배포를 다시 돌리면 완성된다.
 
-### pma 방화벽 규칙 (오너/인프라)
+### pma 방화벽 규칙 (오너/인프라) ✅ 추가 작업 없음
+
+9100 **개별** 규칙은 없지만 pma ufw에 `172.26.6.120`(pm)에서 오는 것을 **포괄 허용**하는
+규칙이 이미 있어(`ALLOW 172.26.6.120  # pm - hadoop master`) scrape가 통한다. `node{pma}`
+타깃 **UP** 실측 확인(2026-09-08). 개별 규칙으로 좁히려면 별건으로 판단한다.
+
+<details><summary>원래 지시</summary>
 
 `ssh pma 'sudo ufw allow from 172.26.6.120 to any port 9100 proto tcp'`.
 pm Prometheus가 pma node-exporter(T048)를 사설망으로 scrape하는 통로. 없으면 FR-018의
 `node{pma}` 타깃이 계속 DOWN이다.
 
-### dev→main 머지 + Jenkins main→pma 배포 승인 (오너)
+</details>
+
+### dev→main 머지 + Jenkins main→pma 배포 승인 (오너) ✅ 2026-09-08 수행
+
+2026-09-08에 !226·!228·!230·!233으로 네 번 돌았고 pma는 `a1933c8`까지 왔다. 절차는 그대로다 —
+릴리스 MR 머지 → `penguinmilk/main` 빌드 → `deploy` 스테이지의 **승인 버튼**. `deploy` 앞의
+`test`·`lint`·`verify`는 자동으로 도니 그게 초록인지 먼저 본다.
+
+**주의 둘.** ⓐ executor가 1개라(`infra/jenkins/init.groovy.d/executors.groovy`) dev 빌드가
+돌고 있으면 main 빌드는 `Waiting for next available executor`로 큐에 앉는다 — 승인 버튼이
+안 보이는 것이 정상이고 dev가 끝날 때까지 기다린다. ⓑ **릴리스 MR을 머지하기 전에 dev 빌드
+결과를 본다.** 2026-09-08에 !233을 `dev #15`가 끝나기 전에 머지했고 그 빌드가 실패로
+끝났다(아래 후속 관찰). main #8이 통과해 결과적으로 문제는 없었지만 순서가 틀렸다.
+
+<details><summary>2026-09-07 시점 지시 (MR !204 기준)</summary>
 
 **dev→main 릴리스 MR !204가 이미 생성돼 있다**(dev 165커밋). 리뷰 후 머지하면 Jenkins
 `penguinmilk/main` 빌드가 생기고, `deploy` 스테이지에서 **승인 버튼**을 누르면 pma에
 배포된다. main 3회(D1·D5·D7) 원칙의 한 번을 여기 쓴다. `deploy` 승인 전까지 `test`·
 `lint`·`verify`는 자동으로 돈다 — 그게 초록인지 먼저 본다.
+
+</details>
+
+### 후속 관찰·정리 대상 (2026-09-08 T048 종료 시점에 남긴 것)
+
+1번은 지금 아무것도 깨뜨리지 않아서 남겨 둔 것이고, **고치지 않은 이유까지 적어 둔다.**
+2번은 2026-09-18에 재발해서 고쳤으므로 경위를 그대로 남겨 둔다.
+
+**1. pm HDFS `/checkpoint/stream_realtime` — legacy, 정리 대상**
+
+pma 스트림이 2026-09-08에 `STREAM_CHECKPOINT` 스킴 누락으로 pm HDFS에 만든 경로다
+(경위는 §3 pma 상태). MR !232로 체크포인트가 pma 로컬로 옮겨졌으므로 **이 경로는 더는
+쓰이지 않는다** — 배포(05:50 UTC) 이후 새 쓰기가 없는 것을 확인했다(파일 40개, 최신
+mtime 05:49 고정).
+
+- **지우지 않은 이유**: pm의 상태를 삭제하는 일이고, 지금 아무것도 깨뜨리지 않는다.
+  pm 자신의 스트림은 `/checkpoints/`(**복수**)를 쓰므로 이름이 겹치지 않는다.
+- **지울 때**: `ssh pm '/opt/hadoop/bin/hdfs dfs -rm -r /checkpoint'`. 지우기 전에
+  `hdfs dfs -ls -R /checkpoint`의 최신 mtime이 여전히 옛 시각인지(= 아무도 쓰지 않는지)
+  확인하고, pma 스트림 로그에 `resolved to file:/`가 찍히는지도 함께 본다.
+- **경로 이름이 한 글자 차이**라 `/checkpoints`를 지우면 pm 스트림이 죽는다. 단수/복수를
+  두 번 확인할 것.
+
+**2. `verify`에서 `backend-blue`가 unhealthy로 죽던 문제 (2026-09-18 해소)**
+
+2026-09-08 `penguinmilk/dev #15`가 `verify` 스테이지에서 실패했다.
+
+```
+05:34:38  penguinmilk-ci-15-backend-blue-1 Started
+05:35:35  Error dependency backend-blue failed to start
+          dependency failed to start: container ...backend-blue-1 is unhealthy
+```
+
+그때는 flaky로 보고 손대지 않았다. 같은 커밋 집합으로 돈 `main #8`이 `verify`를
+통과했고, 그 시각 pm은 pma 이미지 빌드(torch·kiwipiepy)로 부하가 높았기 때문이다
+(load 약 5.6). 임계값을 올리는 것은 실제 기동 회귀를 가리는 거래이므로, 한 번의
+실패만으로는 근거가 부족하다고 판단했다.
+
+**2026-09-18 `dev #205`에서 같은 실패가 재발했고, 이번에는 원인을 확정했다.**
+
+```
+12:18:50  penguinmilk-ci-205-backend-blue-1 Started
+12:20:58  Error dependency backend-blue failed to start
+          dependency failed to start: container ...backend-blue-1 is unhealthy
+```
+
+- **백엔드가 죽은 것이 아니라 아직 뜨는 중이었다.** compose가 남긴 문구가
+  `is unhealthy`이고 `exited`가 아니므로, 판정이 난 128초 시점에 JVM은 살아 있었다. #205가 담은 커밋은
+  프런트엔드만 바꿨고 백엔드 소스에는 한 줄도 닿지 않았으며, 바로 앞 빌드인 #204는 같은
+  백엔드로 `verify`를 통과했다.
+- **CI의 기동 조건은 로컬과 다르다.** `verify`가 `down --volumes`로 끝나기 때문에 다음
+  빌드의 `pgdata`는 항상 빈 볼륨이고, Flyway가 마이그레이션 14개를 처음부터 전부 돌린다.
+  2026-09-18에 유휴 개발 PC에서 재 보니, 기존 DB에서는 Spring Boot가 13초에서 17초
+  사이에 떴지만 빈 DB에서는 34.3초가 걸렸고 `/health`가 첫 200을 돌려줄 때까지는 39초가
+  걸렸다.
+- **판정 창이 110초였다.** `start_period` 60초에 `interval` 5초를 `retries` 10회만큼
+  더한 값이다. 빈 DB 기동에 드는 39초가 부하 때문에 세 배로 늘어나면 이 창을 넘긴다.
+  #205가 선 자리가 정확히 그 지점이고, 그 빌드에서 호스트가 실제로 느렸다는 증거도
+  남아 있다(#204와 비교하면 build가 2분 23초에서 6분 36초로, test가 48초에서 16분
+  19초로 늘었다).
+- **메모리 한도는 원인이 아니다.** 같은 재현에서 `--memory 1g` 안의 컨테이너가
+  `OOMKilled=false`로 정상 기동했다.
+
+**고친 내용**: `docker-compose.yml`의 `backend-blue`와 `backend-green` 양쪽에서
+`start_period`를 60초에서 180초로 올렸다(총 판정 창 230초). 이 변경은 정상 기동을 조금도
+늦추지 않는다. 유예 기간 중에 healthcheck가 한 번 성공하면 그 순간 바로 `healthy`로
+바뀌기 때문이고, 180초를 넣고 재 봤을 때 40초에 `healthy`가 되는 것을 확인했다. 넓힌
+값이 비용을 치르는 자리는 정말로 죽은 백엔드의 사망 판정이 늦어지는 것 하나뿐이며, 그
+비용은 CI에서 실패가 조금 늦게 드러나는 정도다.
+
+**이어서 볼 것**: `verify`는 빌드 번호를 compose 프로젝트 이름에 넣기 때문에 빌드마다
+`penguinmilk-ci-<번호>-{backend-blue,backend-green,frontend}` 이미지를 새로 만드는데,
+`down --volumes --remove-orphans`는 이미지를 지우지 않고 파이프라인 어디에도 정리 단계가
+없다. #205에서 호스트가 전반적으로 느렸던 배경에 이 누적이 있는지는 pm의 디스크 사용량과
+빌드 캐시를 재 봐야 안다.
 
 ---
 

@@ -1,7 +1,7 @@
 {
   "uid": "pm-data-quality",
   "title": "데이터 품질",
-  "description": "FR-019 — 이 프로젝트의 차별점. 지표 이름은 007 data-model.md §4가 진실이고 라벨은 공통 {country, date}. 새벽 배치가 돈 뒤 채워진다.",
+  "description": "FR-019 — 이 프로젝트의 차별점. 지표 이름은 007 data-model.md §4가 진실이다. 배치 지표(노이즈·커버리지·QA 등)는 라벨이 {country, date}이고 새벽 배치가 돈 뒤 채워진다. 수집 지표(수집 관련성·게이트 판정)는 라벨이 {source, reason}이고 수집기가 15분마다 채운다.",
   "tags": [
     "008",
     "quality"
@@ -192,53 +192,6 @@
       }
     },
     {
-      "id": 4,
-      "title": "블랙리스트 히트율",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "description": "",
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "pipeline_keyword_blacklist_hit_ratio",
-          "legendFormat": "{{country}}",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "custom": {},
-          "max": 1,
-          "min": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
-    },
-    {
       "id": 5,
       "title": "QA 위반 건수",
       "type": "timeseries",
@@ -250,8 +203,8 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 0,
-        "y": 16
+        "x": 12,
+        "y": 8
       },
       "targets": [
         {
@@ -298,17 +251,17 @@
     },
     {
       "id": 6,
-      "title": "매핑 확신도 · 수집 관련성",
+      "title": "수집 관련성",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "",
+      "description": "수집 단계 관련성 게이트를 통과한 기사 비율. source는 rss·gdelt·gdelt-archive 셋이다. `max by (source)`로 감싸는 이유는 2026-09-10 이전에 건수가 라벨 값으로 들어가 있어 (S15P21E103-222) 보관 기간 15일 동안 옛 계열 조각이 남기 때문이다 — 같은 시각에 source별 샘플은 하나뿐이라 max가 값을 바꾸지 않는다(max와 avg가 일치함을 실측). 패널 제목에 있던 '매핑 확신도'는 pipeline_mapping_confidence가 한 번도 방출된 적이 없어 걷어냈다.",
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
+        "x": 0,
         "y": 16
       },
       "targets": [
@@ -317,18 +270,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "pipeline_mapping_confidence",
-          "legendFormat": "매핑 확신도 {{country}}",
+          "expr": "max by (source) (pipeline_ingest_relevance_ratio{source=~\"$source\"})",
+          "legendFormat": "{{source}}",
           "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "pipeline_ingest_relevance_ratio",
-          "legendFormat": "수집 관련성 {{country}}",
-          "refId": "B"
         }
       ],
       "fieldConfig": {
@@ -337,51 +281,6 @@
           "custom": {},
           "max": 1,
           "min": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
-    },
-    {
-      "id": 7,
-      "title": "군집 문서 수",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "description": "",
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 24
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "pipeline_cluster_doc_count",
-          "legendFormat": "{{country}}",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "custom": {}
         },
         "overrides": []
       },
@@ -399,18 +298,18 @@
     },
     {
       "id": 8,
-      "title": "제목-키워드 중복 · 업종어 보존",
+      "title": "업종어 보존",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "",
+      "description": "키워드에서 업종어가 살아남은 비율. 제목-키워드 겹침률(pipeline_title_keyword_overlap_ratio)은 방출하는 코드가 없어 걷어냈다.",
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 24
+        "y": 16
       },
       "targets": [
         {
@@ -418,18 +317,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "pipeline_title_keyword_overlap_ratio",
-          "legendFormat": "제목 중복 {{country}}",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
           "expr": "pipeline_industry_term_retention_ratio",
-          "legendFormat": "업종어 보존 {{country}}",
-          "refId": "B"
+          "legendFormat": "{{country}}",
+          "refId": "A"
         }
       ],
       "fieldConfig": {
@@ -452,6 +342,100 @@
           "sort": "desc"
         }
       }
+    },
+    {
+      "id": 9,
+      "title": "게이트 판정별 기사 수",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "수집 단계 관련성 게이트가 기사를 어떤 사유로 분류했는지 (S15P21E103-222에서 분리). direct·macro는 통과, none·nocountry는 거절, theme은 GDELT 앞단의 경제 테마 필터다. 사유 집합은 ai/batch/relevance.py의 상수가 진실. 오른쪽 범례의 숫자가 마지막 수집의 건수다. 막대를 쌓아 두는 이유는 통과와 거절의 비중이 한눈에 읽혀야 품질 판단에 쓸 수 있기 때문이다.",
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (source, reason) (pipeline_ingest_gate_articles{source=~\"$source\"})",
+          "legendFormat": "{{source}} · {{reason}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": 0,
+            "fillOpacity": 70,
+            "lineWidth": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
     }
-  ]
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "source",
+        "label": "수집 경로",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "definition": "label_values(pipeline_ingest_relevance_ratio, source)",
+        "query": {
+          "query": "label_values(pipeline_ingest_relevance_ratio, source)",
+          "refId": "source-variable"
+        },
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "hide": 0
+      }
+    ]
+  }
 }

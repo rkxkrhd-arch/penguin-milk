@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { nicknameRedirectTarget } from "../client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  apiFetch,
+  AUTH_REQUIRED_EVENT,
+  nicknameRedirectTarget,
+  type AuthRequiredDetail,
+} from "../client";
 
 /**
  * 403 NICKNAME_REQUIRED를 받았을 때 어디로 보낼지 — 배포에서 무한 리다이렉트를 낸 자리다.
@@ -35,5 +40,57 @@ describe("nicknameRedirectTarget (FR-003)", () => {
     const second = nicknameRedirectTarget(url.pathname, url.search);
 
     expect(second).toBeNull();
+  });
+});
+
+/**
+ * 401이 쏘는 이벤트의 모양 (FR-007).
+ *
+ * <p><b>이 테스트가 막는 것</b>: `reason`이 빠진 이벤트. LoginDialog는 `reason`이 없으면
+ * 사용자가 요구한 것으로 보고 **닫음을 무시하고 연다**. 그래서 여기서 `response`가 빠지면
+ * 폴링 401이 닫아 둔 다이얼로그를 주기마다 되살리는 자리로 조용히 돌아간다.
+ */
+describe("401 → auth:required", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function respondWith(status: number, body: unknown) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { "content-type": "application/json" },
+          }),
+      ),
+    );
+  }
+
+  function collectDetails(): AuthRequiredDetail[] {
+    const seen: AuthRequiredDetail[] = [];
+    window.addEventListener(AUTH_REQUIRED_EVENT, (event) => {
+      seen.push((event as CustomEvent<AuthRequiredDetail>).detail);
+    });
+    return seen;
+  }
+
+  it('reason이 "response"다 — 사용자가 누르지 않았을 수 있는 401이라는 뜻이다', async () => {
+    respondWith(401, { code: "UNAUTHENTICATED", message: "로그인이 필요합니다", retryable: false });
+    const seen = collectDetails();
+
+    await expect(apiFetch("/api/wallet")).rejects.toThrow();
+
+    expect(seen).toEqual([{ reason: "response", path: "/api/wallet" }]);
+  });
+
+  it("401이 아니면 쏘지 않는다", async () => {
+    respondWith(503, { code: "FX_UNAVAILABLE", message: "환율을 불러올 수 없습니다", retryable: true });
+    const seen = collectDetails();
+
+    await expect(apiFetch("/api/fx/usdkrw")).rejects.toThrow();
+
+    expect(seen).toEqual([]);
   });
 });

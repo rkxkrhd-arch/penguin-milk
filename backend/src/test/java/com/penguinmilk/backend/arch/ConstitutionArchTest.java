@@ -110,7 +110,26 @@ class ConstitutionArchTest {
     @ArchTest
     static final ArchRule krwConversionHappensOnlyInKnownPlaces = ArchRuleDefinition.noClasses()
             .that().resideOutsideOfPackages("com.penguinmilk.backend.fx", "com.penguinmilk.backend.wallet",
-                    "com.penguinmilk.backend.order", "com.penguinmilk.backend.company")
+                    "com.penguinmilk.backend.order", "com.penguinmilk.backend.company",
+                    // 009 — 세션 평가·체결은 주차 시점 환율(getUsdKrwRate(at))로 환산한다(FR-039 · plan-serving S1).
+                    // 규칙 목록 갱신이지 원칙 완화가 아니다. 무인자 호출은 ReplaySourceScanTest가 따로 막는다.
+                    "com.penguinmilk.backend.replay..")
             .should().callMethod("com.penguinmilk.backend.fx.FxQuote", "rate")
-            .because("SC-004 — 환율 숫자를 꺼내는 곳 = 원화 환산 지점. 목록은 fx·wallet·order·company 넷으로 고정한다");
+            .because("SC-004 — 환율 숫자를 꺼내는 곳 = 원화 환산 지점. 목록은 fx·wallet·order·company·replay 다섯으로 고정한다");
+
+    /**
+     * 009 FR-048·FR-037 — <b>세션 경로는 랭킹과 실시간 평가에 닿지 않는다</b>(plan-serving S1).
+     *
+     * <p>{@code ReplaySourceScanTest}가 소스 텍스트로 {@code QuoteService}·무인자 환율·시계를 막고,
+     * 여기는 바이트코드 의존으로 <b>패키지 경계</b>를 막는다 — {@code ranking}(플레이 결과는 랭킹에
+     * 반영되지 않는다)과 {@code quote}(세션에 현재가 개념이 없다). 저수준 접근 허용 목록
+     * ({@link #lowLevelDataAccessOnlyInAllowedPlaces})에도 {@code replay}가 없으므로 커서를 Redis에
+     * 두는 일은 그 규칙이 막는다(S2).
+     */
+    @ArchTest
+    static final ArchRule replayDoesNotTouchRankingOrLiveQuotes = ArchRuleDefinition.noClasses()
+            .that().resideInAPackage("com.penguinmilk.backend.replay..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                    "com.penguinmilk.backend.ranking..", "com.penguinmilk.backend.quote..")
+            .because("009 FR-037·FR-048 — 세션은 실시간 현재가를 읽지 않고, 플레이 결과는 랭킹에 닿지 않는다");
 }

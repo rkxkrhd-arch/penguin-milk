@@ -1,33 +1,32 @@
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { BackLink } from "@/components/ui/BackLink";
 import { MobileOrderBar } from "@/features/trade/MobileOrderBar";
 import { OrderPanel } from "@/features/trade/OrderPanel";
-import { PriceHeader } from "./PriceHeader";
+import { SawScope } from "@/features/trade/SawScope";
 import { StockDetailBody } from "./StockDetailBody";
 
 /**
  * S5 종목 상세의 **바깥 배치** (T010·T027·T037 · `spec/screens.md S5`·§7 · FR-025·028).
  *
- * 서버 컴포넌트다 — 첫 페인트를 서버에서 내보내고(plan.md 기술 접근 4), **조회하는 영역만**
- * 클라이언트로 내려간다. 이 파일이 갖는 것은 뒤로가기 링크·현재가 헤더 자리·좌우 2열·003 주문
- * 패널 자리뿐이고 조회를 하지 않으므로 서버에 남는다.
+ * 조회하지 않고 배치만 한다 — 이 파일이 갖는 것은 뒤로가기 링크·좌우 2열·003 주문 패널
+ * 자리뿐이다.
  *
  * > **머지 기록 (2026-09-02)** — 002 US2와 003 `-29`가 이 파일을 같은 날 고쳐 import 블록에서
  * > 충돌했다. 002는 본문 열을 `StockDetailBody`로 위임하고, 003은 `<aside>`에 `OrderPanel`과
  * > 하단 `MobileOrderBar`를 붙였다. **둘은 다른 자리라 내용 충돌이 아니었다** — `ChartSection`·
  * > `PriceHeader`·`Skeleton` import가 `StockDetailBody`로 옮겨간 것만 정리하면 됐다.
  *
- * 본문(차트·핀·캡션·뉴스·지표)은 `StockDetailBody`가 갖는다 — 기간 탭 하나가 그 셋을
- * 함께 갱신해야 해서(FR-015) 클라이언트 경계가 거기 있다.
+ * 본문(헤더·차트·핀·캡션·뉴스·지표)은 `StockDetailBody`가 갖는다 — 기간 탭 하나가 차트·핀·
+ * 뉴스를 함께 갱신해야 해서(FR-015) 클라이언트 경계가 거기 있다.
  *
- * > **배치 변경 (2026-09-04)** — 현재가 헤더가 본문 열에서 **2열 행 위로** 올라오고, 주문
- * > 패널이 `sticky`가 됐다. 둘은 같은 요구 하나에서 나왔다: *"주문 패널이 스크롤에 따라
- * > 사라지지 않고, 기본 위치는 옆 차트 박스 상단과 맞는다."* 근거는 아래 두 곳의 주석에 있다.
+ * > **배치 변경 (2026-09-04)** — 주문 패널이 `sticky`가 됐다: *"스크롤에 따라 사라지지 않고,
+ * > 기본 위치는 옆 차트 박스 상단과 맞는다."* 같은 요구로 현재가 헤더를 2열 행 위로 올렸었는데,
+ * > **2026-09-16에 그 헤더는 차트와 한 카드가 되어 본문 열로 돌아갔다**(`StockDetailBody`).
+ * > 카드가 열의 첫 요소라 패널 상단과 자연히 같은 y가 되었고, 맞출 것이 없어졌다.
  *
  * 채워지는 순서:
  * | 영역 | 태스크 | 상태 |
  * | --- | --- | --- |
- * | 헤더(현재가·등락률·52주·기준환율·지연) | T023 `PriceHeader` | ✅ US1 |
+ * | 헤더(현재가·등락률·52주·기준환율·지연) | T023 `PriceHeader` | ✅ US1 · 차트와 한 카드(2026-09-16) |
  * | 기간 탭 · 가격·거래량 차트 | T024·T025·T026 `ChartSection` | ✅ US1 |
  * | 토픽 핀 · 겹침 캡션 | T034 `TopicPin` · T036 `OverlapCaption` | ✅ US2 |
  * | 관련 뉴스 | T035 `RelatedNewsList` | ✅ US2 |
@@ -36,41 +35,53 @@ import { StockDetailBody } from "./StockDetailBody";
  */
 export function StockDetailShell({ companyId }: { companyId: number }) {
   return (
-    // 좁은 화면 하단은 003의 고정 CTA 바(72px) 자리다 — 패딩으로 미리 비워 둔다.
-    // 바 자체는 003이 붙인다. 여기서 빈 바를 그리면 아무 동작 없는 띠가 보인다.
-    <div className="pb-[72px] lg:pb-0">
-      <Link
-        href="/stocks"
-        className="inline-flex items-center gap-1.5 text-sm text-ink-dim transition-colors hover:text-ink"
-      >
-        <ArrowLeft aria-hidden className="size-4" />
-        목록으로
-      </Link>
-
+    /*
+      확인 4항목의 클라이언트 경계. **이 껍데기는 서버 컴포넌트로 남긴다**(`AGENTS.md §8`) —
+      배치만 하는 자리를 클라이언트로 내리면 그 아래 트리가 통째로 따라 내려간다. 그래서 값을
+      여기서 만들지 않고 `SawScope`가 만들어 컨텍스트로 내려보낸다.
+    */
+    <SawScope companyId={companyId}>
       {/*
-       * 현재가 헤더 — **2열 행 밖, 전체 폭**이다(2026-09-04).
-       *
-       * 본문 열 안에 두면 열의 첫 요소가 헤더가 되고, 우측 주문 패널은 그 헤더 옆에서
-       * 시작한다. 그러면 패널 상단이 차트 박스 상단보다 헤더 높이만큼 위에 놓이는데,
-       * 헤더 높이는 **조회 중/도착·미국 종목(기준환율 줄)/국내 종목·52주 유무마다 다르다.**
-       * 여백 상수로 맞추면 어느 한 경우에만 맞고 나머지에서 어긋난다 — 그래서 위로 뺐다.
-       * 이제 차트와 패널이 **같은 flex 행의 두 열**이라 상단이 언제나 같은 y에 있다.
-       *
-       * `h1`은 `PriceHeader`가 갖는다 — 여기에도 두면 문서에 `h1`이 둘이 된다.
-       */}
-      <div className="mt-4">
-        <PriceHeader companyId={companyId} />
-      </div>
+        좁은 화면 하단은 003의 고정 CTA 바(72px) 자리다 — 패딩으로 미리 비워 둔다.
+        바 자체는 003이 붙인다. 여기서 빈 바를 그리면 아무 동작 없는 띠가 보인다.
+      */}
+      <div className="pb-[72px] lg:pb-0">
+        {/*
+          나가는 길은 화면마다 같은 모양이다 — S9 포트폴리오·S10 지갑과 같은 컴포넌트다.
+
+          **`wide`(1440~)에서는 감춘다** (2026-09-16). 그 폭에는 왼쪽에 종목 레일이 서 있어
+          목록이 이미 화면 안에 있고, 그러면 이 링크는 지금 보이는 것을 다시 열자고 말하는
+          셈이 된다.
+
+          **지우지는 않는다.** 001 FR-033이 *"하단에 자기 고정 요소를 세우는 화면에는
+          되돌아가는 링크가 있어야 한다"*고 요구하는데, 그 화면(좁은 폭 · 하단 주문 바)이
+          바로 레일이 없는 구간이다. `hidden`이 아니라 `wide:hidden`인 이유가 그것이다.
+        */}
+        <div className="wide:hidden">
+          <BackLink href="/stocks">목록으로</BackLink>
+        </div>
 
       {/* lg: 이상은 차트 우측에 주문 패널 320px 고정 열 (screens.md S5 · §8) */}
-      {/* `mt-6`은 예전에 `ChartSection`이 갖고 있던 값이다 — 헤더와 차트 사이 간격은 그대로다 */}
-      <div className="mt-6 flex flex-col gap-6 lg:flex-row">
+      {/* `mt-4`는 위 `목록으로`와의 간격이다. `wide`에서는 그 링크가 없어 카드가 맨 위에 선다 */}
+      <div className="mt-4 flex flex-col gap-6 lg:flex-row">
         {/*
          * 본문 열은 통째로 `StockDetailBody`가 갖는다(T037). 기간 탭 하나가 차트·핀·뉴스를
          * 함께 갱신해야 해서(FR-015) 그 셋 위에 클라이언트 경계가 필요했다.
          * 이 파일은 배치만 하고 조회하지 않으므로 **서버 컴포넌트로 남는다**.
          */}
-        <div className="min-w-0 grow">
+        {/*
+          `@container` — **뉴스·지표 행이 뷰포트가 아니라 이 열의 폭을 보게 한다**(2026-09-16).
+
+          종목 레일이 생기면서 같은 1440 뷰포트에서도 이 열이 1049px일 때와 681px일 때가
+          생겼다. 뷰포트 기준 `xl:`로는 그 둘을 가를 수 없어서, 681px에서도 3급 지표(380 고정)가
+          1급 뉴스(285) 옆에 서고 **지표가 뉴스보다 넓어졌다** — 위계가 뒤집혔다(FR-015).
+
+          ⚠️ `container-type: inline-size`는 **크기·레이아웃 억제**를 켠다. 여기 `overflow`를
+          거는 것과 달리 `paint` 억제가 아니라서 backdrop root가 생기지 않는다 — 안쪽 `glass`
+          뒤에 각진 상자가 비치는 그 사고(2026-09-04)와는 다른 속성이다. 그래도 같은 계열이라
+          1440·1920 두 폭에서 유리 표면을 눈으로 확인했다.
+        */}
+        <div className="@container min-w-0 grow">
           <StockDetailBody companyId={companyId} />
         </div>
 
@@ -107,6 +118,7 @@ export function StockDetailShell({ companyId }: { companyId: number }) {
          * 줄이는 쪽**으로 푼다 — 유리 표면 위에서 스크롤 컨테이너를 만들 수 없다.
          */}
         <aside
+          data-tour="order"
           className="hidden lg:sticky lg:top-6 lg:block lg:w-[320px] lg:shrink-0 lg:self-start"
           data-company-id={companyId}
         >
@@ -115,7 +127,8 @@ export function StockDetailShell({ companyId }: { companyId: number }) {
       </div>
 
       {/* 모바일 주문 진입(T081) — 위 `pb-[72px]`이 비워 둔 자리에 앉는다. `lg:` 이상은 스스로 숨는다. */}
-      <MobileOrderBar companyId={companyId} />
-    </div>
+          <MobileOrderBar companyId={companyId} />
+      </div>
+    </SawScope>
   );
 }

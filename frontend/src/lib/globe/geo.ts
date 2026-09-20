@@ -1,6 +1,6 @@
 import type { Feature, Geometry } from "geojson";
 import type { Topology, GeometryCollection } from "topojson-specification";
-import { geoCentroid } from "d3-geo";
+import { geoArea, geoCentroid } from "d3-geo";
 import { feature } from "topojson-client";
 import type { CountryCode } from "@/api/news";
 
@@ -26,8 +26,55 @@ const ISO_NUMERIC: Record<CountryCode, string> = {
   de: "276",
 };
 
+/**
+ * 본토만 열람 대상으로 삼는 국가 (2026-09-17 오너 결정 — *"하와이와 캐나다 옆에 있는 영토까지
+ * 영토로 표기가 되는데 이 부분은 그냥 미국으로 표기하지 말자"*).
+ *
+ * <p>Natural Earth의 미국 feature는 조각이 열 개고 그중 아홉이 <b>하와이와 알래스카</b>다.
+ * 아홉을 함께 칠하면 지구본 반대편 두 자리에 성조기가 따로 떠서, 한 나라가 세 덩어리로
+ * 흩어져 보인다. 클릭 판정도 같이 붙어 알래스카를 눌러도 미국 브리핑이 열렸다.
+ *
+ * <p><b>땅이 사라지는 것은 아니다.</b> {@link GlobeGeo.land}는 원본 feature를 그대로 쓰므로
+ * 하와이와 알래스카는 <b>일반 육지</b>로 계속 그려진다. 달라지는 것은 열람국 표시 — 국기·
+ * 테두리·클릭 판정 — 뿐이다.
+ *
+ * <p>미국에만 건다. 일본은 혼슈·홋카이도·규슈가 다 본토고, 중국은 하이난이 붙어 있다.
+ * 전 국가에 걸면 그것들이 조용히 떨어져 나간다.
+ */
+const MAINLAND_ONLY: ReadonlySet<CountryCode> = new Set<CountryCode>(["us"]);
+
+/**
+ * 가장 넓은 조각 하나만 남긴다.
+ *
+ * <p><b>넓이로 고른다. 점 개수나 위경도 창이 아니다.</b> 점 개수는 해안선이 복잡한 쪽이
+ * 이기므로 본토를 보장하지 못하고, `lat 24~50` 같은 창은 데이터가 갱신되면 조용히 어긋난다.
+ * 미국 본토는 알래스카보다 5.4배 넓어 이 기준에서 흔들릴 여지가 없다(2026-09-17 실측).
+ */
+export function mainlandOnly(f: Feature<Geometry>): Feature<Geometry> {
+  if (f.geometry.type !== "MultiPolygon") return f;
+  const polygons = f.geometry.coordinates;
+  if (polygons.length <= 1) return f;
+
+  let widest = polygons[0];
+  let widestArea = -1;
+  for (const polygon of polygons) {
+    const area = geoArea({ type: "Polygon", coordinates: polygon });
+    if (area > widestArea) {
+      widestArea = area;
+      widest = polygon;
+    }
+  }
+  // `id`·`properties`를 지키고 기하만 바꾼다 — `geo.ts` 밖에서는 같은 feature로 보여야 한다.
+  return { ...f, geometry: { type: "Polygon", coordinates: widest } };
+}
+
 export interface GlobeGeo {
-  /** 육지·윤곽선용 전체 feature (v2.0.2에서 177개). */
+  /**
+   * 육지·윤곽선용 전체 feature (v2.0.2에서 177개).
+   *
+   * <p><b>원본 그대로다.</b> {@link MAINLAND_ONLY}가 잘라내는 것은 아래 `countries`뿐이므로,
+   * 하와이와 알래스카는 여기에 남아 일반 육지로 그려진다.
+   */
   land: Feature<Geometry>[];
   /**
    * 열람 5개국만 — 국가색으로 덧그리고 히트 테스트에 쓴다.
@@ -57,7 +104,15 @@ async function fetchGeo(): Promise<GlobeGeo> {
     const hit = byId.get(iso);
     // 하나라도 없으면 그 국가만 조용히 빠진다 — 지구본은 그려지고 그 나라만 선택이 안 된다.
     // 전체를 던지면 데이터셋 갱신 한 번에 뉴스 페이지가 통째로 죽는다.
-    if (hit) countries.push({ code, feature: hit, centroid: geoCentroid(hit) as [number, number] });
+    if (!hit) continue;
+    /*
+     * ⚠️ **`centroid`는 잘라낸 뒤에 구한다.** 원본으로 구하면 알래스카가 중심을 북서로 끌어
+     * `[-103.6, 44.8]`이 되는데, 이 값은 **국기가 놓이는 자리**(`flags.ts`)이자 나라를 클릭했을 때
+     * 정면으로 돌아오는 목표(FR-006)다. 본토만 칠하면서 중심은 알래스카가 정하면 성조기가
+     * 본토에서 북서로 밀리고, 미국을 눌렀을 때 화면 가운데 오는 것도 본토가 아니게 된다.
+     */
+    const feat = MAINLAND_ONLY.has(code) ? mainlandOnly(hit) : hit;
+    countries.push({ code, feature: feat, centroid: geoCentroid(feat) as [number, number] });
   }
 
   return { land, countries };

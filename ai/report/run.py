@@ -192,9 +192,52 @@ def mock_generate(request: dict) -> dict:
     }
 
 
+def article_aliases(article_keys: list[str]) -> dict[str, str]:
+    """`{"a1": "https://...", ...}` — 모델에게 보여 줄 짧은 이름 → 진짜 article_key.
+
+    **모델에게 URL을 받아쓰게 하지 않는다.** 근거 ID로 60자짜리 URL을 그대로 돌려
+    달라고 했더니 `gemini-2.5-flash-lite`가 9건 중 1건을 이렇게 섞었다(2026-09-18
+    kr/2022-02-21 실측):
+
+        입력  https://www.donga.com/news/It/article/all/20220220/111950453/1
+        응답  https://www.donga.com/news/It/article/all/2022022012520002727
+                                                       └ 다른 기사 ID가 끼어들었다
+
+    검증은 부분집합이라 9건 중 1건이 어긋나면 제목이 통째로 버려진다(FR-017). 그래서
+    통과율이 계약서 목표 95%가 아니라 **0.75**였고(us/2026-09-14 실측), 실패마다
+    재시도까지 불러 크레딧을 두 배로 썼다. 두세 글자면 틀릴 자리가 없다.
+
+    순서는 `article_keys`의 순서이고 1부터 센다 — `custom_id`처럼 같은 입력이면 같은
+    별칭이라야 재실행이 멱등이다.
+    """
+    return {f"a{i}": key for i, key in enumerate(article_keys, start=1)}
+
+
+def decode_evidence(result: dict, request: dict) -> dict:
+    """응답의 별칭(`a1`)을 진짜 article_key로 되돌린다 — 검증 **전에** 부른다.
+
+    표에 없는 값은 그대로 둔다. 지어낸 ID는 URL이든 별칭이든 부분집합 검증에 걸려야
+    하고(FR-017), 모델이 별칭 대신 URL을 그대로 옮겨 적었다면 그건 맞는 답이므로
+    통과시키면 된다. 어느 쪽도 여기서 판정하지 않는다.
+    """
+    if not isinstance(result, dict) or "_state" in result:
+        return result
+    ids = result.get("evidence_article_ids")
+    if not isinstance(ids, list):
+        return result
+    table = article_aliases(request["article_keys"])
+    return {**result, "evidence_article_ids": [table.get(i, i) for i in ids]}
+
+
 def user_content(request: dict) -> str:
+    """기사 목록의 `article_key`를 별칭으로 바꿔 넣는다 (`article_aliases` 참고)."""
+    alias_of = {key: alias for alias, key in article_aliases(request["article_keys"]).items()}
+    articles = [
+        {**a, "article_key": alias_of.get(a["article_key"], a["article_key"])}
+        for a in request["articles"]
+    ]
     return json.dumps(
-        {"rep_keywords": request["rep_keywords"], "articles": request["articles"]},
+        {"rep_keywords": request["rep_keywords"], "articles": articles},
         ensure_ascii=False,
     )
 
@@ -331,25 +374,52 @@ def _call_llm(requests: list[dict]) -> dict[str, dict]:
         )
 
     system_prefix = PROMPT_PATH.read_text(encoding="utf-8")
-    prepared = [
-        (r["custom_id"], build_request(r, system_prefix, LLM_MODEL, api_key)) for r in requests
-    ]
+    prepared = [(r, build_request(r, system_prefix, LLM_MODEL, api_key)) for r in requests]
 
     with ThreadPoolExecutor(max_workers=LLM_CONCURRENCY) as pool:
         results = list(
             pool.map(lambda p: _post_message(*p[1], LLM_MODEL), prepared)
         )
 
-    out = {custom_id: result for (custom_id, _req), result in zip(prepared, results, strict=True)}
-    _emit_usage(out)
+    # 별칭을 되돌리는 것은 여기와 `_single_call` 두 곳뿐이다 — 검증·저장·로그는
+    # 전부 진짜 article_key만 본다.
+    out = {
+        req["custom_id"]: decode_evidence(result, req)
+        for (req, _built), result in zip(prepared, results, strict=True)
+    }
+    _log_usage(out)
     return out
 
 
-def _emit_usage(results: dict[str, dict]) -> None:
-    """토큰 사용량 집계 (FR-020 비용 관찰). 캐시 지표는 더 이상 내지 않는다 —
-    GMS 경유에서 캐싱이 동작하지 않아 항상 0이고, 0인 지표는 경고가 아니라 소음이다."""
-    from common.metrics import emit
+def _single_call(request: dict) -> dict:
+    """요청 하나를 **실제로 다시** 호출한다 (FR-017 "재시도 1회").
 
+    `run()`이 넘기던 재시도는 `lambda r=result: r` — 받은 결과를 그대로 돌려주는
+    항등 함수였다. `handle_result`은 그것을 다시 검증하니 판정이 바뀔 수가 없고,
+    재시도는 이름만 있고 없는 것이었다(2026-09-08 06:00 실측에서 드러났다 —
+    라벨 992군집 중 95건이 제목을 못 받았는데 전송 실패 로그는 15건뿐이었다).
+    프리픽스·키를 여기서 다시 읽는 것은 검증 실패 건에만 도는 경로라 비용이 없다.
+    """
+    api_key = os.environ.get("GMS_KEY", "")
+    system_prefix = PROMPT_PATH.read_text(encoding="utf-8")
+    built = build_request(request, system_prefix, LLM_MODEL, api_key)
+    return decode_evidence(_post_message(*built, LLM_MODEL), request)
+
+
+def retry_for(request: dict, mock: bool) -> Callable[[], dict]:
+    """검증 실패 시 쓸 재시도 콜러블. **`result`가 아니라 `request`를 닫아야 한다** —
+    결과를 닫으면 항등 함수가 되어 재시도가 사라진다(위 `_single_call` 주석)."""
+    return (lambda: mock_generate(request)) if mock else (lambda: _single_call(request))
+
+
+def _log_usage(results: dict[str, dict]) -> None:
+    """토큰 사용량 집계 (FR-020 비용 관찰). 캐시 지표는 더 이상 내지 않는다 —
+    GMS 경유에서 캐싱이 동작하지 않아 항상 0이고, 0인 지표는 경고가 아니라 소음이다.
+
+    지표 방출은 여기가 아니라 `run()`의 파티션 루프가 한다 — 이 함수는 국가·날짜를
+    모르는데 data-model.md §4의 라벨이 그 둘이다. 토큰 수에 대응하는 메트릭은 §4에
+    없어서 로그로만 남긴다(비용은 `pipeline_llm_credits`가 센다).
+    """
     total_in = sum(r.get("_usage", {}).get("input_tokens", 0) for r in results.values())
     total_out = sum(r.get("_usage", {}).get("output_tokens", 0) for r in results.values())
     failed = sum(1 for r in results.values() if "_state" in r)
@@ -357,18 +427,18 @@ def _emit_usage(results: dict[str, dict]) -> None:
         "LLM %d건 — 성공 %d · 실패 %d · 입력 %d토큰 · 출력 %d토큰",
         len(results), len(results) - failed, failed, total_in, total_out,
     )
-    emit("report-generate", {}, {"requests": str(len(results)), "failed": str(failed)})
 
 
 def _build_requests(
-    root: str, country: str, occurred_on: str, already_titled: set[str]
+    root: str, country: str, occurred_on: str, pending: set[str]
 ) -> list[dict]:
     """`topics` Parquet(라벨 있는 군집) + `raw/news`(제목·요약) → 요청 목록.
 
-    이미 title이 있는 cluster_id(FR-018)와 라벨 없는 군집(FR-015 대상 아님)은 제외.
+    라벨 없는 군집(FR-015 대상 아님)과 `pending`에 없는 군집은 제외 —
+    후자가 제목이 이미 있거나(FR-018) PG에 행이 없는 경우다.
     """
     topics = read_topics_parquet(root, country, occurred_on)
-    labeled = [t for t in topics if t["industry_labels"] and t["cluster_id"] not in already_titled]
+    labeled = [t for t in topics if t["industry_labels"] and t["cluster_id"] in pending]
     if not labeled:
         return []
     news = read_raw_news_parquet(root, country, occurred_on)
@@ -394,16 +464,122 @@ def _build_requests(
     return requests
 
 
-def _already_titled(cur, country: str, occurred_on: str) -> set[str]:
+def _pending_clusters(cur, country: str, occurred_on: str) -> set[str]:
+    """PG에 **있고** 아직 제목이 없는 cluster_id — LLM을 부를 대상의 진짜 집합.
+
+    제목이 있는 군집을 빼는 것(FR-018)과, Parquet에만 있고 PG에는 없는 군집을 빼는
+    것을 한 쿼리로 한다. 후자가 없으면 `UPDATE`가 0행을 갱신하고 호출값이 버려진다 —
+    2026-09-09에 PG 행이 지워진 파티션에 제목을 생성해 992건·약 1,000크레딧을
+    결과 없이 잃었다. 로그는 "붙음 N"으로 성공처럼 보였다.
+    """
     cur.execute(
         "SELECT DISTINCT cluster_id FROM topic "
-        "WHERE country_code = %s AND occurred_on = %s AND title IS NOT NULL",
+        "WHERE country_code = %s AND occurred_on = %s AND title IS NULL",
         (country, occurred_on),
     )
     return {row[0] for row in cur.fetchall()}
 
 
-def run(occurred_on: str, mock: bool, countries: list[str] | None = None) -> None:
+def _labeled_progress(cur, country: str, occurred_on: str) -> tuple[int, int]:
+    """(제목 대상 중 제목이 없는 수, 제목 대상 수) — 완료 판정의 두 값 (T011).
+
+    **제목 대상은 업종 라벨이 있는 행뿐이다**(FR-015). 라벨 없는 군집은 저장되되 미노출이고
+    LLM을 부르지도 않으므로 `title IS NULL`로 영영 남는다. 그것까지 세면 완료가 오지 않는다 —
+    2026-07-15 1일치 E2E에서 토픽 행 331건 중 82건이 여기에 해당했다.
+
+    `_pending_clusters`와 조건이 다른 것은 일부러다. 저쪽은 "LLM을 부를 대상"이라 라벨을 PG가
+    아니라 Parquet으로 거르고, 이쪽은 "끝났는가"를 PG만 보고 판정한다.
+    """
+    cur.execute(
+        "SELECT count(*) FILTER (WHERE title IS NULL), count(*) "
+        "FROM topic WHERE country_code = %s AND occurred_on = %s AND industry IS NOT NULL",
+        (country, occurred_on),
+    )
+    missing, total = cur.fetchone()
+    return missing, total
+
+
+def _record_day_status(
+    country: str, occurred_on: str, source: str, logger, labeled_in_parquet: int = 0
+) -> None:
+    """제목이 다 붙은 국가 × 날짜에만 완료 기록을 남긴다 (009 FR-008 · plan R7 · T011).
+
+    **판정은 "`report.run`이 0으로 끝났는가"가 아니라 "제목이 다 붙었는가"다.** 1일치 E2E에서
+    재개 실행이 종료코드 0으로 끝났는데 라벨 군집 194개 중 2개가 제목 없이 남아 있었다.
+    그 상태에 기록을 남기면 화면이 덜 채운 날을 열람 가능으로 말한다.
+
+    **PG 행이 지워진 파티션에는 남기지 않는다.** Parquet에 라벨 군집이 있는데 PG가 비어 있으면
+    `topic_count = 0`이 사실이 아니라 사고의 흔적이다(2026-09-09 T082 — 992건을 결과 없이
+    잃었다). 그때 0을 적으면 화면이 토픽 188건이던 날을 "뉴스가 없었다"로 말하게 된다.
+
+    기록하지 않은 날은 행이 없고, 행이 없는 날은 미백필로 읽힌다. 그것이 의도한 안전한 쪽이다.
+    """
+    with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
+        missing, total = _labeled_progress(cur, country, occurred_on)
+        if missing:
+            logger.info(
+                "완료 기록 안 함 %s/%s — 제목 대상 %d건 중 %d건이 아직 비었다",
+                country, occurred_on, total, missing,
+            )
+            return
+        if labeled_in_parquet and not total:
+            logger.warning(
+                "완료 기록 안 함 %s/%s — Parquet에 라벨 군집 %d개가 있는데 PG에 행이 없다. "
+                "topic 행이 지워진 상태이므로 토픽 0건으로 적지 않는다",
+                country, occurred_on, labeled_in_parquet,
+            )
+            return
+        pg.upsert_news_day_status(
+            cur,
+            {
+                "country_code": country,
+                "occurred_on": occurred_on,
+                "topic_count": total,
+                "completed_at": datetime.now(UTC),
+                "source": source,
+            },
+        )
+        conn.commit()
+    logger.info(
+        "완료 기록 %s/%s — 토픽 %d건 · source=%s", country, occurred_on, total, source
+    )
+
+
+def _emit_partition(
+    country: str, occurred_on: str, titled: int, transport: int, invalid: int, requested: int
+) -> None:
+    """파티션 하나의 지표 (data-model.md §4 — 라벨은 country·date).
+
+    근거 ID 통과율의 **분모는 "검증까지 간 응답 수"**다(SC-003, 2026-09-09 결정) —
+    응답이 오지 않은 전송 실패는 검증할 대상이 없으므로 빼고, 라벨 없는 군집은 애초에
+    요청에 들어가지 않는다(FR-015). 전송 실패는 이 비율이 아니라 위 로그로 본다.
+    검증까지 간 응답이 0이면(전량 전송 실패) 비율을 내지 않는다 — 0으로 밀면 모델이
+    ID를 지어낸 것처럼 읽힌다.
+    """
+    from backfill import guards
+    from common import metrics
+
+    # 호출 수가 아니라 **크레딧**이다. `requested`를 그대로 밀고 있었는데 단가가 2라
+    # 이 지표가 실제의 절반이었다(2026-09-18, S15P21E103-65와 같은 뿌리). 단가 표는
+    # `backfill.guards` 한 곳에만 둔다 — 두 벌로 두면 또 한쪽만 고치게 된다.
+    _model, rate = guards.credits_for(LLM_MODEL)
+    values = {metrics.LLM_CREDITS: float(requested * rate)}
+    verified = titled + invalid
+    if verified:
+        values[metrics.LLM_EVIDENCE_PASS_RATIO] = titled / verified
+    metrics.emit("report-generate", values, {"country": country, "date": occurred_on})
+
+
+def run(
+    occurred_on: str,
+    mock: bool,
+    countries: list[str] | None = None,
+    source: str = "daily",
+) -> None:
+    """`source`는 완료 기록에 적을 출처다 (T011). 기본이 `daily`인 이유는
+    `infra/scheduler/pipeline-daily.sh`가 008 소관이라 고치지 않기 때문이다 —
+    새벽 체인은 인자 없이 그대로 돌고, 백필 체인만 `--source backfill`을 준다.
+    """
     logger = setup_logging("report-generate")
     version = prompt_version()
     root = config.WAREHOUSE_ROOT
@@ -416,9 +592,21 @@ def run(occurred_on: str, mock: bool, countries: list[str] | None = None) -> Non
             logger.info("입력 없음: topics/%s/%s", country, occurred_on)
             continue
         with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
-            titled = _already_titled(cur, country, occurred_on)
-        requests = _build_requests(root, country, occurred_on, titled)
+            pending = _pending_clusters(cur, country, occurred_on)
+        if not pending:
+            # 제목이 다 붙은 정상 상태일 수도, PG 행이 없는 이상 상태일 수도 있다.
+            # 후자는 Parquet에 라벨 군집이 있는데 PG가 비어 있는 경우로 갈린다.
+            # 어느 쪽인지는 `_record_day_status`가 PG를 보고 가른다 — 앞쪽이면 기록하고,
+            # 뒤쪽이면 경고만 남긴다. LLM은 어느 쪽이든 부르지 않는다.
+            labeled_in_parquet = sum(
+                1 for t in read_topics_parquet(root, country, occurred_on) if t["industry_labels"]
+            )
+            _record_day_status(country, occurred_on, source, logger, labeled_in_parquet)
+            continue
+        requests = _build_requests(root, country, occurred_on, pending)
         if not requests:
+            # 제목이 없는 군집이 남았지만 전부 라벨이 없다 — 제목 대상이 아니므로 끝난 날이다.
+            _record_day_status(country, occurred_on, source, logger)
             continue
         total_requested += len(requests)
 
@@ -427,21 +615,31 @@ def run(occurred_on: str, mock: bool, countries: list[str] | None = None) -> Non
         else:
             results = _call_llm(requests)
 
+        # 제목이 안 붙는 경로가 둘인데 로그는 전송 실패만 셌다 — 근거 ID 검증 실패는
+        # 조용히 title NULL로 끝나 `실패 0`인 배치에서도 제목이 비었다(SC-003 통과율의
+        # 분자가 여기다). 세 값을 파티션마다 남긴다.
+        titled_n = transport_n = invalid_n = 0
         with pg.connect(config.PG_DSN) as conn, conn.cursor() as cur:
             for req in requests:
                 custom_id = req["custom_id"]
                 _, _, cluster_id = parse_custom_id(custom_id)
                 result = results.get(custom_id)
                 final: dict[str, Any] | None = None
-                if result and "_state" not in result:
-                    retry = (lambda r=req: mock_generate(r)) if mock else (lambda r=result: r)
-                    final = handle_result(result, req["article_keys"], retry)
+                if result is None or "_state" in result:
+                    transport_n += 1
+                else:
+                    final = handle_result(
+                        result, req["article_keys"], retry_for(req, mock)
+                    )
+                    if final is None:
+                        invalid_n += 1
                 if final is None:
                     # 폴백 — title NULL 유지(001 CHECK: title↔generated_at 동시 NULL/NOT NULL).
                     # 대표 키워드 나열은 화면이 파생 표시(contracts/llm-batch.md)하므로 여기서
                     # title에 fallback_title을 쓰지 않는다.
                     title, summary, version_, generated_at = None, None, None, None
                 else:
+                    titled_n += 1
                     title = clamp_title(final["title"])
                     summary = final["summary"]
                     version_ = version
@@ -454,6 +652,12 @@ def run(occurred_on: str, mock: bool, countries: list[str] | None = None) -> Non
                     (title, summary, version_, generated_at, cluster_id, country, occurred_on),
                 )
             conn.commit()
+        logger.info(
+            "제목 %s/%s — 붙음 %d · 전송실패 %d · 근거ID 검증실패 %d (요청 %d)",
+            country, occurred_on, titled_n, transport_n, invalid_n, len(requests),
+        )
+        _emit_partition(country, occurred_on, titled_n, transport_n, invalid_n, len(requests))
+        _record_day_status(country, occurred_on, source, logger)
     logger.info("report-generate done: %d requested", total_requested)
 
 
@@ -462,5 +666,11 @@ if __name__ == "__main__":
     ap.add_argument("--date", required=True)
     ap.add_argument("--country", help="생략하면 5개국 전부 (quickstart 기본)")
     ap.add_argument("--mock", action="store_true", help="로컬 검증용 결정적 목 LLM")
+    ap.add_argument(
+        "--source",
+        choices=["daily", "backfill"],
+        default="daily",
+        help="완료 기록에 적을 출처 (T011). 새벽 체인은 생략한다",
+    )
     args = ap.parse_args()
-    run(args.date, args.mock, [args.country] if args.country else None)
+    run(args.date, args.mock, [args.country] if args.country else None, args.source)

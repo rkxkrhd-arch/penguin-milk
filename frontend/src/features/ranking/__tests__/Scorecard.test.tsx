@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Scorecard } from "../Scorecard";
@@ -135,5 +135,180 @@ describe("MyOrdersList", () => {
     render(<MyOrdersList orders={[]} hasMore={false} onMore={() => {}} />);
 
     expect(screen.getByText("아직 주문이 없어요")).toBeInTheDocument();
+  });
+});
+
+/**
+ * 주문 펼침 (FR-024).
+ *
+ * <p>체크리스트가 "몇 개를 봤나"라면 펼침은 <b>"무엇을 봤나"</b>다. 여기서 지키는 것은 세 가지
+ * 상태가 서로 섞이지 않는 것이다 — <b>기록이 없는 주문</b>(003 FR-007 이전)과 <b>훑기만 한
+ * 주문</b>(스크롤)과 <b>기사를 연 주문</b>은 각각 다른 사실이고, 뭉개면 열지 않은 기사가 읽은
+ * 것이 된다.
+ */
+describe("MyOrdersList — 펼침", () => {
+  async function expand() {
+    const userEvent = (await import("@testing-library/user-event")).default;
+    await userEvent.click(screen.getByRole("button", { name: /무엇을 보고 샀나/ }));
+  }
+
+  function show(over: Record<string, unknown>) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    render(<MyOrdersList orders={[order(over)] as any} hasMore={false} onMore={() => {}} />);
+  }
+
+  it("기본은 접혀 있다 — 목록은 더 보기로 자라므로 다 펼쳐 두면 훑을 수 없다", () => {
+    show({ sawNewsTopics: [{ id: 33, title: "중국 정부 수입 급등", date: "2026-09-02" }] });
+
+    expect(screen.queryByText("중국 정부 수입 급등")).toBeNull();
+    expect(screen.getByRole("button", { name: /무엇을 보고 샀나/ })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
+  it("펼치면 연 토픽의 제목이 그 레포트로 가는 링크가 된다", async () => {
+    show({ sawNewsTopics: [{ id: 33, title: "중국 정부 수입 급등", date: "2026-09-02" }] });
+    await expand();
+
+    expect(screen.getByRole("link", { name: /중국 정부 수입 급등/ })).toHaveAttribute(
+      "href",
+      "/topics/33",
+    );
+  });
+
+  /** 제목은 LLM 요약 생성 전이면 비어 있다 — `topicTitle`이 날짜로 대체한다. */
+  it("제목이 없는 토픽은 날짜로 대신 적는다", async () => {
+    show({ sawNewsTopics: [{ id: 7, title: null, date: "2026-09-02" }] });
+    await expand();
+
+    expect(screen.getByRole("link", { name: /9\/2 토픽/ })).toBeInTheDocument();
+  });
+
+  /**
+   * ⚠️ <b>이 파일에서 가장 중요한 단언이다.</b> 스펙이 목록 스크롤도 `뉴스` 확인으로 인정하지만
+   * (003 Assumptions) 그것은 "훑었다"이지 "읽었다"가 아니다. 여기에 그 종목의 토픽을 대신
+   * 채우면 열지 않은 기사가 읽은 것이 된다.
+   */
+  it("뉴스는 켜졌는데 연 토픽이 없으면 훑었다고 적는다 — 기사를 대신 채우지 않는다", async () => {
+    show({ saw: { news: true, chart: true, volume: false, fin: false }, sawNewsTopics: [] });
+    await expand();
+
+    expect(screen.getByText("목록을 훑었습니다 · 기사는 열지 않았습니다")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("안 본 항목도 문장으로 남는다 — 빠진 자리는 세어 봐야 알고 문장은 읽힌다", async () => {
+    show({ saw: { news: false, chart: true, volume: false, fin: false }, sawNewsTopics: [] });
+    await expand();
+
+    expect(screen.getByText("뉴스를 보지 않았습니다")).toBeInTheDocument();
+    expect(screen.getByText("차트를 확인했습니다")).toBeInTheDocument();
+    expect(screen.getByText("거래량을 보지 않았습니다")).toBeInTheDocument();
+    expect(screen.getByText("지표를 열어 보지 않았습니다")).toBeInTheDocument();
+  });
+
+  it("넷 다 꺼진 주문은 한 줄이다 — 비어 있음 자체가 이 화면이 하려는 말이다", async () => {
+    show({ saw: { news: false, chart: false, volume: false, fin: false }, sawNewsTopics: [] });
+    await expand();
+
+    expect(screen.getByText("아무것도 확인하지 않고 주문했습니다")).toBeInTheDocument();
+    expect(screen.queryByText("차트를 보지 않았습니다")).toBeNull();
+  });
+
+  /**
+   * `null`은 기록할 방법이 없던 주문이다. 빈 배열(열지 않았다)과 달라서 네 줄을 그리면
+   * <b>모르는 것을 "보지 않았다"로 단언하게 된다.</b>
+   */
+  it("기록 이전 주문은 네 줄을 그리지 않는다", async () => {
+    show({ saw: { news: true, chart: true, volume: true, fin: true }, sawNewsTopics: null });
+    await expand();
+
+    expect(screen.getByText("기록 이전 주문입니다")).toBeInTheDocument();
+    expect(screen.queryByText("차트를 확인했습니다")).toBeNull();
+  });
+
+  /*
+   * ── 체결 당시 지표 (003 FR-030 · 004 FR-029) ──────────────────
+   *
+   * 지키는 것은 **세 경우의 구분**이다. `metrics`가 없으면 기록 이전, 값이 `null`이면 그때
+   * 자료가 없었다, 값이 있으면 그 수다. 셋을 한 문구로 뭉개면 모르는 것이 "없었다"로 단언된다.
+   */
+
+  it("체결 당시 PER·PBR을 적는다 — 업종 평균은 옆에 두지 않는다", async () => {
+    show({ sawNewsTopics: [], metrics: { per: 8, pbr: 0.6 } });
+    await expand();
+
+    expect(screen.getByText("체결 당시 지표")).toBeInTheDocument();
+    expect(screen.getByText("PER 8.0 · PBR 0.6")).toBeInTheDocument();
+    // 시점이 다른 두 수를 나란히 놓지 않는다 — 과거 업종 평균은 남아 있지 않다
+    expect(screen.queryByText(/업종/)).toBeNull();
+  });
+
+  it("그때 자료가 없던 종목과 기록 이전 주문을 다르게 적는다", async () => {
+    show({ sawNewsTopics: [], metrics: { per: null, pbr: null } });
+    await expand();
+    expect(screen.getByText("그때 지표 자료가 없던 종목입니다")).toBeInTheDocument();
+
+    cleanup();
+
+    show({ sawNewsTopics: [], metrics: null });
+    await expand();
+    expect(screen.getByText("체결 당시 지표는 기록 이전입니다")).toBeInTheDocument();
+  });
+
+  /** V3와 V5 사이에 체결된 주문 — 연 토픽은 있는데 지표는 없다. 두 문구가 갈려야 한다. */
+  it("토픽은 기록됐는데 지표만 기록 이전인 주문이 있다", async () => {
+    show({
+      saw: { news: true, chart: false, volume: false, fin: false },
+      sawNewsTopics: [{ id: 33, title: "중국 정부 수입 급등", date: "2026-09-02" }],
+      metrics: null,
+    });
+    await expand();
+
+    expect(screen.getByRole("link", { name: /중국 정부 수입 급등/ })).toBeInTheDocument();
+    expect(screen.getByText("체결 당시 지표는 기록 이전입니다")).toBeInTheDocument();
+    expect(screen.queryByText("기록 이전 주문입니다")).toBeNull();
+  });
+
+  it("한쪽만 결손이면 그 자리만 비우고 나머지는 적는다", async () => {
+    show({ sawNewsTopics: [], metrics: { per: null, pbr: 1.6 } });
+    await expand();
+
+    expect(screen.getByText("PER — · PBR 1.6")).toBeInTheDocument();
+  });
+
+  it("PER 음수는 적자다 — 종목 상세와 같은 규약이다", async () => {
+    show({ sawNewsTopics: [], metrics: { per: -12.3, pbr: 0.9 } });
+    await expand();
+
+    expect(screen.getByText("PER 적자 · PBR 0.9")).toBeInTheDocument();
+  });
+
+  /**
+   * 확인 4항목과 **묻는 것이 다르다.** 넷은 `무엇을 봤나`이고 이 줄은 `그때 무엇이었나`다.
+   * 아무것도 안 보고 산 주문에서 오히려 그 수가 할 말이 많다.
+   */
+  it("아무것도 확인하지 않은 주문에도 체결 당시 지표는 붙는다", async () => {
+    show({
+      saw: { news: false, chart: false, volume: false, fin: false },
+      sawNewsTopics: [],
+      metrics: { per: 8, pbr: 0.6 },
+    });
+    await expand();
+
+    expect(screen.getByText("아무것도 확인하지 않고 주문했습니다")).toBeInTheDocument();
+    expect(screen.getByText("PER 8.0 · PBR 0.6")).toBeInTheDocument();
+  });
+
+  it("다시 누르면 접힌다", async () => {
+    const userEvent = (await import("@testing-library/user-event")).default;
+    show({ sawNewsTopics: [{ id: 33, title: "중국 정부 수입 급등", date: "2026-09-02" }] });
+
+    await expand();
+    expect(screen.getByRole("link", { name: /중국 정부 수입 급등/ })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /접기/ }));
+    expect(screen.queryByRole("link", { name: /중국 정부 수입 급등/ })).toBeNull();
   });
 });

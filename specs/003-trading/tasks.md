@@ -47,7 +47,7 @@ description: "Task list for 003-trading implementation (rev2 — 001 baseline �
 주문 패널도 종목 상세에 붙었다(T079).
 데스크톱·모바일 모두 주문 진입점이 섰다(T079·T081).
 **남은 003 코드 작업은 없다** — T056(성적표)만 T074 계약 정합 뒤로 남고, 나머지는 승인·자격증명·설정·문서다:
-T056(T074 대기) · T072(Jenkins는 이미 게이트, GitLab 머지 설정 확인만) · T073(로그인 이후 런타임 — OAuth 자격증명) · T074(001 오너 승인) · T075(Cushion docs).**
+T056(T074 대기) · T072(Jenkins는 이미 게이트, GitLab 머지 설정 확인만) · T073(로그인 이후 런타임 — OAuth 자격증명) · T074(001 오너 승인) · T075(docs).**
 
 ### ★ A1 종료 (2026-09-01 `dev`, 001 global-shell 머지)
 
@@ -510,7 +510,7 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
   - ✅ **2026-09-02 1차 — 비로그인 경로까지 확인**(`docker compose --profile core up -d` → http://localhost, 프론트 이미지는 T079 마운트 포함). `/stocks/34`(KT)에서 **주문 패널이 실제로 렌더링**됐다: 매수/매도 토글·수량 스테퍼·`₩169,434`(국내라 달러 병기 없음)·현재가 행이 서버 값으로 채워지고, 장중이라 버튼 활성(KR 09:00–15:30). **비로그인 `매수` 클릭 시 확인 다이얼로그가 열리지 않았다**(C2·FR-020 — `AUTH_REQUIRED_EVENT`만 나가고 001 `LoginDialog`가 아직 없어 화면 변화 없음). `/wallet`은 `로그인하면 내 지갑을 볼 수 있어요` 안내.
   - ⏳ **남은 것은 로그인 이후 전 구간** — 체결 검산(213,600 / 32 / 213,632), 확인·결과 다이얼로그, 컷인, 지갑 손익 분해. Google OAuth 로컬 자격증명이 필요하다.
 - [X] T074 001 계약 정합 docs MR — `specs/001-foundation/contracts/openapi.yaml` 주문 엔드포인트 응답 `422` → `409`/`503`(`ErrorCode` 정렬, R-17), `Costs`에 `fees[]` 추가 여부 결정 (`contracts/README.md` 정합 2건 — 001 오너 승인, 코드 MR과 분리)
-- [X] T075 docs MR 트래킹 — `arch/api.md`·`arch/data-model.md`에 003 엔드포인트 반영, 001 `spec.md` Key Entities 산문에 `fee_krw`·`tax_krw` 한 줄 추가(스키마는 이미 반영됨 — `data-model.md §0`) (헌법 I·워크플로 — 코드 MR과 분리). ⚠️ 2026-09-02 확인: Cushion `arch/api.md`에 003 주문 엔드포인트가 아직 없다
+- [X] T075 docs MR 트래킹 — `arch/api.md`·`arch/data-model.md`에 003 엔드포인트 반영, 001 `spec.md` Key Entities 산문에 `fee_krw`·`tax_krw` 한 줄 추가(스키마는 이미 반영됨 — `data-model.md §0`) (헌법 I·워크플로 — 코드 MR과 분리). ⚠️ 2026-09-02 확인: `arch/api.md`에 003 주문 엔드포인트가 없었다 — 2026-09-17에 기획 문서를 더 두지 않기로 해 그대로 닫는다. 계약의 진실은 `specs/001-foundation/contracts/openapi.yaml`이다
 - [X] T076 [P] 프론트 체결 후 무효화 배선 — `useOrderFlow.confirm()` 성공 직후 001 `invalidateAfterTrade(queryClient, companyId, userId)` 호출(`lib/queryKeys.ts`가 지갑·주문패널·시세·성적표·랭킹 키를 한 곳에서 관리한다), `OrderPanel`의 수동 `fetch`+`setInterval`을 `useQuery(qk.companyOrderPanel)`로 교체해 같은 무효화에 딸려 오게 in `frontend/src/features/trade/{useOrderFlow.ts,OrderPanel.tsx}` (FR-009·012). **이게 없으면 체결해도 헤더 총 평가자산이 옛 잔고로 남는다** — 001 셸이 003용으로 만들어 둔 함수를 아무도 부르지 않던 상태였다
 - [X] T077 [P] 표기 단일화 — `features/trade/format.ts`의 원화·시각 포맷을 001 `lib/format`(`formatKrw`·`formatHhmm`)에 위임, 환율은 `formatRate`(`₩1,384.20`), 손으로 쓴 `⚠ 환율 정보가 지연되고 있습니다`를 001 `StaleFxBadge`로 교체 in `frontend/src/features/trade/{format.ts,TradeConfirmDialog.tsx,TradeResultDialog.tsx}` (헌법 II — 같은 숫자·같은 경고는 화면마다 같은 모양이어야 한다)
 - [X] T078 [P] `WalletCard` 컴포넌트 테스트 4건 — 총자산·손익·환율 효과 행, 비율 바(`cashRatioPct`에서 오고 프론트가 다시 계산하지 않는다), 미국만 달러 병기, 비로그인 안내 in `frontend/src/features/wallet/__tests__/WalletCard.test.tsx`. CI가 `pnpm test`/`pnpm lint`를 돈다(`Jenkinsfile` test 스테이지)
@@ -518,6 +518,56 @@ backend/src/test/java/com/penguinmilk/backend/order/FeeCompletenessTest.java   (
 - [X] T080 [P] `DualCurrency` — 원화 크게 + 달러 작게 병기 (`frontend/AGENTS.md §5`가 003 몫으로 예고). `OrderPanel` 예상 금액이 이걸 쓴다 in `frontend/src/features/trade/DualCurrency.tsx` (FR-011). ⚠️ **`WalletCard` 보유 목록에는 쓰지 않았다** — 그 행의 `$412.30`은 평가액이 아니라 **현재가**라 "같은 금액의 두 표기"가 아니다. 붙여 두면 `₩1,608,588 = $412.30`으로 읽힌다. 대신 `현재가` 라벨을 붙였다
 - [X] T081 모바일 주문 진입 — `lg:` 미만 하단 고정 CTA 바(72px, 현재가 + 매도/매수) → 탭하면 `OrderPanel`이 바텀시트로 in `frontend/src/features/trade/MobileOrderBar.tsx` (`screens.md S5`·§8 S5b). 002가 `pb-[72px]`로 비워 둔 자리에 앉는다. 곁들여: `DialogShell`이 모바일에서 **풀 바텀시트**(상단 `rounded-3xl` + 핸들, §8 S7)로, `OrderPanel`에 `initialSide`(바의 `매도`가 매도 상태로 열려야 한다) + 토글 `aria-pressed`(§6). 테스트 5건
 - [X] T082 [P] 주문 패널 조회를 `lib` 훅으로 — `useOrderPanel(companyId)` in `frontend/src/lib/trade.ts`. **`OrderPanel`이 `api.get`을 직접 부르던 것은 AGENTS.md §4 위반**이었고, T081로 소비자가 둘(패널·CTA 바)이 되면서 키 중복까지 생길 참이었다. 훅 하나로 모아 같은 키를 공유한다 — 한 화면에서 현재가가 갈리지 않고 체결 후 무효화도 둘 다 듣는다
+
+---
+
+## Phase 10: 마감 중 종가 매매 (2026-09-17 개정)
+
+**Purpose**: 장이 닫혀 있어도 그 시장의 마지막 종가로 즉시 체결한다 (spec Clarifications 2026-09-17, FR-002·003·004·031·032, SC-003·SC-013).
+
+**왜 뒤늦게 붙는가**: US3가 원래 "장이 닫혀 있으면 살 수 없다"였다. 두 시장이 모두 닫힌 시간대가 하루의 대부분이라 그 규칙이 서비스를 못 쓰게 만든다는 것이 드러나 스토리를 뒤집었다. **체결 코어는 손대지 않는다** — `OrderPlacement.Fill`이 이미 "가격·환율·시각은 호출자가 정한다"로 갈라져 있고(009 리플레이가 주차 종가로 같은 `settle()`을 탄다), 이 개정은 그 호출자가 무엇을 넣을지만 바꾼다.
+
+### 조사 — 이게 먼저다 ⚠️
+
+- [ ] T083 **마감 후 국내 현재가 실측** — 15:30 이후 KIS 국내 `inquire-price`를 찍어 `stck_prpr`이 그날 종가로 고정되는지, 값이 비지 않는지 확인하고 결과를 spec Assumptions에 적는다 (spec FR-031 전제). **이 결과가 나머지 전부의 전제다** — 값이 비면 FR-031의 소스를 `daily_price` + 공백 보정으로 다시 정해야 한다. 미국은 `price_kis.fetch_quote` 주석에 실측이 이미 있다(`장 마감 후에도 last에 마지막 체결가가 남는다`)
+- [X] ~~T084 [P] `spec/plan.md §15` NON-GOAL 원문 확인~~ — **2026-09-17 닫힘. 원문을 볼 수 없다**(기획 문서 중단). **우리가 만드는 것은 예약 주문이 아니라 즉시 체결**이라 "예약 주문 없음"과 충돌하지 않는다는 판단은 그대로 둔다. 헌법 본문을 훑어 확인한 결과 마감 중 매매를 막는 조항은 없고, 원칙 V 첫 항목이 그 §15 목록에 기대고 있으나 목록을 볼 수 없어 **어떻게 다시 세울지는 팀 판단으로 넘겼다**(헌법 Sync Impact Report 2026-09-17). 뒤집을 근거가 나오면 그때 헌법 개정 MR이 선행한다
+- [ ] T085 [P] 마감 시간대 시세 키 생존 확인 — pm에서 마감 후 `TTL price:KR:*`를 재고, 수집이 멈췄을 때 몇 분 만에 사라지는지 확인한다 (spec Assumptions "마감 시간대에는 시세 키의 수명이 그 구간 전체를 덮어야 한다"). **여기서 막히면 마감 매매가 열리자마자 막히는 시간대가 생긴다** — 007·011 소관이므로 결과를 그쪽에 넘긴다
+
+### 계약
+
+- [X] T086 [P] `OrderPanel`에 체결 기준 표시를 더한다 — `priceBasis: "live" | "close"` in `specs/003-trading/contracts/orders.openapi.yaml` + `specs/001-foundation/contracts/openapi.yaml` (spec FR-004). **`Quote`에 넣지 않는다** — 그 스키마는 시세의 성질이고, 기준 선택은 주문 패널의 판단이다. `market.open`은 그대로 둔다(안내에 계속 쓴다)
+
+### 테스트 선행 ⚠️ — 돈 경로다 (헌법 IX)
+
+- [X] T087 [P] 마감 중 체결 통합 테스트 — 고정 시계로 ① 견적이 409가 아니라 종가를 준다 ② 체결가가 현재가 계약의 값과 같다 ③ `priceBasis: "close"`가 응답에 실린다 ④ 마감 중 현재가 실패는 그대로 503 in `backend/src/test/java/com/penguinmilk/backend/order/{OrderServiceIT,OrderEdgeCaseIT}.java` (spec FR-031, SC-003). 📌 **새 파일(`AfterHoursOrderIT`) 대신 기존 IT에 넣었다** — 뒤집힌 단언들이 원래 있던 자리 바로 옆에 서야 "여기가 바뀐 경계"가 보인다. 마감 중 현재가 실패(503)만 `OrderEdgeCaseIT`로 갔다(그 파일이 503 경로를 모아 둔 곳이다)
+- [X] T088 [P] 경계 시각 테스트를 **뒤집는다** — 기존 `MarketHoursTest`·`OrderServiceIT`의 "마감이면 `MARKET_CLOSED`" 단언을 지우지 말고 "마감이면 종가 체결"로 고쳐 의도를 남긴다. 15:29:59 → `live`, 15:30:00 → `close` in `backend/src/test/java/com/penguinmilk/backend/order/{MarketHoursTest,OrderServiceIT}.java` (spec Edge Case "장 개폐 경계 시각")
+- [X] T089 [P] **주말 체결의 T+1 채점** 단위 테스트 — 금요일 마감 후 토요일 체결(금요일 종가)의 T+1이 월요일 종가인지. `marketDate`가 거래일이 아닌 날을 돌려줄 때 `nextTradingDay`가 제대로 건너뛰는지 in `backend/src/test/java/com/penguinmilk/backend/scoring/ScoringEngineTest.java` (spec Edge Case "주말·공휴일 체결의 T+1 채점", 004 FR-018). **지금 비어 있는 자리다** — 마감 매매를 열기 전에는 주말 체결 자체가 없어서 아무도 밟지 않았다
+- [X] T090 [P] NF-01 환율 일관성 — 미국 종목 마감 후 체결이 게이트를 통과하는지 in `backend/src/test/java/com/penguinmilk/backend/nf/NfConsistencyIT.java` (헌법 IX, 008 FR-016). 주말에는 금요일 고시가 `stale`로 유지되므로 그 경로가 막히지 않는 것까지 본다
+
+### 구현 — 백엔드
+
+- [X] T091 마이그레이션 `V8__주문에_마감_중_체결_여부를_남긴다.sql` — `orders.after_hours BOOLEAN NOT NULL DEFAULT false` in `backend/src/main/resources/db/migration/` (spec FR-032). `V1`은 동결이므로 새 `Vn`이다(`db/migration/README.md`). ⚠️ **seed `R__*.sql`은 건드리지 않는다** — 내용이 바뀌면 체크섬이 달라져 `TRUNCATE`가 다시 돈다(AGENTS.md)
+- [X] T092 `Fill`에 기준 구분을 더한다 — `Fill.afterHours(closePrice, fx, now, per, pbr)` 팩토리와 `afterHours` 필드. `settle()` 본문은 **한 줄도 고치지 않는다** — 저장만 한 칸 늘어난다 in `backend/src/main/java/com/penguinmilk/backend/order/OrderPlacement.java` (spec FR-031·032)
+- [X] T093 확정 경로의 `MARKET_CLOSED`를 기준값 분기로 바꾼다 — `OrderPlacement.execute`의 `if (!marketHours.isOpen(...)) throw`를 지우고, 판정 결과로 `Fill.live` / `Fill.afterHours`를 고른다. **개폐 판정은 같은 시계로 계속 읽는다**(`Clock` 주입) in `backend/src/main/java/com/penguinmilk/backend/order/OrderPlacement.java` (spec FR-002·003)
+- [X] T094 견적 경로도 같이 — `OrderService.preview`의 `MARKET_CLOSED`를 지우고 응답에 `priceBasis`를 싣는다 in `backend/src/main/java/com/penguinmilk/backend/order/OrderService.java` (spec FR-004)
+- [X] T095 [P] 주문 패널 응답에 `priceBasis` — `open=false`여도 `quote`·`maxBuyQty`가 채워지는지 확인(지금도 `quote`는 실린다) in `backend/src/main/java/com/penguinmilk/backend/order/OrderPanelService.java` (spec FR-004)
+- [X] T096 [P] 시장별 기본 정보 3줄 문구 교체 — `~에만 거래됩니다` → `~에 거래되고, 그 밖의 시간에는 종가로 체결됩니다` in `backend/src/main/java/com/penguinmilk/backend/order/MarketInfoText.java` (spec Assumptions). **이 문구는 매수 확인 다이얼로그에 그대로 뜬다** — 마감 중에 "거래할 수 없다"로 읽히면 안 된다
+
+### 구현 — 화면
+
+- [X] T097 `tradable`에서 개폐를 뺀다 — `panel.market.open && ...` → `panel.quote !== null && (!us || panel.fx !== null)` in `frontend/src/features/trade/OrderPanel.tsx` (spec FR-004)
+- [X] T098 `장 마감` 배지를 **`다음 개장 HH:MM (한국시간)` 한 줄로 바꾼다** in `frontend/src/features/trade/OrderPanel.tsx`·`MobileOrderBar.tsx` (spec FR-004). 📌 **오너 확인으로 두 번 좁혔다**(2026-09-17): 처음에는 `장 마감 · 종가 <금액>으로 체결됩니다 · 다음 개장 …` 한 줄이었고, 다음에 `장 마감`을 빼고 두 줄로 나눴으며, 마지막에 금액 줄도 뺐다. 금액은 바로 위 `현재가` 줄이 이미 같은 수를 보여 주고, `장 마감`은 버튼이 활성인 것과 어긋난다. **체결 기준을 말하는 자리는 확인 다이얼로그 하나로 남겼다**(T099)
+- [X] T099 확인 다이얼로그에도 같은 표시 — 확정 버튼 바로 위에 종가 체결임을 적는다 in `frontend/src/features/trade/TradeConfirmDialog.tsx` (spec SC-013 "사용자가 본 값과 체결값이 어긋난 사례 0건"). **패널에만 적고 다이얼로그에 안 적으면 확정 직전 화면에서 그 사실이 사라진다**
+- [X] T100 [P] 프론트 테스트 — 마감 상태에서 버튼이 활성이고 종가 문구가 뜨는지, 개장 상태에서는 안 뜨는지 in `frontend/src/features/trade/__tests__/OrderPanel.test.tsx`
+
+### 검증
+
+- [ ] T101 시계를 마감 후로 고정해 국내·미국 각각 매수·매도 한 번씩 체결하고, `orders` 행의 `price_local`이 그 시각 현재가 계약 값과 같은지 SQL로 대조 (spec SC-003)
+  - ✅ **2026-09-17 부분 확인 — 체결 앞까지**. 로컬 백엔드(18090, V8 적용)와 개발 서버(3601)로 실측했다. 미국장이 닫혀 있는 시각이라 `GET /api/companies/5/order-panel`이 `open=false`·`priceBasis=close`·`quote=205.8345 USD`·`fx=1384.2`를 내고, 화면에 `다음 개장 22:30 (한국시간)`이 뜨며 **매수 버튼에 `disabled` 속성이 없다**(헤드리스 DOM 대조). 같은 시각 국내 종목(34)은 장중이라 마감 안내가 0건이다.
+  - ⏳ **남은 것은 실제 체결 한 번과 `orders` 행 대조** — 구글 OAuth 로컬 자격증명이 필요하다(T073·001 T078과 같은 이유). IT는 이미 덮고 있다(`confirm_fills_at_close_when_market_shuts_during_confirm_dialog`가 `after_hours=true`를, `preview_quotes_at_close_when_market_shut`이 체결가 = 현재가 계약 값을 단언한다)
+- [ ] T102 다음 날 `daily_price`가 들어온 뒤 그 주문들이 정상 채점되는지 확인 — `scored_at`이 채워지고 `score_return`이 T+1 종가 기준인지 (spec Edge Case, 004 FR-018)
+
+**Checkpoint**: 장이 닫힌 시간대에 매매가 되고, 사용자가 본 금액으로 체결되며, 마감 중 체결임이 주문 행에 남는다.
 
 ---
 

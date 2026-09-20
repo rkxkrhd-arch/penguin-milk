@@ -7,6 +7,7 @@ import { hitCountry } from "@/lib/globe/hit";
 import { isTap } from "@/lib/globe/inertia";
 import { toProjectionPoint, type CanvasBox } from "@/lib/globe/point";
 import { useGlobeStore } from "@/lib/globe/store";
+import { RAIL, RAIL_SHIFT, useSideNavStore } from "@/lib/sidenav";
 
 /**
  * 지구본 무대 (T027 · 005 FR-002·004 · 005 FR-028·032).
@@ -31,7 +32,9 @@ import { useGlobeStore } from "@/lib/globe/store";
  * (`AGENTS.md §7` — 예전 헤더 알약이 같은 처리를 했다). 그 대가로 이 판도 `auto`를 명시한다 —
  * `none`은 자손에게 상속되기 때문이다.
  *
- * <p>좌측 내비만큼 비켜선다(`sm:left-16`) — 배경 슬롯과 같은 상자여야 좌표가 맞는다.
+ * <p><b>좌측 내비만큼 비켜선다</b> — 배경 슬롯과 같은 상자여야 좌표가 맞는다. 거리는
+ * `lib/sidenav`의 `RAIL`에서 온다: 레일이 접히고 펼쳐지게 되면서 폭이 둘이 되었으므로
+ * 여기에 64px을 적어 두면 펼친 레일 밑으로 160px이 딸려 들어간다(2026-09-14).
  *
  * <p>`"use client"`이고 `window`·`document`는 이 안에서만 만진다(AGENTS.md §8).
  */
@@ -50,6 +53,8 @@ export function GlobeStage({
   const hover = useGlobeStore((s) => s.hover);
   const grabbing = useGlobeStore((s) => s.grabbing);
   const hovered = useGlobeStore((s) => s.hoveredCountry);
+  // 배경 슬롯과 같은 경계여야 한다 — `ShellFrame`의 `#globe-backdrop`이 같은 값을 쓴다.
+  const rail = useSideNavStore((v) => v.open) ? RAIL.open : RAIL.closed;
 
   useEffect(() => {
     enterStage();
@@ -199,7 +204,12 @@ export function GlobeStage({
         // `pointer-events-auto`가 필요하다 — 뉴스 페이지가 자기 상자를 통째로
         // `pointer-events-none`으로 두기 때문이다(`AGENTS.md §7`). 그 상자가 이 판보다
         // 위에 그려지므로, 상자를 투명하게 두지 않으면 이 판에 포인터가 닿지 않는다.
-        "pointer-events-auto fixed inset-y-0 left-0 right-0 -z-10 touch-none sm:left-16 " +
+        "pointer-events-auto fixed inset-y-0 left-0 right-0 -z-10 touch-none " +
+        "sm:transition-[left] " +
+        RAIL_SHIFT +
+        " " +
+        rail.inset +
+        " " +
         (grabbing ? "cursor-grabbing" : hovered ? "cursor-pointer" : "cursor-grab")
       }
       onPointerDown={onPointerDown}

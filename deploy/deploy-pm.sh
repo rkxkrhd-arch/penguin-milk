@@ -149,7 +149,16 @@ if [ "${AI_CHANGED:-false}" = true ]; then
     # 상시 수집기 4종과 stream-realtime은 여기가 아니라 아래 상주 루프가 맡는다 —
     # ai/가 안 바뀐 배포에서도 떠 있어야 하기 때문이다(008 T054).
     ai_services="ai-batch report-generate collector-batch"
-    docker compose --profile data build $ai_services
+    # 대표 하나를 먼저 짓는다(S15P21E103-201). ai-batch와 collector-batch는 ai/Dockerfile을,
+    # report-generate는 report/Dockerfile을 쓰지만 셋 다 빌드 컨텍스트가 `./ai`다. 한꺼번에
+    # 넘기면 compose가 동시에 지어, 캐시에 없는 첫 단계부터는 아무도 아직 커밋하지 않은 탓에
+    # 셋이 각자 컨테이너를 띄워 같은 레이어를 따로 만든다. 대표가 끝난 뒤에 부르면 나머지는
+    # 그것을 그대로 쓴다. 실측 근거는 Jenkinsfile의 같은 블록 주석에 있다.
+    #
+    # 아래 상주 루프는 처음부터 서비스마다 따로 부르므로(S15P21E103-200) 이 문제가 없었다 —
+    # dev #56 deploy 스테이지에서 수집기 여섯이 전부 같은 이미지 ID로 나온 것이 그 증거다.
+    docker compose --profile data build ai-batch
+    docker compose --profile data build report-generate collector-batch
     docker compose --profile data up -d --no-deps $ai_services
 
     if has_line scheduler "$DATA_SERVICES"; then
@@ -161,7 +170,7 @@ if [ "${AI_CHANGED:-false}" = true ]; then
   fi
 fi
 
-# 관측(prometheus·grafana·pushgateway·exporter 4종)과 배치 스케줄러는 배포 내용과 무관하게
+# 관측(prometheus·grafana·loki·alloy·pushgateway·exporter 4종)과 배치 스케줄러는 배포 내용과 무관하게
 # 상시 떠 있어야 한다(008 FR-012·FR-018). --no-deps를 쓰지 않아 의존 서비스도 함께 보장된다.
 # 서비스가 이 커밋에 없으면 조용히 건너뛴다 — 과거 릴리스 배포 시 실패하지 않게.
 #
@@ -170,10 +179,49 @@ fi
 #     채로 남거나, 아예 뜨지 않은 상태가 이어진다 — 그것이 2026-09-04까지의 상태였다.
 #  2. 상주 정책(restart)은 compose.pm.yml에 있지만, 한 번도 뜨지 않은 컨테이너는
 #     restart 정책으로도 살아나지 않는다. 배포마다 한 번은 `up -d`가 필요하다.
-for svc in prometheus grafana pushgateway node-exporter postgres-exporter redis-exporter kafka-exporter scheduler            collector-news-gdelt collector-news-rss collector-price collector-fx stream-realtime; do
+#
+# `--build`만 조건부다 — `up -d`는 아니다(S15P21E103-200). 위 두 이유가 요구하는 것은
+# `up -d`이고, `--build`는 이미지를 다시 짓는 것뿐이라 빼도 컨테이너는 뜬다. 그래서
+# 상주 보장은 그대로 두고 빌드만 필요한 서비스에 붙인다.
+#
+# 왜 필요한가 — 2026-09-09 dev #39 실측. 프론트엔드 3개 파일만 바뀐 커밋인데 이 루프가
+# 187초를 썼고 그중 96초가 바뀌지 않은 서비스의 이미지 빌드였다(scheduler 3초 ·
+# collector-news-gdelt 7초 · collector-news-rss 30초 · collector-price 28초 ·
+# collector-fx 28초). `ai/`도 `infra/`도 그 커밋에서 한 줄도 바뀌지 않았다.
+#
+# 이미지 정의가 없는 9종(prometheus·grafana·loki·alloy·pushgateway·exporter 4종)에는
+# `--build`가 애초에 무효다. 같은 로그에 그 아홉의 `Building` 줄이 없다.
+needs_build() {
+  # compose 정의가 바뀌면 빌드 컨텍스트나 Dockerfile 경로, 빌드 인자도 바뀔 수 있다.
+  # 변경 감지는 compose의 어느 부분이 바뀌었는지 구분하지 못하므로 안전한 쪽으로 기운다 —
+  # detect-changes.sh가 platform에서 backend·frontend·data를 함께 켜는 것과 같은 판단이다.
+  if [ "${PLATFORM_CHANGED:-false}" = true ]; then
+    return 0
+  fi
+
+  # 매핑을 새로 만들지 않고 detect-changes.sh가 이미 쓰는 대응을 그대로 따른다. 거기서
+  # infra/scheduler/*는 ai에, infra/stream-realtime/*는 data에 걸려 있다. 새 체계를 만들면
+  # 그 둘이 어긋나는 순간 새 이미지가 서버에 영영 가지 않는다(S15P21E103-192가 그 유형이었다).
+  case "$1" in
+    scheduler|collector-news-gdelt|collector-news-rss|collector-price|collector-fx)
+      [ "${AI_CHANGED:-false}" = true ]
+      ;;
+    stream-realtime)
+      [ "${DATA_CHANGED:-false}" = true ]
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+for svc in prometheus grafana loki alloy pushgateway node-exporter postgres-exporter redis-exporter kafka-exporter scheduler            collector-news-gdelt collector-news-rss collector-price collector-fx stream-realtime; do
   if has_line "$svc" "$FULL_SERVICES"; then
-    # scheduler는 자체 빌드라 --build가 필요하다. 이미지 기반 서비스에는 무해하다.
-    docker compose --profile full up -d --build "$svc"
+    if needs_build "$svc"; then
+      docker compose --profile full up -d --build "$svc"
+    else
+      docker compose --profile full up -d "$svc"
+    fi
   fi
 done
 

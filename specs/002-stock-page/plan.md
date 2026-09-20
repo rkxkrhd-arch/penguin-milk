@@ -15,7 +15,7 @@
 1. **백엔드는 조회 5개뿐** — `/api/companies`, `/{id}`, `/{id}/chart`, `/{id}/topics`, `/{id}/metrics`. 계약은 **001이 이미 확정**(`specs/001-foundation/contracts/openapi.yaml`, `S15P21E103-97` 머지). 002는 계약을 만들지 않고 **구현만** 한다.
 2. **파생 값은 전부 서버에서 계산해 내려준다** — 거래량 배수·급증 여부·MA20/60·52주 위치·업종 평균·겹침 캡션. 화면은 그리기만 한다. 같은 수치가 화면마다 달라지는 것을 막고(001 `AssetValuation`과 같은 이유), `Bar`·`Metric`·`Caption` 스키마가 이미 그렇게 생겼다.
 3. **원화 환산은 001 `FxGate` 한 경로** — `CompanyCard.priceKrw`·`CompanyDetail.priceKrw`가 유일한 환산 지점이고, 002는 환율을 조회·캐시하지 않는다(헌법 III). ArchUnit이 검사한다.
-4. **프론트는 Next.js App Router 라우트 2개** — `/stocks`(스크리너) · `/stocks/[companyId]`(상세). 서버 컴포넌트로 첫 페인트, 탭·정렬 전환만 클라이언트.
+4. **프론트는 Next.js App Router 라우트 1개** — `/stocks` 하나가 목록(S6)과 상세(S5)를 함께 갖고, 고른 종목은 `?company={id}`로 실린다. 업종·정렬과 같은 자리라 주소 하나가 화면의 조건을 전부 말한다. (2026-09-16 정정: `/stocks`·`/stocks/[companyId]` 두 개였다. 종목을 고르는 것이 화면을 옮기는 일이 아니게 되면서 합쳤다 — 그 결과 종목 전환에 문서 재로드도 RSC 왕복도 없다.)
 5. **007 전에는 목 데이터로 개발** — `S15P21E103-9`의 `seed/`(종목 48·일봉 90일·토픽·재무·`metric_help` 7)가 원천. 002는 별도 목을 만들지 않는다.
 
 **이 plan이 만드는 산출물**: `plan.md`, `research.md`, `data-model.md`(파생 값 정의 — 새 엔티티 없음), `contracts/README.md`(001 계약 중 002 소유분 + 정정 요청 2건), `quickstart.md`.
@@ -26,7 +26,7 @@
 
 **Language/Version**: Backend **Java 21 / Spring Boot 3.3.x** · Frontend **TypeScript 5 / Next.js 15 (App Router) / React 19 / Tailwind CSS 4** · (Pipeline Python 3.12는 007, 이 plan 범위 밖)
 
-> 출처: `specs/001-foundation/plan.md`(`S15P21E103-101`). 런북 부록 E의 `[D0 결정 #1]` 빈칸이 여기서 확정됐다. **2026-09-01 확인 — `-101`은 `dev`에 머지됐고, 여기 적힌 값이 Cushion `runbook/sdd-guide.md` 부록 E와 일치한다**(`analyze` 대조 완료).
+> 출처: `specs/001-foundation/plan.md`(`S15P21E103-101`). 런북 부록 E의 `[D0 결정 #1]` 빈칸이 여기서 확정됐다. **2026-09-01 확인 — `-101`은 `dev`에 머지됐고, 여기 적힌 값이 `runbook/sdd-guide.md` 부록 E와 일치한다**(`analyze` 대조 완료).
 
 **Primary Dependencies**: Backend — Spring Data JPA(001 엔티티·리포지터리 재사용) · springdoc-openapi(`/v3/api-docs` ↔ `openapi.yaml` diff) · Micrometer. Frontend — `openapi-typescript`(001 계약 → `schema.d.ts`) · `@stoplight/prism-cli`(001 백엔드 없이 개발) · 차트는 **research.md R-01에서 결정**(NEEDS CLARIFICATION: 부록 E `lightweight-charts` vs `screens.md` SVG polyline)
 
@@ -117,7 +117,7 @@ backend/src/main/java/com/penguinmilk/backend/
 frontend/src/
 ├── app/
 │   ├── stocks/page.tsx                  # S6 스크리너
-│   └── stocks/[companyId]/page.tsx      # S5 종목 상세
+│   └── stocks/page.tsx                 # S6 목록 + S5 상세 (?company=)
 ├── components/stock/                    # screens.md §6의 S5·S6 해당 컴포넌트
 │   ├── CompanyCard · IndustryTabs · MarketTabs · SortTabs
 │   ├── PriceHeader · DualCurrency · DelayBadge · Week52
@@ -128,4 +128,4 @@ frontend/src/
 └── lib/api/schema.d.ts                  # openapi-typescript 생성물 (001 계약)
 ```
 
-**Structure Decision**: 001 `plan.md`가 정한 `backend/` · `frontend/` 구조를 그대로 쓴다. 002는 백엔드에 `company/` 패키지 하나, 프론트에 `app/stocks/` 라우트 2개와 `components/stock/`를 더한다. **파생 값 계산을 `company/calc/`로 따로 뺀 것이 이 plan의 유일한 구조적 결정**이다 — 컨트롤러·서비스에서 분리해야 DB·HTTP 없이 단위 테스트를 먼저 쓸 수 있고(헌법 IX), 같은 계산이 스크리너·상세·캡션 세 곳에서 재사용된다.
+**Structure Decision**: 001 `plan.md`가 정한 `backend/` · `frontend/` 구조를 그대로 쓴다. 002는 백엔드에 `company/` 패키지 하나, 프론트에 `app/stocks/` 라우트 하나와 `components/stock/`를 더한다. **파생 값 계산을 `company/calc/`로 따로 뺀 것이 이 plan의 유일한 구조적 결정**이다 — 컨트롤러·서비스에서 분리해야 DB·HTTP 없이 단위 테스트를 먼저 쓸 수 있고(헌법 IX), 같은 계산이 스크리너·상세·캡션 세 곳에서 재사용된다.

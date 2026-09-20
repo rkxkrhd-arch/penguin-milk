@@ -152,9 +152,35 @@ def test_region_from_first_location():
     assert parse_region("1#United States#US#US#38#-97#US") == "us"
 
 
-def test_region_uses_first_location_only():
-    """뒤쪽 위치는 배경 언급인 경우가 많다 — GDELT가 본문 등장 순으로 싣는다."""
+def test_region_prefers_the_earliest_of_our_countries():
+    """등장 순서는 그대로 존중한다 — GDELT가 본문 등장 순으로 싣는다."""
     assert parse_region("1#Japan#JA#JA#36#138#JA;1#United States#US#US#38#-97#US") == "jp"
+
+
+def test_region_scans_past_countries_we_do_not_serve():
+    """첫 위치가 5개국 밖이어도 뒤를 훑는다 (S15P21E103-206).
+
+    예전에는 여기서 판정을 포기하고 3순위(매체 국적)로 내려갔다. 실측에서 게이트를
+    통과한 GDELT 기사의 **19.2%**가 이 경우였고, 살아난 국가가 us 35 · cn 18 · jp 12로
+    ①(종목 시장)이 구조적으로 못 만드는 cn·jp에 이득이 갔다.
+
+    비교 대상은 "정확한 답"이 아니라 매체 국적이다 — 기사가 일본을 말하고 있는데도
+    매체 도메인이 `.com`이라는 이유로 미국으로 가던 것을 막는다.
+    """
+    assert parse_region("1#India#IN#IN#20#77#IN;4#Tokyo, Japan#JA#JA40#35#139#-246227") == "jp"
+    assert parse_region("1#Brazil#BR#BR#-10#-55#BR;1#France#FR#FR#46#2#FR;"
+                        "1#China#CH#CH#35#105#CH") == "cn"
+
+
+def test_region_still_none_when_no_location_is_ours():
+    """훑어도 5개국이 하나도 없으면 None이다 — 없는 답을 만들지 않는다."""
+    assert parse_region("1#India#IN#IN#20#77#IN;1#Brazil#BR#BR#-10#-55#BR") is None
+
+
+def test_region_skips_malformed_fields_without_giving_up():
+    """망가진 항목 하나가 뒤의 멀쩡한 위치를 가리지 않는다."""
+    assert parse_region("garbage;1#Germany#GM#GM#51#9#GM") == "de"
+    assert parse_region("1##;;1#South Korea#KS#KS#37#127#KS") == "kr"
 
 
 def test_region_none_for_outside_and_malformed():

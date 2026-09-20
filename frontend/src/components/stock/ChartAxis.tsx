@@ -10,7 +10,8 @@ import { xPct } from "./chartScale";
  *
  * 002는 격자만 그리고 눈금을 그리지 않았다. 그래서 <b>선이 어디쯤 있는지는 보이는데 얼마인지는
  * 알 수 없었다</b> — 헌법 II가 1급으로 올려 둔 차트가 정작 값을 말하지 않는 상태였다.
- * `screens.md S5`의 차트 표에 축 항목이 없어서 생긴 빈칸이고, 정정을 요청해 두었다.
+ * `screens.md S5`의 차트 표에 축 항목이 없어서 생긴 빈칸이다. 정정 요청(002
+ * `contracts/README.md` 요청 ㉕)은 2026-09-17에 닫혔고, 이 컴포넌트가 그 판단을 담는다.
  *
  * <h4>왜 SVG 밖 HTML인가</h4>
  *
@@ -82,7 +83,7 @@ export function ValueAxis({
   /** 논리 높이 — `PRICE_H` 또는 `VOLUME_H`. */
   height: number;
   pad?: number;
-  /** 플롯과 같은 높이(`h-64` · `h-24`). 이게 맞아야 백분율 자리가 줄과 겹친다. */
+  /** 플롯과 같은 높이(`h-64` · `h-12`). 이게 맞아야 백분율 자리가 줄과 겹친다. */
   className: string;
 }) {
   return (

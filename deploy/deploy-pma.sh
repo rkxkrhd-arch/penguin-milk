@@ -155,6 +155,11 @@ if has_line kafka "$PMA_SERVICES"; then
   if has_line node-exporter "$PMA_SERVICES"; then
     docker compose --profile core --profile pma up -d node-exporter
   fi
+  # S15P21E103-171 — 컨테이너 로그를 pm의 Loki로 보낸다. pm에 닿지 못해도 Alloy는 WAL에 쌓아 두고
+  # 재시도하므로, pm이 잠시 내려가 있어도 pma 배포가 여기서 막히지 않는다.
+  if has_line alloy "$PMA_SERVICES"; then
+    docker compose --profile core --profile pma up -d alloy
+  fi
 
   # 수집기·스트림은 KIS·수출입은행 실키가 있어야 뜬다(collector-price는 키 없으면 기동
   # 거부 — base compose 주석, D0 결정 8). 키가 아직 없으면 브로커·관측만 올린 채 넘어간다 —
@@ -193,5 +198,44 @@ if ! ls "$BACKUP_OUT"/pg-*.dump >/dev/null 2>&1; then
     sh "$RELEASE_DIR/infra/backup/pg_backup.sh" || echo "!! pma 첫 백업 실패 — $BACKUP_OUT/pg_backup.log 확인"
 fi
 
+# ── pm 파이프라인 산출물 일일 동기화 (S15P21E103-284) ──────────────────────────
+# pma에는 뉴스 파이프라인이 없다(FR-024). 토픽·일봉·재무·과거 시나리오 표는 pm이 만들고
+# pma는 받아서 읽는다. 받는 쪽이 pma인 것은 adr/0001의 방향(파괴적인 TRUNCATE는 pma에서만,
+# pm은 pma 키를 갖지 않는다)을 지키기 위해서다. 자세한 구조와 pm 쪽 준비는
+# infra/backup/README.md.
+#
+# 06:30 — pm 새벽 체인(05:30 시작, 실측 약 18분)이 끝난 뒤. 08:30 — 체인이 늦은 날의 보험.
+# 둘 다 성공하면 같은 내용을 다시 넣는 것이라 해가 없다(멱등).
+# 선행 조건 둘이 없으면 크론을 등록하지 않고 말만 한다 — 배포가 여기서 막히면 안 된다.
+#   - shared/.env 의 PM_PRIVATE_IP (pm 사설 IP)
+#   - ~/.ssh/penguinmilk-pm-sync (pma의 개인키. 공개키는 pm authorized_keys에 forced command로)
+SYNC_TAG="# penguinmilk-pma-pipeline-sync (S15P21E103-284)"
+SYNC_OUT="$SHARED_ROOT/data/snapshots"
+PM_HOST=$(sed -n 's/^PM_PRIVATE_IP=//p' "$SHARED_ROOT/.env" | head -1)
+if [ -n "$PM_HOST" ] && [ -f "$HOME/.ssh/penguinmilk-pm-sync" ]; then
+  mkdir -p "$SYNC_OUT"
+  SYNC_ENV="PM_SYNC_HOST=$PM_HOST COMPOSE_PROJECT_NAME=$PROJECT_NAME SNAPSHOT_DIR=$SYNC_OUT POSTGRES_DB=$PG_DB POSTGRES_USER=$PG_USER"
+  SYNC_CMD="flock -n /tmp/pma-pipeline-sync.lock sh $DEPLOY_ROOT/current/infra/backup/sync-pipeline-from-pm.sh >> $SYNC_OUT/sync.log 2>&1 $SYNC_TAG"
+  { crontab -l 2>/dev/null | grep -vF "$SYNC_TAG" || true
+    echo "30 6 * * * $SYNC_ENV $SYNC_CMD"
+    echo "30 8 * * * $SYNC_ENV $SYNC_CMD"; } | crontab -
+  echo "pma 파이프라인 동기화 cron 등록: 06:30 · 08:30 KST ← pm($PM_HOST) → $SYNC_OUT"
+else
+  echo "pma 동기화 cron 미등록 — shared/.env 의 PM_PRIVATE_IP 와 ~/.ssh/penguinmilk-pm-sync 가 둘 다 있어야 한다(infra/backup/README.md)"
+fi
+
 ln -sfn "$RELEASE_DIR" "$DEPLOY_ROOT/current"
 echo "pma 배포 완료: $GIT_COMMIT"
+
+# 배포 직후 한 번 당겨 온다 — 새 마이그레이션이 들어온 배포라면 이 순간부터 Flyway 버전이
+# pm과 같아져 복원이 가능해진다. 실패해도 배포는 성공이다(다음 크론이 다시 한다).
+# `current`를 옮긴 뒤에 돌리는 이유는 크론과 같은 경로(current/…)를 쓰기 위해서다.
+if [ -n "$PM_HOST" ] && [ -f "$HOME/.ssh/penguinmilk-pm-sync" ]; then
+  echo "pma 파이프라인 동기화 1회 실행"
+  PM_SYNC_HOST="$PM_HOST" COMPOSE_PROJECT_NAME="$PROJECT_NAME" SNAPSHOT_DIR="$SYNC_OUT" \
+    POSTGRES_DB="$PG_DB" POSTGRES_USER="$PG_USER" \
+    flock -n /tmp/pma-pipeline-sync.lock sh "$DEPLOY_ROOT/current/infra/backup/sync-pipeline-from-pm.sh" \
+      >> "$SYNC_OUT/sync.log" 2>&1 \
+    && echo "  동기화 성공 — $SYNC_OUT/sync.log" \
+    || echo "!! 동기화 실패 — $SYNC_OUT/sync.log 확인(배포는 완료됨)"
+fi

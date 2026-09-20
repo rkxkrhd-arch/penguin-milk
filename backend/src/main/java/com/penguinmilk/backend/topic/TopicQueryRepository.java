@@ -149,6 +149,53 @@ public interface TopicQueryRepository extends Repository<Company, Long> {
                                  @Param("country") String country,
                                  @Param("maxCards") int maxCards);
 
+    /** 헤드라인 한 줄의 원본 행 (`/api/news/headlines`). 카드 행 + 국가 + 기사 수. */
+    interface HeadlineRow extends TopicCardRow {
+        String getCountryCode();
+
+        int getArticleCount();
+    }
+
+    /**
+     * 오늘 <b>기사가 가장 많이 붙은</b> 토픽 (`/api/news/headlines` · 005 FR-037).
+     *
+     * <p><b>{@link #findCards}와 무엇이 다른가.</b> 저쪽은 한 국가 안에서 업종당 1건을 골라
+     * 브리핑 패널의 6칸을 고르게 채우는 쿼리다. 이쪽은 <b>국가도 업종도 좁히지 않고</b>
+     * 그 날 전체에서 가장 크게 다뤄진 것을 뽑는다 — 답하는 질문이 다르므로 쿼리도 다르다.
+     * {@code distinct on}으로 합치려다 보면 어느 한쪽의 규칙이 반드시 망가진다.
+     *
+     * <p><b>정렬 기준이 기사 수인 것이 이 경로의 전부다.</b> 여러 매체가 같은 사건을 얼마나
+     * 물었는지가 곧 "오늘 제일 큰 뉴스"이고, 그 수는 007이 군집을 만들며 이미 적어 둔 값이라
+     * (`topic_article`) 서빙 경로에서 새로 계산할 것이 없다.
+     *
+     * <p><b>동점은 {@code confidence} → {@code id} 내림차순으로 가른다.</b> 시드 데이터처럼
+     * 기사 수가 평평한 날에도 순서가 <b>결정적</b>이어야 한다 — 안 그러면 새로고침마다 헤드라인이
+     * 바뀌고, 그 흔들림은 재현이 안 돼 버그로 접수되지도 않는다({@link #findCards}와 같은 판단).
+     *
+     * <p>{@code join}이 아니라 {@code left join} + {@code count(a.id)}인 이유: 기사가 0건인
+     * 토픽도 세어야 <b>기사 수 0이 최하위로 밀리는</b> 것이지, 조인으로 빼 버리면 그 토픽은
+     * 존재 자체가 사라진다. 계약이 {@code articleCount} 최소를 1로 둔 것은 그런 토픽이 상위
+     * {@code limit} 안에 들 일이 없기 때문이고, 들었다면 그 날은 기사가 하나도 없는 날이다.
+     */
+    @Query(value = """
+            select t.id            as id,
+                   t.country_code  as countryCode,
+                   t.industry      as industry,
+                   t.direction     as direction,
+                   t.impact        as impact,
+                   t.title         as title,
+                   t.summary       as summary,
+                   count(a.id)     as articleCount
+              from topic t
+              left join topic_article a on a.topic_id = t.id
+             where t.occurred_on = :date
+               and t.industry is not null
+             group by t.id
+             order by count(a.id) desc, t.confidence desc, t.id desc
+             limit :limit
+            """, nativeQuery = true)
+    List<HeadlineRow> findHeadlines(@Param("date") LocalDate date, @Param("limit") int limit);
+
     /** 토픽별 대표 키워드 — 001 계약 {@code KeywordChip}. */
     interface TopicKeyword {
         Long getTopicId();
@@ -220,7 +267,7 @@ public interface TopicQueryRepository extends Repository<Company, Long> {
             """, nativeQuery = true)
     List<OverlapBar> findOverlapBars(@Param("date") LocalDate date, @Param("from") LocalDate from);
 
-    /** 그 날 종목별 토픽 건수 — 겹침 카드의 `뉴스 N건`. */
+    /** 그 날 종목별 토픽 건수 — 겹침 카드의 `토픽 N건`. */
     interface CompanyTopicCount {
         Long getCompanyId();
 

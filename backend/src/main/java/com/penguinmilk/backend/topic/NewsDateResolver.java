@@ -2,6 +2,7 @@ package com.penguinmilk.backend.topic;
 
 import java.time.LocalDate;
 import java.util.Optional;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 
 /**
@@ -16,7 +17,8 @@ import org.springframework.stereotype.Component;
  * {@code max(occurred_on)} 하나면 "적재된 것 중 가장 최근"이 자동으로 답이 된다 —
  * 배치가 끝났으면 오늘이 나오고, 안 끝났으면 어제가 나온다.
  *
- * <p>2차의 as-of 열람(NW-16)이 붙으면 고칠 곳도 여기 하나다(헌법 VI).
+ * <p>009의 as-of 열람(FR-009·FR-011)이 붙은 곳도 여기 하나다 — {@link #resolve(LocalDate)}.
+ * 네 컨트롤러가 {@code date}를 그대로 넘기고, 날짜를 "정하는" 규칙은 이 클래스 밖에 없다(헌법 VI).
  */
 @Component
 public class NewsDateResolver {
@@ -35,5 +37,16 @@ public class NewsDateResolver {
      */
     public Optional<LocalDate> resolve() {
         return topics.findLatestPublishableDate();
+    }
+
+    /**
+     * 009 FR-009·FR-011 — 요청이 날짜를 주면 <b>그 날짜 그대로</b>, 없으면 {@link #resolve()}.
+     *
+     * <p>준 날짜를 "적재된 날 중 가까운 것"으로 보정하지 않는다. 사용자가 고른 날에 자료가 없으면
+     * 그 사실({@code dayStatus.prepared=false})을 보여야 하고, 옆 날짜로 슬쩍 바꾸면 화면의 날짜와
+     * 선택기의 날짜가 어긋난다. 미생성 날짜는 404가 아니라 200 + 미준비다(FR-013).
+     */
+    public Optional<LocalDate> resolve(@Nullable LocalDate requested) {
+        return requested != null ? Optional.of(requested) : resolve();
     }
 }

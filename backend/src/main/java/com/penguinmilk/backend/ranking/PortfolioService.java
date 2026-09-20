@@ -10,6 +10,7 @@ import com.penguinmilk.backend.order.dto.CompanyRef;
 import com.penguinmilk.backend.quote.QuoteService;
 import com.penguinmilk.backend.ranking.dto.PortfolioResponse;
 import com.penguinmilk.backend.scoring.CheckRate;
+import com.penguinmilk.backend.scoring.OrderTopicRepository;
 import com.penguinmilk.backend.scoring.ReturnRate;
 import com.penguinmilk.backend.scoring.Scorecard;
 import com.penguinmilk.backend.user.User;
@@ -26,8 +27,10 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -70,6 +73,15 @@ public class PortfolioService {
     /** ⑦ 체결이 없는 사용자의 기준 시장. */
     private static final String DEFAULT_MARKET = "KR";
 
+    /** 화면에 내보내는 "주문 전에 연 뉴스" 건수 (FR-027). 계약의 {@code maxItems}와 같은 값이다. */
+    private static final int SAW_TOPIC_LIMIT = 5;
+
+    /**
+     * 그 5건을 찾으려고 거슬러 보는 주문 수. 전부 읽으면 오래된 사용자의 포트폴리오가 느려지고,
+     * 너무 짧으면 기사를 드물게 여는 사람의 목록이 빈다.
+     */
+    private static final int SAW_TOPIC_SCAN = 20;
+
     private final UserRepository userRepository;
     private final WalletRepository walletRepository;
     private final AssetValuationService assetValuationService;
@@ -79,13 +91,14 @@ public class PortfolioService {
     private final RankingSnapshotRepository snapshotRepository;
     private final CompanyRepository companyRepository;
     private final QuoteService quoteService;
+    private final OrderTopicRepository orderTopicRepository;
     private final Clock clock;
 
     public PortfolioService(UserRepository userRepository, WalletRepository walletRepository,
             AssetValuationService assetValuationService, OrderRepository orderRepository,
             RankingService rankingService, RivalService rivalService,
             RankingSnapshotRepository snapshotRepository, CompanyRepository companyRepository,
-            QuoteService quoteService, Clock clock) {
+            QuoteService quoteService, OrderTopicRepository orderTopicRepository, Clock clock) {
         this.userRepository = userRepository;
         this.walletRepository = walletRepository;
         this.assetValuationService = assetValuationService;
@@ -95,6 +108,7 @@ public class PortfolioService {
         this.snapshotRepository = snapshotRepository;
         this.companyRepository = companyRepository;
         this.quoteService = quoteService;
+        this.orderTopicRepository = orderTopicRepository;
         this.clock = clock;
     }
 
@@ -132,12 +146,60 @@ public class PortfolioService {
                 checkRatePct,
                 valuation.cashRatioPct(),
                 holdings,
+                sawTopics(targetUserId),
                 rivalIds.contains(targetUserId),
                 isMe,
                 isMe ? scorecard(targetUserId, valuation, checkRatePct) : null,
                 isMe ? cutIn(targetUserId, valuation) : null);
     }
 
+
+    // ── 주문 전에 연 뉴스 (FR-027) ────────────────────────────────
+
+    /**
+     * 그 사람이 주문을 확정하기까지 눌러서 연 토픽 — <b>타인 열람에도 나간다.</b>
+     *
+     * <p><b>주문을 달아 보내지 않는다.</b> 체결 시각·종목·수량이 함께 가면 개별 체결 이력이 되어
+     * FR-015와 헌법 VII를 깬다. 그래서 여기서 나가는 것은 토픽의 제목·날짜뿐이고, 어느 주문에서
+     * 열었는지는 본인 주문 목록(FR-024)에만 남는다.
+     *
+     * <p><b>최근 주문부터 거슬러 훑는다.</b> 주문을 모두 읽으면 오래된 사용자의 포트폴리오가
+     * 느려지므로 {@link #SAW_TOPIC_SCAN}건까지만 본다. 그 안에서 중복을 접어 앞의
+     * {@link #SAW_TOPIC_LIMIT}건을 고른다 — 같은 기사를 여러 번 연 사람도 목록이 그것으로 차지 않는다.
+     *
+     * <p>사라진 토픽은 빠진다(파이프라인 재실행). 그래서 결과가 5건보다 적을 수 있다.
+     */
+    private List<PortfolioResponse.SawTopic> sawTopics(long userId) {
+        List<Order> recent = orderRepository
+                .findLiveByUserIdOrderByExecutedAtDesc(userId, PageRequest.of(0, SAW_TOPIC_SCAN))
+                .getContent();
+
+        // 최근 주문에서 연 것이 앞에 오도록 순서를 지킨다. `LinkedHashSet`이 중복만 접는다.
+        Set<Long> ids = new LinkedHashSet<>();
+        for (Order order : recent) {
+            List<Long> opened = order.getSawNewsTopicIds();
+            if (opened == null) {
+                continue; // 003 FR-007 이전 주문 — 기록이 없는 것이지 안 본 것이 아니다.
+            }
+            for (Long topicId : opened) {
+                if (ids.size() >= SAW_TOPIC_LIMIT) {
+                    break;
+                }
+                ids.add(topicId);
+            }
+        }
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+
+        Map<Long, OrderTopicRepository.TopicBrief> byId = new HashMap<>();
+        orderTopicRepository.findBriefs(ids).forEach(brief -> byId.put(brief.getId(), brief));
+        return ids.stream()
+                .map(byId::get)
+                .filter(Objects::nonNull)
+                .map(b -> new PortfolioResponse.SawTopic(b.getId(), b.getTitle(), b.getDate()))
+                .toList();
+    }
 
     // ── 성적표 (FR-022) ───────────────────────────────────────────
 
@@ -228,7 +290,7 @@ public class PortfolioService {
     private BigDecimal bestSoldSurgePct(long userId) {
         OffsetDateTime since = OffsetDateTime.now(clock).minusDays(SOLD_LOOKBACK_DAYS);
         BigDecimal best = null;
-        for (Order sold : orderRepository.findByUserIdAndSideAndExecutedAtAfter(userId, SELL, since)) {
+        for (Order sold : orderRepository.findLiveByUserIdAndSideAndExecutedAtAfter(userId, SELL, since)) {
             BigDecimal soldAt = sold.getPriceLocal();
             if (soldAt.signum() <= 0) {
                 continue;
@@ -273,7 +335,7 @@ public class PortfolioService {
 
     /** 마지막 체결의 시장. 체결이 없으면 국내({@code KR}). */
     private String lastTradedMarket(long userId) {
-        return orderRepository.findByUserIdOrderByExecutedAtDesc(userId, PageRequest.of(0, 1)).stream()
+        return orderRepository.findLiveByUserIdOrderByExecutedAtDesc(userId, PageRequest.of(0, 1)).stream()
                 .findFirst()
                 .flatMap(order -> companyRepository.findById(order.getCompanyId()))
                 .map(Company::getMarket)

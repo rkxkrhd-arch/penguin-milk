@@ -8,7 +8,6 @@ import com.penguinmilk.backend.common.error.ErrorCode;
 import com.penguinmilk.backend.support.PostgresRedisContainers;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -163,16 +162,65 @@ class FxGateTest extends PostgresRedisContainers {
         assertThat(fxGate.getUsdKrwRate().stale()).isTrue();
     }
 
-    /** at은 2차 리플레이 대비로 열어 둔 자리 — 1차는 무시한다(헌법 VI). */
+    // ── as-of (009 FR-039 · S5·S7) ────────────────────────────────
+
+    private void insertDbRate(BigDecimal rate, OffsetDateTime asOf) {
+        jdbc.update("insert into fx_rate (as_of, rate, source) values (?, ?, 'test')",
+                java.sql.Timestamp.from(asOf.toInstant()), rate);
+    }
+
+    /**
+     * 1차는 {@code at}을 무시했고 그 사실이 여기 {@code atArgumentIsIgnored}로 굳어 있었다.
+     * 009가 그 계약을 뒤집는다 — {@code at}을 주면 <b>그 시점 이하의 최신 고시</b>가 나온다.
+     * 2020년 3월 플레이를 오늘 환율로 환산하면 안 된다(FR-039).
+     */
     @Test
-    void atArgumentIsIgnored() {
+    void atArgumentSelectsTheLatestQuoteOnOrBefore() {
+        OffsetDateTime march13 = OffsetDateTime.parse("2020-03-13T11:00:00+09:00");
+        OffsetDateTime march20 = OffsetDateTime.parse("2020-03-20T11:00:00+09:00");
+        jdbc.update("delete from fx_rate");
+        insertDbRate(new BigDecimal("1250.0000"), march13);
+        insertDbRate(new BigDecimal("1280.0000"), march20);
+        insertDbRate(DB_RATE, farFuture());
+
+        FxQuote asOf = fxGate.getUsdKrwRate(
+                OffsetDateTime.parse("2020-03-16T00:00:00+09:00").toInstant());
+
+        assertThat(asOf.rate()).as("3/16 기준이면 3/13 고시다 — 3/20은 아직 없다").isEqualByComparingTo("1250.0000");
+        assertThat(asOf.asOf()).isEqualTo(march13);
+        assertThat(asOf.stale()).as("과거 시점의 최신 고시는 정의상 그 시점 값이다").isFalse();
+
+        // 종료일 당일 고시는 그 주차 것이다 — `<`가 아니라 `<=`
+        assertThat(fxGate.getUsdKrwRate(march20.toInstant()).rate()).isEqualByComparingTo("1280.0000");
+
+        // 무인자 호출은 그대로 지금 환율이다 (FR-050 — 1차 동작 불변)
+        assertThat(fxGate.getUsdKrwRate().rate()).isEqualByComparingTo(DB_RATE);
+    }
+
+    /** 그 시점 이전에 고시가 하나도 없으면 오늘 값으로 대신하지 않고 실패한다(fail-closed). */
+    @Test
+    void atBeforeAnyQuote_throwsFxUnavailable() {
         putDbRate(DB_RATE, farFuture());
+        redis.opsForValue().set(FxCacheWarmer.KEY_LAST, serialized(CACHED_RATE, farFuture()));
 
-        FxQuote withoutAt = fxGate.getUsdKrwRate();
-        FxQuote withPastAt = fxGate.getUsdKrwRate(Instant.now().minus(Duration.ofDays(365)));
+        assertThatThrownBy(() -> fxGate.getUsdKrwRate(Instant.parse("2010-01-01T00:00:00Z")))
+                .isInstanceOf(FxUnavailableException.class);
+    }
 
-        assertThat(withPastAt.rate()).isEqualByComparingTo(withoutAt.rate());
-        assertThat(withPastAt.asOf()).isEqualTo(withoutAt.asOf());
+    /** as-of는 캐시를 읽지도 채우지도 않는다 — 캐시 두 칸은 "지금" 값이다. */
+    @Test
+    void atDoesNotTouchTheCache() {
+        OffsetDateTime past = OffsetDateTime.parse("2020-03-13T11:00:00+09:00");
+        putDbRate(new BigDecimal("1250.0000"), past);
+        redis.opsForValue().set(FxCacheWarmer.KEY_CURRENT, serialized(CACHED_RATE, farFuture()));
+
+        FxQuote asOf = fxGate.getUsdKrwRate(past.plusDays(3).toInstant());
+
+        assertThat(asOf.rate()).isEqualByComparingTo("1250.0000");
+        assertThat(redis.opsForValue().get(FxCacheWarmer.KEY_CURRENT))
+                .as("캐시가 과거 값으로 덮이면 다음 실시간 호출이 2020년 환율을 읽는다")
+                .isEqualTo(serialized(CACHED_RATE, farFuture()));
+        assertThat(redis.opsForValue().get(FxCacheWarmer.KEY_LAST)).isNull();
     }
 
     /** 1시간 안에는 모든 호출이 같은 rate·asOf를 본다(FR-018) — 그 사이 DB가 바뀌어도. */

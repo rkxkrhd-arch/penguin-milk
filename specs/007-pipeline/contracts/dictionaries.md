@@ -1,4 +1,4 @@
-# Contract: 사전 6종 · 재무 태그 · 매체 필터 파일 형식
+# Contract: 사전 6종 · 재무 태그 · 액면분할 · EDGAR CIK · 매체 필터 파일 형식
 
 **근거**: FR-003 · FR-011 · FR-013, research R9. 전부 git 버전 관리(`ai/dictionaries/`·`ai/filters/`), **변경은 다음 배치부터**. 사람이 채우고(스펙 Assumptions — 1~2주차 약 2~2.5일), 검증 배치가 형식·충돌을 거절한다.
 
@@ -38,7 +38,7 @@
 GDELT는 같은 회사를 `nvidia`와 `nvidia corp` 두 형태로 내보내는데, `normalize_entity()`가
 법인격 접미사를 떼므로 **별칭은 접미사 없는 형태 하나만 등록하면 된다**.
 
-## 사전 6종 (`ai/dictionaries/`)
+## 사전 7종 (`ai/dictionaries/`)
 
 | 파일 | 형식(CSV, UTF-8, 헤더 필수) | 검증 규칙 |
 | --- | --- | --- |
@@ -48,12 +48,35 @@ GDELT는 같은 회사를 `nvidia`와 `nvidia corp` 두 형태로 내보내는�
 | `macro_keywords.csv` | `variable,term` — 게이트 전용 | `variable ∈ {rate,oil,fx,gold}`. **단어 수는 확신에 영향 없음(FR-010)** — 자유롭게 확장 가능 |
 | `sensitivity.csv` | `variable,industry,coef` — 6업종×4변수 ≤24행 | `coef ∈ [-1,1]`, 0 행은 두지 않는다(미기재 = 무관) |
 | `keyword_normalize.csv` | `surface,lang,canonical` — 외국어·동의어→한국어 대표 키워드 | `canonical`은 한국어. 순환·이중 매핑 거절. 미등재 = 원문 그대로(누락 허용) |
+| `sports_veto.csv` | `term,strength,category,note` — 스포츠 기사 거부어 (`-182`) | `strength ∈ {strong,weak}` 필수(빈 칸 거절). `term` 소문자 정규화 후 **중복 거절**. `category`·`note`는 비워도 된다. **파일이 없으면 다른 사전과 같이 기동이 선다**(`-198`) — 조용히 빈 목록으로 돌지 않는다 |
 
 ## 재무 태그 우선순위 (`ai/dictionaries/financial_tags.csv`, R9)
 
 `metric,source,priority,tag` — `metric ∈ 지표 7종 원천 팩트`, `source ∈ {edgar,dart}`. 같은 `(metric,source)` 안에서 `priority` 순서로 **분기 행이 있는 첫 태그**를 채택하고, 어느 태그에도 분기가 없으면 행이 있는 첫 태그, 전부 실패 시 그 지표 NULL(FR-021). 태그를 섞지는 않는다(R9).
 
 분기 우선을 두는 이유(T069, 2026-09-03 EDGAR 실측) — JPM은 `us-gaap:Revenues`를 10-K에만 쓴다(연간 9행). 분기 매출은 `RevenuesNetOfInterestExpense`(149행)인데 단순 첫 매칭이면 연간 태그에서 멈춰 **분기 신선도가 없고 연간 YoY만 나온다**. 업종별 태그표를 따로 두는 대신 "분기가 있는 태그"를 고르면 비은행은 결과가 같고 은행만 분기를 얻는다.
+
+## 액면분할 (`ai/dictionaries/stock_splits.csv`, S15P21E103-278)
+
+`market,code,ex_date,ratio,note` — `market ∈ {KR,US}`, `ex_date`는 **권리락일**(공시일이 아니다), `ratio`는 분할 배수(4:1이면 `4`, 병합은 1보다 작은 소수). `ratio`가 0 이하이거나 `1`이면 거절하고, 같은 `(market,code,ex_date)` 중복도 거절한다. 분할이 없는 종목은 행을 두지 않는다.
+
+**왜 필요한가.** `daily_price`는 분할이 **소급 반영된** 값인데 EDGAR·DART의 주식수는 공시 당시 그대로다. 시가총액을 `종가 × 주식수`로 내면 뒤에 분할한 종목이 그 배수만큼 작아지고 PER·PBR이 함께 틀린다. 2020-02-21 NVDA가 종가 7.3024(그날 실제 약 292달러) × 612,000,000주 = 45억 달러로 계산됐고 실제 시가총액은 1,790억이었다 — **40배**다.
+
+`compute_snapshot(..., splits=...)`이 **그 공시일보다 뒤에 있는 분할만** 주식수에 곱해 가격과 기준을 맞춘다. 자르는 기준이 as-of가 아니라 공시일인 이유는, 공시와 커서 사이에 낀 분할이 이미 가격에는 반영돼 있고 주식수에는 없기 때문이다.
+
+**영향 범위는 PER·PBR 둘뿐이다.** 나머지 다섯(매출·영업이익 증감률, 영업이익률, 부채비율, 영업현금흐름 부호)은 비율이라 무관하다. 1차 종목 상세도 오늘 가격과 오늘 주식수를 쓰므로 대개 맞는데, **분할 직후 새 공시가 아직 없는 동안**에는 같은 이유로 틀린다 — 그래서 `jobs/financial_normalize.py`도 이 사전을 지난다.
+
+**배수는 실측으로 확인한다.** `financial_fact`의 `dei:EntityCommonStockSharesOutstanding`이 연속한 공시 사이에서 뛰는 지점이 분할이다(NVDA 4.013·9.972, TSLA 5.086·3.023 — 나머지 차이는 그 사이의 증자·자사주다). 날짜는 그 두 공시 사이에 있어야 한다.
+
+## EDGAR 추가 CIK (`ai/dictionaries/edgar_cik_extra.csv`, S15P21E103-279)
+
+`code,cik,note` — EDGAR는 미국뿐이라 `market` 칸이 없다. `cik`은 양의 정수이고 같은 `(code, cik)` 중복은 거절한다. 해당 종목이 없으면 행을 두지 않는다.
+
+**여기 적은 CIK는 `company_tickers.json`이 주는 것을 대체하지 않고 더한다.** 회사가 법인을 새로 등록하면 SEC의 티커 표가 새 CIK를 가리키고 과거 공시는 옛 CIK에 남는데, 새 쪽에만 있는 최근 분기도 함께 필요하기 때문이다. 같은 팩트가 양쪽에서 와도 `financial_fact`의 유니크 제약이 걸러 낸다. 한쪽 CIK가 HTTP 오류로 죽어도 다른 쪽이 왔으면 적재한다 — 그 종목을 통째로 버릴 이유가 없다.
+
+XOM이 그 경우다(2026-09-18 실측). 티커 표는 **2115436**을 주는데 그 법인은 `us-gaap` 94태그에 `Revenues` 4행(2025-06-30부터)뿐이고, 과거는 **34088**에 있다(438태그, `Revenues` 127행, 2009-12-31부터). 그래서 미국 24종목 중 XOM만 2020년 프리셋에서 재무가 비었다. 옛 CIK를 더하면 `as-of 2020-02-23`에 지표 5종(PER 12.2 · PBR 1.34 · 매출 −15.1% · 부채 85.4% · 현금흐름 +)이 나온다.
+
+**진단하는 법.** 한 종목만 팩트가 유난히 적으면 CIK를 의심한다. `SEC_FACTS_URL`로 받은 응답의 `facts["us-gaap"]` 태그 수가 백 단위 아래면 새로 등록된 법인일 가능성이 높다.
 
 ## 매체 필터 (`ai/filters/`)
 

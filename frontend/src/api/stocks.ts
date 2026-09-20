@@ -11,6 +11,10 @@ import type { components, paths } from "./schema";
  * 환율은 `CompanyDetail.fx`·`priceKrw`로 받고, 프론트에서 따로 환산이 필요하면
  * `@/lib/fx`의 `useFx()` 하나만 쓴다. 두 갈래가 생기면 같은 종목의 원화가 화면마다 어긋난다.
  *
+ * ⚠️ **시세도 마찬가지로 여기 없다.** 실시간 현재가는 `@/lib/quotes`가 소유하고 화면은
+ * `useQuote()` 하나만 지난다(2026-09-13, `contracts/README.md §2026-09-13`). 이 모듈의
+ * `detail()`이 들고 온 `quote`도 그 스토어를 지나므로, 현재가의 출처는 여전히 하나다.
+ *
  * ⚠️ `/api/companies/{id}/order-panel`도 없다 — **003 소유**다. 002는 영역만 확보하고
  * 호출하지 않는다(FR-025).
  */

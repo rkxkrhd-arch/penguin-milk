@@ -123,15 +123,38 @@ def passes_filter(themes: str, domain: str, blacklist: set[str]) -> bool:
 
 
 def parse_region(v1_locations: str) -> str | None:
-    """V1Locations의 **첫** 위치 → 우리 5개국 코드. 기사가 다루는 지역이다(T064 2순위).
+    """V1Locations를 등장 순서로 훑어 **처음 나오는 우리 5개국**. 기사가 다루는
+    지역이다(T064 2순위). 형식: `type#fullname#countrycode#adm1#lat#long#featureid`.
 
-    첫 위치를 쓰는 이유는 GDELT가 본문 등장 순서로 싣기 때문이다 — 뒤쪽 위치는 배경
-    언급인 경우가 많다. 형식: `type#fullname#countrycode#adm1#lat#long#featureid`.
+    예전에는 **첫 위치 하나만** 봤다. GDELT가 본문 등장 순서로 실으므로 뒤쪽은 배경
+    언급인 경우가 많다는 것이 근거였고, 그 판단 자체는 지금도 맞다. 문제는 첫 위치가
+    5개국 밖일 때 **판정을 포기하고 3순위(매체 국적)로 내려간다**는 것이었다.
+
+    2026-09-10 실측(GKG 16파일, 게이트 통과 380건, S15P21E103-206):
+
+        첫 위치로 이미 판정          189   49.7%
+        판정 실패                    191   50.3%
+          └ 뒤쪽에 5개국이 있다        73   19.2%   ← 여기를 살린다
+          └ 전부 5개국 밖              78   20.5%
+          └ 위치 자체가 없다           40   10.5%
+
+    **비교 대상은 "정확한 답"이 아니라 "매체 국적"이다.** 지금 이 73건은 기사가 일본을
+    말하고 있는데도 그 매체의 도메인이 `.com`이라는 이유로 미국으로 간다. 배경 언급이라
+    해도 **기사가 그 나라를 언급했다는 사실이 매체의 TLD보다 낫다.**
+
+    이득이 굶주린 파티션으로 간다는 것도 확인했다 — 살아난 73건은 us 35 · cn 18 ·
+    jp 12 · kr 6 · de 2다. ①(종목 시장)이 48종목의 KR·US뿐이라 cn·jp·de를 구조적으로
+    만들지 못하므로, 그 셋을 채우는 경로는 여기뿐이다.
     """
     if not v1_locations:
         return None
-    fields = v1_locations.split(";")[0].split("#")
-    return _FIPS_TO_COUNTRY.get(fields[2]) if len(fields) >= 3 else None
+    for field in v1_locations.split(";"):
+        parts = field.split("#")
+        if len(parts) >= 3:
+            country = _FIPS_TO_COUNTRY.get(parts[2])
+            if country:
+                return country
+    return None
 
 
 def parse_source_country(domain: str, lang: str) -> str | None:
@@ -265,10 +288,13 @@ def poll_once(
     metrics.emit(
         "collector-gdelt",
         {metrics.INGEST_RELEVANCE_RATIO: published / seen if seen else 0.0},
-        {"source": "gdelt", **{k: str(v) for k, v in reasons.items()},
-         "files": str(len(new_files))},
+        {"source": "gdelt"},
+        by_reason={metrics.INGEST_GATE_ARTICLES: dict(reasons)},
     )
-    LOG.info(f"수집 거름 — 관측 {seen} · 발행 {published} · 분해 {dict(reasons)}")
+    LOG.info(
+        f"수집 거름 — 파일 {len(new_files)} · 관측 {seen} · 발행 {published} · "
+        f"분해 {dict(reasons)}"
+    )
     return published
 
 

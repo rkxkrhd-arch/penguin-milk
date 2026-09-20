@@ -2,7 +2,10 @@ package com.penguinmilk.backend.topic;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.LocalDate;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -27,7 +30,9 @@ public class NewsGlobeController {
 
     @GetMapping("/api/news/globe")
     @Operation(summary = "지구본 — 5개국 오늘 토픽 건수")
-    public NewsGlobeService.GlobeView globe() {
-        return service.view();
+    public NewsGlobeService.GlobeView globe(
+            // 009 FR-009 — 생략하면 종전과 같다. 형식이 틀리면 바인딩 실패 → 400 VALIDATION(FR-011).
+            @RequestParam(name = "date", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return service.view(date);
     }
 }

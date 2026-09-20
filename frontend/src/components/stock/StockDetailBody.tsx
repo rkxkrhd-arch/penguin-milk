@@ -8,6 +8,7 @@ import { Surface } from "@/components/ui/Surface";
 import { industryLabel } from "@/lib/industry";
 import { industryNewsHref } from "@/lib/routes";
 import { ChartSection } from "./ChartSection";
+import { PriceHeader } from "./PriceHeader";
 import { OverlapCaption } from "./OverlapCaption";
 import { MetricStrip } from "./MetricStrip";
 import { RelatedNewsList } from "./RelatedNewsList";
@@ -32,19 +33,21 @@ import { RelatedNewsList } from "./RelatedNewsList";
  *
  * ### 바깥 껍데기는 서버 컴포넌트로 남는다
  *
- * `StockDetailShell`(뒤로가기 링크·현재가 헤더·좌우 배치·003 주문 패널 자리)은 조회를 하지
- * 않으므로 서버에 남겨 뒀다. 여기만 클라이언트다 — 경계를 더 위로 올리면 배치까지 클라이언트
- * 렌더로 내려간다(AGENTS.md §8).
+ * `StockDetailShell`(뒤로가기 링크·좌우 배치·003 주문 패널 자리)은 조회를 하지 않으므로
+ * 서버에 남겨 뒀다. 여기만 클라이언트다 — 경계를 더 위로 올리면 배치까지 클라이언트 렌더로
+ * 내려간다(AGENTS.md §8).
  *
- * ### 헤더는 이 열에 없다 (2026-09-04)
+ * ### 헤더가 이 열로 돌아왔다 (2026-09-16)
  *
- * `PriceHeader`는 `StockDetailShell`로 올라가 **2열 행 위에서 전체 폭을 쓴다.** 헤더가 이 열의
- * 첫 요소로 남아 있으면 본문 열은 헤더부터 시작하고 우측 주문 패널은 그 헤더 옆에서 시작해서,
- * 패널 상단이 차트 상단보다 헤더 높이만큼 위에 놓인다. 헤더 높이는 조회 상태·미국/국내
- * 종목마다 달라서 여백 상수로는 맞출 수 없다 — 그래서 자리를 옮겼다.
+ * 2026-09-04에 `PriceHeader`를 `StockDetailShell`의 **2열 행 위**로 올렸었다. 근거는 주문
+ * 패널의 상단을 차트 박스 상단과 맞추는 것이었고, 헤더가 본문 열의 첫 요소로 남아 있으면
+ * 패널이 헤더 높이만큼 위에서 시작하는데 그 높이가 상태마다 달라 여백 상수로는 못 맞췄다.
  *
- * 헤더는 기간 탭과 무관하므로(`useCompanyDetail` 하나뿐) 여기 클라이언트 경계 안에 있을
- * 이유가 없었다. 자기가 `"use client"`를 갖고 있어 서버 컴포넌트 아래에서도 그대로 돈다.
+ * **차트 카드 안으로 들여오면서 그 문제가 사라졌다.** 이제 카드가 본문 열의 첫 요소이므로
+ * 패널 상단과 카드 상단이 같은 y이고, 헤더 높이가 달라져도 어긋날 것이 없다.
+ *
+ * 헤더는 기간 탭과 무관하지만(`useCompanyDetail` 하나뿐) 자기가 `"use client"`라 이 경계
+ * 안에 있어도 더 내려가는 것이 없다.
  */
 export function StockDetailBody({ companyId }: { companyId: number }) {
   const [range, setRange] = useState<ChartRange>(DEFAULT_RANGE);
@@ -58,8 +61,29 @@ export function StockDetailBody({ companyId }: { companyId: number }) {
 
   return (
     <>
-      {/* ── 1급 · 차트 40% + 토픽 핀 (T024·T025·T026·T034) ── */}
-      <ChartSection companyId={companyId} range={range} onRangeChange={setRange} />
+      {/*
+        ── 1급 · 종목 정보 + 차트 + 토픽 핀 (T023·T024·T025·T026·T034) ──
+
+        **한 카드다** (2026-09-16 요청). 예전에는 현재가 헤더가 2열 행 위의 배경에 맨몸으로
+        놓이고 차트만 `glass` 카드였다. 같은 종목을 말하는 두 덩어리가 서로 다른 층에 있어
+        **없어도 될 경계가 하나 더 보였다** — 헤더를 카드 안으로 들여 그 경계를 지운다.
+
+        ⚠️ **표면은 여기 하나뿐이다.** `ChartSection`은 자기 `Surface`를 벗었고 `PriceHeader`는
+        원래 없었다. 안에 카드를 또 두면 유리가 겹쳐 그림자가 두 겹이 된다(§2-8).
+
+        ### 주문 패널 정렬이 이걸로 오히려 단순해졌다
+        헤더를 2열 행 **밖**에 두었던 이유는 *"패널 상단이 차트 박스 상단과 같은 y에 있어야
+        하는데 헤더 높이가 상태마다 달라 여백 상수로는 못 맞춘다"*였다(2026-09-04).
+        이제 카드가 본문 열의 첫 요소이므로 **패널 상단과 카드 상단이 같은 y다** — 맞출 것이
+        없어졌다. 헤더 높이가 달라져도 어긋나지 않는다.
+      */}
+      <Surface radius="lg" pad="lg">
+        <PriceHeader companyId={companyId} />
+        {/* 헤더와 기간 탭 사이 — 카드 안의 두 덩어리를 가르는 간격이다 */}
+        <div className="mt-5">
+          <ChartSection companyId={companyId} range={range} onRangeChange={setRange} />
+        </div>
+      </Surface>
 
       {/* ── 1급 · 겹침 캡션 (T036) — ★ 데모 무기라 차트 바로 아래 accent 한 줄 ── */}
       <OverlapCaption caption={topics?.caption} isPending={topicsPending} />
@@ -67,7 +91,7 @@ export function StockDetailBody({ companyId }: { companyId: number }) {
       {/* ── 관련 뉴스(1급·FILL) + 참고 지표(3급·380 고정)를 같은 행에 ──
           배치 근거는 screens.md S5 '배치 결정(2026-08-27)'. 위계는 크기와 폭으로 만든다. */}
       {/*
-       * `xl:items-start` — 지표 컨테이너가 뉴스 높이로 늘어나지 않게 한다.
+       * `items-start` — 지표 컨테이너가 뉴스 높이로 늘어나지 않게 한다.
        *
        * ⚠️ 없으면 flex 기본값 `stretch`가 3급 유리 패널을 **뉴스 높이에 맞춰 늘린다.**
        * 내용은 232px인데 박스가 330px이 되고, 빈 98px이 그대로 3급 면적으로 잡혀
@@ -85,10 +109,38 @@ export function StockDetailBody({ companyId }: { companyId: number }) {
        * 두 경로가 같은 8.0%로 만나는 것이지 같은 숫자를 쓴 것이 아니다 — 이 구분을 지우면
        * 다음에 재는 사람이 어느 쪽으로도 재현하지 못한다(코드리뷰 2026-09-02).
        *
-       * `xl:`로 한정한 이유: 모바일은 `flex-col`이라 `items-start`가 **폭**을 내용만큼
-       * 줄여 버린다(358 → 내용 폭). 열 방향에서는 `stretch`가 맞다.
+       * 폭 한정이 붙는 이유: 세로로 쌓인 동안은 `items-start`가 **폭**을 내용만큼 줄여 버린다
+       * (358 → 내용 폭). 열 방향에서는 `stretch`가 맞다.
+       *
+       * ### 뷰포트가 아니라 **이 열의 폭**으로 가른다 (2026-09-16)
+       *
+       * `xl:`(뷰포트 1280)이었다. 종목 레일이 생기면서 같은 1440 뷰포트에서 본문 열이
+       * 681px인 경우가 생겼고, 그 폭에서 3급 지표(380 고정)가 1급 뉴스(285) 옆에 서서
+       * **지표가 뉴스보다 넓어졌다** — FR-015가 *"관련 뉴스가 남는 폭을 전부 차지한다.
+       * 1급이므로 지표보다 넓다"*로 못 박은 것이 뒤집힌다. 뷰포트는 그 둘을 구분하지 못한다.
+       *
+       * **세로로 쌓는 것으로 풀지 않았다.** 681px 열에서 쌓아 봤더니 지표가 1440×900 화면의
+       * 접힌 자리 아래(상단 1026px)로 내려가 아예 안 보였다 — 지표를 더 잘 보이게 하려던
+       * 변경이 정반대로 간다. 그래서 **나란히 두되 지표 폭을 열에 맞춰 줄인다**(`MetricStrip`).
+       *
+       * 그래서 가르는 단계가 `@2xl`(컨테이너 672px)이다. 열 폭별로:
+       *
+       * | 열 폭 | 어디서 | 배치 | 뉴스 : 지표 |
+       * | --- | --- | --- | --- |
+       * | 584 | 뷰포트 1024 | 세로 | 열 폭 전부 |
+       * | 681 | 뷰포트 1440 + 레일 | 나란히 | 385 : 280 |
+       * | 784 | 뷰포트 1280 | 나란히 | 388 : 380 |
+       * | 1020 | 뷰포트 1920 + 레일 | 나란히 | 624 : 380 |
+       *
+       * 어느 줄에서도 **뉴스가 지표보다 넓다**(FR-015). 컨테이너는 `StockDetailShell`의 본문
+       * 열이 연다.
        */}
-      <div className="mt-6 flex flex-col gap-4 xl:flex-row xl:items-start">
+      <div className="mt-6 flex flex-col gap-4 @2xl:flex-row @2xl:items-start">
+        {/*
+          확인 표시(`data-saw="news"`)는 이 카드가 아니라 **목록 자체**가 갖는다
+          (`RelatedNewsList`). 스펙의 기준이 "관련 뉴스 항목"이므로 제목 줄과 `더 보기`까지
+          포함하는 카드에 붙이면 목록을 보지 않고 헤더만 스친 것도 확인으로 센다.
+        */}
         <Surface as="section" aria-label="이 종목 관련 뉴스" pad="md" className="min-w-0 grow">
           {/*
             제목과 `더 보기`가 한 줄이다 — 목록은 앞 다섯 건만 그리므로(`RELATED_NEWS_SHOWN`)

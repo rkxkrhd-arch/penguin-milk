@@ -41,6 +41,10 @@ dependencies {
     // 003: order.placed 프로듀서. classpath에만 — core 프로파일은 NoOpOrderPlacedProducer로 기동
     // (penguin.events.enabled 미설정/false). Kafka 기동 의존 없음(헌법 추가 제약, research.md R-10).
     implementation("org.springframework.kafka:spring-kafka")
+    // 011: 시세 전송. 상위 메시징 프로토콜(STOMP)은 쓰지 않는다 — 그 라우팅이 프로토콜 안에서만
+    // 돌아 자산 SSE와 팬아웃이 갈리기 때문이다(research.md R6). 이 스타터에서 쓰는 것은 핸들러와
+    // 핸드셰이크뿐이고, 구독 규약은 `contracts/README.md §①`이 정한 JSON 세 가지다.
+    implementation("org.springframework.boot:spring-boot-starter-websocket")
     implementation("org.flywaydb:flyway-core")
     implementation("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
@@ -67,6 +71,27 @@ tasks.withType<Test> {
     useJUnitPlatform()
     // Docker Engine 29+는 버전 접두사 없는 API 호출을 거부한다 — docker-java 프로브가 /vX.Y를 쓰게 고정
     systemProperty("api.version", "1.44")
+}
+
+// backend/Dockerfile이 `COPY src` **앞에서** 부르는 태스크다(S15P21E103-195). 의존성만 받는
+// 레이어를 소스보다 위에 만들어, 자바 파일만 바뀐 재빌드가 의존성을 다시 받지 않게 한다.
+//
+// 왜 기존 태스크로는 안 되는가 — 2026-09-09 pm 실측(gradle:8.10.2-jdk21, 빈 캐시):
+//   `bootJar`(소스 있음)      jar 154개 · 152초 · 캐시 340MB   ← 받아야 하는 전체
+//   `dependencies`(소스 없음) jar  20개 ·  99초 · 캐시 234MB   ← 메타데이터만 해결한다
+//   `bootJar`(소스 없음)      jar 154개 · 117초 · **rc=1**     ← 다 받은 뒤 메인 클래스에서 실패
+// 즉 `dependencies`는 아티팩트를 받지 않고, `bootJar`는 소스 없이 성공할 수 없다.
+//
+// 그래서 bootJar가 실제로 쓰는 두 설정만 직접 해결한다. `resolve()`가 파일을 요구하므로
+// 메타데이터가 아니라 아티팩트 jar이 내려온다. 테스트 설정은 넣지 않는다 — 이미지는
+// `bootJar`만 돌리고 테스트는 Jenkins 워크스페이스에서 `gradlew check`가 맡는다.
+tasks.register("resolveCiDependencies") {
+    description = "bootJar에 필요한 의존성 아티팩트를 미리 내려받는다 (CI 이미지 레이어 전용)"
+    doLast {
+        listOf("compileClasspath", "runtimeClasspath").forEach { name ->
+            configurations.getByName(name).resolve()
+        }
+    }
 }
 
 // R-09(schema.sql이 물리 스키마의 진실)는 SchemaSyncIT가 지킨다.

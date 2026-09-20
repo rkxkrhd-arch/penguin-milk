@@ -3,18 +3,20 @@
 import { useRouter } from "next/navigation";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, type ReactNode } from "react";
-import { AUTH_REQUIRED_EVENT } from "@/api/client";
+import { AUTH_REQUIRED_EVENT, type AuthRequiredDetail } from "@/api/client";
+import { nicknameHref } from "@/lib/loginHref";
 import { useAuth } from "@/lib/session";
-
-/** 백엔드 `OAuth2SuccessHandler.NICKNAME_PATH`와 같은 값이어야 한다. */
-const NICKNAME_PATH = "/onboarding/nickname";
 
 /**
  * 보호 라우트 래퍼 (T067, FR-003·007 · AU-06 Edge Case "URL 직접 진입").
  *
  * <p><b>세 화면이 같은 가드를 각자 갖고 있었다.</b> `/ranking`·`/portfolio/[userId]`가 손으로
  * 짠 가드를 두고 "001 `RequireAuth`가 오면 교체한다"는 주석을 달아 뒀고, `/wallet`은 가드가
- * 아예 없어서 비로그인 방문자에게 401만 났다. 셋을 여기 하나로 모은다.
+ * 아예 없어서 비로그인 방문자에게 401만 났다. 셋을 여기 하나로 모았다.
+ *
+ * <p><b>지금 쓰는 곳은 `/wallet`과 `/portfolio/[userId]` 둘이다.</b> `/ranking`은 2026-09-08에
+ * 이 가드를 뗐다 — 순위표는 로그인 없이도 보이고(004 FR-005 개정), 로그인이 가르는 것은
+ * 그 표에 자기 행으로 서는 것이다. 포트폴리오는 남의 성적표를 들여다보는 화면이라 그대로 남는다.
  *
  * <p><b>비로그인이면 뉴스 페이지로 보내고 그 위에 다이얼로그를 띄운다.</b> 보호 라우트에
  * 빈 화면을 두고 다이얼로그만 올리면 닫았을 때 아무것도 없는 화면이 남는다 — 로그인하지
@@ -48,14 +50,19 @@ function RequireAuthInner({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (blocked) {
-      window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT, { detail: { returnTo: here } }));
-      router.replace("/");
+      // `action` — 사용자가 보호 라우트를 열려고 했다. 앞서 다이얼로그를 닫아 뒀더라도 연다.
+      const detail: AuthRequiredDetail = { reason: "action", returnTo: here };
+      window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT, { detail }));
+      // 되돌리는 곳은 **앱 안(`/news`)이다**(010 FR-013). `/`는 서비스 소개 화면이라 로그인
+      // 다이얼로그가 그 위에 떠도 뒤에 보이는 것이 앱이 아니고, 다이얼로그를 닫은 사람이
+      // 하던 일로 돌아갈 길이 없다.
+      router.replace("/news");
     }
   }, [blocked, here, router]);
 
   useEffect(() => {
     if (needsNickname) {
-      router.replace(`${NICKNAME_PATH}?returnTo=${encodeURIComponent(here)}`);
+      router.replace(nicknameHref(here));
     }
   }, [needsNickname, here, router]);
 

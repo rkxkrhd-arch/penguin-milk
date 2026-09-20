@@ -238,7 +238,7 @@
 
   | code | HTTP | retryable | 003 사용처 |
   | --- | --- | --- | --- |
-  | `MARKET_CLOSED` | **409** | false | preview/place 확정 시점 마감 (Edge Case) |
+  | `MARKET_CLOSED` | **409** | false | ~~preview/place 확정 시점 마감~~ → **2026-09-17 개정으로 003에서는 더 이상 던지지 않는다.** 마감 중에는 종가로 체결한다(spec FR-031). enum과 계약에는 남는다 — 009 리플레이가 "거래일 없는 주차"에 쓰고 있다 |
   | `INSUFFICIENT_CASH` | **409** | false | 총 출금액 > 가용현금 (FR-006) |
   | `INSUFFICIENT_QTY` | **409** | false | 매도 수량 > 보유 (FR-006) |
   | `FX_UNAVAILABLE` | **503** | true | 환율 성공값 전무 → 미국만 차단, 국내 정상 (Edge Case) |

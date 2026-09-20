@@ -66,6 +66,6 @@ FR 번호·스토리 구성·Key Entities·Out of Scope는 바뀌지 않았다. 
 
 > 3급 지표는 참고 지표 스트립 **하나**에만 둔다 — 1급(차트·관련 뉴스) 아래 **또는 관련 뉴스 옆의 단일 컨테이너**이며, 폭이 모자라면 그 안에서 **줄바꿈**한다. 지표를 개별 카드·개별 배경·테두리로 나누는 카드형 레이아웃 금지.
 
-⚠️ **Cushion이 레포보다 낡았다** — Cushion `constitution.md` 본문과 `spec/screens.md §10`은 아직 이 PATCH를 *"MR `!13` · 팀원 4/6 승인 대기"*로 적고 있다. 레포 커밋 `9cd2751`의 *"Cushion 원본은 승인 후 동기화"*가 아직 실행되지 않았다. **Cushion 동기화 필요.**
+⚠️ **기획 문서가 레포보다 낡은 채로 끝났다** — `constitution.md` 본문과 `spec/screens.md §10`은 이 PATCH를 *"MR `!13` · 팀원 4/6 승인 대기"*로 적은 채였고, 레포 커밋 `9cd2751`의 *"원본은 승인 후 동기화"*는 실행되지 않았다. **2026-09-17에 기획 문서를 더 두지 않기로 해서 동기화하지 않는다** — 헌법의 진실은 `.specify/memory/constitution.md`다.
 - 001 Key Entities에 **시세 일봉(PriceBar)** 을 추가했다 — 차트·이동평균·거래량 배수의 원천인데 001에 빠져 있었다. 002는 새 엔티티를 정의하지 않는다(헌법 I, 001 FR-027).
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`

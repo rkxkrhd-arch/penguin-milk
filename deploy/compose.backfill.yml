@@ -1,0 +1,173 @@
+# 백필 전용 컨테이너 — 배포가 건드리지 못하는 사본 (009 T015, S15P21E103-243)
+#
+# **왜 사본이 필요한가.** `ai/backfill/chain.py`는 컨테이너가 아니라 pm 호스트에서 돌고,
+# 네 단계를 `docker exec`로 부른다(단계마다 이미지가 다르다 — Spark는 spark-client에만,
+# LLM 키는 report-generate에만 있다). 그래서 배포가 죽이는 것은 chain 자신이 아니라
+# **그것이 파고든 대상 컨테이너**다. `deploy/deploy-pm.sh`가 배포마다
+# `up -d --no-deps $ai_services`와 `up -d --force-recreate spark-client`를 실행한다.
+#
+#   2026-09-08  아카이브가 7% 지점에서 날아감
+#   2026-09-14  1일치 E2E가 제목 단계에서 종료코드 137 — 그 시각 CD가 report-generate 재생성
+#
+# 백필은 청크 36개 · 약 90시간이라 그동안 머지를 멈출 수 없다. 그래서 **별도 프로젝트
+# 이름으로 사본을 띄우고** chain이 그쪽을 부르게 한다. 배포의 `docker compose`는 다른
+# 프로젝트라 이 컨테이너들을 아예 보지 못한다.
+#
+# **이 파일을 `COMPOSE_FILE`에 넣지 않는다.** 넣는 순간 격리가 무너진다.
+# `deploy/deploy-pm.sh`의 `COMPOSE_FILE`은 `docker-compose.yml`과 `compose.pm.yml` 둘뿐이고,
+# Jenkinsfile이 이 파일이 끼어들면 빌드를 실패시킨다.
+#
+# ── 실행 ──────────────────────────────────────────────────────────────────
+#   cd ~/penguinmilk-deploy/current
+#   docker compose -f deploy/compose.backfill.yml --project-directory . up -d
+#   COMPOSE_PROJECT_NAME=penguinmilk-backfill python3 -m backfill.chain --from ... --to ...
+#
+# **`--project-directory .`를 빼지 않는다.** 이 파일은 본체와 합쳐지지 않고 단독으로 뜨므로
+# compose가 프로젝트 디렉터리를 `deploy/`로 잡는다. 그러면 루트의 `.env`를 못 찾아
+# `POSTGRES_PASSWORD` 같은 값이 전부 빈 문자열이 되고, 볼륨 상대경로도 한 칸 어긋난다.
+# 프로젝트 이름은 파일 안 `name:`이 정하므로 `-p`는 필요 없다.
+#
+# `chain.py`는 이미 `COMPOSE_PROJECT_NAME`을 읽어 대상 이름을 조립한다(chain.py:51).
+# **코드 수정이 필요 없다.**
+#
+# ── 끝난 뒤 ───────────────────────────────────────────────────────────────
+#   docker compose -f deploy/compose.backfill.yml --project-directory . down
+#
+# 남겨 두면 메모리를 계속 잡는다. 창 하나가 끝날 때마다 내려도 되고, 상태 파일이
+# 릴리스 밖(`./data/backfill/`)에 있으므로 다시 띄워도 이어서 돈다.
+
+name: penguinmilk-backfill
+
+services:
+  # ② ETL. 본체와 같은 이미지를 쓰되 **드라이버 포트가 다르다.**
+  #
+  # **컨테이너 포트와 호스트 포트를 같은 번호로 맞춘다.** 드라이버는 자기를
+  # `spark.driver.host:포트`로 광고하고 executor가 그 주소로 되붙는데, 안팎 번호가
+  # 다르면 광고한 포트로는 아무도 듣고 있지 않다. 그래서 `7082:7078`이 아니라
+  # `7082:7082`다. 광고할 번호는 `chain.py`가 `SPARK_DRIVER_PORT_NUM`에서 받는다.
+  # 7078·7079는 새벽 배치가, 7080·7081은 상시 스트림이 이미 쓴다. 겹치면 바인드에
+  # 실패한다. 새 포트는 `infra/firewall/docker-postgres-allowlist.sh`의 허용 목록에도
+  # 들어가야 한다 — YARN executor가 호스트에서 돌며 드라이버에 되붙기 때문이다.
+  spark-client:
+    image: penguinmilk/spark-client:3.5.7
+    environment:
+      HADOOP_CONF_DIR: /opt/hadoop-conf
+      YARN_CONF_DIR: /opt/hadoop-conf
+      PG_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${SPARK_PG_HOST:-postgres}:${SPARK_PG_PORT:-5432}/${POSTGRES_DB}
+      KAFKA_BOOTSTRAP: ${SPARK_KAFKA_BOOTSTRAP:-kafka:9092}
+      REDIS_URL: redis://${REDIS_HOST}:${REDIS_PORT}
+      WAREHOUSE_ROOT: /warehouse
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
+      PYTHONPATH: /opt/ai
+      HADOOP_USER_NAME: ${HADOOP_USER_NAME:-ubuntu}
+    ports:
+      - "${BACKFILL_SPARK_DRIVER_PORT:-127.0.0.1:7082}:7082"
+      - "${BACKFILL_SPARK_BLOCKMANAGER_PORT:-127.0.0.1:7083}:7083"
+    volumes:
+      - ./jobs:/opt/spark-jobs
+      - ./ai:/opt/ai:ro
+      - ./data/spark-ivy:/opt/ivy
+      - ${HADOOP_CONF_HOST_DIR:-/opt/hadoop/etc/hadoop}:/opt/hadoop-conf:ro
+    entrypoint: ["tail", "-f", "/dev/null"]
+    mem_limit: 1g
+
+  # ③ 군집·매핑. 아카이브 수집(`backfill.gdelt_archive`)도 이 이미지가 돈다.
+  ai-batch:
+    image: s15p21e103-ai-batch
+    environment:
+      PG_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
+      REDIS_URL: redis://${REDIS_HOST}:${REDIS_PORT}
+      WAREHOUSE_ROOT: ${WAREHOUSE_ROOT:-/warehouse}
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
+      HADOOP_CONF_DIR: /opt/hadoop-conf
+      # 매핑 임계 — **본체와 같은 값이어야 한다**(S15P21E103-248).
+      # 이 파일은 본체 compose와 합쳐지지 않는 독립 파일이라 여기 안 적으면 그냥 빠진다.
+      # 빠지면 백필이 기본값 0.4로 돌아 **간접 매핑이 열린 채 252일치를 만든다** —
+      # 2026-09-15 재검수에서 치명 오매핑 여덟 건 중 일곱 건이 그 경로였다.
+      # 조용히 틀리는 종류라 `scripts/check-tunable-thresholds.sh`가 두 파일을 함께 본다.
+      DIRECT_MIN_RATIO: ${DIRECT_MIN_RATIO:-0.3}
+      INDIRECT_MIN_CONF: ${INDIRECT_MIN_CONF:-0.4}
+      CONF_K: ${CONF_K:-2.0}
+      MERGE_SIM_THRESHOLD: ${MERGE_SIM_THRESHOLD:-0.95}
+    volumes:
+      - ./ai:/app
+      - aimodels:/models
+      - ${HADOOP_CONF_HOST_DIR:-/opt/hadoop/etc/hadoop}:/opt/hadoop-conf:ro
+    entrypoint: ["tail", "-f", "/dev/null"]
+    mem_limit: 4g
+
+  # ① 아카이브. `chain.py`가 여기로 `backfill.gdelt_archive`를 넣는다(chain.py:396).
+  #
+  # **상시 수집을 돌리지 않는다.** 본체 서비스는 `command:`로 `collector.news_gdelt`를
+  # 계속 돌리는데, 사본까지 그러면 같은 15분 격자를 두 번 받아 `ingest.news`에 중복을
+  # 발행하고 오프셋 파일을 서로 덮어쓴다. 그래서 대기로 덮고 chain이 부를 때만 일한다.
+  #
+  # **상태 파일은 본체와 같은 곳을 본다**(`./data/collector-state`). 아카이브 오프셋은
+  # 어느 컨테이너가 받았든 "어디까지 받았는가" 하나여야 하고, 나뉘면 재개가 어긋난다.
+  collector-news-gdelt:
+    image: s15p21e103-collector-news-gdelt
+    environment:
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS}
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
+    volumes:
+      - ./ai:/app
+      - ./data/collector-state:/state
+    entrypoint: ["tail", "-f", "/dev/null"]
+    command: []
+    mem_limit: 512m
+
+  # ④ 제목·요약. **GMS_KEY를 가진 유일한 컨테이너**(헌법 IV).
+  report-generate:
+    image: s15p21e103-report-generate
+    environment:
+      PG_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
+      WAREHOUSE_ROOT: ${WAREHOUSE_ROOT:-/warehouse}
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
+      GMS_KEY: ${GMS_KEY}
+    volumes:
+      - ./ai:/app
+    entrypoint: ["tail", "-f", "/dev/null"]
+    mem_limit: 512m
+
+  # 잡을 돌리지 않는다. **`chain.py`가 여기서 환경변수 둘을 읽기 때문에만 있다**
+  # (`chain.py:162` — `SPARK_DRIVER_HOST`·`SPARK_EXECUTOR_PYTHON`). 값을 이 파일에 또
+  # 적으면 본체와 어긋날 수 있어 같은 `.env`를 읽는 컨테이너를 그대로 둔다.
+  # **크론은 돌지 않는다** — entrypoint를 대기로 덮어쓴다. 새벽 체인이 두 번 도는 일은 없다.
+  scheduler:
+    image: s15p21e103-scheduler
+    environment:
+      COMPOSE_PROJECT_NAME: penguinmilk-backfill
+      PIPELINE_LOG_DIR: /data/pipeline-logs
+      PUSHGATEWAY_URL: ${PUSHGATEWAY_URL:-}
+      SPARK_DRIVER_HOST: ${SPARK_DRIVER_HOST:-}
+      SPARK_EXECUTOR_PYTHON: ${SPARK_EXECUTOR_PYTHON:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/data
+    entrypoint: ["tail", "-f", "/dev/null"]
+    mem_limit: 256m
+
+networks:
+  default:
+    name: s15p21e103_default
+    external: true
+
+volumes:
+  # 임베딩 모델 캐시. 본체와 **같은 볼륨을 쓰지 않는다** — 프로젝트가 다르면 compose가
+  # `penguinmilk-backfill_aimodels`로 따로 만든다. 첫 실행에서 한 번 더 받지만, 본체
+  # 배치와 같은 볼륨을 동시에 쓰다 깨지는 것보다 낫다.
+  aimodels:
+
+# **본체 네트워크에 붙는다.** 처음에는 따로 띄우고 사설 IP로 붙게 했는데 그것이 틀렸다
+# (2026-09-15, 첫 착수에서 발견). `.env`의 `KAFKA_BOOTSTRAP_SERVERS`·`POSTGRES_HOST`·
+# `REDIS_HOST`는 **컨테이너 이름**(`kafka`·`postgres`·`redis`)이라 본체 네트워크에서만
+# 풀린다. 따로 띄우면 `getent hosts kafka`가 실패하고, 아카이브가 파일은 받아 놓고
+# **Kafka로 못 보내 조용히 멈춘다** — 47분에 슬롯 4개만 나갔다.
+#
+# 사설 IP로 바꾸는 방법도 있지만 Redis에는 외부 리스너가 없고, 주소를 두 벌로 관리하면
+# 한쪽이 바뀔 때 갈라진다. 본체 네트워크를 그대로 쓰는 편이 단순하다.
+#
+# **배포가 이 네트워크를 지우지 않는다.** `deploy-pm.sh`에 `compose down`도 `network rm`도
+# 없다(확인함). `up -d`는 있는 네트워크를 다시 만들지 않는다. 격리의 핵심은 네트워크가
+# 아니라 **프로젝트 이름**이고 그것은 그대로다.

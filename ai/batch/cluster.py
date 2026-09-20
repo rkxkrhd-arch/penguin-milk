@@ -72,12 +72,21 @@ def cluster_partition(
     from sklearn.cluster import HDBSCAN
     from sklearn.preprocessing import normalize
 
-    if not article_keys:
+    # 기사가 `MIN_CLUSTER_SIZE`보다 적으면 군집이 나올 수 없다 — 전부 노이즈다.
+    # HDBSCAN에 넘기면 표본 1개에서 죽는다("n_samples=1 while HDBSCAN requires more than
+    # one sample"). 2026-09-09 일일 배치가 jp 기사 1건에서 그렇게 멈췄고, `set -e`인
+    # 새벽 체인이 거기서 끊겨 de와 제목 생성이 통째로 안 돌았다. jp·cn은 하루 유입이
+    # 한 자릿수인 날이 흔하므로 예외가 아니라 정상 경로로 다뤄야 한다.
+    if len(article_keys) < config.MIN_CLUSTER_SIZE:
         return []
 
     matrix = normalize(np.asarray(embeddings, dtype="float32"))
     # copy=True — 입력 행렬을 제자리에서 고치지 않는다(sklearn 1.10 기본값 변경 예고)
-    labels = HDBSCAN(min_cluster_size=config.MIN_CLUSTER_SIZE, copy=True).fit_predict(matrix)
+    labels = HDBSCAN(
+        min_cluster_size=config.MIN_CLUSTER_SIZE,
+        cluster_selection_method=config.CLUSTER_SELECTION_METHOD,
+        copy=True,
+    ).fit_predict(matrix)
 
     groups: dict[int, list[int]] = {}
     for idx, label in enumerate(labels):

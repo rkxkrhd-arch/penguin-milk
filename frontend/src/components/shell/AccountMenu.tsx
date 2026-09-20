@@ -6,6 +6,18 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useLogout } from "@/lib/auth";
 import { WithdrawDialog } from "./WithdrawDialog";
+import { RAIL_FOOTER_ROW, RAIL_ICON_SLOT } from "@/lib/sidenav";
+import { LOCKED_HINT } from "./navItems";
+
+/** 트리거의 이름. 아이콘만일 때는 `aria-label`이, 펼쳤을 때는 `sr-only`가 같은 말을 쓴다. */
+const ACCOUNT_LABEL = "계정 메뉴";
+
+/**
+ * 지갑 항목의 이름. 지갑이 포트폴리오로 합쳐진 뒤에도 **이 말을 그대로 둔다**
+ * (S15P21E103-237) — 사용자가 찾는 것은 "내 돈"이고, `내 포트폴리오`로 바꾸면 랭킹에서 남을
+ * 눌러 보던 그 화면과 같은 말이 되어 무엇이 열릴지 흐려진다.
+ */
+const WALLET_LABEL = "내 지갑";
 
 /**
  * 내비 하단 계정 메뉴 — 지갑 · 로그아웃 · 탈퇴 (T073, 001 FR-008·009 · 001 FR-012).
@@ -27,17 +39,33 @@ import { WithdrawDialog } from "./WithdrawDialog";
  * <p>탈퇴는 여기서 바로 하지 않는다 — 되돌릴 수 없는 동작이라 확인 단계가 따로 있다
  * ({@link WithdrawDialog}).
  *
+ * <p><b>`expanded`는 트리거의 모양만 가른다</b>(`AGENTS.md §10`). 펼쳐진 레일에서만 켜지고
+ * 탭 바는 그대로 동그란 아바타다. 메뉴 자체는 두 모습이 같은 것을 쓴다 — 열리는 방향도
+ * 폭도 바뀌지 않는다.
+ *
+ * <p>⚠️ <b>펼쳐도 아바타는 그대로다</b> — 같은 36px가 같은 자리에 서고 옆에 닉네임이 붙을 뿐이다.
+ * 자리를 잡는 기하(`RAIL_FOOTER_ROW`·`RAIL_ICON_SLOT`)는 레일 폭과 같은 파일에 있다. 크기를 줄여
+ * 두었더니 접고 펼 때마다 동그라미가 커졌다 작아졌다 했다(2026-09-14).
+ *
  * <p>⚠️ <b>구글 프로필 이미지를 쓰지 않는다.</b> 헌법 VII과 001 FR-005가 "실명·이메일·구글
  * 프로필 이미지는 저장하지도 표시하지도 않는다"고 규정하고, 계약의 `UserRef`에도 `id`와
  * `nickname`만 있어서 받아 올 이미지 자체가 없다. 그래서 프로필 자리는 <b>닉네임에서 만든
  * 아바타</b>가 채운다. 닉네임은 랭킹에 공개되는 값이라 표시해도 되는 유일한 식별 정보다.
  */
-export function AccountMenu({ nickname }: { nickname?: string }) {
+export function AccountMenu({
+  nickname,
+  expanded = false,
+}: {
+  nickname?: string;
+  expanded?: boolean;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const logout = useLogout();
+  // 닉네임이 도착하기 전(응답 전·닉네임 미확정)에는 빈 문자열도 온다 — `Avatar`와 같은 판정이다.
+  const hasNickname = nickname !== undefined && nickname.length > 0;
 
   // 바깥 클릭·ESC로 닫는다. 메뉴가 열려 있는 동안만 듣는다.
   useEffect(() => {
@@ -59,8 +87,12 @@ export function AccountMenu({ nickname }: { nickname?: string }) {
   const doLogout = () => {
     setOpen(false);
     logout.mutate(undefined, {
-      // 보호 화면(지갑·랭킹)에 있었다면 그 자리에 남을 수 없다. 뉴스로 보낸다 —
-      // `RequireAuth`도 같은 곳으로 보내므로 로그아웃 뒤 화면이 한 곳이다.
+      // 보호 화면(지갑·포트폴리오)에 있었다면 그 자리에 남을 수 없다. **랜딩으로 보낸다**
+      // (010 FR-013) — 계정을 떠난 사람이 도착할 곳은 서비스 소개 화면이다. 어디서 눌렀는지
+      // 따지지 않는 것은 그대로다: 로그아웃한 사람이 도착하는 화면은 하나여야 한다.
+      //
+      // **`RequireAuth`와 갈리는 것이 의도다.** 저쪽은 `/news`로 보낸다 — 아직 앱을 쓰려는
+      // 사람이고, 이쪽은 나간 사람이다. 2026-09-08까지 `/`가 뉴스여서 둘이 같은 곳이었다.
       onSuccess: () => router.replace("/"),
     });
   };
@@ -72,11 +104,38 @@ export function AccountMenu({ nickname }: { nickname?: string }) {
         onClick={() => setOpen((was) => !was)}
         aria-expanded={open}
         aria-haspopup="menu"
-        aria-label="계정 메뉴"
-        className="flex size-9 items-center justify-center overflow-hidden rounded-full
-                   border border-glass-border bg-void-2 text-ink-dim hover:bg-glass-border hover:text-ink"
+        /*
+          펼친 모습에서는 닉네임이 눈에 보이므로 `aria-label`을 빼고 `sr-only`가 설명을
+          **값 앞에** 붙인다(`AGENTS.md §6`). 두면 접근 가능한 이름이 닉네임을 통째로 덮어
+          스크린리더에서 누구로 로그인했는지가 사라진다.
+        */
+        aria-label={expanded ? undefined : ACCOUNT_LABEL}
+        className={
+          expanded
+            ? RAIL_FOOTER_ROW + " text-sm text-ink-dim hover:bg-neon-blue/10 hover:text-neon-blue"
+            : "flex size-10 items-center justify-center overflow-hidden rounded-full" +
+              " sheen border border-glass-border bg-void-2 text-ink-dim transition-colors" +
+              " hover:border-neon-blue/60 hover:bg-neon-blue/10 hover:text-neon-blue"
+        }
       >
-        <Avatar nickname={nickname} />
+        {expanded ? (
+          <>
+            <span className={RAIL_ICON_SLOT}>
+              {/* 접힌 레일의 트리거와 같은 40px 동그라미다 — 위 ⚠️. 2026-09-15에 한 단 커졌다. */}
+              <span
+                className="flex size-10 items-center justify-center overflow-hidden rounded-full
+                           sheen border border-glass-border bg-void-2"
+              >
+                <Avatar nickname={nickname} />
+              </span>
+            </span>
+            {/* 닉네임이 아직 없으면 그 자리를 이름이 대신 채운다 — 둘 다 두면 두 번 읽힌다. */}
+            {hasNickname && <span className="sr-only">{ACCOUNT_LABEL}</span>}
+            <span className="truncate pr-3">{hasNickname ? nickname : ACCOUNT_LABEL}</span>
+          </>
+        ) : (
+          <Avatar nickname={nickname} />
+        )}
       </button>
 
       {open && (
@@ -101,15 +160,52 @@ export function AccountMenu({ nickname }: { nickname?: string }) {
             </p>
           )}
 
-          <Link
-            href="/wallet"
-            role="menuitem"
-            onClick={() => setOpen(false)}
-            className="flex items-center gap-2 px-3 py-2 text-left text-sm text-ink-dim hover:bg-glass-border hover:text-ink"
-          >
-            <Wallet aria-hidden className="size-4" />
-            내 지갑
-          </Link>
+          {/*
+            ⚠️ **화면 안내 항목이 여기 있었다**(2026-09-17 오너 요청). 입구가 전역 내비로
+            모이면서 걷었다 — 레일 아래쪽의 줄(`SideNav`의 `TourRow`)과 하단 탭 바다. 드롭다운은
+            **열어야 보이는 자리**라, 어느 화면에서나 같은 자리에 서 있는 내비보다 찾기 어렵다.
+
+            되살리지 않는다. 이 메뉴는 레일과 탭 바 **양쪽**에 붙으므로(001 FR-012) 항목을
+            되돌리면 640px 미만에서 입구가 둘이 되고, 묻는 자리가 가리킬 `data-tour`도 둘이 된다.
+          */}
+          {/*
+            **닉네임을 확정하지 않았으면 잠근다**(001 FR-003 — 내비 항목은 비활성으로 두되
+            없애지 않는다). 레일은 `requiresNickname`으로 이미 그렇게 하는데 이 메뉴만
+            빠져 있었다: 눌리기는 하고 누르면 `RequireAuth`가 닉네임 화면으로 되돌려서,
+            사용자는 왜 튕겼는지 모른 채 두 번 이동했다.
+
+            잠긴 이유는 **이름에 붙여 둔다** — 레일의 잠긴 항목과 같은 방식이고 같은 상수를
+            쓴다. `title` 속성에 두면 마우스 사용자에게만 보인다(`SideNav` 참고).
+
+            목적지가 `/portfolio/me`인 것은 지갑이 포트폴리오로 합쳐졌기 때문이다
+            (S15P21E103-237).
+          */}
+          {hasNickname ? (
+            <Link
+              href="/portfolio/me"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2 px-3 py-2 text-left text-sm text-ink-dim hover:bg-glass-border hover:text-ink"
+            >
+              <Wallet aria-hidden className="size-4" />
+              {WALLET_LABEL}
+            </Link>
+          ) : (
+            <span
+              role="menuitem"
+              aria-disabled="true"
+              className="flex cursor-not-allowed items-center gap-2 px-3 py-2 text-left text-sm
+                         text-ink-faint opacity-50"
+            >
+              <Wallet aria-hidden className="size-4" />
+              {`${WALLET_LABEL} · ${LOCKED_HINT}`}
+            </span>
+          )}
+          {/*
+            ⚠️ **과거 모의투자 항목이 여기 있었다**(009 FR-018 → 2026-09-17 오너 요청). 전역 내비의
+            항목으로 옮겼다(`navItems.ts` — 주식 바로 아래). 그 배열은 레일과 탭 바가 함께 읽으므로
+            되돌리면 640px 미만에서 같은 것이 두 번 서고, 잠금 규칙도 두 곳에 갈려 적히게 된다.
+          */}
           <button
             type="button"
             role="menuitem"

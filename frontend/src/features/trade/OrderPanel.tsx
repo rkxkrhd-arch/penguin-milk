@@ -10,40 +10,57 @@ import { Surface } from "@/components/ui/Surface";
 import { invalidateAfterTrade } from "@/lib/queryKeys";
 import { useRequireLogin } from "@/lib/useRequireLogin";
 import { useOrderPanel } from "@/lib/trade";
+import { useQuote } from "@/lib/quotes/useQuote";
 import type { components } from "@/api/schema";
 
 import { TradeConfirmDialog } from "./TradeConfirmDialog";
 import { TradeResultDialog } from "./TradeResultDialog";
 import { useOrderFlow } from "./useOrderFlow";
 import { hhmmKst, price, won } from "./format";
+import { useSawNewsTopicIds, useSawValue } from "./SawScope";
 
 type Side = components["schemas"]["Side"];
 type Saw = components["schemas"]["Saw"];
 
-const NOTHING_SEEN: Saw = { news: false, chart: false, volume: false, fin: false };
+// 확인 4항목의 기본값은 `SawScope`가 컨텍스트로 준다 — 종목 상세 밖에서는 전부 꺼진 값이 온다.
+
+/** `saw`를 밖에서 넘긴 자리의 토픽 id — 아래 참고. */
+const NO_TOPICS: readonly number[] = Object.freeze([]);
 
 /**
  * 종목 상세의 주문 패널(T033·T048, FR-001·003·004, screens.md S5).
  *
  * <ul>
  *   <li>매수/매도 토글 · 수량 스테퍼(정수, 하한 1) · `MAX`(위탁수수료 포함 최대 수량은 서버가 준다)</li>
- *   <li>장이 닫혀 있으면 주문 버튼 비활성 + `장 마감 · 다음 개장 HH:MM (한국시간)`.
- *       1분 폴링이라 화면을 열어 둔 채 개장하면 곧 활성으로 바뀐다</li>
+ *   <li>장이 닫혀 있어도 <b>매매할 수 있다</b>(003 FR-004, 2026-09-17 개정). 버튼은 그대로 두고
+ *       `다음 개장 HH:MM (한국시간)`만 안내한다. 무슨 값으로 체결되는지는 확인 다이얼로그가 말한다</li>
  *   <li>비로그인(`cashKrw === null`)이면 확인 다이얼로그를 <b>열지 않고</b> 로그인 유도 이벤트만 쏜다(FR-020, C2)</li>
  * </ul>
  *
- * @param saw 이번 방문에서 사용자가 실제로 본 정보 4항목(FR-007). 002가 상세 화면의 상호작용
- *            신호를 넘겨줄 때까지는 전부 {@code false}로 둔다(research.md R-12).
+ * @param saw 이번 방문에서 사용자가 실제로 본 정보 4항목(FR-007). 넘기지 않으면
+ *            {@code SawScope}가 컨텍스트로 준 값을 쓴다 — 판정은 {@code useSawWatch}가 한다
+ *            (research.md R-12).
  */
 export function OrderPanel({
   companyId,
-  saw = NOTHING_SEEN,
+  saw: sawProp,
   initialSide = "buy",
 }: {
   companyId: number;
+  /** 넘기지 않으면 `SawScope`가 컨텍스트로 준 값을 쓴다. */
   saw?: Saw;
   initialSide?: Side;
 }) {
+  // 훅은 조건 없이 부른다 — `sawProp ?? useSawValue()`로 쓰면 prop이 있을 때 훅이 건너뛰어
+  // 렌더마다 훅 순서가 달라진다.
+  const watched = useSawValue();
+  const watchedTopicIds = useSawNewsTopicIds();
+  const saw = sawProp ?? watched;
+  /*
+   * `saw`를 밖에서 넘기는 것은 **판정 전체를 대신하겠다**는 뜻이다. 그때 토픽 id만 컨텍스트에서
+   * 끌어오면 넘겨받은 4항목과 어긋난 짝이 서버로 간다 — `news: false`인데 연 기사가 둘인 식이다.
+   */
+  const newsTopicIds = sawProp ? NO_TOPICS : watchedTopicIds;
   const [side, setSide] = useState<Side>(initialSide);
   const [qty, setQty] = useState(1);
   const queryClient = useQueryClient();
@@ -53,6 +70,15 @@ export function OrderPanel({
   // 키가 `qk.company(id)` 아래라 체결 직후 무효화에도 함께 따라온다.
   const { data: panel, error } = useOrderPanel(companyId);
   const panelError = error instanceof ApiError ? error : null;
+
+  /*
+   * 현재가만 시세 스토어에서 읽는다(`lib/quotes/quoteStore.ts`). 이 패널의 폴링은 60초이고
+   * 그것은 **개폐 전환을 따라가려고** 둔 주기라(FR-004 · SC-003) 시세에는 너무 느리다.
+   * 같은 화면의 헤더도 같은 스토어를 보므로 두 현재가가 갈리지 않는다.
+   *
+   * ⚠️ 훅은 조건 없이 부른다 — 아래 `if (!panel)`보다 위에 있어야 한다.
+   */
+  const live = useQuote(companyId);
 
   // 체결 뒤에는 이 패널만이 아니라 헤더 총자산·주문내역·랭킹·포트폴리오가 함께 낡는다.
   // 키를 손으로 나열하지 않고 한 곳(invalidateAfterTrade)에 모아 둔다 — 한 줄 빠지면
@@ -71,21 +97,39 @@ export function OrderPanel({
   }
 
   const loggedIn = panel.cashKrw !== null;
-  const us = panel.quote?.currency === "USD";
+  // 스토어가 비어 있으면 패널 응답이 들고 온 값을 쓴다 — 캐시 적중으로 그린 렌더가 그 자리다.
+  const quote = live.quote ?? panel.quote;
+  const us = quote?.currency === "USD";
   const fxRate = panel.fx?.rate ?? 1;
   const holding = panel.holdingQty ?? 0;
   const maxBuyQty = panel.maxBuyQty ?? 0;
   const limit = side === "buy" ? maxBuyQty : holding;
 
-  const amountLocal = (panel.quote?.price ?? 0) * qty;
+  const amountLocal = (quote?.price ?? 0) * qty;
   const amountKrw = us ? amountLocal * fxRate : amountLocal;
 
-  const tradable = panel.market.open && panel.quote !== null && (!us || panel.fx !== null);
+  /*
+   * **매매 가능 여부와 최대 수량은 서버 응답 그대로 둔다.**
+   *
+   * `maxBuyQty`는 서버가 자기 시세로 계산한 값이라 스토어의 더 최신 가격과 미세하게 어긋날 수
+   * 있다. 그래도 화면에서 다시 계산하지 않는다 — 그러면 서버와 다른 판정 기준이 하나 더 생기고,
+   * 최종 판정은 어차피 `POST /api/orders`가 서버에서 다시 한다(FR-010).
+   * 위의 예상 금액은 어림값이고, 확정 금액은 `OrderPreview`가 통째로 다시 받아 온다.
+   */
+  /*
+   * **장 마감은 더 이상 매매를 막지 않는다**(003 FR-004, 2026-09-17 개정). 닫혀 있으면 그 시장에서
+   * 마지막으로 거래된 가격에 체결되므로, 남는 조건은 "체결할 값이 있는가" 하나다 — 현재가와,
+   * 미국이면 환율.
+   *
+   * 개폐 판정은 사라지지 않고 **안내**로 간다(아래 `market.open`). 지금 보는 값이 실시간인지
+   * 아닌지를 말하지 않은 채 거래를 열면 사용자는 자기가 보던 숫자가 실시간인 줄 알고 확정한다.
+   */
+  const tradable = panel.quote !== null && (!us || panel.fx !== null);
   const canSubmit = tradable && qty >= 1 && (!loggedIn || limit >= qty);
 
   // 로그인 판정과 이벤트 발행을 화면이 직접 하지 않는다(001 useRequireLogin) —
   // 로그인돼 있지 않으면 확인 다이얼로그를 열지 않고 로그인 다이얼로그가 뜬다(C2).
-  const submit = () => requireLogin.run(() => void flow.open(side, qty));
+  const submit = () => requireLogin.run(() => flow.open(side, qty));
 
   return (
     <Surface as="section" className="flex flex-col gap-4">
@@ -148,9 +192,7 @@ export function OrderPanel({
           label="최대매수"
           value={loggedIn ? (maxBuyQty > 0 ? `${maxBuyQty}주` : "잔고가 부족합니다") : "—"}
         />
-        {panel.quote && (
-          <AmountRow label="현재가" value={price(panel.quote.price, panel.quote.currency)} />
-        )}
+        {quote && <AmountRow label="현재가" value={price(quote.price, quote.currency)} />}
       </dl>
 
       <Button
@@ -162,10 +204,17 @@ export function OrderPanel({
         {side === "buy" ? "매수" : "매도"}
       </Button>
 
-      {!panel.market.open && (
+      {/*
+        마감 중에는 다음 개장만 적는다.
+
+        `장 마감`도, 체결 금액도 여기 두지 않는다 — 패널 위쪽에 `현재가` 줄이 이미 그 숫자를
+        보여 주고 있어서 바로 아래에 같은 값을 다시 적으면 한 화면에 같은 금액이 두 번 선다.
+        **무슨 값으로 체결되는지는 확인 다이얼로그가 말한다**(`TradeConfirmDialog`) — 확정 직전이
+        그 말이 필요한 자리이고, 그 줄은 FR-004·SC-013을 위해 남겨 두었다.
+      */}
+      {!panel.market.open && panel.market.nextOpenAt && (
         <p className="text-center text-sm text-ink-faint">
-          장 마감
-          {panel.market.nextOpenAt && ` · 다음 개장 ${hhmmKst(panel.market.nextOpenAt)} (한국시간)`}
+          다음 개장 {hhmmKst(panel.market.nextOpenAt)} (한국시간)
         </p>
       )}
       {panel.quote === null && (
@@ -180,8 +229,9 @@ export function OrderPanel({
           preview={flow.preview}
           pending={flow.pending}
           error={flow.error}
+          refreshFailed={flow.refreshFailed}
           onCancel={flow.cancel}
-          onConfirm={() => void flow.confirm(saw)}
+          onConfirm={() => void flow.confirm(saw, newsTopicIds)}
         />
       )}
       {flow.result && <TradeResultDialog result={flow.result} onClose={flow.closeResult} />}

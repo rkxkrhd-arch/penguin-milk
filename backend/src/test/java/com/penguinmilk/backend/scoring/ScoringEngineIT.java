@@ -58,14 +58,17 @@ class ScoringEngineIT extends PostgresRedisContainers {
     @Autowired
     private JdbcTemplate jdbc;
 
-    /** 이 테스트가 넣은 주문·일봉 — 반드시 지운다. */
+    /** 이 테스트가 넣은 주문·일봉·플레이 지갑 — 반드시 지운다. */
     private final List<UUID> createdOrders = new java.util.ArrayList<>();
     private final List<Object[]> createdPrices = new java.util.ArrayList<>();
+    private final List<Long> createdWallets = new java.util.ArrayList<>();
 
     @AfterEach
     void undoScoringAndFixtures() {
         createdOrders.forEach(coid -> jdbc.update("delete from orders where client_order_id = ?", coid));
         createdOrders.clear();
+        createdWallets.forEach(id -> jdbc.update("delete from wallet where id = ?", id));
+        createdWallets.clear();
         createdPrices.forEach(key ->
                 jdbc.update("delete from daily_price where company_id = ? and trade_date = ?", key));
         createdPrices.clear();
@@ -104,12 +107,55 @@ class ScoringEngineIT extends PostgresRedisContainers {
     @Test
     @DisplayName("T+1 종가가 있는 주문이 채점된다 — seed 주문 3건은 과거 체결이라 종가가 있다")
     void scores_orders_whose_next_close_exists() {
-        assertThat(orderRepository.findByScoredAtIsNullOrderByExecutedAtAsc()).hasSize(3);
+        assertThat(orderRepository.findUnscoredLive()).hasSize(3);
 
         int scored = scoringEngine.scoreT1();
 
         assertThat(scored).isEqualTo(3);
-        assertThat(orderRepository.findByScoredAtIsNullOrderByExecutedAtAsc()).isEmpty();
+        assertThat(orderRepository.findUnscoredLive()).isEmpty();
+    }
+
+    // ── 009 FR-024: 플레이 주문은 T+1 채점 대상이 아니다 (S01·S02) ──
+
+    /**
+     * 플레이 지갑({@code kind='replay'})의 주문은 2020년에 체결됐고 그 T+1 종가가 이미 있으므로,
+     * 스캔이 지갑 종류를 보지 않으면 <b>오늘 폴링이 그것을 채점한다.</b> 채점된 플레이 주문은
+     * 실시간 성적표에 섞이고, 세션이 끝날 때 구간 단위로 도는 진짜 채점과 두 벌이 된다.
+     *
+     * <p>픽스처는 이 클래스의 {@code @AfterEach}가 되돌린다 — 주문은 {@code client_order_id}로,
+     * 지갑은 여기서 직접 지운다({@code ON DELETE CASCADE}가 주문도 함께 지우지만 순서를 명시한다).
+     */
+    @Test
+    @DisplayName("★ 플레이 지갑의 미채점 주문은 T+1 채점에 잡히지 않는다 (009 FR-024 · SC-003)")
+    void replay_wallet_orders_are_not_scored_by_t1_polling() {
+        long samsung = companyId("KR", "005930");
+        User penguin1 = userRepository.findByGoogleSub("mock-sub-1").orElseThrow();
+        Long replayWallet = jdbc.queryForObject("""
+                insert into wallet (user_id, kind, run_id, cash_krw) values (?, 'replay', 'scoring-it', 10000000)
+                returning id
+                """, Long.class, penguin1.getId());
+        createdWallets.add(replayWallet);
+        UUID replayOrder = UUID.randomUUID();
+        // 20일 전 체결 — seed 일봉은 최근 90거래일이라 T+1 종가가 반드시 있다. 조건이 없으면 채점된다.
+        jdbc.update("""
+                insert into orders (client_order_id, user_id, wallet_id, company_id, side, qty,
+                                    price_local, fx_rate, amount_krw, fee_krw, tax_krw, executed_at,
+                                    saw_news, saw_chart, saw_volume, saw_fin)
+                values (?, ?, ?, ?, 'buy', 1, 71000, 1, 71000, 0, 0, now() - interval '20 day', true, true, true, true)
+                """, replayOrder, penguin1.getId(), replayWallet, samsung);
+        createdOrders.add(replayOrder);
+
+        assertThat(orderRepository.findUnscoredLive())
+                .as("미채점 목록 자체가 live 지갑만 본다")
+                .extracting(Order::getClientOrderId)
+                .doesNotContain(replayOrder);
+
+        int scored = scoringEngine.scoreT1();
+
+        assertThat(scored).as("seed의 live 주문 3건만 채점된다").isEqualTo(3);
+        assertThat(reload(replayOrder).getScoredAt())
+                .as("플레이 주문은 T+1 채점을 받지 않는다 — 구간 채점(ReplayScoringService)의 몫이다")
+                .isNull();
     }
 
     @Test
@@ -206,6 +252,39 @@ class ScoringEngineIT extends PostgresRedisContainers {
     void skips_holidays_and_weekends() {
         assertThat(scoringEngine.nextTradingDay("KR", LocalDate.parse("2026-09-23")))
                 .contains(LocalDate.parse("2026-09-28"));
+    }
+
+    /**
+     * 마감 중 종가 매매(003 FR-031, 2026-09-17)가 열리면서 <b>거래일이 아닌 날의 체결</b>이
+     * 실제로 생긴다. 종전에는 장중에만 체결됐으므로 {@code marketDate}가 거래일이 아닌 날을
+     * 돌려줄 일이 없어 아무도 밟지 않던 자리다.
+     *
+     * <p>금요일 마감 후 토요일에 산 주문은 <b>금요일 종가로 체결되고 월요일 종가로 채점된다.</b>
+     * {@code nextTradingDay}가 {@code executedOn.plusDays(1)} 이상을 찾으므로 토·일 어느 쪽에서
+     * 시작해도 같은 월요일에 닿는다 — 그래야 마감 후 이틀 동안 같은 값으로 산 사람들의 채점
+     * 기준이 갈리지 않는다.
+     */
+    @Test
+    @DisplayName("주말 체결도 다음 거래일에 채점된다 — 토·일 매수의 T+1은 둘 다 월요일이다")
+    void weekend_fills_are_scored_on_the_next_trading_day() {
+        // 2026-09-11(금) 마감 후 ~ 09-13(일)에 체결된 주문은 전부 09-14(월) 종가로 채점된다.
+        assertThat(scoringEngine.nextTradingDay("KR", LocalDate.parse("2026-09-11")))
+                .as("금요일 장중 체결")
+                .contains(LocalDate.parse("2026-09-14"));
+        assertThat(scoringEngine.nextTradingDay("KR", LocalDate.parse("2026-09-12")))
+                .as("토요일 체결 — 거래일이 아닌 날이 executedOn으로 들어온다")
+                .contains(LocalDate.parse("2026-09-14"));
+        assertThat(scoringEngine.nextTradingDay("KR", LocalDate.parse("2026-09-13")))
+                .as("일요일 체결")
+                .contains(LocalDate.parse("2026-09-14"));
+    }
+
+    /** 토요일 체결의 시장 날짜는 토요일이다 — 직전 거래일로 당겨 두면 위 판정이 하루 어긋난다. */
+    @Test
+    @DisplayName("마감 후 체결의 날짜는 체결한 날 그대로다")
+    void after_hours_fill_keeps_its_own_market_date() {
+        assertThat(ScoringEngine.marketDate("KR", OffsetDateTime.parse("2026-09-12T10:00:00+09:00")))
+                .isEqualTo(LocalDate.parse("2026-09-12"));
     }
 
     @Test

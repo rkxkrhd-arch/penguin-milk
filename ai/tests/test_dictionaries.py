@@ -31,6 +31,12 @@ def valid_dir(tmp_path):
         ["variable,industry,coef", "rate,semiconductor,-0.6", "oil,oil,0.8"],
     )
     _write(tmp_path, "keyword_normalize.csv", ["surface,lang,canonical", "semiconductor,en,반도체"])
+    # 일곱째 사전 — 스포츠 거부어 (S15P21E103-198). 없으면 다른 사전과 같이 로드가 선다
+    _write(
+        tmp_path,
+        "sports_veto.csv",
+        ["term,strength,category,note", "kbo,strong,리그,", "버디,weak,골프,"],
+    )
     return tmp_path
 
 
@@ -43,6 +49,7 @@ def test_valid_dictionaries_load(valid_dir):
     assert "금리" in d.macro_keywords["rate"]
     assert d.sensitivity[("rate", "semiconductor")] == -0.6
     assert d.keyword_normalize[("semiconductor", "en")] == "반도체"
+    assert d.sports_veto == {"kbo": "strong", "버디": "weak"}
 
 
 def test_alias_is_case_normalized(valid_dir):

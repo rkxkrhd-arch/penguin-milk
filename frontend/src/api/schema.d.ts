@@ -829,6 +829,9 @@ export interface paths {
         /**
          * 랭킹 — 상위 N + 내 주변 ±3
          * @description 총 평가자산 내림차순, 동점은 확인율 → 닉네임(FR-001). `tab=rivals`는 나 + 라이벌만으로 다시 매긴 순위(FR-012). 사용자 수가 N 미만이면 `around`는 빈 배열.
+         *     **비로그인도 조회한다**(AU-06 · 004 FR-005 개정 2026-09-08). 로그인이 필요한 것은 그 표에 자기 행으로 서는 것과 라이벌 등록이며, 남의 순위를 보는 것은 뉴스·주식 열람과 같은 성질이다. 비로그인 응답에서는 `me`가 null, `around`가 빈 배열, `rivalCount`가 0이고 모든 행의 `isMe`·`isRival`이 false다 — 정렬과 상위 N은 누가 보든 같다.
+         *     `tab=rivals`를 비로그인으로 부르면 `total` 0에 빈 목록이다(라이벌은 세션의 사용자에게 딸린 관계라 담을 것이 없다). 400이 아닌 이유는 없는 것을 오류로 만들지 않기 위해서다 — 화면은 애초에 그 탭을 비로그인에게 보여 주지 않는다.
+         *     **검색·자동완성은 그대로 로그인 전용이다.** 그 둘은 순위표를 보는 경로가 아니라 라이벌로 등록할 상대를 찾는 경로다(FR-024·025).
          */
         get: {
             parameters: {
@@ -850,8 +853,6 @@ export interface paths {
                         "application/json": components["schemas"]["Ranking"];
                     };
                 };
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["NicknameRequired"];
                 503: components["responses"]["Unavailable"];
             };
         };
@@ -1125,10 +1126,21 @@ export interface paths {
         /**
          * 지구본 — 5개국 오늘 토픽 건수
          * @description "오늘" = 최근 거래일 귀속. 당일 배치 전에는 직전 거래일과 그 날짜(FR-011).
+         *     `date`를 주면 그 날짜다(009 FR-009·FR-011) — 생략하면 지금과 똑같이 동작한다.
+         *     날짜를 정하는 곳은 서버의 `NewsDateResolver` 하나이고 네 경로가 같은 값을 받는다.
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /**
+                     * @description 열람할 날짜 `YYYY-MM-DD` (009 FR-009·FR-011·FR-017). **생략하면 지금과 똑같이** 적재된
+                     *     최신 날짜다(FR-009 — 아무것도 조작하지 않으면 1차와 동일). 네 뉴스 경로가 이 파라미터
+                     *     하나를 `$ref`로 받고, 서버는 `NewsDateResolver` 한 곳에서 날짜를 정한다.
+                     *     미생성 날짜를 404로 답하지 않는다 — 200에 `dayStatus.prepared=false`다(FR-013 — 화면이 직전
+                     *     날짜를 지우지 않아야 한다). 형식이 틀리면 400 `VALIDATION`이다(화면은 그 전에 오늘로 떨어뜨린다).
+                     */
+                    date?: components["parameters"]["AsOfDate"];
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -1144,6 +1156,7 @@ export interface paths {
                         "application/json": {
                             /** Format: date */
                             date: string;
+                            dayStatus: components["schemas"]["NewsDayStatus"];
                             countries: components["schemas"]["CountryCount"][];
                             /** @description 건수 내림차순(005 FR-023). 0건 업종은 담지 않는다 — 화면이 그리지 않으므로 */
                             industries?: {
@@ -1152,6 +1165,68 @@ export interface paths {
                                 /** @description 이 업종 토픽이 있는 국가 — FR-023 호버 강조 대상 */
                                 countries: components["schemas"]["CountryCode"][];
                             }[];
+                        };
+                    };
+                };
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/news/headlines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 오늘의 헤드라인 — 기사 수가 가장 많은 토픽 (국가 무관)
+         * @description 첫 화면(S1)이 오늘 **가장 크게 다뤄진** 뉴스를 세우는 자리다. 정렬은 `topic_article` 건수
+         *     내림차순이고, 같으면 `confidence` → `id` 내림차순으로 **결정적**이다 — 안 그러면 새로고침마다
+         *     순서가 바뀐다(005 research R-07과 같은 이유).
+         *     `/api/news/topics`와 달리 **국가로 좁히지 않는다.** 그래서 행마다 `country`가 실린다.
+         *     업종당 1건 규칙도 적용하지 않는다 — 그건 브리핑 패널이 6개 업종을 고르게 보여 주려는 규칙이고,
+         *     여기서 답하는 것은 "오늘 제일 큰 뉴스"다.
+         *     토픽이 없으면 빈 배열 → 화면이 카드를 숨긴다.
+         *     `date`를 주면 그 날짜다(009 FR-009·FR-011).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    /**
+                     * @description 열람할 날짜 `YYYY-MM-DD` (009 FR-009·FR-011·FR-017). **생략하면 지금과 똑같이** 적재된
+                     *     최신 날짜다(FR-009 — 아무것도 조작하지 않으면 1차와 동일). 네 뉴스 경로가 이 파라미터
+                     *     하나를 `$ref`로 받고, 서버는 `NewsDateResolver` 한 곳에서 날짜를 정한다.
+                     *     미생성 날짜를 404로 답하지 않는다 — 200에 `dayStatus.prepared=false`다(FR-013 — 화면이 직전
+                     *     날짜를 지우지 않아야 한다). 형식이 틀리면 400 `VALIDATION`이다(화면은 그 전에 오늘로 떨어뜨린다).
+                     */
+                    date?: components["parameters"]["AsOfDate"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 성공 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: date */
+                            date: string;
+                            dayStatus: components["schemas"]["NewsDayStatus"];
+                            items: components["schemas"]["Headline"][];
                         };
                     };
                 };
@@ -1176,10 +1251,20 @@ export interface paths {
         /**
          * 오늘의 겹침 — 뉴스와 거래량이 같이 튄 종목
          * @description 002 겹침 캡션과 **같은 판정**이다(005 SC-010). 없으면 빈 배열 → 화면이 카드를 숨긴다.
+         *     `date`를 주면 그 날짜다(009 FR-009·FR-011).
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /**
+                     * @description 열람할 날짜 `YYYY-MM-DD` (009 FR-009·FR-011·FR-017). **생략하면 지금과 똑같이** 적재된
+                     *     최신 날짜다(FR-009 — 아무것도 조작하지 않으면 1차와 동일). 네 뉴스 경로가 이 파라미터
+                     *     하나를 `$ref`로 받고, 서버는 `NewsDateResolver` 한 곳에서 날짜를 정한다.
+                     *     미생성 날짜를 404로 답하지 않는다 — 200에 `dayStatus.prepared=false`다(FR-013 — 화면이 직전
+                     *     날짜를 지우지 않아야 한다). 형식이 틀리면 400 `VALIDATION`이다(화면은 그 전에 오늘로 떨어뜨린다).
+                     */
+                    date?: components["parameters"]["AsOfDate"];
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -1195,6 +1280,7 @@ export interface paths {
                         "application/json": {
                             /** Format: date */
                             date: string;
+                            dayStatus: components["schemas"]["NewsDayStatus"];
                             items: {
                                 company: components["schemas"]["CompanyRef"];
                                 changePct: number;
@@ -1265,11 +1351,23 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 브리핑 패널 — 국가의 오늘 토픽 카드 (업종당 1건, 최대 6장) */
+        /**
+         * 브리핑 패널 — 국가의 오늘 토픽 카드 (업종당 1건, 최대 6장)
+         * @description `date`를 주면 그 날짜다(009 FR-009·FR-011). `dayStatus`는 **그 나라**의 그 날 상태다 —
+         *     백필이 끝났는데 0건인 날과 아직 안 채운 날을 화면이 가른다(009 FR-013).
+         */
         get: {
             parameters: {
                 query: {
                     country: components["schemas"]["CountryCode"];
+                    /**
+                     * @description 열람할 날짜 `YYYY-MM-DD` (009 FR-009·FR-011·FR-017). **생략하면 지금과 똑같이** 적재된
+                     *     최신 날짜다(FR-009 — 아무것도 조작하지 않으면 1차와 동일). 네 뉴스 경로가 이 파라미터
+                     *     하나를 `$ref`로 받고, 서버는 `NewsDateResolver` 한 곳에서 날짜를 정한다.
+                     *     미생성 날짜를 404로 답하지 않는다 — 200에 `dayStatus.prepared=false`다(FR-013 — 화면이 직전
+                     *     날짜를 지우지 않아야 한다). 형식이 틀리면 400 `VALIDATION`이다(화면은 그 전에 오늘로 떨어뜨린다).
+                     */
+                    date?: components["parameters"]["AsOfDate"];
                 };
                 header?: never;
                 path?: never;
@@ -1286,6 +1384,7 @@ export interface paths {
                         "application/json": {
                             /** Format: date */
                             date: string;
+                            dayStatus: components["schemas"]["NewsDayStatus"];
                             country: components["schemas"]["Country"];
                             items: components["schemas"]["TopicCard"][];
                         };
@@ -1334,6 +1433,51 @@ export interface paths {
                     };
                 };
                 404: components["responses"]["NotFound"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/news/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 열람 가능한 날짜 — 백필이 실제로 채운 날짜와 그 날 토픽 건수
+         * @description 날짜 선택기와 시나리오 목록이 **이것 하나만** 읽는다(009 FR-008). 원천은 `news_day_status` —
+         *     행이 있으면 끝난 날, 없으면 아직 안 채운 날이다. `days`는 국가를 합쳐 날짜별 한 행이고
+         *     `topicCount`는 다섯 나라의 합이다. **창 셋 사이가 비어 있는 것이 정상**이므로 최솟값·최댓값을
+         *     주지 않고 날짜를 나열한다. `ranges`는 연속 구간으로 접은 것 — 화면이 `언제부터 볼 수 있는가`를
+         *     목록으로 보이는 데 쓴다(FR-014, 창 셋이라 "언제부터"가 하나가 아니다).
+         *     비로그인 열람이다.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 성공. 백필된 날이 하나도 없으면 두 배열이 비어 있다 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NewsCoverage"];
+                    };
+                };
                 503: components["responses"]["Unavailable"];
             };
         };
@@ -1398,6 +1542,687 @@ export interface paths {
                     };
                 };
                 503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/replay/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 시나리오 프리셋 카드 목록 — 검수 통과 + 구간 전체가 백필된 것만
+         * @description 목록 게이트는 쿼리에 있다(FR-020 — "품질이 낮을 수 있다"고 써 붙이고 내보내지 않는다).
+         *     `reviewed`가 참이고 구간의 **모든 날짜**가 `news_day_status`에 있는 프리셋만 온다.
+         *     해설(`commentary`)은 여기 없다 — 채점 화면에서만 보인다(FR-049-A).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 성공. 착수 시점에는 셋이다(SC-006) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["ScenarioPreset"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["NicknameRequired"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/replay/sessions/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 진행 중인 내 세션 — 없으면 204
+         * @description 사용자당 진행 중 세션은 하나다(FR-027). 브라우저를 닫아도 서버가 커서를 갖고 있다(FR-029).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 진행 중인 세션 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReplaySession"];
+                    };
+                };
+                /** @description 진행 중인 세션이 없다 */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["NicknameRequired"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/replay/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 세션 시작 — 프리셋 하나를 골라 플레이 지갑 ₩10,000,000을 새로 받는다
+         * @description 회차(`runId`)가 새로 생기고 지갑(`kind=replay`)이 시드로 다시 시작한다(FR-023).
+         *     이미 진행 중이면 409 — `details.sessionId`에 기존 세션이 실린다. 화면이 종료할지 묻고 답하기
+         *     전에는 시작하지 않는다(FR-027). 프리셋 식별자만 받는다 — 자유 구간 인자는 없다(FR-020).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: int64 */
+                        presetId: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description 시작됨 */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReplaySession"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["NicknameRequired"];
+                404: components["responses"]["NotFound"];
+                /** @description 진행 중인 세션이 있다 — `details.sessionId` */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/replay/sessions/{sessionId}/advance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 한 주 전진 — 화면이 아는 현재 주차를 함께 보내고, 서버 커서와 다르면 409
+         * @description 서버가 커서를 소유한다(FR-042). 요청의 `currentWeek`는 **일치 확인에만** 쓰고 목적지로 쓰지
+         *     않는다 — 전진은 항상 서버 커서 + 1이다. 뒤로 가는 요청·여러 주 건너뛰는 요청·같은 요청의
+         *     두 번째 도착은 전부 409다(FR-029 · Clarifications 2026-09-15). 마지막 주차에서 전진하면
+         *     세션이 `ended`가 되고 채점으로 간다(FR-043).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description 리플레이 세션(회차) id. 본인 세션이 아니면 404 — 남의 회차를 여는 경로를 만들지 않는다(헌법 VII) */
+                    sessionId: components["parameters"]["SessionId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description 화면이 보고 있는 주차. 서버 커서와 같아야 한다 */
+                        currentWeek: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description 전진됨 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReplaySession"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["NicknameRequired"];
+                404: components["responses"]["NotFound"];
+                /** @description 커서 불일치·이미 종료·중복 전진 — 화면은 세션을 다시 읽는다 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/replay/sessions/{sessionId}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 세션 종료 — `skip`은 남은 기간을 건너뛰고 채점으로, `quit`은 일반 화면으로
+         * @description 전진 경로가 아니라 상태를 `ended`로 바꾸는 별도 경로다(FR-032). 그 뒤 매매 경로가 없다.
+         *     `skip`도 채점한다 — 지금까지의 매매를 구간 끝 종가로 평가한다.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description 리플레이 세션(회차) id. 본인 세션이 아니면 404 — 남의 회차를 여는 경로를 만들지 않는다(헌법 VII) */
+                    sessionId: components["parameters"]["SessionId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        reason: "skip" | "quit";
+                    };
+                };
+            };
+            responses: {
+                /** @description 종료됨. 채점 화면은 `runId`로 연다 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReplaySession"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["NicknameRequired"];
+                404: components["responses"]["NotFound"];
+                /** @description 이미 종료된 세션 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/replay/sessions/{sessionId}/week": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 주차 화면 — 네 가지(주가 변화·토픽·최신 공시 재무·포트폴리오 변화) + as-of 배지
+         * @description 모든 값이 커서 종료일 이하다(FR-035). 기사 본문은 없다(FR-009-A) — 제목·테마·톤만.
+         *     **해설은 여기 없다**(FR-049-A). 실시간 현재가는 어디에도 쓰이지 않는다(FR-037).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description 리플레이 세션(회차) id. 본인 세션이 아니면 404 — 남의 회차를 여는 경로를 만들지 않는다(헌법 VII) */
+                    sessionId: components["parameters"]["SessionId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 성공 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReplayWeek"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["NicknameRequired"];
+                404: components["responses"]["NotFound"];
+                /** @description 종료된 세션 — 채점 화면으로 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/replay/sessions/{sessionId}/order-panel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 세션 주문 패널 — 주차 종가·주차 환율·플레이 지갑 현금·보유·최대 수량 */
+        get: {
+            parameters: {
+                query: {
+                    companyId: number;
+                };
+                header?: never;
+                path: {
+                    /** @description 리플레이 세션(회차) id. 본인 세션이 아니면 404 — 남의 회차를 여는 경로를 만들지 않는다(헌법 VII) */
+                    sessionId: components["parameters"]["SessionId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 성공 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReplayOrderPanel"];
+                    };
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["NicknameRequired"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/replay/sessions/{sessionId}/orders/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 세션 주문 확인 — 주차 종가·주차 환율로 예상 비용 + 중복 방지 식별자
+         * @description 응답은 1차 `OrderPreview`와 같은 모양이다 — 체결 다이얼로그를 그대로 쓰고 주차 표기만 더한다(FR-034).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description 리플레이 세션(회차) id. 본인 세션이 아니면 404 — 남의 회차를 여는 경로를 만들지 않는다(헌법 VII) */
+                    sessionId: components["parameters"]["SessionId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["OrderRequestBase"];
+                };
+            };
+            responses: {
+                /** @description 성공 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OrderPreview"];
+                    };
+                };
+                /** @description `VALIDATION` — 국내 종목(FR-022 거래 시장은 미국만) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["NicknameRequired"];
+                404: components["responses"]["NotFound"];
+                /** @description `MARKET_CLOSED`(거래일 없는 주차·종료된 세션) · `INSUFFICIENT_CASH` · `INSUFFICIENT_QTY` */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/replay/sessions/{sessionId}/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 세션 주문 확정 — 그 주차 종가로 즉시 전량 체결, 체결 시각은 주차 종료일
+         * @description 기존 `POST /api/orders`와 경로를 나눈 이유: 그 경로는 실시간 현재가·현재 환율·서버 시각을
+         *     읽고 live 지갑을 잠근다. 인자 하나로 갈리는 분기를 넣으면 커서 없는 체결이 조용히 가능해진다
+         *     (FR-036). 돈 계산 자체는 같은 코어 하나가 한다(헌법 IX). 거래일이 하루도 없는 주차는 409다(FR-030).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description 리플레이 세션(회차) id. 본인 세션이 아니면 404 — 남의 회차를 여는 경로를 만들지 않는다(헌법 VII) */
+                    sessionId: components["parameters"]["SessionId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["OrderConfirm"];
+                };
+            };
+            responses: {
+                /** @description 중복 도착 — 이미 체결된 원래 결과 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OrderResult"];
+                    };
+                };
+                /** @description 체결 완료 */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OrderResult"];
+                    };
+                };
+                /** @description `VALIDATION` — 국내 종목(FR-022) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["NicknameRequired"];
+                404: components["responses"]["NotFound"];
+                /** @description `MARKET_CLOSED`(거래일 없는 주차·종료된 세션) · `INSUFFICIENT_CASH` · `INSUFFICIENT_QTY` */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/replay/sessions/{sessionId}/views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 그 주차에 연 토픽을 남긴다 — 주차별 판단 이력의 열람 쪽 원천
+         * @description 매매 쪽 원천은 `orders.replay_week`다. 둘의 차집합이 `3주차에 팬데믹 뉴스를 보고도 안 팔았다`를 만든다(FR-047).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description 리플레이 세션(회차) id. 본인 세션이 아니면 404 — 남의 회차를 여는 경로를 만들지 않는다(헌법 VII) */
+                    sessionId: components["parameters"]["SessionId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: int64 */
+                        topicId: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description 기록됨(같은 토픽을 다시 열어도 한 번) */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["NicknameRequired"];
+                404: components["responses"]["NotFound"];
+                /** @description 종료된 세션 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/replay/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 지난 회차 — 본인 것만 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 최신 회차부터 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["ReplayRun"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["NicknameRequired"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/replay/runs/{runId}/scorecard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 회차 채점표 — 초과수익률·최대 낙폭·기여도·환율 효과·확인율·벤치마크·판단 이력·해설
+         * @description 본인 회차만 조회된다(헌법 VII). 산식은 1차 T+1·성적표와 같고 진입점만 구간 단위다(FR-043·FR-045).
+         *     벤치마크는 US1이 채운 `macro_daily(spx)`의 **구간 양끝 종가 비율**이다 — 지수에 구멍이 있으면
+         *     값이 `null`이고 `benchmark.unavailableReason`이 그 사유다. 보간하지 않는다(FR-044).
+         *     **순위·등수 필드는 없다**(FR-048). 해설은 여기에만 실린다(FR-049-A).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    runId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 성공 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReplayScorecard"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["NicknameRequired"];
+                404: components["responses"]["NotFound"];
+                /** @description 아직 진행 중인 회차 — 채점은 종료 뒤에만 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
             };
         };
         put?: never;
@@ -1661,19 +2486,21 @@ export interface components {
              * @enum {string}
              */
             verdict: "good" | "bad" | "na";
-            help: {
-                whatIs: string;
-                whatToLook: string;
-                /** @description `다만` — 생략 불가(헌법 II) */
-                caveat: string;
-            };
+            help: components["schemas"]["MetricHelp"];
+        };
+        /** @description 지표 하나의 고정 설명 3줄 — DB `metric_help` 7행(002 FR-021)이 원천이다. 1차 참고 지표 스트립과 009 주차 재무가 **같은 행**을 쓴다. 문구를 화면에 복제하면 두 곳이 갈린다 */
+        MetricHelp: {
+            whatIs: string;
+            whatToLook: string;
+            /** @description `다만` — 생략 불가(헌법 II) */
+            caveat: string;
         };
         OrderPanel: {
             market: {
                 open: boolean;
                 /**
                  * Format: date-time
-                 * @description 닫혀 있을 때 `장 마감 · 다음 개장 HH:MM (한국시간)`
+                 * @description 닫혀 있을 때 패널이 적는 `다음 개장 HH:MM (한국시간)`. 체결 기준은 `priceBasis`가 말한다
                  */
                 nextOpenAt: string | null;
                 /** Format: date-time */
@@ -1691,6 +2518,11 @@ export interface components {
             holdingQty: number | null;
             /** @description 위탁수수료 포함 최대 정수 수량. 0이면 `잔고가 부족합니다` */
             maxBuyQty: number | null;
+            /**
+             * @description `quote`가 실시간 현재가인가, 마감 뒤 마지막으로 거래된 가격인가 (003 FR-004). 마감 중에도 매매하므로 개폐만으로는 체결 기준을 알 수 없다 — `market.open`은 "지금 장이 열렸나"이고 이 값은 "이 값으로 체결된다"이다. 화면이 개폐에서 기준을 다시 유도하지 않게 따로 내린다. ⚠️ `close`를 "정규장 종가"로 읽으면 안 된다. 국내장은 16:00~18:00에 시간외단일가가 돌아 마감 뒤에도 값이 움직이고, 그 가격에 체결된다(2026-09-17 실측). 거래가 없는 구간에서만 정규장 종가와 같아진다
+             * @enum {string}
+             */
+            priceBasis: "live" | "close";
         };
         Wallet: {
             totalAssetKrw: components["schemas"]["Money"];
@@ -1741,6 +2573,8 @@ export interface components {
              */
             clientOrderId: string;
             saw: components["schemas"]["Saw"];
+            /** @description 뉴스에서 **클릭해 연** 토픽의 id (003 FR-007). 목록을 훑기만 했으면 `saw.news`가 참이어도 빈 배열이다 — 열지 않은 기사를 읽은 것으로 만들지 않는다(003 Assumptions). 생략하면 빈 배열로 본다. `Saw` 안에 두지 않는 것은 그 스키마가 불리언 넷이라는 전제를 화면이 순회에 쓰고 있어서다. */
+            sawNewsTopicIds?: number[];
         };
         /** @description 확인 정보 4항목(003 FR-007). 판정 기준은 003 Assumptions — 화면이 아는 상호작용만 */
         Saw: {
@@ -1794,6 +2628,11 @@ export interface components {
                 taxKrw: number | null;
                 notes: string[];
             } | null;
+            /**
+             * @description `priceLocal`이 실시간 현재가인가, 마감 뒤 마지막으로 거래된 가격인가 (003 FR-004). 확인 다이얼로그가 이 값으로 안내 문구를 띄운다 — 값만 보내고 안 띄우면 사용자는 확정 직전 화면에서 자기가 보는 숫자가 실시간인 줄 안다(SC-013). 세션 매매(009)는 언제나 `close`다
+             * @enum {string}
+             */
+            priceBasis: "live" | "close";
         };
         OrderResult: components["schemas"]["Costs"] & {
             /** Format: int64 */
@@ -1826,6 +2665,21 @@ export interface components {
             qty: number;
             priceLocal: number;
             saw: components["schemas"]["Saw"];
+            /** @description 그 주문에서 **눌러서 연** 토픽 (003 FR-007 · 004 FR-024). `null`은 003 FR-007 이전에 체결되어 기록할 방법이 없던 주문이고, 빈 배열은 목록을 훑기만 하고 열지 않은 주문이다 — 화면이 그 둘을 다르게 적으므로 하나로 뭉개지 않는다. 파이프라인이 다시 돌아 사라진 토픽은 빠지므로 `saw.news`가 참인데 비어 있을 수 있다. */
+            sawNewsTopics?: {
+                /** Format: int64 */
+                id: number;
+                /** @description 생성 전이면 null — 화면이 `M/D 토픽`으로 대체한다(`TopicRow.topicTitle`) */
+                title: string | null;
+                /** Format: date */
+                date: string;
+            }[] | null;
+            /** @description **체결 시점**의 참고 지표 (003 FR-030 · 004 FR-029). `null`은 V5 이전에 체결되어 기록할 방법이 없던 주문이고, 객체가 있는데 `per`·`pbr`이 `null`이면 그때 그 종목의 자료가 없었다는 뜻이다 — 화면이 그 둘을 다르게 적으므로 하나로 뭉개지 않는다. 일곱 지표 중 둘뿐인 이유는 나머지 다섯이 공시 때만 바뀌어 조회 시점 값과 같아서다. **업종 평균을 함께 주지 않는다** — 과거 평균은 남아 있지 않고, 지금 평균을 실으면 시점이 다른 두 수가 한 줄에 선다. 값만 주고 해석은 읽는 쪽에 맡긴다. */
+            metrics?: {
+                /** @description 적자면 음수다 — 화면이 `적자`로 적는다(002 FR-023과 같은 규약) */
+                per: number | null;
+                pbr: number | null;
+            } | null;
             t1: {
                 /**
                  * @description pending → `채점 대기`
@@ -1850,10 +2704,10 @@ export interface components {
             fx: components["schemas"]["FxRate"] | null;
             total: number;
             rivalCount: number;
-            /** @description 내 행. 신규 가입자도 시드 금액으로 포함된다 — 닉네임 확정 커밋 후 등재 + 조회 시 자가 복구(004 research R-01). null은 현재가·환율을 읽지 못해 자가 복구까지 실패한 경우뿐이며, 그때도 목록(`top`·`around`)은 정상 응답한다. */
+            /** @description 내 행. 신규 가입자도 시드 금액으로 포함된다 — 닉네임 확정 커밋 후 등재 + 조회 시 자가 복구(004 research R-01). **비로그인·닉네임 미확정은 null이다** — 표에 자기 행으로 설 계정이 아직 없다(AU-06). 로그인 상태에서의 null은 현재가·환율을 읽지 못해 자가 복구까지 실패한 경우뿐이며, 그때도 목록(`top`·`around`)은 정상 응답한다. */
             me: components["schemas"]["RankingRow"] | null;
             top: components["schemas"]["RankingRow"][];
-            /** @description 내 순위 ±3. 내가 top 안이면 빈 배열 */
+            /** @description 내 순위 ±3. 내가 top 안이거나 비로그인이면 빈 배열 */
             around: components["schemas"]["RankingRow"][];
         };
         RankingRow: {
@@ -1866,7 +2720,9 @@ export interface components {
             returnPct: number;
             /** @description null = 주문 0건 `—`. 30 미만은 흐리게(004 FR-003) */
             checkRatePct: number | null;
+            /** @description viewer 기준. 비로그인은 관계가 없어 전부 false다 */
             isRival: boolean;
+            /** @description viewer 기준. 비로그인은 전부 false다 */
             isMe: boolean;
         };
         UserSearch: {
@@ -1899,6 +2755,19 @@ export interface components {
                 returnPct: number;
                 valueKrw: components["schemas"]["Money"];
             }[];
+            /**
+             * @description **주문 전에 연 뉴스** (004 FR-027). 이 사람이 주문을 확정하기까지 눌러서 연 토픽이고 (003 FR-007) 최근 주문부터 거슬러 최대 5건, 중복은 접는다. 타인 열람에도 보인다.
+             *     **주문과 짝지어 주지 않는다** — 체결 시각·종목·수량이 함께 가면 개별 체결 이력이 되어 FR-015와 헌법 VII를 깬다. 그래서 "이 매수는 이 기사 때문"은 답하지 않고 "이 사람은 사기 전에 이런 것을 읽는다"까지만 답한다.
+             *     003 FR-007 이전 주문만 있거나 기사를 연 적이 없으면 빈 배열이다.
+             */
+            sawTopics: {
+                /** Format: int64 */
+                id: number;
+                /** @description 생성 전이면 null — 화면이 `M/D 토픽`으로 대체한다 */
+                title: string | null;
+                /** Format: date */
+                date: string;
+            }[];
             isRival: boolean;
             isMe: boolean;
             /** @description 본인만. 타인은 null */
@@ -1927,6 +2796,16 @@ export interface components {
             /** Format: int64 */
             id: number;
             term: string;
+        };
+        /**
+         * @description `TopicCard` + 발생 국가 + 기사 수. 첫 화면 헤드라인 전용이다.
+         *     `TopicCard`를 그대로 품는 것이 요점이다 — 브리핑 패널과 **같은 모양의 행**이라 화면이
+         *     같은 컴포넌트로 그리고, 배지·스파크라인 규칙이 두 벌이 되지 않는다.
+         */
+        Headline: components["schemas"]["TopicCard"] & {
+            country: components["schemas"]["Country"];
+            /** @description 이 토픽으로 묶인 기사 수(`topic_article`). 정렬 기준이자 화면의 `기사 N건` */
+            articleCount: number;
         };
         TopicCard: {
             /** Format: int64 */
@@ -2032,6 +2911,282 @@ export interface components {
             page: number;
             hasMore: boolean;
         };
+        /**
+         * @description 그 날의 뉴스 백필 상태(009 FR-008·FR-013). 원천은 `news_day_status` 하나다.
+         *     `prepared=false`면 **아직 채우지 않은 날**이고 화면은 `이 시기는 아직 준비되지 않았습니다`를
+         *     보인다. `prepared=true`인데 `topicCount=0`이면 **그날 뉴스가 없었다** — 1차의 빈 상태 문구를
+         *     그대로 쓴다(SC-005). 둘을 토픽 존재 여부로 가르면 같아 보이므로 이 객체가 따로 있다.
+         */
+        NewsDayStatus: {
+            /** @description `news_day_status`에 행이 있다(국가별 경로는 그 나라의 행) */
+            prepared: boolean;
+            /** @description 기록된 토픽 수. `prepared=false`면 null */
+            topicCount: number | null;
+        };
+        NewsCoverage: {
+            /** @description 백필이 끝난 날짜 전부, 오름차순. 국가를 합쳐 날짜별 한 행 */
+            days: {
+                /** Format: date */
+                date: string;
+                /** @description 다섯 나라의 합 */
+                topicCount: number;
+            }[];
+            /** @description `days`를 연속 구간으로 접은 것 — 화면의 `언제부터 볼 수 있는가` 목록(FR-014). 창 셋이면 셋이다. 끊는 기준은 거래일이다 — 주말과 양국 동시 휴장일에는 토픽이 귀속되지 않으므로(007 FR-004) 구간을 끊지 않는다 */
+            ranges: {
+                /** Format: date */
+                from: string;
+                /** Format: date */
+                to: string;
+                /** @description 구간에서 실제로 열람 가능한 날 수. 주말을 포함한 달력 길이가 아니다 */
+                days: number;
+            }[];
+        };
+        /** @description 문제 하나(FR-020·FR-021). 해설은 여기 없다 — `ReplayScorecard.commentary`에만(FR-049-A) */
+        ScenarioPreset: {
+            /** Format: int64 */
+            id: number;
+            /** @description 사건 이름 */
+            title: string;
+            /** @description 그 구간에 무슨 일이 있었는지 한 줄(FR-019). 정답을 적지 않는다 */
+            blurb: string;
+            /** Format: date */
+            startOn: string;
+            /** Format: date */
+            endOn: string;
+            /** @description 주 수. 착수 시점 셋은 12 이하(FR-021) */
+            weeks: number;
+        };
+        /** @description 회차 + 커서(FR-023·FR-027·FR-029·FR-042). 커서는 서버가 소유하고 단조 증가만 한다 */
+        ReplaySession: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            presetId: number;
+            /** @description 회차 식별자. 플레이 지갑의 `run_id`와 같고 채점표의 키다 */
+            runId: string;
+            totalWeeks: number;
+            currentWeek: number;
+            /**
+             * Format: date
+             * @description 커서 — as-of 게이트가 거르는 유일한 기준(FR-035)
+             */
+            weekEndOn: string;
+            /** @enum {string} */
+            status: "active" | "ended";
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            endedAt: string | null;
+        };
+        /** @description `3주차 · 2020-03-13 기준` 배지(FR-040). 값은 서버가 싣고 화면은 계산하지 않는다 */
+        AsOfBadge: {
+            weekNo: number;
+            totalWeeks: number;
+            /** Format: date */
+            weekEndOn: string;
+        };
+        /** @description 주차 화면 네 가지(FR-033). 모든 날짜 필드가 `asOf.weekEndOn` 이하다(FR-035 · SC-001) */
+        ReplayWeek: {
+            session: components["schemas"]["ReplaySession"];
+            asOf: components["schemas"]["AsOfBadge"];
+            /** @description 그 주차에 미국 거래일이 하루라도 있는가. 없으면 매매를 막고 평가만(FR-030) */
+            tradable: boolean;
+            /** @description ① 그 주의 주가 변화 — 보유 종목 + 그 주차 토픽에 연결된 종목(관심 종목 해석, Assumptions). 미국 종목만 */
+            prices: {
+                company: components["schemas"]["CompanyRef"];
+                /**
+                 * Format: date
+                 * @description 커서 이하의 마지막 거래일
+                 */
+                tradeDate: string;
+                closeLocal: number;
+                /** @description 직전 주차 종료일 이하의 마지막 종가 */
+                prevCloseLocal: number | null;
+                /** @description 주간 등락률(%). 직전 종가가 없으면 null */
+                changePct: number | null;
+                held: boolean;
+            }[];
+            /** @description ② 그 주에 발생한 토픽 — 제목·테마·톤만, 본문 없음(FR-009-A). 발생일 ≤ 커서 */
+            topics: {
+                /** Format: int64 */
+                id: number;
+                /** Format: date */
+                occurredOn: string;
+                country: components["schemas"]["Country"];
+                industry: components["schemas"]["Industry"];
+                direction: components["schemas"]["Direction"];
+                impact: components["schemas"]["Impact"];
+                title: string;
+                fallback: boolean;
+                articleCount: number;
+                /** @description 이 회차에서 이미 연 토픽인가(FR-047) */
+                viewed: boolean;
+            }[];
+            /**
+             * @description ③ 그 시점 최신 공시 재무 — 공시일 ≤ 커서(SC-013). `replay_week_metric`에서 읽는다.
+             *     업종 평균 없이 표시하지 않는다(헌법 II) — `industry`가 그 값이다. 재무 팩트가 아직 없으면 빈 배열
+             */
+            metrics: {
+                company: components["schemas"]["CompanyRef"];
+                /** Format: date */
+                asOfOn: string;
+                values: components["schemas"]["ReplayMetricValues"];
+                /** @description 직전 주차의 같은 값 — 변화 표시(FR-033 ③). 첫 주차면 null */
+                prev: components["schemas"]["ReplayMetricValues"] | null;
+                /** @description 같은 (업종, 시장)의 그 주차 값으로 낸 평균 — 1차 `IndustryMetricAverage` 그대로(S4) */
+                industry: {
+                    per: components["schemas"]["IndustryStat"];
+                    pbr: components["schemas"]["IndustryStat"];
+                    revenueYoy: components["schemas"]["IndustryStat"];
+                    opYoy: components["schemas"]["IndustryStat"];
+                    opMargin: components["schemas"]["IndustryStat"];
+                    debtRatio: components["schemas"]["IndustryStat"];
+                    ocfSign: components["schemas"]["IndustryStat"];
+                };
+            }[];
+            /** @description ③의 지표 설명 7종 — 1차 `Metric.help`와 **같은 `metric_help` 행**이다. 값·업종 평균과 달리 종목마다 같으므로 응답에 한 벌만 싣는다. 키는 `Metric.metric` enum 그대로다 */
+            metricHelp: {
+                per: components["schemas"]["MetricHelp"];
+                pbr: components["schemas"]["MetricHelp"];
+                revenue_yoy: components["schemas"]["MetricHelp"];
+                op_yoy: components["schemas"]["MetricHelp"];
+                op_margin: components["schemas"]["MetricHelp"];
+                debt_ratio: components["schemas"]["MetricHelp"];
+                ocf_sign: components["schemas"]["MetricHelp"];
+            };
+            portfolio: components["schemas"]["ReplayPortfolio"];
+        };
+        /** @description 지표 7종. 결손은 null — 0 금지(007 FR-021) */
+        ReplayMetricValues: {
+            per: number | null;
+            pbr: number | null;
+            revenueYoy: number | null;
+            opYoy: number | null;
+            opMargin: number | null;
+            debtRatio: number | null;
+            /** @description -1 또는 1. 부호 지표 */
+            ocfSign: number | null;
+        };
+        IndustryStat: {
+            /** @description 집계에 든 종목이 없으면 null — 화면은 그 지표를 그리지 않는다 */
+            average: number | null;
+            count: number;
+        };
+        /** @description ④ 내 포트폴리오 변화 — 평가는 **주차 종가·주차 환율**로만(FR-037·FR-039). 실시간 현재가를 읽지 않는다 */
+        ReplayPortfolio: {
+            totalAssetKrw: components["schemas"]["Money"];
+            cashKrw: components["schemas"]["Money"];
+            stockKrw: components["schemas"]["Money"];
+            /** @description 직전 주차 종료일 기준 총 평가자산. 첫 주차면 시드 */
+            prevTotalAssetKrw: components["schemas"]["Money"] | null;
+            changeKrw: components["schemas"]["Money"] | null;
+            changePct: number | null;
+            seedKrw: components["schemas"]["Money"];
+            /** @description 그 주차 시점 환율 게이트 값(`getUsdKrwRate(at)`). 미국 종목을 보유하지 않으면 null */
+            fx: components["schemas"]["FxRate"] | null;
+            positions: {
+                company: components["schemas"]["CompanyRef"];
+                qty: number;
+                avgPriceLocal: number;
+                avgFxRate: number;
+                /** @description 그 주차 종가(종목 통화) */
+                priceLocal: number;
+                valueKrw: components["schemas"]["Money"];
+                pnlKrw: components["schemas"]["Money"];
+                pnlPct: number;
+                weightPct: number;
+            }[];
+        };
+        /** @description 세션 주문 패널. 1차 `OrderPanel`과 다른 점은 현재가 자리에 **주차 종가**가 오는 것뿐이다 */
+        ReplayOrderPanel: {
+            asOf: components["schemas"]["AsOfBadge"];
+            tradable: boolean;
+            company: components["schemas"]["CompanyRef"];
+            /** @description 커서 이하 마지막 거래일 종가. 일봉이 없으면 null */
+            closeLocal: number | null;
+            fx: components["schemas"]["FxRate"] | null;
+            cashKrw: components["schemas"]["Money"];
+            holdingQty: number;
+            maxBuyQty: number | null;
+        };
+        ReplayRun: {
+            runId: string;
+            /** Format: int64 */
+            sessionId: number;
+            preset: components["schemas"]["ScenarioPreset"];
+            /** @enum {string} */
+            status: "active" | "ended";
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            endedAt: string | null;
+            weeksPlayed: number;
+            totalWeeks: number;
+        };
+        /** @description 회차 채점표(FR-043~FR-049-A). 순위·등수 필드가 없다(FR-048) */
+        ReplayScorecard: {
+            runId: string;
+            preset: components["schemas"]["ScenarioPreset"];
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            endedAt: string;
+            /** @description 실제로 진행한 주차 수. `skip`이면 총 주 수보다 작다 */
+            weeksPlayed: number;
+            totalWeeks: number;
+            seedKrw: components["schemas"]["Money"];
+            /** @description 구간 끝 종가·환율로 평가한 총 평가자산 */
+            finalAssetKrw: components["schemas"]["Money"];
+            /** @description (최종 − 시드) ÷ 시드 × 100. 1차 `Scorecard.cumulativeReturnPct`와 같은 산식 */
+            returnPct: number;
+            /** @description 같은 기간 S&P500 매수 후 보유와 전액 현금(FR-044). 지수에 구멍이 있으면 값이 null이고 사유가 실린다 — 보간하지 않는다 */
+            benchmark: {
+                /** @description 구간 양끝 종가의 비율 − 1. `change_pct`를 누적하지 않는다 */
+                spxReturnPct: number | null;
+                /** @description 항상 0 */
+                cashReturnPct: number;
+                unavailableReason: string | null;
+            };
+            /** @description returnPct − spxReturnPct. 벤치마크가 없으면 null */
+            excessReturnPct: number | null;
+            /** @description 주차 종가 평가값 시계열의 최대 낙폭 — 1차 `Scorecard.mddPct` 그대로 */
+            mddPct: number;
+            /** @description 종목별 기여도(%p) — 1차 `Scorecard.contributions` 그대로. 평가액은 구간 끝 종가 */
+            contributions: {
+                company: components["schemas"]["CompanyRef"];
+                pctPoints: number;
+            }[];
+            /** @description Σ 수량 × 종가 × (구간 끝 환율 − 평균 체결 환율). 주차 환율로 도는 순수 함수(FR-045 정정) */
+            fxEffectKrw: components["schemas"]["Money"];
+            /** @description 이 회차 주문의 확인율 — 1차 `CheckRate` 그대로(FR-046). 주문 0건이면 null */
+            checkRatePct: number | null;
+            /** @description 주차별 판단 이력(FR-047) — 무엇을 열어 보고 무엇을 사고팔았는지. 열람은 `replay_week_view`, 매매는 `orders.replay_week` */
+            timeline: {
+                weekNo: number;
+                /** Format: date */
+                weekEndOn: string;
+                viewedTopics: {
+                    /** Format: int64 */
+                    id: number;
+                    title: string | null;
+                    /** Format: date */
+                    occurredOn: string;
+                }[];
+                orders: {
+                    /** Format: int64 */
+                    orderId: number;
+                    company: components["schemas"]["CompanyRef"];
+                    side: components["schemas"]["Side"];
+                    qty: number;
+                    priceLocal: number;
+                    amountKrw: components["schemas"]["Money"];
+                }[];
+                /** @description 토픽을 열어 봤는데 매매가 없다 — 두 자료의 차집합 */
+                sawButDidNotTrade: boolean;
+            }[];
+            /** @description 사람이 쓴 해설(FR-049-A). 정답이 아니라 무슨 일이 있었는지. 채점 화면에서만 */
+            commentary: string;
+        };
     };
     responses: {
         /** @description 로그인 필요 → 로그인 유도 다이얼로그(001 FR-007). `code=UNAUTHENTICATED` */
@@ -2086,8 +3241,18 @@ export interface components {
         /** @description 사용자 id 또는 `me` */
         UserIdOrMe: number | "me";
         ChartRange: "1M" | "3M" | "6M" | "1Y";
+        /**
+         * @description 열람할 날짜 `YYYY-MM-DD` (009 FR-009·FR-011·FR-017). **생략하면 지금과 똑같이** 적재된
+         *     최신 날짜다(FR-009 — 아무것도 조작하지 않으면 1차와 동일). 네 뉴스 경로가 이 파라미터
+         *     하나를 `$ref`로 받고, 서버는 `NewsDateResolver` 한 곳에서 날짜를 정한다.
+         *     미생성 날짜를 404로 답하지 않는다 — 200에 `dayStatus.prepared=false`다(FR-013 — 화면이 직전
+         *     날짜를 지우지 않아야 한다). 형식이 틀리면 400 `VALIDATION`이다(화면은 그 전에 오늘로 떨어뜨린다).
+         */
+        AsOfDate: string;
         /** @description 0부터. 페이지 크기 20 고정(006 FR-010). */
         Page: number;
+        /** @description 리플레이 세션(회차) id. 본인 세션이 아니면 404 — 남의 회차를 여는 경로를 만들지 않는다(헌법 VII) */
+        SessionId: number;
     };
     requestBodies: never;
     headers: never;

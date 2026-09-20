@@ -27,6 +27,11 @@ import java.util.TreeSet;
  *
  * <p>중첩·타입 수준 딥 비교는 후속 — openapi-diff 2.0.1이 계약의 {@code oneOf} null 참조에서
  * NPE라 도구를 못 쓴다(001 T030 주석).
+ *
+ * <p><b>{@code allOf}는 구성원의 속성을 합쳐 본다</b>(009 S13). 계약의 {@code OrderPreview}·{@code OrderResult}가
+ * {@code allOf: [Costs, {…}]}라 최상위 {@code properties}가 비어 있는데, 그것을 "스키마 없음"으로 읽으면 세션
+ * 주문 경로({@code POST /api/replay/sessions/{id}/orders…})를 대조할 수 없다. 합친 속성 이름 집합이 곧 응답의
+ * 최상위 속성이다 — 구현 문서(springdoc)는 record 하나로 펼쳐 내보내므로 그쪽과 그대로 비교된다.
  */
 final class ContractDocs {
 
@@ -101,10 +106,22 @@ final class ContractDocs {
         }
         MediaType mediaType = response.getContent().values().iterator().next();
         Schema<?> schema = resolve(api, mediaType.getSchema());
-        if (schema == null || schema.getProperties() == null) {
+        if (schema == null) {
             return null;
         }
-        return new TreeSet<>(schema.getProperties().keySet());
+        Set<String> names = new TreeSet<>();
+        if (schema.getProperties() != null) {
+            names.addAll(schema.getProperties().keySet());
+        }
+        if (schema.getAllOf() != null) {
+            for (Schema<?> member : schema.getAllOf()) {
+                Schema<?> resolved = resolve(api, member);
+                if (resolved != null && resolved.getProperties() != null) {
+                    names.addAll(resolved.getProperties().keySet());
+                }
+            }
+        }
+        return names.isEmpty() ? null : names;
     }
 
     static Schema<?> resolve(OpenAPI api, Schema<?> schema) {

@@ -4,8 +4,7 @@
  * **색은 `globals.css` 토큰에서만 읽는다.** 인라인 hex를 쓰면 §2-9 대비 검증이 무의미해진다.
  * 캔버스는 CSS 변수를 직접 못 읽으므로 `getComputedStyle`로 한 번 뽑아 캐시한다.
  *
- * `render.ts`에서 빼낸 이유는 소비자가 둘이 되었기 때문이다 — 별 배경(`starfield.ts`)도
- * `--color-star`를 읽는다.
+ * `render.ts`에서 빼낸 이유는 그리는 코드와 색을 읽는 코드를 나누기 위해서다.
  */
 
 /** 토큰을 매 프레임 읽으면 60fps × `getComputedStyle`이다 — 강제 리플로가 걸린다. */
@@ -24,8 +23,21 @@ export const TOKENS = [
   "--color-globe-lit",
   "--color-globe-shadow",
   "--color-globe-land",
-  "--color-star",
+  "--color-globe-land-lit",
+  "--color-globe-target",
+  "--color-void",
+  "--color-globe-border",
+  "--color-globe-atmosphere",
+  "--color-globe-label",
   "--color-line-faint",
+  /*
+   * ⚠️ **국가 식별색 다섯은 `render.ts`가 키를 조립해서 읽는다** (`--color-country-` + 나라 코드).
+   * 조립된 키는 이 목록에 있어야만 값이 실린다 — 빠지면 `readPalette`가 `undefined`를 주고
+   * `channels`가 그 자리에서 터진다(2026-09-15에 실제로 그렇게 나갔다).
+   *
+   * <p>정적으로 찾을 수 없는 참조이므로 <b>이 다섯 줄이 유일한 연결</b>이다. 나라가 늘면
+   * 여기도 늘려야 하고, `palette.test.ts`가 계약의 나라 목록과 맞대 그것을 잡는다.
+   */
   "--color-country-kr",
   "--color-country-us",
   "--color-country-cn",

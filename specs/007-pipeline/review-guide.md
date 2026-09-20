@@ -88,7 +88,7 @@ def validate_evidence(evidence_ids: list[str], input_keys: list[str]) -> bool:
 | LLM `custom_id` (R6) | `report:{CC}:{date}:{cluster_id}` — 군집 단위 | arch §5-4의 `{industry}` 포함 형식 — 다중 업종 토픽을 업종 수만큼 중복 생성함 |
 | 군집 식별자 (R7) | `sha256(정렬된 기사 키)[:16]` | HDBSCAN 내부 라벨(실행 간 비결정) · 대표 키워드 해시(튜닝에 따라 변함) |
 
-> ⚠️ **R6은 `arch/ai-pipeline.md §5-4`와 의도적으로 어긋난 상태다.** arch 정정은 T056에 남아 있다.
+> ⚠️ **R6은 `arch/ai-pipeline.md §5-4`와 의도적으로 어긋난 상태였다.** arch 정정은 T056에서 끝났다.
 
 ---
 
@@ -118,7 +118,11 @@ total = 현금 + Σ(수량 × 현재가 × 환율)
 
 재계산 선별: 현재가 갱신 → **그 종목 보유자만**, 환율 갱신 → **전체**(`test_select_wallets_price_update_only_holders` · `test_select_wallets_fx_update_all`). NF-01(랭킹 점수 = 지갑 평가자산 동일 환율)은 `test_nf01_ranking_score_equals_wallet_valuation`이 지킨다.
 
-Redis 계약: `price:{mkt}:{code}` = `"price|prevClose|asOfEpochSeconds"`, TTL 60s (001 공유 계약 ③, `test_price_redis_value_format`·`test_price_key_and_ttl`).
+Redis 계약: `price:{mkt}:{code}` = `"price|prevClose|asOfEpochSeconds"`, TTL 300s (001 공유 계약 ③, `test_price_redis_value_format`·`test_price_key_and_ttl`·`test_price_ttl_outlives_one_poll_cycle`).
+
+> TTL은 2026-09-09에 60s → 300s로 올렸다. 수집기가 48종목을 돈 **뒤에** 60초를 쉬므로 한 종목의
+> 갱신 간격이 `루프 + 60초`가 되고, TTL이 60초면 매 주기마다 루프 시간만큼 키가 빈다. 그 구간의
+> 요청이 `QUOTE_UNAVAILABLE`로 막혀 운영에서 503이 주기적으로 떴다. **001 오너 확인 대상.**
 
 ### 주의
 
@@ -201,7 +205,7 @@ ruff    All checks passed
 
 ## 8. T055·T066 검수 시트 (2026-09-04 추가)
 
-T055(실토픽 20건 사람 검수)와 T066(국가 판정 표본 검수)은 같은 표본 20건으로 한 번에 처리한다. 주간 검수의 원칙과 한 건당 3분 판정 절차는 Cushion 런북 `runbook/pipeline-review.md`에 이미 있으므로, 이 절에는 그 런북에 없는 세 가지만 둔다. 국가와 업종으로 층화한 추출 SQL, 두 태스크가 각각 노리는 사각지대를 판정하는 항목, 그리고 조치 열이 있는 기록 양식이다. 백필 데이터가 들어오면 8.1의 SQL을 실행하고 8.3의 표를 채우는 것만으로 검수를 시작할 수 있다.
+T055(실토픽 20건 사람 검수)와 T066(국가 판정 표본 검수)은 같은 표본 20건으로 한 번에 처리한다. 주간 검수의 원칙과 한 건당 3분 판정 절차는 런북 `runbook/pipeline-review.md`에 이미 있으므로, 이 절에는 그 런북에 없는 세 가지만 둔다. 국가와 업종으로 층화한 추출 SQL, 두 태스크가 각각 노리는 사각지대를 판정하는 항목, 그리고 조치 열이 있는 기록 양식이다. 백필 데이터가 들어오면 8.1의 SQL을 실행하고 8.3의 표를 채우는 것만으로 검수를 시작할 수 있다.
 
 ### 8.1 표본 20건 추출 SQL
 

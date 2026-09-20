@@ -11,16 +11,20 @@
 """
 
 from datetime import date
+from pathlib import Path
 
 import pytest
 
 from collector.financial import (
     _calendar_quarter,
+    collect_edgar,
     compute_snapshot,
     edgar_cik_map,
     extract_edgar_facts,
+    load_edgar_cik_extra,
     resolve_facts,
 )
+from common.dictionaries import DictionaryError
 
 TAGS = {
     ("revenue", "edgar"): [
@@ -294,3 +298,144 @@ def test_bank_without_operating_income_yields_none_never_zero():
     assert snap["revenue_yoy"] == pytest.approx(182447 / 177556 - 1)
     assert snap["op_yoy"] is None and snap["op_margin"] is None
     assert not any(v == 0 for v in snap.values())
+
+
+# ─────────── 수집 창 (009 FR-038 — 과거 프리셋을 채우려면 넓혀야 한다) ───────────
+
+
+class _RecordingCursor:
+    """insert를 받아 적는 가짜 커서 — `_DryRunCursor`와 달리 무엇이 들어갔는지 본다."""
+
+    def __init__(self):
+        self.rows: list[dict] = []
+
+    def execute(self, _sql, params=None):
+        if params is not None:
+            self.rows.append(params)
+
+
+def _annual(year: int) -> dict:
+    """그 해 1월~12월 연간 팩트. 공시는 이듬해 2월."""
+    return {
+        "start": f"{year}-01-01",
+        "end": f"{year}-12-31",
+        "val": 100 + year,
+        "filed": f"{year + 1}-02-13",
+    }
+
+
+# 작년치는 어느 날 돌려도 3년 창 안이고, 2019년치는 시간이 갈수록 더 밖으로 나간다.
+RECENT_YEAR = date.today().year - 1
+PRESET_YEAR = 2019  # preset 1(코로나 침체, 2020-02~03)이 보는 회계연도
+
+
+def _only_nvidia(monkeypatch, entries: list[dict]) -> None:
+    monkeypatch.setattr("collector.financial.edgar_cik_map", lambda ua: {"NVDA": 1045810})
+    monkeypatch.setattr(
+        "collector.financial._get_json",
+        lambda url, ua: _cf("us-gaap:Revenues", "USD", entries),
+    )
+
+
+def test_default_window_still_keeps_only_the_last_three_years(monkeypatch):
+    """기본값을 넓히면 새벽 체인이 매주 전체 이력을 다시 훑는다 — 3년으로 남아야 한다."""
+    _only_nvidia(monkeypatch, [_annual(PRESET_YEAR), _annual(RECENT_YEAR)])
+    cur = _RecordingCursor()
+
+    collect_edgar(cur, [(1, "NVDA")], TAGS, "ua", sleep_s=0)
+
+    assert [r["fiscal_period"] for r in cur.rows] == [f"{RECENT_YEAR}FY"]
+
+
+def test_since_reaches_back_to_the_preset_window(monkeypatch):
+    """`--since` 없이는 2020년 프리셋의 주차 재무가 전부 NULL로 남는다(009 FR-038)."""
+    _only_nvidia(monkeypatch, [_annual(PRESET_YEAR), _annual(RECENT_YEAR)])
+    cur = _RecordingCursor()
+
+    collect_edgar(cur, [(1, "NVDA")], TAGS, "ua", sleep_s=0, since=date(2018, 1, 1))
+
+    assert sorted(r["fiscal_period"] for r in cur.rows) == [
+        f"{PRESET_YEAR}FY",
+        f"{RECENT_YEAR}FY",
+    ]
+
+
+# ─────────── 법인을 새로 등록한 회사 (S15P21E103-279) ───────────
+
+
+CIK_EXTRA_CSV = Path(__file__).parents[1] / "dictionaries" / "edgar_cik_extra.csv"
+
+
+def _by_cik(payloads: dict[int, dict]):
+    """URL에서 CIK를 읽어 알맞은 companyfacts를 준다."""
+
+    def fake(url: str, ua: str) -> dict:
+        for cik, payload in payloads.items():
+            if f"CIK{cik:010d}" in url:
+                return payload
+        raise AssertionError(f"사전에 없는 CIK를 불렀다 — {url}")
+
+    return fake
+
+
+def test_extra_cik_is_added_not_replaced(monkeypatch):
+    """새 법인에는 최근 분기만, 옛 법인에는 과거가 있다 — 둘 다 받아야 한다.
+
+    XOM이 그랬다. 티커 표가 2115436(us-gaap 94태그, 2025-06부터)을 주는데 과거는
+    34088(438태그, Revenues 2009년부터)에 있어 2020년 프리셋에서 혼자 비었다.
+    """
+    monkeypatch.setattr("collector.financial.edgar_cik_map", lambda ua: {"XOM": 2115436})
+    monkeypatch.setattr(
+        "collector.financial._get_json",
+        _by_cik({
+            2115436: _cf("us-gaap:Revenues", "USD", [_annual(RECENT_YEAR)]),
+            34088: _cf("us-gaap:Revenues", "USD", [_annual(RECENT_YEAR - 1)]),
+        }),
+    )
+    cur = _RecordingCursor()
+
+    collect_edgar(cur, [(1, "XOM")], TAGS, "ua", sleep_s=0, extra_ciks={"XOM": [34088]})
+
+    assert sorted(r["fiscal_period"] for r in cur.rows) == [
+        f"{RECENT_YEAR - 1}FY",
+        f"{RECENT_YEAR}FY",
+    ]
+
+
+def test_one_failing_cik_does_not_drop_the_other(monkeypatch):
+    """한쪽이 죽었다고 그 종목을 통째로 버리지 않는다 — 온 것은 적재한다."""
+    monkeypatch.setattr("collector.financial.edgar_cik_map", lambda ua: {"XOM": 2115436})
+
+    def fake(url: str, ua: str) -> dict:
+        if "CIK0002115436" in url:
+            raise OSError("500 Server Error")
+        return _cf("us-gaap:Revenues", "USD", [_annual(RECENT_YEAR)])
+
+    monkeypatch.setattr("collector.financial._get_json", fake)
+    cur = _RecordingCursor()
+
+    collect_edgar(cur, [(1, "XOM")], TAGS, "ua", sleep_s=0, extra_ciks={"XOM": [34088]})
+
+    assert [r["fiscal_period"] for r in cur.rows] == [f"{RECENT_YEAR}FY"]
+
+
+def test_shipped_cik_dictionary_holds_the_old_exxon_entity():
+    assert load_edgar_cik_extra(CIK_EXTRA_CSV) == {"XOM": [34088]}
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ("code,cik\nXOM,34088\n", "헤더"),
+        ("code,cik,note\nXOM,34088,\n", "빈 칸"),
+        ("code,cik,note\nXOM,삼만사천,x\n", "정수가 아님"),
+        ("code,cik,note\nXOM,0,x\n", "양수가 아님"),
+        ("code,cik,note\nXOM,34088,x\nXOM,34088,y\n", "같은 CIK 중복"),
+    ],
+)
+def test_malformed_cik_dictionary_is_rejected(tmp_path, body, reason):
+    path = tmp_path / "edgar_cik_extra.csv"
+    path.write_text(body, encoding="utf-8")
+
+    with pytest.raises(DictionaryError):
+        load_edgar_cik_extra(path)

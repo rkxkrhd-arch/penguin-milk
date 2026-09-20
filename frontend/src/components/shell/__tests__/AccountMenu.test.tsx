@@ -95,10 +95,20 @@ describe("AccountMenu — 프로필 (001 FR-005)", () => {
     await userEvent.click(screen.getByRole("button", { name: "계정 메뉴" }));
 
     expect(container.querySelectorAll("img")).toHaveLength(0);
-    // 아바타에 색을 배정하지 않는다 — 의미색·국가색과 다른 세 번째 색 축이 생긴다(AGENTS §1).
+    /*
+     * 아바타에 색을 **배정**하지 않는다 — 의미색·국가색과 다른 세 번째 색 축이 생긴다(AGENTS §1).
+     *
+     * ⚠️ **상호작용 표시는 이 규칙이 아니다**(2026-09-15). 레일 하단 컨트롤은 가리켰을 때 활성
+     * 메뉴와 같은 옅은 시안이 돈다(오너 요청). 그것까지 막으면 이 칸만 레일에서 반응하지 않는
+     * 자리가 된다. 여기서 재는 것은 **평상시 모습**이므로 `hover:` 접두가 붙은 클래스는 뺀다.
+     */
     const trigger = screen.getByRole("button", { name: "계정 메뉴" });
+    const resting = trigger.className
+      .split(" ")
+      .filter((c) => !c.startsWith("hover:"))
+      .join(" ");
     for (const tone of ["neon-blue", "neon-emerald", "neon-pink", "country-"]) {
-      expect(trigger.className).not.toContain(tone);
+      expect(resting).not.toContain(tone);
     }
   });
 
@@ -124,6 +134,57 @@ describe("AccountMenu — 프로필 (001 FR-005)", () => {
     const trigger = screen.getByRole("button", { name: "계정 메뉴" });
     expect(trigger.querySelector("svg")).not.toBeNull();
     expect(trigger.textContent).toBe("");
+  });
+
+  it("지갑 항목이 내 포트폴리오로 간다 — 두 화면이 하나로 합쳐졌다", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountMenu nickname="펭귄왕" />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "계정 메뉴" }));
+
+    expect(screen.getByRole("menuitem", { name: "내 지갑" })).toHaveAttribute(
+      "href",
+      "/portfolio/me",
+    );
+  });
+
+  /**
+   * ★ **과거 모의투자는 이 메뉴가 아니라 전역 내비에 있다** (009 FR-018 → 2026-09-17 오너 요청).
+   *
+   * <p>되살리면 같은 진입점이 둘이 된다 — 이 메뉴는 레일과 탭 바 <b>양쪽</b>에 붙으므로
+   * (001 FR-012) 640px 미만에서는 탭 바의 항목과 나란히 서고, 닉네임 잠금 규칙도 두 곳에
+   * 갈려 적히게 된다. 항목 자체를 지키는 것은 `SideNav.test`·`MobileTabBar.test`다.
+   */
+  it("★ 과거 모의투자 항목을 갖지 않는다 — 전역 내비로 옮겼다", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountMenu nickname="펭귄왕" />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "계정 메뉴" }));
+
+    expect(screen.queryByText(/과거 모의투자/)).toBeNull();
+  });
+
+  /**
+   * ⚠️ 001 FR-003이 "내비 항목은 <b>비활성으로 두되</b> 없애지 않는다"고 정했고 레일은 그렇게
+   * 하는데, 이 메뉴만 빠져 있었다. 눌리기는 하고 누르면 `RequireAuth`가 닉네임 화면으로
+   * 되돌려서, 사용자는 왜 튕겼는지 모른 채 두 번 이동했다.
+   */
+  it("★ 닉네임이 없으면 지갑 항목이 잠기고 이유가 이름에 붙는다 (001 FR-003)", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountMenu />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "계정 메뉴" }));
+
+    expect(screen.queryByRole("menuitem", { name: "내 지갑" })).toBeNull();
+    const locked = screen.getByRole("menuitem", { name: /내 지갑 · 닉네임을 정한 뒤에/ });
+    expect(locked).toHaveAttribute("aria-disabled", "true");
+    expect(locked.tagName).not.toBe("A");
   });
 });
 

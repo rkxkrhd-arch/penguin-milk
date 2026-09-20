@@ -92,7 +92,7 @@ def main() -> int:
         positions.setdefault(user_id, []).append((market, code, Decimal(qty)))
 
     # ── 현재가: Redis에서 한 번에 ─────────────────────────────────────────
-    # 키 이름의 시장 부분이 대문자다(`price:KR:005930`). Cushion `arch/infra.md §5`는
+    # 키 이름의 시장 부분이 대문자다(`price:KR:005930`). `arch/infra.md §5`는
     # 소문자(`price:kr:{ticker}`)로 적혀 있어 문서와 구현이 어긋나 있다 —
     # 어느 쪽이 맞는지는 스펙 소관이라 여기서는 세 형태를 다 찾아보고 무엇으로 찾았는지
     # 보고한다. 한쪽만 보고 조용히 건너뛰면 "비교할 사용자가 없다"로 잘못 결론난다.

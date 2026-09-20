@@ -26,6 +26,21 @@ services:
       - ${PMA_DEPLOY_ROOT:-/home/ubuntu/penguinmilk-deploy}/shared/certbot/www:/var/www/certbot:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro
 
+  # ── 서버에서는 `seed` 프로파일을 켜지 않는다 (S15P21E103-172 · S15P21E103-284) ──
+  # compose.pm.yml과 같은 두 줄이다. pm에는 2026-09-08 사고 뒤 들어갔지만 pma에는 빠져
+  # 있었고, 2026-09-18 실측에서 pma 백엔드가 `core,seed`로 떠 있었다. 이 상태에서는
+  # pm 파이프라인 산출물을 스냅샷으로 넣어도 다음 기동에서 `R__004_topics.sql`의
+  # `TRUNCATE topic ... CASCADE`가 다시 돌아 목 30건으로 되돌린다. 매일 스냅샷을 받는
+  # 발표 서버에는 목 seed가 있을 자리가 없다. `scripts/check-seed-profile.sh`가 이 두 줄의
+  # 삭제를 CI에서 막는다.
+  backend-blue:
+    environment:
+      SPRING_PROFILES_ACTIVE: core
+
+  backend-green:
+    environment:
+      SPRING_PROFILES_ACTIVE: core
+
   # ── pma 최종 프로파일 상주 (008 T048, FR-024) ──────────────────────────
   kafka:
     restart: unless-stopped
@@ -59,3 +74,17 @@ services:
 
   node-exporter:
     restart: unless-stopped
+
+  # ── S15P21E103-171 로그 수집 ─────────────────────────────────────────────────────
+  # pma에는 Loki를 두지 않는다. Grafana가 pm에 있으므로 로그도 pm 한 곳에 모아야
+  # 대시보드에서 두 서버를 한 화면에서 볼 수 있다(adr/0001의 "관측은 pm 전용"과 같은 결).
+  #
+  # 주소가 도메인이 아니라 pm의 사설 IP인 것은 prometheus.yml의 `backend-pma` 타깃과
+  # 같은 사정이다. 공개 nginx(443)를 거치지 않으므로 서비스 트래픽과 섞이지 않고,
+  # pm 쪽 `DOCKER-USER`가 이 한 대만 3100에 들여보낸다.
+  alloy:
+    restart: unless-stopped
+    environment:
+      ALLOY_HOST: pma
+      ALLOY_ENVIRONMENT: prod
+      LOKI_URL: http://${PM_PRIVATE_IP:-172.26.6.120}:3100/loki/api/v1/push

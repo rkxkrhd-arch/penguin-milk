@@ -11,8 +11,8 @@ import { CursorTooltip } from "@/components/ui/Tooltip";
  *
  * <p><b>`0`과 `null`을 다르게 그린다.</b>
  * <ul>
- *   <li>`0` → `뉴스 0건` — 오늘 그 나라 뉴스가 없다</li>
- *   <li>`null` → `뉴스 —` — 조회에 실패해서 <b>모른다</b></li>
+ *   <li>`0` → `토픽 0건` — 오늘 그 나라에 토픽이 없다</li>
+ *   <li>`null` → `토픽 —` — 조회에 실패해서 <b>모른다</b></li>
  * </ul>
  *
  * <p>모르는 값에 숫자를 쓰면 사용자가 "없다"로 읽는다(`screens.md §2-2`).
@@ -43,7 +43,7 @@ export function CountryTooltip({
         <span className="font-bold text-ink">{name}</span>
         <span className="text-ink-dim">·</span>
         <span className="num text-ink-dim">
-          뉴스 {topicCount === null ? "—" : `${topicCount}건`}
+          토픽 {topicCount === null ? "—" : `${topicCount}건`}
         </span>
       </span>
     </CursorTooltip>

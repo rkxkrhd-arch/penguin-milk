@@ -6,7 +6,7 @@
 
 **baseline**: `origin/dev` `69897a8`(2026-09-02). 001(인증·환율 게이트·`AssetValuationService`·탈퇴)·002(종목 화면)·003(주문·비용·컷인 ①②④⑧) 백엔드와 001·002·003 프론트가 **머지되어 코드로 존재**한다. 이 plan은 004를 **그 위에 얹는 것**으로 세운다 — 003 rev2와 같은 방식. `main`에는 001 계약·스키마만 있으므로 구현 브랜치는 `origin/dev`에서 딴다.
 
-**참고 문서(Cushion `penguin-milk`)**: `spec/plan.md §8·§9·§14`, `spec/features.md §8(RK)·§9(SC)`, `spec/screens.md S8·S9·§7`, `arch/architecture.md §1-2·§2-3·§3-3·§3-4·§8`, `arch/infra.md §5·§6·§10·§11`, `arch/api.md §0·§5·§6`, `.specify/memory/constitution.md` v1.0.2 III·V·VI·VII·IX.
+**참고 문서**: `spec/plan.md §8·§9·§14`, `spec/features.md §8(RK)·§9(SC)`, `spec/screens.md S8·S9·§7`, `arch/architecture.md §1-2·§2-3·§3-3·§3-4·§8`, `arch/infra.md §5·§6·§10·§11`, `arch/api.md §0·§5·§6`, `.specify/memory/constitution.md` v1.0.2 III·V·VI·VII·IX.
 
 **로컬 baseline 문서**: `specs/001-foundation/{spec,plan,research,data-model,schema.sql,contracts/openapi.yaml}` · `specs/003-trading/{plan,research,data-model,contracts/constants.md}` · `specs/007-pipeline/{plan,tasks,data-model}` · `specs/008-platform/{plan,contracts/compose-profiles.md}` — 전부 `origin/dev`에 존재.
 
@@ -221,7 +221,7 @@ Phase 1 설계가 게이트를 새로 위반하지 않는다:
 
 **재점검 결과: 통과.**
 
-## 001 · 003 · 007 · Cushion 조율 (research.md 상세)
+## 001 · 003 · 007 · 기획 문서 조율 (research.md 상세)
 
 | 항목 | 상태 | 처리 |
 | --- | --- | --- |
@@ -236,7 +236,7 @@ Phase 1 설계가 게이트를 새로 위반하지 않는다:
 | 001 `openapi.yaml` 정합 4건 | 계약 | **001 계약 docs MR**(스펙 오너 승인). `Ranking.fx` nullable은 **US1 착수 전** 머지가 필요하다(analyze O1). 머지 후 `pnpm gen:api` |
 | `spec.md` 문구 정정 2건 — FR-006 프로파일 조건, Key Entities RankingSnap 귀속 | spec | **docs MR, 스펙 오너 승인**. 구현 비차단(analyze U1·T1) |
 | `jobs/stream_realtime.py` `ranking:updated_at` SET | 007 소유 | **007 코드 MR 1줄.** 전까지 `updatedAt`은 004 갱신만 반영 |
-| `arch/infra.md §5` Redis 키 표 +1 · `arch/architecture.md §8` ZSET 주기 체크 | Cushion | docs MR(`doc_put`). 008 data-model §3 키 수는 008 오너 |
+| `arch/infra.md §5` Redis 키 표 +1 · `arch/architecture.md §8` ZSET 주기 체크 | 기획 문서 | docs MR. 008 data-model §3 키 수는 008 오너 |
 | 001 US4 프론트 `RequireAuth`(T067)·`useRequireLogin`(T068) | **미착수** | 004는 `useAuth()` + `auth:required`로 가드, 머지되면 교체 |
 | 001 `FxRateLabel`·`StaleFxBadge`·`RankingDisclaimer`·`RetryCard` | 존재 — "004 화면 배치만 남음"(001 T055·T060) | 004가 S8·S9에 배치 |
 | 007 시세 틱(`data` 프로파일) | 007 T040 완료 | `core`에서는 틱 없음 — FR-006 시연은 quickstart US2 절차(R-15) |
@@ -244,6 +244,6 @@ Phase 1 설계가 게이트를 새로 위반하지 않는다:
 
 ## Phase 2 — Tasks ([tasks.md](./tasks.md), 2026-09-02 생성 · analyze 반영)
 
-70개 태스크. Setup(T001~T006, 계약 정정을 US1 차단 항목으로 앞세움) → Foundational(T007~T018, 리포지토리·`RankingBoard`·`RankingRefresher`·가입 등재 훅) → US1(T019~T028) → US2(T029~T033, NF-01 게이트) → US3(T034~T042) → US4(T043~T049) → US5(T050~T064) → Polish(T065~T070, 007 요청·Cushion·spec 정정·성능 실측). 각 US는 **테스트 태스크 → 구현 태스크** 순(헌법 IX).
+70개 태스크. Setup(T001~T006, 계약 정정을 US1 차단 항목으로 앞세움) → Foundational(T007~T018, 리포지토리·`RankingBoard`·`RankingRefresher`·가입 등재 훅) → US1(T019~T028) → US2(T029~T033, NF-01 게이트) → US3(T034~T042) → US4(T043~T049) → US5(T050~T064) → Polish(T065~T070, 007 요청·기획 문서·spec 정정·성능 실측). 각 US는 **테스트 태스크 → 구현 태스크** 순(헌법 IX).
 
 `/speckit-analyze`(2026-09-02) 권장사항을 전부 반영했다 — 신규 가입자 등재(G1), 계약 정정 순서(O1), `CompanyRepository.findByMarket`(I1), 헤더 환율 중복 제거(D1), 퍼센트 포맷(A1), 아키텍처 문서 갱신(I2), 성능 측정(C1), 엣지 테스트(C2), 체결 경로 중복 계산(E1), spec 문구(U1·T1), `Ranking.me` 계약 문구(U2). 상세는 `tasks.md` 머리말 표.

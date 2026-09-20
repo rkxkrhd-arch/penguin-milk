@@ -3,7 +3,6 @@
 import { ChevronDown } from "lucide-react";
 import type { ScreenerQuery } from "@/api/stocks";
 import { INDUSTRY_LABEL, type Industry } from "@/lib/industry";
-import { Chip } from "@/components/ui/Chip";
 
 type Sort = NonNullable<ScreenerQuery["sort"]>;
 
@@ -37,14 +36,14 @@ export type { Sort };
  * (업종, 시장)별이다(`ScreenerService.industryAverages`) — 같은 화면에 기준이 다른 두 평균이
  * 서게 됐다. **선택지 셋을 `screens.md §10` 미결로 올려 두었고 문구는 기획이 정한다.**
  *
- * ### 정렬은 드롭다운, 업종은 칩이다
+ * ### 둘 다 드롭다운이다 (2026-09-16)
  *
- * 정렬만 접었다(오너 결정). 둘의 성질이 다르다:
+ * 2026-09-07에는 **정렬만** 접혀 있었다. 업종은 *"여섯 개가 한 줄에 들어가고, 옆 업종으로
+ * 옮겨 다니는 조작이라 접으면 클릭이 두 번이 된다"*는 이유로 칩이었다(오너 결정).
  *
- * - **정렬은 값이 하나다.** 접혀도 트리거에 지금 걸린 값이 그대로 보이므로 잃는 것이 없고,
- *   라벨이 `평소보다 많이 거래된 순`처럼 길어 칩 네 개가 한 줄을 통째로 먹었다.
- * - **업종은 훑어 보는 것이다.** 여섯 개가 한 줄에 들어가고, 옆 업종으로 옮겨 다니는 조작이라
- *   접으면 클릭이 두 번이 된다.
+ * **그 전제가 폭과 함께 사라졌다.** 목록이 카드 그리드에서 **280px 한 열**(종목 레일)로
+ * 바뀌면서 칩 여섯 개가 세 줄이 되고, 그 세 줄이 목록에서 종목 두 개분의 높이를 먹는다.
+ * `IndustryTabs`는 소비처가 없어져 걷어 냈다 — 쓰이지 않는 단계를 남기지 않는다(§10).
  *
  * 006 `SearchFilterBar`가 *"`select`가 아니라 칩인 이유"*를 적어 둔 것과 어긋나지 않는다 —
  * 그쪽은 **셋을 겹쳐 걸 수 있어** 무엇이 걸렸는지가 항상 보여야 하는 자리다(FR-005).
@@ -115,21 +114,71 @@ function sortOrNull(raw: string | null): Sort | null {
 
 export { INDUSTRIES, SORTS, SORT_LABEL, DEFAULT_INDUSTRY, DEFAULT_SORT, sortOrNull };
 
-export function IndustryTabs({
+const SORT_SELECT_ID = "screener-sort";
+const INDUSTRY_SELECT_ID = "screener-industry";
+
+/**
+ * 컨트롤 하나의 옷 — 라벨 + 네이티브 `<select>` + 얹은 화살표.
+ *
+ * <p>정렬 하나뿐이던 것을 <b>업종 드롭다운이 생기면서</b> 꺼냈다(2026-09-16, 종목 레일).
+ * 두 컨트롤이 같은 줄·같은 열에 서는데 옷을 각자 적으면 테두리 반경과 포커스 링이 갈린다 —
+ * 실제로 이 레포가 활성 칩 배경 3종·취소 버튼 테두리 2종으로 겪은 것이다(`AGENTS.md` 맨 앞).
+ *
+ * <h3>`layout`</h3>
+ * <table>
+ * <tr><td>`inline`</td><td>라벨이 왼쪽. S6 스크리너 헤더 — 업종 칩과 한 줄에 선다</td></tr>
+ * <tr><td>`stack`</td><td>라벨이 위, 컨트롤이 열 폭 전부. 종목 레일(280px) — `평소보다 많이
+ * 거래된 순`이 라벨과 한 줄에 서면 226 + 36 = 262px으로 248px 안쪽을 넘긴다</td></tr>
+ * </table>
+ */
+function FilterSelect<T extends string>({
+  id,
+  label,
   value,
+  options,
+  optionLabel,
+  layout,
   onChange,
 }: {
-  value: Industry;
-  onChange: (industry: Industry) => void;
+  id: string;
+  label: string;
+  value: T;
+  options: readonly T[];
+  optionLabel: (option: T) => string;
+  layout: "inline" | "stack";
+  onChange: (next: T) => void;
 }) {
+  const stacked = layout === "stack";
+
   return (
-    // 모바일에서 칩이 줄바꿈된다(§8 — "업종·정렬 칩 wrap")
-    <div role="group" aria-label="업종" className="flex flex-wrap gap-1">
-      {INDUSTRIES.map((industry) => (
-        <Chip key={industry} active={industry === value} onClick={() => onChange(industry)}>
-          {INDUSTRY_LABEL[industry]}
-        </Chip>
-      ))}
+    <div className={stacked ? "" : "flex items-center gap-2"}>
+      {/* 라벨은 2급 본문이다 — 캡션 급(`text-xs`·`ink-faint`)이 아니다(`page.tsx` §컨트롤 라벨) */}
+      <label
+        htmlFor={id}
+        className={`text-sm text-ink-dim ${stacked ? "mb-1 block" : "shrink-0"}`}
+      >
+        {label}
+      </label>
+      <div className={stacked ? "relative block" : "relative"}>
+        <select
+          id={id}
+          value={value}
+          onChange={(e) => onChange(e.target.value as T)}
+          className={`sheen appearance-none rounded-full border border-glass-border bg-void-2 py-1 pl-3 pr-8 text-sm text-ink transition-colors outline-none hover:border-neon-blue focus-visible:ring-2 focus-visible:ring-neon-blue ${
+            stacked ? "w-full" : ""
+          }`}
+        >
+          {options.map((option) => (
+            <option key={option} value={option}>
+              {optionLabel(option)}
+            </option>
+          ))}
+        </select>
+        <ChevronDown
+          aria-hidden
+          className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-dim"
+        />
+      </div>
     </div>
   );
 }
@@ -145,11 +194,14 @@ export function IndustryTabs({
  * `aria-label`로 이름을 주는 방법은 쓰지 않는다 — 보이는 라벨이 있으면 그것이 이름이어야
  * 하고, `aria-label`은 보이는 값을 덮는 사고를 낸다(AGENTS.md §6).
  *
- * id가 상수인 것은 한 화면에 정렬이 하나뿐이라서다. 둘이 되면 `useId`로 바꾼다.
+ * id가 상수인 것은 **한 화면에 정렬이 하나뿐**이라서다. 종목 레일이 자기 정렬 드롭다운을
+ * 갖게 된 뒤에도 그대로인데, 레일은 `/stocks`에서 아무것도 그리지 않고(`ScreenerRail`) 카드
+ * 그리드는 `/stocks/{id}`에 없어서 **둘이 같이 서는 주소가 없기 때문이다.** 한 화면에 둘이
+ * 되는 날 `useId`로 바꾼다 — 그때는 `<label htmlFor>`가 앞의 컨트롤을 가리켜 조용히 어긋난다.
  *
  * ### 모양
  *
- * 칩 `idle="filled"`와 같은 옷을 입힌다(`border-glass-border bg-void-2` + `hover:border-neon-blue`)
+ * 옷은 아래 `FilterSelect`가 갖는다. 칩 `idle="filled"`와 같다(`border-glass-border bg-void-2` + `hover:border-neon-blue`)
  * — 바로 옆 업종 칩과 같은 줄에 서므로 다른 표면으로 보이면 안 된다. 다만 **지금 걸린 값을
  * 보여주는 자리라 글자는 1급(`text-ink`)**이다.
  *
@@ -163,39 +215,52 @@ export function IndustryTabs({
  * 쓴다** — 링 없이 outline만 걷으면 키보드 사용자에게 포커스가 아예 안 보이고, 링만 얹으면
  * 브라우저 기본 링과 겹쳐 두 겹이 된다. `hover`는 마우스용이라 이 자리를 대신하지 못한다.
  */
-const SORT_SELECT_ID = "screener-sort";
-
 export function SortSelect({
   value,
+  layout = "inline",
   onChange,
 }: {
   value: Sort;
+  layout?: "inline" | "stack";
   onChange: (sort: Sort) => void;
 }) {
   return (
-    <div className="flex items-center gap-2">
-      {/* 라벨은 2급 본문이다 — 캡션 급(`text-xs`·`ink-faint`)이 아니다(`page.tsx` §컨트롤 라벨) */}
-      <label htmlFor={SORT_SELECT_ID} className="shrink-0 text-sm text-ink-dim">
-        정렬
-      </label>
-      <div className="relative">
-        <select
-          id={SORT_SELECT_ID}
-          value={value}
-          onChange={(e) => onChange(e.target.value as Sort)}
-          className="appearance-none rounded-full border border-glass-border bg-void-2 py-1 pl-3 pr-8 text-sm text-ink transition-colors outline-none hover:border-neon-blue focus-visible:ring-2 focus-visible:ring-neon-blue"
-        >
-          {SORTS.map((sort) => (
-            <option key={sort} value={sort}>
-              {SORT_LABEL[sort]}
-            </option>
-          ))}
-        </select>
-        <ChevronDown
-          aria-hidden
-          className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-dim"
-        />
-      </div>
-    </div>
+    <FilterSelect
+      id={SORT_SELECT_ID}
+      label="정렬"
+      value={value}
+      options={SORTS}
+      optionLabel={(sort) => SORT_LABEL[sort]}
+      layout={layout}
+      onChange={onChange}
+    />
+  );
+}
+
+/**
+ * 업종 드롭다운 (FR-001) — 2026-09-16부터 업종을 고르는 유일한 컨트롤이다.
+ *
+ * <p>업종 칩(`IndustryTabs`)을 대신한다. 근거는 위 §둘 다 드롭다운이다에 있다 —
+ * 칩이던 전제가 <b>목록의 폭</b>과 함께 사라졌다.
+ */
+export function IndustrySelect({
+  value,
+  layout = "stack",
+  onChange,
+}: {
+  value: Industry;
+  layout?: "inline" | "stack";
+  onChange: (industry: Industry) => void;
+}) {
+  return (
+    <FilterSelect
+      id={INDUSTRY_SELECT_ID}
+      label="업종"
+      value={value}
+      options={INDUSTRIES}
+      optionLabel={(industry) => INDUSTRY_LABEL[industry]}
+      layout={layout}
+      onChange={onChange}
+    />
   );
 }

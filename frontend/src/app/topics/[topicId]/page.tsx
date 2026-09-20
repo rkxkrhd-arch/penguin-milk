@@ -1,16 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { use } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, use, useEffect } from "react";
 import { ApiError } from "@/api/client";
 import { AffectedStockChip } from "@/components/news/AffectedStockChip";
 import { ArticleGroup } from "@/components/news/ArticleGroup";
 import { KeywordChip } from "@/components/news/KeywordChip";
 import { DirectionBadge, ImpactBadge, IndustryBadge } from "@/components/news/badges";
 import { RetryCard } from "@/components/shell/RetryCard";
+import { SUMMARY_PENDING_MESSAGE, SummaryPendingBadge } from "@/components/shell/SummaryPending";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useTopicReport } from "@/lib/news";
+import { useReplayLinkContext } from "@/lib/replay";
+import { markScreenReady, SCREEN_ENTRY } from "@/lib/perf";
 
 /**
  * 토픽 레포트 — S3 (T058~T060 · FR-012~017).
@@ -21,15 +25,55 @@ import { useTopicReport } from "@/lib/news";
  *
  * 페이지가 직접 조립한다. 별도 `TopicReportView`를 두지 않는다 — 이 화면에서만 쓰는
  * 레이아웃이라 컴포넌트로 뺄 이유가 없다(`AGENTS.md §10`).
+ *
+ * <h2>`?replay={sessionId}` — 세션 안에서 열렸다는 표시 (009 FR-050~053)</h2>
+ * 과거 모의투자에서 이 화면을 열면 칩 셋(업종·키워드·영향 종목)이 <b>세션 밖 현 시점
+ * 화면으로 나갔다</b>(S15P21E103-282). `3주차 · 2020-06-20 기준` 배지를 보다가 2026년 시세를
+ * 보게 되는 것이 그 증상이다.
+ *
+ * <p><b>세션 전용 경로를 만들지 않았다.</b> 위에 적힌 대로 이 화면은 주소만으로 열려야 하고
+ * 직접 조립한 158줄이라, 경로를 나누면 두 벌이 되어 한쪽만 고치는 날이 온다. 쿼리 하나로
+ * 맥락을 나르고 <b>쿼리가 없으면 지금과 똑같이 동작한다</b>(FR-050).
  */
 export default function TopicReportPage({
   params,
 }: {
   params: Promise<{ topicId: string }>;
 }) {
+  /*
+    `useSearchParams`가 Suspense 경계를 요구한다. 경계가 없으면 이 라우트 전체가 CSR로
+    내려간다(`app/search/page.tsx`가 같은 이유로 같은 모양이다).
+  */
+  return (
+    <Suspense fallback={null}>
+      <TopicReportRoute params={params} />
+    </Suspense>
+  );
+}
+
+function TopicReportRoute({ params }: { params: Promise<{ topicId: string }> }) {
   const { topicId } = use(params);
+  /*
+    주소의 세션 번호를 서버가 아는 "지금 내 세션"과 대조해 믿을 수 있는 값만 남긴다.
+    남의 번호를 손으로 넣었거나 이미 끝난 회차면 `null`이고, 그때 칩은 지금처럼 현 시점
+    화면으로 간다 — 그것이 맞는 동작이다(FR-050).
+  */
+  const replay = useReplayLinkContext(useSearchParams().get("replay"));
   const parsed = Number(topicId);
   const report = useTopicReport(Number.isFinite(parsed) ? parsed : null);
+
+  /*
+   * 레포트를 그린 순간을 잰다(S15P21E103-226).
+   *
+   * ⚠️ **아래 조기 반환보다 위에 있어야 한다.** 404·503·조회 중 셋이 각각 `return`하므로,
+   * 이 훅이 그 아래에 있으면 렌더마다 훅 수가 달라져 React가 깨진다.
+   *
+   * 없는 토픽(404)에서는 기록하지 않는다 — 그 화면은 데이터를 그리는 화면이 아니다.
+   */
+  const drawn = report.data !== undefined;
+  useEffect(() => {
+    if (drawn) markScreenReady(SCREEN_ENTRY.topic);
+  }, [drawn]);
 
   /*
    * **404와 503을 다르게 그린다** (T060 · 001 FR-029).
@@ -48,7 +92,7 @@ export default function TopicReportPage({
         message="이 토픽을 찾을 수 없습니다"
         className="mx-auto max-w-[720px] py-16"
         actions={
-          <Link href="/" className="text-sm text-neon-blue hover:underline">
+          <Link href="/news" className="text-sm text-neon-blue hover:underline">
             뉴스로 돌아가기
           </Link>
         }
@@ -81,9 +125,10 @@ export default function TopicReportPage({
     <article className="mx-auto flex max-w-[720px] flex-col gap-6 py-8">
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          <IndustryBadge industry={r.industry} />
+          <IndustryBadge industry={r.industry} replay={replay} />
           <DirectionBadge direction={r.direction} />
           <ImpactBadge impact={r.impact} />
+          {r.fallback && <SummaryPendingBadge />}
           <span className="num ml-auto text-xs text-ink-faint">{r.date}</span>
         </div>
 
@@ -95,11 +140,14 @@ export default function TopicReportPage({
       </header>
 
       {/*
-        T059 — 폴백이면 **요약 영역을 통째로 생략한다.** `요약 없음` 같은 자리표시를 두면
-        오류처럼 보이는데, 사실은 배치가 제목을 못 만든 것뿐이고 기사는 정상이다(FR-015).
+        폴백(`fallback=true`)이면 제목은 대표 키워드 나열이고 요약은 없다 — 배치가 제목을 못
+        만든 것뿐이고 기사는 정상이다(FR-015). 그 자리를 비워 두지 않고 상태를 한 문장으로
+        말한다. 왜 그렇게 바꿨는지와 문구는 `shell/SummaryPending`이 갖는다(S15P21E103-184).
       */}
-      {!r.fallback && r.summary && (
-        <p className="text-sm leading-relaxed text-ink">{r.summary}</p>
+      {r.fallback ? (
+        <p className="text-sm leading-relaxed text-ink-dim">{SUMMARY_PENDING_MESSAGE}</p>
+      ) : (
+        r.summary && <p className="text-sm leading-relaxed text-ink">{r.summary}</p>
       )}
 
       {r.keywords.length > 0 && (
@@ -107,18 +155,18 @@ export default function TopicReportPage({
           <h2 className="text-sm font-bold text-ink-dim">대표 키워드</h2>
           <div className="flex flex-wrap gap-1">
             {r.keywords.map((k) => (
-              <KeywordChip key={k.id} term={k.term} />
+              <KeywordChip key={k.id} term={k.term} replay={replay} />
             ))}
           </div>
         </section>
       )}
 
       {r.companies.length > 0 && (
-        <section className="flex flex-col gap-2">
+        <section data-tour="affected" className="flex flex-col gap-2">
           <h2 className="text-sm font-bold text-ink-dim">영향 종목</h2>
           <div className="flex flex-wrap gap-1.5">
             {r.companies.map((c) => (
-              <AffectedStockChip key={c.company.id} item={c} />
+              <AffectedStockChip key={c.company.id} item={c} replay={replay} />
             ))}
           </div>
         </section>

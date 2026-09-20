@@ -6,7 +6,7 @@ import {
   fitProjection,
   GLOBE_FILL,
   GLOBE_FILL_FOCUSED,
-  PANEL_WIDTH_PX,
+  panelWidth,
   PHI_LIMIT,
   shouldAutoSpin,
 } from "../engine";
@@ -22,7 +22,9 @@ import {
 describe("GLOBE_FILL — 기본은 위아래 여백을 남긴다", () => {
   it("기본값이 1보다 작다 — 꽉 채우면 여백이 사라진다", () => {
     expect(GLOBE_FILL).toBeLessThan(1);
-    expect(GLOBE_FILL_FOCUSED).toBe(1);
+    // 화면 높이의 75~80%가 오너가 정한 폭이다(2026-09-15) — 좌우 열과 겹치지 않는 크기.
+    expect(GLOBE_FILL).toBeGreaterThanOrEqual(0.75);
+    expect(GLOBE_FILL).toBeLessThanOrEqual(0.8);
   });
 
   it("★ 1440×900에서 위아래 여백이 생긴다", () => {
@@ -35,16 +37,22 @@ describe("GLOBE_FILL — 기본은 위아래 여백을 남긴다", () => {
     expect((cssH - diameter) / 2).toBeGreaterThan(50);
   });
 
-  it("★ 패널이 열리면 남는 영역을 꽉 채운다 — 그 화면의 목적이 나라를 크게 보는 것이다", () => {
+  /**
+   * ★ **나라를 골라도 지구본 크기가 그대로다** (2026-09-15 오너 요청).
+   *
+   * 2026-09-03~09-15에는 패널이 열리면 남는 영역을 꽉 채웠다(1.0). 그때는 좌우 카드가 함께
+   * 사라져 지구본과 패널만 남았기 때문이다. 이제 셋 다 남으므로 커질 자리가 없고, 고르기
+   * 전후로 크기가 같아야 지구본이 제자리에 있는 것처럼 보인다.
+   */
+  it("★ 나라를 골라도 채움 비율이 같다 — 좌우 열이 그대로 남는다", () => {
+    expect(GLOBE_FILL_FOCUSED).toBe(GLOBE_FILL);
+
     const cssW = 1376;
     const cssH = 900;
-    const open = fitProjection(geoOrthographic(), cssW, cssH, PANEL_WIDTH_PX, GLOBE_FILL_FOCUSED);
-    const free = cssW - PANEL_WIDTH_PX;
-
+    const inset = panelWidth(cssW);
+    const open = fitProjection(geoOrthographic(), cssW, cssH, inset, GLOBE_FILL_FOCUSED);
+    const free = cssW - inset;
     expect(open.scale()).toBeCloseTo((Math.min(free, cssH) * GLOBE_FILL_FOCUSED) / 2 - 2, 6);
-    // 고르기 전보다 커야 한다.
-    const closed = fitProjection(geoOrthographic(), cssW, cssH, 0, GLOBE_FILL);
-    expect(open.scale()).toBeGreaterThan(closed.scale());
   });
 
   it("배경이든 무대든 같은 비율이면 같은 크기다 — 화면을 옮겨도 지구본이 튀지 않는다", () => {
@@ -113,5 +121,13 @@ describe("shouldAutoSpin — 언제 자전하는가 (005 FR-028)", () => {
 
   it("★ 커서가 나라 위에 있으면 멈춘다 — 툴팁이 가리키는 나라가 빠져나가면 안 된다", () => {
     expect(shouldAutoSpin({ ...idle, hoveredCountry: "de" })).toBe(false);
+  });
+
+  it("★ 랜딩이 나라를 비추고 있으면 멈춘다 — 카드가 가리키는 나라가 흘러가면 안 된다 (010 FR-004)", () => {
+    expect(shouldAutoSpin({ ...idle, spotlightCountry: "kr" })).toBe(false);
+  });
+
+  it("비추기가 끝나면 다시 돈다", () => {
+    expect(shouldAutoSpin({ ...idle, spotlightCountry: null })).toBe(true);
   });
 });

@@ -274,6 +274,7 @@ class SearchQueryShapeIT extends PostgresRedisContainers {
         literals.put("country", "null");
         literals.put("industryFilter", "null");
         literals.put("fromDate", "null");
+        literals.put("untilDate", "null");
         literals.put("onDate", "null");
         literals.put("scopeCompanyId", "null");
 

@@ -103,6 +103,70 @@ export function formatMetricValue(value: number): string {
 }
 
 /**
+ * 지표 7종 키 — 1차 계약 `Metric.metric`의 이름 그대로다. 009 주차 재무는 응답 키가
+ * 캐멀케이스(`revenueYoy`)라 그 화면이 이 이름으로 옮겨 넘긴다.
+ */
+export type MetricKind =
+  | "per"
+  | "pbr"
+  | "revenue_yoy"
+  | "op_yoy"
+  | "op_margin"
+  | "debt_ratio"
+  | "ocf_sign";
+
+/** 서버가 0~1 소수로 주는 지표들 — 화면이 퍼센트로 바꾼다. */
+const RATIO_METRICS = new Set<MetricKind>(["revenue_yoy", "op_yoy", "op_margin", "debt_ratio"]);
+
+/**
+ * 비율 표기. 성장률에는 부호를 붙이고 **수준 지표에는 붙이지 않는다** —
+ * `영익률 +28%`는 "28%p 올랐다"로 읽히고, 그건 다른 말이다.
+ */
+function formatRatioMetric(kind: MetricKind, value: number): string {
+  const pct = Math.round(value * 100);
+  const signed = kind === "revenue_yoy" || kind === "op_yoy";
+  return `${signed && pct > 0 ? "+" : ""}${pct}%`;
+}
+
+/**
+ * 지표 값 — 지표마다 단위가 다르다 (002 FR-018~023a · `screens.md S5`).
+ *
+ * | 지표 | 표기 |
+ * | --- | --- |
+ * | per · pbr | `18.4` — 배수. 음수는 `적자`(§2-6) |
+ * | revenue_yoy · op_yoy · op_margin · debt_ratio | `+22%` · `41%` — 서버는 0~1 소수로 준다 |
+ * | ocf_sign | `+` · `−` — 부호만. `−`(U+2212)는 `—`(없음)와 다른 글자다 |
+ *
+ * **1차 참고 지표 스트립(S5)과 과거 모의투자 주차 재무(009 ③)가 같은 함수를 쓴다.** 각자
+ * 구현하던 동안 주차 화면이 비율 지표에 100을 곱하지 않아 `+17%`를 `+0.17%`로 그렸다
+ * (S15P21E103-275). 재무 팩트가 없어 칸이 비어 있던 동안에는 드러나지 않던 어긋남이다.
+ *
+ * 결손(`null`)과 업종 평균 없음은 여기서 다루지 않는다 — 두 화면이 `—`를 놓는 자리가 달라
+ * 부르는 쪽이 정한다.
+ */
+export function formatMetric(kind: MetricKind, value: number): string {
+  if (kind === "per" && value < 0) return "적자";
+  if (kind === "ocf_sign") return value > 0 ? "+" : "−";
+  if (RATIO_METRICS.has(kind)) return formatRatioMetric(kind, value);
+  return formatMetricValue(value);
+}
+
+/**
+ * 업종 평균 병기 — **절대값 단독 금지**(헌법 II · 002 FR-020).
+ *
+ * `ocf_sign`만 형식이 다르다. 평균이 양수 비율(0~1)이라 `업종 {round(avg×count)}/{count} +`
+ * 분수로 쓴다(`screens.md §2-5`). 분모가 자료 있는 종목 수라 **몇 개 중 몇 개인지가 정보**이기
+ * 때문이다. 비율을 그대로 부호로 바꾸면 0.75든 0.1든 전부 `+`가 되어 아무 말도 하지 않는다.
+ */
+export function formatIndustryAverage(kind: MetricKind, average: number, count: number): string {
+  if (kind === "ocf_sign") {
+    return `업종 ${Math.round(average * count)}/${count} +`;
+  }
+  if (RATIO_METRICS.has(kind)) return `업종 ${formatRatioMetric(kind, average)}`;
+  return `업종 ${formatMetricValue(average)}`;
+}
+
+/**
  * `2026-08-31` → `8/31`.
  *
  * 토픽 핀·관련 뉴스 행·겹침 캡션이 **같은 형식이어야 한다**(FR-016) — 같은 토픽이 화면 세

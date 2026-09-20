@@ -15,7 +15,9 @@
 | `GET /api/users/{userId\|me}/portfolio` | `Portfolio` | 004 FR-014·015·016·022 | `ranking.PortfolioController` |
 | `GET /api/users/me/orders?page=` | `{items: MyOrder[], page, hasMore}` | 004 FR-019·020 (003은 `saw` 저장만) | `scoring.MyOrdersController` |
 
-관련 스키마: `Ranking` · `RankingRow` · `UserSearch` · `UserSuggest` · `Portfolio`(`holdings[]`·`scorecard`·`cutIn`) · `MyOrder`(`t1`) · `UserRef` · `CompanyRef` · `FxRate` · `Money` · `Error` — 전부 001 `components/schemas`. 전부 `cookieAuth` 필수(`security: []` 아님) → 비로그인 401 `UNAUTHENTICATED`(FR-005). 001 `OpenApiDiffTest`는 이 목록을 "004 소유"로 제외해 두었다.
+관련 스키마: `Ranking` · `RankingRow` · `UserSearch` · `UserSuggest` · `Portfolio`(`holdings[]`·`scorecard`·`cutIn`) · `MyOrder`(`t1`) · `UserRef` · `CompanyRef` · `FxRate` · `Money` · `Error` — 전부 001 `components/schemas`. `GET /api/ranking` 하나만 `security: []`(비로그인 200 — FR-005 개정 2026-09-08)이고 나머지는 `cookieAuth` 필수 → 비로그인 401 `UNAUTHENTICATED`. 001 `OpenApiDiffTest`는 이 목록을 "004 소유"로 제외해 두었다.
+
+> `security: []`가 순위표 하나에만 붙는다는 사실을 두 곳이 함께 지킨다 — `PublicPathContractTest`(계약이 공개라 한 경로가 실제로 열려 있는가)와 `SecurityConfigIT.rankingSearchStaysLoginOnly`(그 개방이 `/api/ranking/**`로 새지 않았는가).
 
 ### 응답 의미 — 계약 description을 그대로 구현한다
 

@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -69,6 +70,7 @@ export function Tooltip({
   placement = "top",
   variant = "line",
   open: controlledOpen,
+  anchorStyle,
   children,
 }: {
   content: ReactNode;
@@ -76,6 +78,16 @@ export function Tooltip({
   variant?: TooltipVariant;
   /** 넘기면 열림의 주인이 위로 간다. 넘기지 않으면 호버·포커스로 스스로 연다. */
   open?: boolean;
+  /**
+   * 감싸는 상자가 가져야 하는 **데이터가 정하는 기하** — 지금은 자산 구성 막대의 조각 폭
+   * (`width: 22.66%`) 하나다(`AGENTS.md §0`의 인라인 style 예외).
+   *
+   * <p>필요한 이유는 아래 상자 주석의 `shrink-0`과 같다: <b>감싸면 flex 부모의 자식이
+   * 트리거에서 이 상자로 바뀐다.</b> 트리거가 들고 있던 폭은 이제 상자 <b>안쪽</b>의
+   * 비율이라 100%가 자기 자신을 가리키고 조각이 0으로 접힌다. 고정 스타일은 여전히
+   * 트리거의 클래스로 준다 — 여기로 색·간격을 넘기지 않는다.
+   */
+  anchorStyle?: CSSProperties;
   children: ReactNode | ((describedBy: string | undefined) => ReactNode);
 }) {
   const panelId = useId();
@@ -170,6 +182,7 @@ export function Tooltip({
       <div
         ref={anchorRef}
         className="inline-flex shrink-0"
+        style={anchorStyle}
         onMouseEnter={() => {
           dismissed.current = false;
           setHovered(true);
@@ -305,7 +318,12 @@ function TooltipPanel({
       aria-hidden={announced ? undefined : true}
       // 한 번도 재지 않았으면 감춰 둔다 — `Tooltip`의 `measurePanel` 주석 참고.
       // 다시 열 때는 지난번 좌표가 남아 있지만, ref 콜백이 칠하기 전에 고쳐 준다.
-      className={`glass pointer-events-none fixed rounded-xl ${PANEL[variant]}${
+      /*
+        `flat`은 `glass`의 **윗변 빛만 끈다**(2026-09-17 오너 요청 — 툴팁 제외). 툴팁은 커서를
+        따라 나타났다 사라지는 말풍선이라, 윗변이 빛나면 그 순간마다 카드와 같은 무게로 시선을
+        끈다. 표면·모서리·그림자는 §2-6이 정한 그대로다.
+      */
+      className={`glass flat pointer-events-none fixed rounded-xl ${PANEL[variant]}${
         at ? "" : " invisible"
       }`}
       // 인라인 style의 허용된 예외 — **데이터가 정하는 기하**다(`AGENTS.md §0`).

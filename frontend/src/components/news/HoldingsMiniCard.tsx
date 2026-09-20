@@ -51,7 +51,7 @@ export function HoldingsMiniCard({ positions }: { positions: Position[] }) {
       </ul>
 
       {rest > 0 && (
-        <Link href="/wallet" className="px-1 text-xs text-ink-dim transition-colors hover:text-ink">
+        <Link href="/portfolio/me" className="px-1 text-xs text-ink-dim transition-colors hover:text-ink">
           {rest}종목 더 보기
         </Link>
       )}

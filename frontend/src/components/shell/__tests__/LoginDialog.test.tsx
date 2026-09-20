@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -90,6 +90,24 @@ describe("LoginDialog", () => {
     );
   });
 
+  /**
+   * ⚠️ **이미 구글 로그인을 마친 사람에게 `구글로 로그인`을 내밀지 않는다**
+   * (S15P21E103-237). 그 버튼을 누르면 인증을 다시 돌고 제자리로 온다. 그 사람에게 남은
+   * 단계는 닉네임이고, 확정하는 순간 지갑과 시드가 생긴다(001 FR-024).
+   */
+  it("★ 닉네임만 남았으면 로그인이 아니라 닉네임을 안내한다", async () => {
+    render(<LoginDialog />);
+
+    window.dispatchEvent(new CustomEvent("auth:required", { detail: { needsNickname: true } }));
+
+    expect(await screen.findByText("닉네임을 정해 주세요")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "구글로 로그인" })).toBeNull();
+    expect(screen.getByRole("link", { name: "닉네임 정하러 가기" })).toHaveAttribute(
+      "href",
+      "/onboarding/nickname?returnTo=" + encodeURIComponent("/ranking?tab=rivals"),
+    );
+  });
+
   it("닫을 수 있다 — 로그인 없이 계속 둘러보는 것이 이 스토리의 절반이다", async () => {
     render(<LoginDialog />);
     window.dispatchEvent(new CustomEvent("auth:required"));
@@ -120,6 +138,59 @@ describe("LoginDialog", () => {
 
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
+
+  it("배경 요청의 401도 처음 한 번은 연다 — 세션이 끊긴 것을 알릴 길이 이것뿐인 자리가 있다", async () => {
+    render(<LoginDialog />);
+
+    window.dispatchEvent(
+      new CustomEvent("auth:required", { detail: { reason: "response", path: "/api/orders" } }),
+    );
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("★ 닫은 뒤로는 배경 요청의 401이 다시 열지 못한다 — 폴링이 닫음을 되돌리면 닫은 것이 아니다", async () => {
+    render(<LoginDialog />);
+    window.dispatchEvent(new CustomEvent("auth:required", { detail: { reason: "response" } }));
+    await screen.findByRole("dialog");
+    await userEvent.click(screen.getByRole("button", { name: "둘러보기 계속" }));
+
+    // `useFx()`의 60초 폴링이 401을 다시 받은 상황. 몇 번을 받아도 같아야 한다.
+    //
+    // ⚠️ `act`로 감싸는 것이 이 테스트의 전부다. 밖에서 쏘고 `waitFor(… toBeNull())`로 보면
+    // **가드를 빼도 통과한다** — 열리는 렌더가 아직 흘러가기 전에 첫 검사가 성공해 버린다.
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("auth:required", { detail: { reason: "response" } }));
+      window.dispatchEvent(new CustomEvent("auth:required", { detail: { reason: "response" } }));
+    });
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("닫은 뒤에도 사용자가 요구하면 열린다 — 닫음이 막는 것은 배경 요청뿐이다", async () => {
+    render(<LoginDialog />);
+    window.dispatchEvent(new CustomEvent("auth:required", { detail: { reason: "response" } }));
+    await screen.findByRole("dialog");
+    await userEvent.click(screen.getByRole("button", { name: "둘러보기 계속" }));
+
+    // 매수 버튼(`useRequireLogin`)이나 보호 라우트 진입(`RequireAuth`)이 쏘는 쪽.
+    window.dispatchEvent(new CustomEvent("auth:required", { detail: { reason: "action" } }));
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("사용자 요구로 열었다가 닫아도 배경 요청은 여전히 막힌다 — 닫음은 마지막 닫기가 기준이다", async () => {
+    render(<LoginDialog />);
+    window.dispatchEvent(new CustomEvent("auth:required", { detail: { reason: "action" } }));
+    await screen.findByRole("dialog");
+    await userEvent.click(screen.getByRole("button", { name: "둘러보기 계속" }));
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("auth:required", { detail: { reason: "response" } }));
+    });
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 });
 
 describe("RequireAuth", () => {
@@ -130,7 +201,7 @@ describe("RequireAuth", () => {
       </RequireAuth>,
     );
 
-    await waitFor(() => expect(nav.replaced).toContain("/"));
+    await waitFor(() => expect(nav.replaced).toContain("/news"));
     expect(screen.queryByText("내 지갑")).toBeNull();
   });
 
@@ -165,7 +236,7 @@ describe("RequireAuth", () => {
         "/onboarding/nickname?returnTo=" + encodeURIComponent("/ranking?tab=rivals"),
       ),
     );
-    expect(nav.replaced).not.toContain("/");
+    expect(nav.replaced).not.toContain("/news");
   });
 
   it("닉네임까지 확정되면 내용을 그리고 아무 데도 보내지 않는다", async () => {

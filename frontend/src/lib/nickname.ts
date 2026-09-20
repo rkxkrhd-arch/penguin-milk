@@ -141,8 +141,11 @@ export function useConfirmNickname() {
  *
  * <p>`//`를 따로 막는 이유: 브라우저는 `//host`를 프로토콜 상대 URL로 읽어 다른 출처로 나간다.
  * `/`로 시작한다는 검사만으로는 통과한다.
+ *
+ * <p><b>폴백은 `/news`다</b>(010 FR-013). 로그인을 마친 사람이 도착할 곳은 서비스 소개 화면이
+ * 아니라 앱 안이다 — `/`는 2026-09-08부터 랜딩(S12)이다.
  */
 export function safeReturnTo(raw: string | null): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "/";
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "/news";
   return raw;
 }

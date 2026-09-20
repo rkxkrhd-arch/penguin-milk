@@ -104,3 +104,60 @@ def test_client_error_does_not_retry(monkeypatch):
     monkeypatch.setattr(report_run.urllib.request, "urlopen", _urlopen)
     assert report_run._post_message("https://x.example", {}, {}, "m") == {"_state": "http_400"}
     assert calls["n"] == 1
+
+
+# --- 파티션 지표 방출 (S15P21E103-210, SC-003 분모) ---
+
+
+def _emitted(monkeypatch):
+    """`metrics.emit` 호출을 가로채 (job, values, labels)로 기록한다."""
+    calls = []
+    from common import metrics
+
+    monkeypatch.setattr(metrics, "emit", lambda job, values, labels=None: calls.append(
+        (job, values, labels)
+    ) or "log")
+    return calls
+
+
+def test_partition_metrics_carry_country_and_date(monkeypatch):
+    calls = _emitted(monkeypatch)
+    report_run._emit_partition("kr", "2026-09-09", titled=14, transport=0, invalid=1, requested=15)
+    job, values, labels = calls[0]
+    assert job == "report-generate"
+    assert labels == {"country": "kr", "date": "2026-09-09"}
+    # 크레딧이지 호출 수가 아니다 — flash-lite 단가 2 (`backfill.guards`, 2026-09-18)
+    assert values["pipeline_llm_credits"] == 30.0
+
+
+def test_evidence_pass_ratio_excludes_transport_failures(monkeypatch):
+    # 분모는 "검증까지 간 응답 수" — 전송 실패 5건은 검증할 대상이 없어 빠진다.
+    # 20건 요청 중 붙음 14 · 검증실패 1 · 전송실패 5 → 14/15이지 14/20이 아니다.
+    calls = _emitted(monkeypatch)
+    report_run._emit_partition("kr", "2026-09-09", titled=14, transport=5, invalid=1, requested=20)
+    _job, values, _labels = calls[0]
+    assert values["pipeline_llm_evidence_pass_ratio"] == 14 / 15
+
+
+def test_no_ratio_when_nothing_reached_validation(monkeypatch):
+    # 전량 전송 실패면 비율을 내지 않는다 — 0으로 밀면 모델이 ID를 지어낸 것처럼 읽힌다
+    calls = _emitted(monkeypatch)
+    report_run._emit_partition("jp", "2026-09-09", titled=0, transport=3, invalid=0, requested=3)
+    _job, values, _labels = calls[0]
+    assert "pipeline_llm_evidence_pass_ratio" not in values
+    assert values["pipeline_llm_credits"] == 6.0
+
+
+def test_credits_metric_uses_the_shared_rate_table(monkeypatch):
+    """단가를 여기에 따로 적어 두면 표가 두 벌이 되어 한쪽만 고치게 된다.
+
+    실제로 `guards`의 단가를 2로 바로잡은 뒤에도 이 지표만 호출 수를 그대로 밀어
+    절반을 보고했다(2026-09-18). 표는 `backfill.guards` 한 곳이다.
+    """
+    from backfill import guards
+
+    calls = _emitted(monkeypatch)
+    report_run._emit_partition("us", "2026-09-14", titled=3, transport=0, invalid=1, requested=4)
+    _job, values, _labels = calls[0]
+    _model, rate = guards.credits_for(report_run.LLM_MODEL)
+    assert values["pipeline_llm_credits"] == 4 * rate

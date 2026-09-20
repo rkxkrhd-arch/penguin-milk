@@ -2,7 +2,10 @@ package com.penguinmilk.backend.topic;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.LocalDate;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -23,7 +26,8 @@ public class NewsOverlapController {
 
     @GetMapping("/api/news/overlaps")
     @Operation(summary = "오늘의 겹침 — 뉴스와 거래량이 같이 튄 종목")
-    public NewsOverlapService.OverlapView overlaps() {
-        return service.view();
+    public NewsOverlapService.OverlapView overlaps(
+            @RequestParam(name = "date", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return service.view(date);
     }
 }

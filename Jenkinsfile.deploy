@@ -1,0 +1,347 @@
+// 펭귄밀크 pm(dev) 배포 전용 파이프라인 — Jenkins Declarative Pipeline (S15P21E103-214).
+//
+// `Jenkinsfile`(CI)에서 `deploy pm` 스테이지를 떼어 온 것이다. 스테이지를 나눈 이유는 CI와
+// CD가 요구하는 동시성 정책이 정반대이기 때문이다.
+//
+//   CI  최신 것만 검증하면 된다. 새 머지가 들어오면 돌고 있던 검증을 죽여도 손해가 없다.
+//   CD  절반만 실행된 배포가 가장 위험하다. 진행 중인 배포는 무슨 일이 있어도 끝까지 간다.
+//
+// 한 빌드 안에 둘이 같이 있으면 하나의 정책만 고를 수 있고, 지금까지는 CI 쪽 정책이
+// 이겨서 `abortPrevious: true`가 배포까지 끊고 있었다. `deploy-pm.sh`에는 트랩도 post도
+// 없으므로 그 중단은 blue-green 전환만 끝난 상태나 상주 서비스 일부가 뜨지 않은 상태를
+// 남긴다. 계약은 `specs/008-platform/contracts/ci-pipeline.md`에 있다.
+
+// Mattermost 알림 — 부가 기능이라 실패해도 이 빌드의 결과에 영향을 주면 안 된다.
+// 이 파일은 pm 배포 전용이라 Environment는 항상 'pm'이다. 배칭 창 대기·이미 처리한
+// 커밋 SKIP은 `currentBuild.result`를 NOT_BUILT로 못박으므로 success/failure 조건
+// 자체가 걸리지 않는다 — 그 경로는 실제 배포가 아니라 알림도 가면 안 된다.
+def notifyMattermostCD(String result) {
+    try {
+        // '배포 대상 판정'이 검증해 둔 실제 배포 대상 SHA다 — CD 잡 체크아웃 시점의
+        // GIT_COMMIT(대상이 정해지기 전 값)을 다시 계산하지 않는다.
+        def shortSha = env.TARGET_SHA ? env.TARGET_SHA.take(8) : ''
+
+        def lines = []
+        lines << (result == 'SUCCESS' ? '🚀 **[Penguin Milk] 배포 성공**' : '🔥 **[Penguin Milk] 배포 실패**')
+        lines << ''
+        lines << 'Environment: pm'
+        lines << "Build: #${env.BUILD_NUMBER}"
+        if (shortSha) { lines << "Commit: `${shortSha}`" }
+        lines << ''
+        lines << (result == 'SUCCESS' ? '배포가 정상적으로 완료되었습니다.' : '배포 중 오류가 발생했습니다.')
+        lines << ''
+        lines << "[Jenkins 확인](${env.BUILD_URL})"
+
+        // groovy.json 대신 String.replace로 직접 이스케이프한다 — CPS 샌드박스 승인 없이 돌아가야 한다.
+        def escaped = lines.join('\n')
+            .replace('\\', '\\\\')
+            .replace('"', '\\"')
+            .replace('\n', '\\n')
+        def payload = '{"text":"' + escaped + '"}'
+
+        writeFile file: 'mattermost-payload.json', text: payload
+        withCredentials([string(credentialsId: 'mattermost-webhook-url', variable: 'MATTERMOST_WEBHOOK_URL')]) {
+            def curlStatus = sh(
+                script: '''
+                    curl -sS --fail --connect-timeout 5 --max-time 10 \
+                        -H "Content-Type: application/json" \
+                        -d @mattermost-payload.json \
+                        "$MATTERMOST_WEBHOOK_URL" >/dev/null
+                ''',
+                returnStatus: true
+            )
+            if (curlStatus != 0) {
+                echo "WARNING: Mattermost notification failed (curl exit ${curlStatus})"
+            }
+        }
+    } catch (Exception e) {
+        echo "WARNING: Mattermost notification failed: ${e.message}"
+    }
+}
+
+pipeline {
+    // CI와 같은 built-in 노드다. executor는 하나뿐이므로 배포가 도는 동안 CI는 큐에서
+    // 기다린다. 종전에는 그 반대였다 — CI가 배포를 죽였다. 기다리는 쪽을 바꾼 것이
+    // 이 변경의 핵심이다.
+    agent { label 'built-in' }
+
+    options {
+        skipDefaultCheckout(true)
+        // **`abortPrevious`를 주지 않는다.** 이 한 가지가 이 파일의 존재 이유다.
+        // 새 요청은 진행 중인 배포를 죽이지 못하고 큐에서 기다린다. 동시에 두 배포가
+        // 도는 것은 이 옵션이 막는다.
+        disableConcurrentBuilds()
+        // 실제 배포 한 번에 SKIP·재예약 빌드가 몇 개씩 붙는다. CI 성공 하나당 CD 빌드가
+        // 대략 둘이라고 보면 하루 40머지에 80빌드다. 50으로 두면 이력이 하루도 남지
+        // 않아 배칭이 이상할 때 되짚을 수 없다. 아티팩트를 남기지 않으므로 빌드 기록
+        // 하나는 작다.
+        buildDiscarder(logRotator(numToKeepStr: '200'))
+        timestamps()
+        // 배포가 매달리면 executor 하나짜리 컨트롤러가 통째로 멈춘다. 실측 배포가
+        // 199.4초(dev #39)이므로 30분은 정상 배포에서는 절대 닿지 않는 값이다.
+        // 이 타임아웃은 머지 때문에 끊는 것이 아니라 교착을 푸는 마지막 수단이다.
+        timeout(time: 30, unit: 'MINUTES')
+    }
+
+    environment {
+        // Jenkins는 컨테이너 안에서 돌므로 localhost가 pm 호스트가 아니다.
+        // `PM_DEPLOY_ROOT`와 `PM_COMPOSE_PROJECT`는 여기에 적지 않는다 —
+        // `infra/jenkins/compose.yml`이 컨테이너 환경 변수로 이미 주고 있고,
+        // 여기서 다시 못박으면 그쪽을 고쳐도 반영되지 않는다.
+        PM_HTTP_BASE_URL = 'http://host.docker.internal'
+    }
+
+    stages {
+        stage('배포 대상 판정') {
+            steps {
+                deleteDir()
+                checkout scm
+                script {
+                    // 배칭 창이 아직 안 끝났는데 깨어난 빌드가 있다. 배포가 도는 동안
+                    // 큐에 쌓였다가 executor가 비는 순간 한꺼번에 만기가 되는 항목들이다.
+                    // 그것들을 그대로 진행시키면 배포 완료 직후에 배포가 또 나간다.
+                    // 남은 시간만큼 다시 큐에 넣고 여기서 끝낸다.
+                    def remaining = sh(
+                        script: 'sh scripts/ci/cd-state.sh window-remaining',
+                        returnStdout: true
+                    ).trim() as Integer
+                    if (remaining > 0) {
+                        env.CD_SKIP = 'true'
+                        currentBuild.result = 'NOT_BUILT'
+                        currentBuild.description = "대기 — 배칭 창 ${remaining}초 남음"
+                        echo "배칭 창이 ${remaining}초 남았다 — 그만큼 뒤로 다시 예약하고 끝낸다."
+                        build job: "/${env.JOB_NAME}", wait: false, quietPeriod: remaining
+                        return
+                    }
+
+                    // 여기까지 왔으면 창이 끝났다. 닫아서 다음 CI 성공이 새 창을 열 수
+                    // 있게 한다.
+                    sh 'sh scripts/ci/cd-state.sh close-window'
+
+                    env.TARGET_SHA = sh(
+                        script: 'sh scripts/ci/cd-state.sh latest-success',
+                        returnStdout: true
+                    ).trim()
+                    env.HANDLED_SHA = sh(
+                        script: 'sh scripts/ci/cd-state.sh last-handled',
+                        returnStdout: true
+                    ).trim()
+                    env.DEPLOYED_SHA = sh(
+                        script: 'sh scripts/ci/cd-state.sh last-deployed',
+                        returnStdout: true
+                    ).trim()
+
+                    echo "CI 성공 최신=${env.TARGET_SHA ?: '(없음)'}, " +
+                         "마지막 처리=${env.HANDLED_SHA ?: '(없음)'}, " +
+                         "마지막 배포=${env.DEPLOYED_SHA ?: '(없음)'}"
+
+                    // 여기가 중복 배포를 막는 자리다. 큐에 같은 요청이 여러 개 쌓였더라도
+                    // 두 번째부터는 처리할 것이 없으므로 몇 초 만에 SKIP으로 끝난다.
+                    // Jenkins 큐의 중복 제거 동작에 기대지 않고 우리 쪽에서 판정한다.
+                    if (!env.TARGET_SHA) {
+                        env.CD_SKIP = 'true'
+                        currentBuild.result = 'NOT_BUILT'
+                        currentBuild.description = 'SKIP — 기록된 CI 성공 커밋이 없다'
+                        echo '배포할 커밋이 없다 — CI가 아직 이 체계로 성공을 기록한 적이 없다.'
+                    } else if (env.TARGET_SHA == env.HANDLED_SHA) {
+                        env.CD_SKIP = 'true'
+                        currentBuild.result = 'NOT_BUILT'
+                        currentBuild.description = "SKIP — ${env.TARGET_SHA.take(8)} 처리 완료"
+                        echo "이미 처리한 커밋이다 — 배포하지 않는다: ${env.TARGET_SHA}"
+                    } else {
+                        env.CD_SKIP = 'false'
+                        currentBuild.description = "배포 대상 ${env.TARGET_SHA.take(8)}"
+                        // 이 표시가 있는 동안 CI 성공은 창을 열지 못한다. 이 사이클이
+                        // 끝난 뒤에 아래 post가 그 시점부터 새 창을 연다.
+                        sh 'sh scripts/ci/cd-state.sh begin-cycle'
+                    }
+                }
+            }
+        }
+
+        stage('변경 영역 판정') {
+            when { expression { env.CD_SKIP == 'false' } }
+            steps {
+                script {
+                    // 배포 대상은 **CI를 통과한 커밋**이지 `origin/dev`의 HEAD가 아니다.
+                    // HEAD를 그대로 쓰면 CI가 아직 돌고 있거나 실패한 커밋이 서버로 간다.
+                    if (!(env.TARGET_SHA ==~ /[0-9a-fA-F]{7,40}/)) {
+                        error("배포 대상 SHA 형식이 잘못됐다: ${env.TARGET_SHA}")
+                    }
+
+                    // 클론에 그 커밋이 없으면 배포하지 않는다. shallow clone이거나 dev가
+                    // 강제 push로 다시 쓰였을 때가 그렇다. 다른 것을 배포하는 것보다
+                    // 배포를 거르고 다음 요청을 기다리는 편이 안전하다.
+                    sh """
+                        set -eu
+                        if ! git cat-file -e '${env.TARGET_SHA}^{commit}' 2>/dev/null; then
+                            echo "배포 대상 커밋이 이 클론에 없다: ${env.TARGET_SHA}" >&2
+                            echo "멀티브랜치/CD 잡의 shallow clone 설정을 확인한다." >&2
+                            exit 1
+                        fi
+                        if ! git merge-base --is-ancestor '${env.TARGET_SHA}' HEAD; then
+                            echo "배포 대상 커밋이 현재 브랜치의 조상이 아니다: ${env.TARGET_SHA}" >&2
+                            exit 1
+                        fi
+                        git -c advice.detachedHead=false checkout --quiet --force '${env.TARGET_SHA}'
+                    """
+
+                    // 변경 범위의 기준은 **마지막으로 실제 배포에 성공한 커밋**이다.
+                    // CI의 `GIT_PREVIOUS_SUCCESSFUL_COMMIT`이 아니다 — 그 값은 CI 빌드의
+                    // 이력이지 서버에 무엇이 올라가 있는지가 아니다. 한 배칭 창이 여러
+                    // 머지를 묶으므로, 서버 기준으로 재계산해야 그 사이 변경을 빠뜨리지 않는다.
+                    def base = env.DEPLOYED_SHA
+                    def baseUsable = false
+                    if (base && base ==~ /[0-9a-fA-F]{7,40}/) {
+                        baseUsable = sh(
+                            script: "git cat-file -e '${base}^{commit}' 2>/dev/null",
+                            returnStatus: true
+                        ) == 0
+                    }
+
+                    if (baseUsable) {
+                        // `GIT_PREVIOUS_SUCCESSFUL_COMMIT`을 비워 넘긴다. 인자를 주므로
+                        // 그 폴백까지 갈 일이 없지만, CD 잡의 빌드 이력이 변경 범위에
+                        // 끼어들 여지를 아예 없앤다.
+                        sh "GIT_PREVIOUS_SUCCESSFUL_COMMIT= sh scripts/ci/detect-changes.sh '${base}' > .cd-changes.env"
+
+                        def readChangeFlag = { name ->
+                            sh(
+                                script: "sed -n 's/^${name}=//p' .cd-changes.env",
+                                returnStdout: true
+                            ).trim()
+                        }
+
+                        env.BACKEND_CHANGED = readChangeFlag('BACKEND_CHANGED')
+                        env.FRONTEND_CHANGED = readChangeFlag('FRONTEND_CHANGED')
+                        env.AI_CHANGED = readChangeFlag('AI_CHANGED')
+                        env.DATA_CHANGED = readChangeFlag('DATA_CHANGED')
+                        env.PLATFORM_CHANGED = readChangeFlag('PLATFORM_CHANGED')
+                        env.OBSERVABILITY_CHANGED = readChangeFlag('OBSERVABILITY_CHANGED')
+                        env.APP_CHANGED = readChangeFlag('APP_CHANGED')
+                    } else {
+                        // 기준을 모르면 전부 바뀐 것으로 본다. `detect-changes.sh`가
+                        // 기준이 없을 때 전체 파일을 검사하는 것과 같은 판단이다.
+                        echo '마지막 배포 커밋을 알 수 없다 — 모든 영역을 배포 대상으로 본다.'
+                        env.BACKEND_CHANGED = 'true'
+                        env.FRONTEND_CHANGED = 'true'
+                        env.AI_CHANGED = 'true'
+                        env.DATA_CHANGED = 'true'
+                        env.PLATFORM_CHANGED = 'true'
+                        env.OBSERVABILITY_CHANGED = 'true'
+                        env.APP_CHANGED = 'true'
+                    }
+
+                    echo "backend=${env.BACKEND_CHANGED}, frontend=${env.FRONTEND_CHANGED}, " +
+                         "ai=${env.AI_CHANGED}, data=${env.DATA_CHANGED}, " +
+                         "platform=${env.PLATFORM_CHANGED}, " +
+                         "observability=${env.OBSERVABILITY_CHANGED}"
+                }
+            }
+        }
+
+        stage('pm 배포') {
+            when {
+                allOf {
+                    expression { env.CD_SKIP == 'false' }
+                    expression { env.APP_CHANGED == 'true' }
+                }
+            }
+            steps {
+                script {
+                    // 이 스테이지가 실제로 돌았다는 표시다 — post의 success 알림이
+                    // "core에 안 닿는 변경이라 배포할 것이 없다"는 빈 사이클과
+                    // 진짜 배포 성공을 구분하는 데 쓴다.
+                    env.DEPLOY_ATTEMPTED = 'true'
+                }
+                // `deploy-pm.sh`는 한 줄도 고치지 않았다. 종전 CI 스테이지가 넘기던 것과
+                // 같은 환경 변수를 받고, `GIT_COMMIT`만 CI 빌드의 커밋이 아니라 배칭으로
+                // 고른 대상 커밋을 넘긴다.
+                withEnv(["GIT_COMMIT=${env.TARGET_SHA}"]) {
+                    sh 'bash deploy/deploy-pm.sh'
+                }
+            }
+        }
+
+        // **이 스테이지가 배포 실패와 배포 성공을 가른다.**
+        //
+        // 선언형 파이프라인은 앞 스테이지가 실패하면 뒤 스테이지를 돌리지 않는다. 그래서
+        // `deploy-pm.sh`가 실패하면 여기까지 오지 못하고, 대상 SHA가 처리 완료로 적히지
+        // 않는다. 다음 요청이 그 SHA를 다시 배포 대상으로 집는다.
+        //
+        // 종전에는 이 기록이 `post { always }`에 있었다. 그러면 실패한 배포도 처리
+        // 완료로 적혀 같은 커밋을 두 번 다시 시도하지 못했다. 재시도가 반복되는 것을
+        // 막으려던 것인데, 고칠 기회 자체를 없애는 쪽이라 되돌렸다.
+        //
+        // 재시도가 폭주하지 않는 이유는 따로 있다. 실패하면 아래 `post { success }`가
+        // 돌지 않아 **CD가 스스로 다음 사이클을 예약하지 않는다.** 그래서 재시도는
+        // 배포 중에 쌓여 있던 요청과 그 뒤의 dev 머지가 만드는 요청에서만 일어난다.
+        // 5분 타이머가 아니라 머지 빈도가 상한이다.
+        stage('사이클 기록') {
+            when { expression { env.CD_SKIP == 'false' } }
+            steps {
+                script {
+                    if (env.APP_CHANGED != 'true') {
+                        echo "core·데이터·관측에 닿는 변경이 없어 배포를 생략했다: ${env.TARGET_SHA}"
+                    }
+                    sh "sh scripts/ci/cd-state.sh mark-handled '${env.TARGET_SHA}'"
+                }
+            }
+        }
+    }
+
+    post {
+        // 사이클 표시는 어떤 결말에서도 지운다. 실패했든 중단됐든 다음 CI 성공은 창을
+        // 열 수 있어야 한다. 처리 완료 기록은 여기에 두지 않는다 — 위 스테이지가 한다.
+        //
+        // `always`가 `success`보다 먼저 돌므로 아래에서 여는 새 창은 이 해제 뒤에 열린다.
+        always {
+            sh 'sh scripts/ci/cd-state.sh end-cycle'
+        }
+        success {
+            script {
+                // 실제로 pm 배포를 시도했을 때만 알린다 — core에 안 닿는 변경이라
+                // `pm 배포` 스테이지 자체가 스킵된 "빈 사이클"은 배포 결과가 아니다.
+                if (env.DEPLOY_ATTEMPTED == 'true') {
+                    notifyMattermostCD('SUCCESS')
+                }
+
+                // 이 사이클이 도는 동안 새 CI 성공이 들어왔으면 **지금부터** 다음 5분 창을
+                // 연다. 배포가 끝난 시점을 기준으로 삼는 것이 요구사항이고, 창을 닫아 둔
+                // 상태이므로 `open-window`가 새 창을 만든다.
+                // `pending`은 처리할 것이 없으면 1로 끝난다. `|| true`가 없으면 그
+                // 정상적인 결과가 sh 스텝의 예외가 되어 post 블록을 실패시킨다.
+                def pendingSha = sh(
+                    script: 'sh scripts/ci/cd-state.sh pending || true',
+                    returnStdout: true
+                ).trim()
+                if (pendingSha) {
+                    def waitSeconds = sh(
+                        script: 'sh scripts/ci/cd-state.sh open-window',
+                        returnStdout: true
+                    ).trim() as Integer
+                    echo "이 사이클 중에 새 CI 성공이 들어왔다(${pendingSha}). " +
+                         "${waitSeconds}초 뒤 다음 배포 사이클을 연다."
+                    build job: "/${env.JOB_NAME}", wait: false, quietPeriod: waitSeconds
+                }
+            }
+        }
+        failure {
+            script {
+                notifyMattermostCD('FAILURE')
+            }
+            echo '''pm 배포가 실패했다.
+
+이 커밋은 처리 완료로 적히지 않았다. 다음 배포 요청이 같은 커밋(또는 그보다 새로운
+커밋)을 다시 배포 대상으로 집는다. 변경 범위의 기준은 `current` 심링크가 가리키는
+마지막 성공 배포이므로, 이번에 실패한 변경은 다음 배포에 그대로 들어간다.
+
+CD가 스스로 다음 사이클을 예약하지는 않는다. 재시도는 배포 중에 쌓여 있던 요청과
+그 뒤의 dev 머지가 만드는 요청에서만 일어난다. 지금 바로 다시 돌리려면 이 잡을
+`Build Now`로 실행한다(배칭 창이 열려 있으면 그 창이 닫힌 뒤에 돈다).
+
+원인이 고쳐지기 전까지 재시도가 계속 실패한다면 이 잡을 Disable해 두고 고친 뒤에
+다시 Enable하는 편이 낫다. executor가 하나뿐이라 실패하는 배포가 CI를 밀어낸다.'''
+        }
+    }
+}

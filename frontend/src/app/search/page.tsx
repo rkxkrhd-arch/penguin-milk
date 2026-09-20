@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { SearchScreen } from "@/features/search/SearchScreen";
 import { industryOrNull } from "@/lib/industry";
-import { companyIdOrNull } from "@/lib/search";
+import { asOfOrNull, companyIdOrNull } from "@/lib/search";
 
 /**
  * S4 키워드 검색 라우트 — 006 US1·US2.
@@ -19,6 +19,11 @@ import { companyIdOrNull } from "@/lib/search";
  * <p>`?industry=`는 002 관련 뉴스 카드의 <b>`더 보기`</b>가 싣는 업종 필터다
  * (`lib/routes.ts`의 `industryNewsHref`). 필터 바에 이미 있는 값이라 <b>진입값으로만</b>
  * 받으면 되고, 해제는 그 줄의 `전체` 칩이 맡는다.
+ *
+ * <p>`?asOf=`는 과거 모의투자 세션에서 키워드 칩으로 들어올 때 그 주차의 종료일이다
+ * (006 FR-017 · 009 FR-053). <b>앞의 셋과 달리 해제 장치를 두지 않는다</b> — 사용자가 고르는
+ * 필터가 아니라 그 시점 이후를 막는 장치이고, 풀 수 있게 만들면 막으려던 것이 그대로 새어
+ * 나온다. 나가려면 그 주소를 떠나면 된다.
  *
  * <p>`useSearchParams`가 Suspense 경계를 요구한다. 경계가 없으면 이 라우트 전체가 CSR로 내려간다.
  */
@@ -35,6 +40,7 @@ function SearchRoute() {
   const q = params.get("q") ?? "";
   const companyId = params.get("companyId");
   const industry = params.get("industry");
+  const asOf = params.get("asOf");
 
   /*
     `key`가 진입값이다. App Router는 **같은 라우트에서 쿼리만 바뀌면 컴포넌트를 유지**하므로
@@ -49,10 +55,11 @@ function SearchRoute() {
   */
   return (
     <SearchScreen
-      key={`${q}|${companyId ?? ""}|${industry ?? ""}`}
+      key={`${q}|${companyId ?? ""}|${industry ?? ""}|${asOf ?? ""}`}
       initialQuery={q}
       initialCompanyId={companyIdOrNull(companyId)}
       initialIndustry={industryOrNull(industry)}
+      initialAsOf={asOfOrNull(asOf)}
     />
   );
 }

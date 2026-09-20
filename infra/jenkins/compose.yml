@@ -10,6 +10,18 @@ services:
     environment:
       DOCKER_HOST: unix:///var/run/docker.sock
       DOCKER_GID: ${DOCKER_GID:?set DOCKER_GID from the host docker socket}
+      # 이미지 빌더를 BuildKit으로 못박는다(S15P21E103-219). 값을 명시하는 이유는 둘이다.
+      # 첫째, compose가 buildx 존재만으로 자동 전환하는지 이 환경에서 확인하지 못했다.
+      # 둘째, 자동 전환에 기대면 compose 버전이 올라갈 때 조용히 동작이 바뀌고, 나중에
+      # "왜 이 빌더로 도는가"를 다시 조사하게 된다.
+      #
+      # **롤백은 이 값을 "0"으로 바꾸고 재시작하는 것이다.** Dockerfile을 되돌리거나
+      # 이미지를 다시 짓지 않아도 된다 — buildx 플러그인이 들어 있어도 이 값이 "0"이면
+      # 레거시 빌더로 돈다.
+      #
+      # 전환 직후 첫 빌드는 전부 콜드다. BuildKit은 레거시가 만든 레이어를 캐시로
+      # 인식하지 못한다. 그래서 적용 절차에 워밍업 빌드가 들어간다(HANDOFF.md 참고).
+      DOCKER_BUILDKIT: "1"
       PM_DEPLOY_ROOT: ${PM_DEPLOY_ROOT:-/home/ubuntu/penguinmilk-deploy}
       PM_COMPOSE_PROJECT: ${PM_COMPOSE_PROJECT:-s15p21e103}
       TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal

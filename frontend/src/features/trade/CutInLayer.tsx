@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { RAIL, useSideNavStore } from "@/lib/sidenav";
 
 /** 컷인 에셋 경로 — `public/cutin/{key}.png`. 없으면 조용히 미표시(FR-018). */
 const assetSrc = (key: string) => `/cutin/${key}.png`;
@@ -63,6 +64,8 @@ function markSeenToday(cutInKey: string): void {
  * </ul>
  */
 export function CutInLayer({ cutInKey }: { cutInKey: string | null }) {
+  // 컷인의 자리는 화면 좌측이 아니라 콘텐츠 좌측이다 — 아래 주석.
+  const rail = useSideNavStore((s) => s.open) ? RAIL.open : RAIL.closed;
   // "끝났다"(boolean)가 아니라 **어느 컷인을 끝냈는지**를 들고 있는다.
   //
   // dev의 먼저 머지된 판은 `gone` + `seenKey` 두 상태로 렌더 중에 리셋했다("Adjusting state
@@ -93,10 +96,15 @@ export function CutInLayer({ cutInKey }: { cutInKey: string | null }) {
   if (!cutInKey || gone || alreadySeen) return null;
 
   return (
-    // `sm:left-16`은 좌측 내비(64px) 오른쪽에서 시작한다는 뜻이다(001 FR-033).
+    // 좌측 내비 오른쪽에서 시작한다(001 FR-033). 거리는 `lib/sidenav`의 `RAIL`에서 온다 —
+    // 레일이 접히고 펼쳐지게 되면서 폭이 둘이 되었다(2026-09-14).
     // 0으로 두면 컷인이 1.2초 동안 내비를 통째로 덮는다 — `pointer-events-none`이라 클릭은
     // 통과하지만 보이지 않는 것은 별개 문제다. 컷인의 자리는 화면 좌측이 아니라 콘텐츠 좌측이다.
-    <div className="pointer-events-none fixed inset-y-0 left-0 z-[45] flex items-center sm:left-16">
+    <div
+      className={
+        "pointer-events-none fixed inset-y-0 left-0 z-[45] flex items-center " + rail.inset
+      }
+    >
       {/* eslint-disable-next-line @next/next/no-img-element -- 에셋 부재를 onError로 조용히 삼켜야 한다 */}
       <img
         src={assetSrc(cutInKey)}

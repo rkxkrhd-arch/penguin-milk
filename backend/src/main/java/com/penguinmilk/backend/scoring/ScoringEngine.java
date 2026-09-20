@@ -130,7 +130,9 @@ public class ScoringEngine {
      */
     @Transactional
     public int scoreT1() {
-        List<Order> unscored = orderRepository.findByScoredAtIsNullOrderByExecutedAtAsc();
+        // live 지갑 주문만 훑는다(009 FR-024). 플레이 주문은 2020년에 체결됐고 그 T+1 종가가
+        // 이미 있으므로, 조건이 없으면 여기서 오늘 채점되어 성적표에 섞인다.
+        List<Order> unscored = orderRepository.findUnscoredLive();
         if (unscored.isEmpty()) {
             return 0;
         }

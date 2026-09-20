@@ -56,11 +56,19 @@ function result(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function renderScreen(initialQuery = "", initialCompanyId: number | null = null) {
+function renderScreen(
+  initialQuery = "",
+  initialCompanyId: number | null = null,
+  initialAsOf: string | null = null,
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <SearchScreen initialQuery={initialQuery} initialCompanyId={initialCompanyId} />
+      <SearchScreen
+        initialQuery={initialQuery}
+        initialCompanyId={initialCompanyId}
+        initialAsOf={initialAsOf}
+      />
     </QueryClientProvider>,
   );
 }
@@ -111,7 +119,7 @@ describe("검색 화면 (006 US1)", () => {
     expect(row).toHaveTextContent("2026-08-30");
     expect(row).toHaveTextContent("대한민국");
     expect(row).toHaveTextContent("반도체 수출 회복세");
-    expect(row).toHaveTextContent("호재");
+    expect(row).toHaveTextContent("긍정");
     // 내부 enum이 아니라 사람이 읽는 말이어야 한다
     expect(row).toHaveTextContent("반도체");
     expect(row.textContent).not.toMatch(/semiconductor/);
@@ -165,7 +173,7 @@ describe("검색 화면 (006 US1)", () => {
     const shortcut = await screen.findByTestId("company-shortcut");
     expect(shortcut).toHaveTextContent("엔비디아");
     expect(shortcut).toHaveTextContent("₩249,090");
-    expect(shortcut).toHaveAttribute("href", "/stocks/7");
+    expect(shortcut).toHaveAttribute("href", "/stocks?company=7");
   });
 
   /** 환율 성공값이 한 번도 없으면 `priceKrw`가 null이다(001 FR-019) — 원화 자리를 비운다. */
@@ -461,6 +469,71 @@ describe("검색 필터 (006 US2)", () => {
 
     await screen.findByText("검색 결과가 없습니다");
     expect(screen.getByText("최근 3개월 이후 뉴스에서 찾습니다")).toBeInTheDocument();
+  });
+
+  // ── 기준 시점 (006 FR-017 · 009 FR-053) ──
+
+  /**
+   * 과거 모의투자 세션에서 키워드 칩을 눌러 들어오면 <b>그 시점이 요청에 실린다.</b>
+   * 이것이 빠지면 2020년 주차를 보던 사람에게 2026년 기사가 먼저 뜬다.
+   */
+  it("`?asOf=`로 열리면 그 기준 시점으로 검색된다", async () => {
+    routes.map.set(`${BASE}&asOf=2020-06-20&page=0`, result({ total: 2 }));
+    renderScreen("반도체", null, "2020-06-20");
+
+    await waitFor(() =>
+      expect(routes.called).toContain(`${BASE}&asOf=2020-06-20&page=0`));
+  });
+
+  /**
+   * <b>안내가 거짓이 되면 안 된다</b>(FR-008). 화면이 2020년 기사를 보여 주면서 최근 3개월에서
+   * 찾는다고 적혀 있으면 사용자는 결과를 믿지 못한다.
+   */
+  it("기준 시점이 걸리면 범위 안내가 그것을 말한다", async () => {
+    routes.map.set(`${BASE}&asOf=2020-06-20&page=0`, result());
+    renderScreen("반도체", null, "2020-06-20");
+
+    expect(await screen.findByTestId("search-scope"))
+      .toHaveTextContent("2020-06-20 이전 뉴스에서 찾습니다");
+    expect(screen.queryByText("최근 3개월 이후 뉴스에서 찾습니다")).not.toBeInTheDocument();
+  });
+
+  it("기간 칩을 고르면 안내가 기준과 범위를 함께 말한다", async () => {
+    routes.map.set(`${BASE}&asOf=2020-06-20&page=0`, result());
+    routes.map.set(`${BASE}&period=1m&asOf=2020-06-20&page=0`, result());
+    renderScreen("반도체", null, "2020-06-20");
+
+    await screen.findByTestId("search-scope");
+    await userEvent.click(screen.getByRole("button", { name: "1개월" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("search-scope"))
+        .toHaveTextContent("2020-06-20 기준 1개월 이내 뉴스에서 찾습니다"));
+  });
+
+  /**
+   * ★ <b>전체 해제가 기준 시점을 지우면 안 된다.</b> 지우면 해제 버튼 하나로 세션 밖 기사가
+   * 들어오고, 그것이 이 기능이 막으려던 바로 그 장면이다.
+   */
+  it("필터를 전체 해제해도 기준 시점은 남는다", async () => {
+    routes.map.set(`${BASE}&asOf=2020-06-20&page=0`, result());
+    routes.map.set(
+      `${BASE}&period=1w&asOf=2020-06-20&page=0`,
+      result({ total: 0, items: [], suggestions: [] }),
+    );
+    renderScreen("반도체", null, "2020-06-20");
+
+    await screen.findByTestId("search-scope");
+    await userEvent.click(screen.getByRole("button", { name: "1주" }));
+
+    // 0건이라 필터 해제 안내가 뜬다 — 그것을 누르면 기준 시점까지 사라지던 자리다
+    const clear = await screen.findByRole("button", { name: "필터 모두 해제" });
+    await userEvent.click(clear);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("search-scope"))
+        .toHaveTextContent("2020-06-20 이전 뉴스에서 찾습니다"));
+    expect(routes.called).not.toContain(`${BASE}&page=0`);
   });
 
   // ── 종목 스코프 (FR-014) ──

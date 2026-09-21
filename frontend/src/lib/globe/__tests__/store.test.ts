@@ -135,6 +135,50 @@ describe("grabbing", () => {
   });
 });
 
+describe("hover — 커서 아래 나라", () => {
+  it("★ 같은 나라를 다시 넘기면 구독자를 깨우지 않는다 — 포인터 이동마다 엔진을 다시 그리지 않는다", () => {
+    useGlobeStore.getState().hover("kr");
+
+    let woke = 0;
+    const unsubscribe = useGlobeStore.subscribe(() => {
+      woke += 1;
+    });
+    useGlobeStore.getState().hover("kr");
+    useGlobeStore.getState().hover("kr");
+    unsubscribe();
+
+    expect(woke).toBe(0);
+  });
+
+  it("★ 다른 나라를 넘기면 구독자를 깨운다 — 멱등 가드가 새 호버까지 막지 않는다", () => {
+    useGlobeStore.getState().hover("kr");
+
+    let woke = 0;
+    const unsubscribe = useGlobeStore.subscribe(() => {
+      woke += 1;
+    });
+    useGlobeStore.getState().hover("us");
+    unsubscribe();
+
+    expect(woke).toBe(1);
+    expect(useGlobeStore.getState().hoveredCountry).toBe("us");
+  });
+
+  it("★ null을 다시 넘기면 구독자를 깨우지 않는다 — 지구본 바깥을 지나는 가장 흔한 경로다", () => {
+    expect(useGlobeStore.getState().hoveredCountry).toBeNull();
+
+    let woke = 0;
+    const unsubscribe = useGlobeStore.subscribe(() => {
+      woke += 1;
+    });
+    useGlobeStore.getState().hover(null);
+    useGlobeStore.getState().hover(null);
+    unsubscribe();
+
+    expect(woke).toBe(0);
+  });
+});
+
 /**
  * 랜딩 첫 칸이 지구본을 아래로 내린다 (010 FR-003a).
  *

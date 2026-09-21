@@ -62,6 +62,15 @@ interface Engine {
   geoSettled: boolean;
   /** 준비를 스토어에 알렸는가. rAF 루프 안에서 한 번만 알리기 위한 표시다. */
   readyReported: boolean;
+  /**
+   * 캔버스에 마지막으로 반영한 배치와 진하기 (005 FR-028 · 2026-09-21).
+   *
+   * <p>⚠️ <b>모듈 변수가 아니라 엔진의 수명에 묶는다.</b> `destroyGlobeEngine()`이 엔진을
+   * 버릴 때 이 값도 사라져야 다음 `initGlobeEngine()`이 새 캔버스에 처음부터 스타일을 반영한다.
+   * `backdropLayers.test.ts`가 실제로 엔진을 정리하고 다시 만드는 길을 지난다. 바깥에 남기면
+   * 새 캔버스가 이미 반영됐다고 오인한다. 아직 한 번도 반영하지 않았으면 `null`이다.
+   */
+  applied: { placement: GlobePlacement; density: GlobeDensity } | null;
   unsubscribe: (() => void) | null;
 }
 
@@ -244,6 +253,7 @@ export function initGlobeEngine(): void {
     sink: 0,
     geoSettled: false,
     readyReported: false,
+    applied: null,
     unsubscribe: null,
   };
 
@@ -326,6 +336,21 @@ export const BACKDROP_OPACITY: Record<GlobeDensity, string> = {
  * **포인터는 항상 받지 않는다.** 뉴스 페이지의 드래그는 캔버스가 아니라 `GlobeStage`가 깔아
  * 두는 투명한 판이 받는다 — 캔버스는 콘텐츠(z-20) 아래에 있어서 그 위의 카드를 지나온
  * 이벤트가 여기까지 내려오지 않는다.
+ *
+ * <p><b>같은 배치와 진하기는 다시 쓰지 않는다</b>(2026-09-21). 선택자 없는
+ * `useGlobeStore.subscribe`는 스토어의 모든 `set`에 이 함수를 부른다. 포인터를 흘리면
+ * `layer()`의 인라인 스타일 여섯 줄과 필터·불투명도, `<html>`의 `data-globe-placement`까지
+ * 같은 값으로 다시 적히고, 실측에서 포인터 이동 400번에 `<html>` 속성 쓰기가 400번 따라붙었다.
+ *
+ * <p>⚠️ <b>다만 그 쓰기가 비쌌던 것은 아니다.</b> `--glass-alpha`가 이 속성을 선택자로 읽으므로
+ * 문서 전체의 스타일 재계산을 부를 것으로 보고 가드를 걸었는데, <b>재 보니 그렇지 않았다</b> —
+ * 같은 값을 다시 적는 동안 `RecalcStyleCount`는 가드 전에도 0이었다(Chrome 140 · CDP
+ * `Performance.getMetrics`). 브라우저가 이미 흡수하고 있었다. 그러므로 이 가드가 지운 것은
+ * <b>측정된 비용이 아니라 불필요한 DOM 쓰기</b>다. 되돌릴 이유는 없지만, 여기서 성능 개선을
+ * 주장하지는 않는다. 이 변경에서 실제로 줄어든 시간은 `GlobeStage` 쪽에 있다.
+ *
+ * <p>⚠️ <b>캔버스 재부착은 이 가드보다 먼저 한다.</b> 슬롯이 교체됐는데 값만 같다고 먼저
+ * 돌아가면 캔버스는 새 슬롯에 영영 붙지 않는다. 스타일 쓰기만 건너뛰고 DOM 귀속은 늘 확인한다.
  */
 function attach(placement: GlobePlacement, density: GlobeDensity): void {
   if (!engine) return;
@@ -333,6 +358,10 @@ function attach(placement: GlobePlacement, density: GlobeDensity): void {
   if (!target) return;
 
   if (engine.canvas.parentElement !== target) target.appendChild(engine.canvas);
+
+  const applied = engine.applied;
+  if (applied !== null && applied.placement === placement && applied.density === density) return;
+  engine.applied = { placement, density };
 
   const backdrop = placement === "backdrop";
   layer(engine.canvas);

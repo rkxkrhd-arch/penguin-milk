@@ -138,11 +138,13 @@ function NewsScreen() {
   const selected = useGlobeStore((s) => s.selectedCountry);
   const select = useGlobeStore((s) => s.select);
   const grabbing = useGlobeStore((st) => st.grabbing);
-  const [tooltip, setTooltip] = useState<{
-    code: CountryCode;
-    clientX: number;
-    clientY: number;
-  } | null>(null);
+  /*
+   * 호버 상태에는 <b>나라만 둔다</b>(005 FR-004 · 2026-09-21). 커서 좌표까지 든 툴팁 객체를
+   * 여기서 갱신하면 같은 나라 안에서 움직이는 동안 날짜 선택기·지표 카드·개인 열·브리핑 패널까지
+   * 뉴스 화면 전체가 다시 그려진다. 좌표는 `GlobeStage`가 소유하고 이 화면은 나라가 바뀔 때만
+   * 이름과 토픽 건수를 다시 고른다.
+   */
+  const [hoveredCode, setHoveredCode] = useState<CountryCode | null>(null);
 
   const countries = globe.data?.countries ?? [];
 
@@ -159,7 +161,7 @@ function NewsScreen() {
   useEffect(() => {
     setTopicCountries(topicKey === "" ? [] : (topicKey.split(",") as CountryCode[]));
   }, [topicKey, setTopicCountries]);
-  const hoveredCountry = tooltip ? countries.find((c) => c.code === tooltip.code) : undefined;
+  const hoveredCountry = hoveredCode ? countries.find((c) => c.code === hoveredCode) : undefined;
   const selectedCountry = countries.find((c) => c.code === selected) ?? null;
 
   /*
@@ -250,18 +252,24 @@ function NewsScreen() {
       }
     >
       {/* 조작을 받는 투명한 판. 뷰포트를 덮고 흐름 안의 콘텐츠 아래에 깔린다. */}
-      <GlobeStage onPick={pickFromGlobe} onHoverChange={setTooltip} />
-
-      {tooltip && hoveredCountry && (
-        <CountryTooltip
-          code={hoveredCountry.code}
-          name={hoveredCountry.name}
-          // 조회에 실패하면 지구본은 그대로 있고 **건수만 `—`** 가 된다.
-          topicCount={globe.isError ? null : (hoveredCountry.topicCount ?? null)}
-          clientX={tooltip.clientX}
-          clientY={tooltip.clientY}
-        />
-      )}
+      <GlobeStage
+        onPick={pickFromGlobe}
+        onHoverChange={setHoveredCode}
+        tooltip={
+          hoveredCountry
+            ? (clientX, clientY) => (
+                <CountryTooltip
+                  code={hoveredCountry.code}
+                  name={hoveredCountry.name}
+                  // 조회에 실패하면 지구본은 그대로 있고 **건수만 `—`** 가 된다.
+                  topicCount={globe.isError ? null : (hoveredCountry.topicCount ?? null)}
+                  clientX={clientX}
+                  clientY={clientY}
+                />
+              )
+            : undefined
+        }
+      />
 
       {/*
         ⚠️ **오늘의 집계는 여기 없다**(2026-09-15 오너 요청). `오늘 토픽 24건 · 5개국 · 6업종`이

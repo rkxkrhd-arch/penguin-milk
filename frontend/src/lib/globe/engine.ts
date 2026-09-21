@@ -502,11 +502,23 @@ function step(dtMs: number): void {
   const cssW = parent?.clientWidth ?? 0;
   const cssH = parent?.clientHeight ?? 0;
   if (cssW === 0 || cssH === 0) return;
-  const dpr = window.devicePixelRatio || 1;
+
+  /*
+   * ⚠️ **DPR은 여기서 한 번만 정하고 렌더러에 넘긴다.** 그전에는 이 함수와
+   * `render.ts`의 `renderGlobe`가 각자 `window.devicePixelRatio`를 읽었다. 그 상태로
+   * 한쪽에만 상한을 걸면 백킹 스토어 배율(`resizeToHost`)과 컨텍스트 배율
+   * (`ctx.setTransform`)이 어긋나 **그려지는 자리와 눌리는 자리가 달라진다.**
+   *
+   * 배율이 어긋나면 어디까지 밀리는지는 아래 `resizeToHost`의 경고에 실측이 남아 있다 —
+   * DPR 1.5에서 클릭 판정이 구 반지름의 47%만큼 밀렸다(2026-09-02). 화면은 멀쩡해 보여
+   * 알아채기 어려우므로, 배율을 두 곳에서 읽는 구조로 되돌리지 않는다.
+   */
+  const dpr = globeDpr(state.placement, window.devicePixelRatio);
 
   resizeToHost(cssW, cssH, dpr, engine.panelInset, engine.fill, engine.sink);
   renderGlobe(
     engine.canvas,
+    dpr,
     engine.projection,
     engine.geo,
     hoveredCountry,
@@ -567,6 +579,38 @@ function resizeToHost(
 /** 백킹 스토어 크기 — 해상도만 담당한다. 투영은 이 값을 보지 않는다. */
 export function backingSize(cssW: number, cssH: number, dpr: number): { w: number; h: number } {
   return { w: Math.round(cssW * dpr), h: Math.round(cssH * dpr) };
+}
+
+/**
+ * 배치별 DPR 상한 (005 FR-028).
+ *
+ * <p><b>`backdrop`은 DPR 1이면 충분하다.</b> `attach()`가 캔버스에 `blur(5px)`를 걸고
+ * 진하기를 {@link BACKDROP_OPACITY}(36%, 밀집 화면 24%)까지 내리므로, 해상도로 얻은
+ * 디테일을 블러가 도로 지운다. 1920×1080·DPR 2면 백킹 스토어가 3840×2160(830만 픽셀)이고
+ * 그 결과가 블러를 지나 36%로 깔린다 — 상한을 걸면 207만 픽셀이다.
+ *
+ * <p><b>반면 `stage`에서는 낮추지 않는다.</b> `/news`의 지구본은 같은 `attach()`가
+ * `filter: none`·`opacity: 1`로 세우는 1급 요소다. 지워 줄 블러가 없으므로 여기서 DPR을
+ * 내리면 해안선 계단이 그대로 보인다.
+ */
+export const GLOBE_DPR_CAP: Record<GlobePlacement, number> = {
+  backdrop: 1,
+  stage: 2,
+};
+
+/**
+ * 이 프레임에 쓸 배율. **{@link step}과 {@link renderGlobe}가 함께 보는 단일 출처다.**
+ *
+ * <p>{@link fitProjection}·{@link backingSize}와 같은 이유로 순수 함수다 — 틀리면 화면이
+ * 조용히 어긋나는 계산이고, 배선 안에 두면 테스트가 닿지 않는다.
+ *
+ * <p>`window.devicePixelRatio`가 0·음수·NaN·Infinity면 1로 떨어뜨린다. 0을 그대로 넘기면
+ * 백킹 스토어가 0×0이 되어 캔버스가 통째로 사라진다.
+ */
+export function globeDpr(placement: GlobePlacement, devicePixelRatio: number): number {
+  const raw =
+    Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  return Math.min(raw, GLOBE_DPR_CAP[placement]);
 }
 
 /**

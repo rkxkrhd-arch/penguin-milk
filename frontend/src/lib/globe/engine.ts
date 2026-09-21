@@ -71,6 +71,16 @@ interface Engine {
    * 새 캔버스가 이미 반영됐다고 오인한다. 아직 한 번도 반영하지 않았으면 `null`이다.
    */
   applied: { placement: GlobePlacement; density: GlobeDensity } | null;
+  /**
+   * 아직 `step()`에 넘기지 않고 쌓아 둔 시간 (ms).
+   *
+   * <p>건너뛴 프레임의 몫도 `step(dt)`에 넘겨야 자전과 패널 애니메이션이 느려지지 않는다.
+   * 그래서 배경에서 그리지 않은 시간을 이 값에 모은다.
+   *
+   * <p>⚠️ `applied`와 같은 이유로 모듈 변수가 아니라 엔진에 둔다. `destroyGlobeEngine()`이
+   * 엔진을 버릴 때 함께 사라져야 다음 `initGlobeEngine()`이 0에서 시작한다.
+   */
+  pendingMs: number;
   unsubscribe: (() => void) | null;
 }
 
@@ -254,6 +264,7 @@ export function initGlobeEngine(): void {
     geoSettled: false,
     readyReported: false,
     applied: null,
+    pendingMs: 0,
     unsubscribe: null,
   };
 
@@ -392,16 +403,93 @@ function layer(canvas: HTMLCanvasElement): void {
   canvas.style.display = "block";
 }
 
+/**
+ * 배치별 그리기 간격 (005 FR-028).
+ *
+ * <p><b>`backdrop`은 초당 24장이면 충분하다.</b> 한 장마다 육지 177개 feature를 다시 투영해
+ * path를 만들고 두 번 채운 뒤 한 번 스트로크한다(`render.ts`). `/stocks`에서는 그 위에
+ * `backdrop-filter: blur(22px)`인 유리 카드가 5~7개 놓여, 캔버스가 바뀔 때마다 카드의
+ * backdrop-filter도 다시 계산한다. 반면 자동 자전은 초당 4도라 24장으로 나누면 한 장에
+ * 0.17도이고, `attach()`가 건 `blur(5px)`와 36% 이하의 불투명도에서는 구분할 수 없다.
+ *
+ * <p><b>`stage`는 줄이지 않는다.</b> `/news`와 랜딩(`/`)에서는 `filter: none`·`opacity: 1`인
+ * 지구본을 직접 드래그하고 정면 회전이 손을 따라와야 하므로 간격 0으로 매 프레임 그린다.
+ * 랜딩도 `stage`라 배경의 첫 장이 최대 41.7ms 늦어지는 것과 무관하고, 배경에서는
+ * `markRenderReady()`가 지형 조회 완료(`geoSettled`)까지 함께 기다리므로 가림막(010 FR-020)에
+ * 영향을 주지 않는다.
+ *
+ * <p>⚠️ 이 값은 움직임의 속도가 아니라 <b>그림을 새로 만드는 장수</b>만 줄인다. 건너뛴 시간은
+ * {@link planGlobeTick}이 다음 `step(dt)`로 넘긴다. 120장의 평균을 8ms 예산과 견주는
+ * `reportFrame` 게이트(005 FR-036)를 바꾸거나, 배경의 blur·불투명도를 걷어 디테일이 보이게
+ * 만들면 이 상한도 다시 잰다.
+ */
+export const GLOBE_DRAW_INTERVAL_MS: Record<GlobePlacement, number> = {
+  backdrop: 1000 / 24,
+  stage: 0,
+};
+
+/**
+ * `placement`가 바뀐 바로 그 틱에 간격도 바뀌어야 하므로 현재 배치에서 직접 찾는다.
+ *
+ * <p>{@link globeDpr}과 같은 이유로 순수 함수다 — 배선 안에 두면 테스트가 닿지 않는다.
+ */
+export function globeDrawIntervalMs(placement: GlobePlacement): number {
+  return GLOBE_DRAW_INTERVAL_MS[placement];
+}
+
+/** rAF 배선과 시간 누적 규칙을 갈라 테스트하기 위한 {@link planGlobeTick}의 결과다. */
+export interface GlobeTick {
+  /** 이번 틱에 `step()`을 돌리는가. */
+  draw: boolean;
+  /** 돌린다면 `step()`에 넘길 시간. 건너뛴 프레임의 몫이 들어 있다. */
+  dtMs: number;
+  /** 다음 틱으로 넘길 시간. */
+  pendingMs: number;
+}
+
+/**
+ * 건너뛴 시간까지 모아 `step(dt)`에 넘기되, 목표 간격을 넘은 몫은 다음 장으로 이월한다.
+ *
+ * <p>⚠️ 초과분을 0으로 버리면 60Hz에서 41.67ms를 처음 넘는 세 번째 프레임(50.0ms)마다
+ * 그려 초당 20장으로 떨어진다. 다음 장으로 넘기면 5프레임에 2장, 곧 초당 24장이 되고
+ * 30·50·120·144Hz에서도 같은 장수를 지킨다. 프레임당 `delta`만 `step()`에 넘기는 쪽도
+ * 고르지 않았다 — 자동 자전과 `approach = 1 - Math.pow(0.001, dtMs / 600)`인 패널
+ * 애니메이션이 함께 느려지기 때문이다.
+ *
+ * <p><b>남길 몫은 한 간격까지만 둔다.</b> 상한이 없으면 5초 멈춘 탭이 돌아온 뒤 밀린
+ * 4,958ms를 60Hz에서 약 197프레임(3.3초) 동안 나눠 쓰며, 그동안 자전이 2.5배 속도로 몰아친다
+ * (매 프레임 16.7ms가 흐르는데 `dt`는 41.7ms씩 나간다). 상한을 두면 밀린 시간은
+ * 그 한 장의 `dt`로 나가고 곧바로 초당 24장으로 돌아온다. 여기서 자르는 것은 시간이 아니다 —
+ * `dtMs + pendingMs`는 들어온 누적값과 항상 같고, 남긴 몫도 다음 장의 `dt`로 흘러간다.
+ *
+ * <p>은하(`components/shell/GalaxyBackground.tsx`)는 `elapsed`와 `sinceDraw`를 따로 두지만,
+ * 지구본은 이 누적값 하나가 흐른 시간과 그릴 간격을 함께 맡으므로 `dt = 쌓인 시간 - 남길 시간`으로
+ * 나눈다. `stage`의 간격 0에서는 남길 몫도 0이라 배경에서 넘어올 때 쌓여 있던 시간까지 그
+ * 프레임에 함께 나간다.
+ */
+export function planGlobeTick(pendingMs: number, intervalMs: number): GlobeTick {
+  if (pendingMs < intervalMs) return { draw: false, dtMs: 0, pendingMs };
+  const carry = Math.min(pendingMs - intervalMs, intervalMs);
+  return { draw: true, dtMs: pendingMs - carry, pendingMs: carry };
+}
+
 function start(): void {
   if (!engine || engine.frame !== null) return;
   const tick = (ts: number) => {
     if (!engine) return;
-    const dt = engine.lastTs ? ts - engine.lastTs : 0;
+    const delta = engine.lastTs ? ts - engine.lastTs : 0;
     engine.lastTs = ts;
     // 프레임 비용은 별 배경을 전 화면에 유지할지 판정하는 게이트다(005 FR-036).
     // `?perf=1`이 아니면 `reportFrame`이 곧바로 돌아온다.
     const started = performance.now();
-    step(dt);
+    const plan = planGlobeTick(
+      engine.pendingMs + delta,
+      globeDrawIntervalMs(useGlobeStore.getState().placement),
+    );
+    engine.pendingMs = plan.pendingMs;
+    if (plan.draw) step(plan.dtMs);
+    // 건너뛴 틱의 실제 비용(거의 0)도 넘긴다. 그린 장만 재면 120장 평균이 "그린 장의 평균"으로
+    // 바뀌어 8ms 예산 게이트(005 FR-036)가 실제보다 나쁘게 나온다.
     reportFrame(performance.now() - started);
     engine.frame = requestAnimationFrame(tick);
   };

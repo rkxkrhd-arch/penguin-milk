@@ -2,7 +2,7 @@
 
 import type { components } from "@/api/schema";
 import type { ChartRange } from "@/api/stocks";
-import { useCompanyChart, useCompanyDetail, useCompanyTopics } from "@/lib/stocks";
+import { useCompanyChart, useCompanyDetail } from "@/lib/stocks";
 import { AreaState } from "@/components/shell/AreaState";
 import { ChartAxisRow, DateAxis, ValueAxis } from "./ChartAxis";
 import { ChartGridOnly, PRICE_GRID_LINES, VOLUME_GRID_LINES } from "./ChartGrid";
@@ -12,14 +12,13 @@ import { PriceChart } from "./PriceChart";
 import { RangeTabs } from "./RangeTabs";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { TermTooltip } from "./TermTooltip";
-import { groupTopicsByBar, TopicPinLane } from "./TopicPin";
 import { VolumeChart } from "./VolumeChart";
 
 type Bar = components["schemas"]["Bar"];
 type Currency = components["schemas"]["Currency"];
 
 /**
- * 차트 영역 — 기간 탭 + 가격(+토픽 핀) + 거래량 (T027·T037 · 002 FR-009·FR-014·FR-028).
+ * 차트 영역 — 기간 탭 + 가격 + 거래량 (T027·T037 · 002 FR-009·FR-028).
  *
  * ### 기간 상태는 위가 갖는다 (T037, US2에서 바뀐 것)
  *
@@ -27,14 +26,14 @@ type Currency = components["schemas"]["Currency"];
  * FR-015가 *"기간 탭에 연동된다"*를 관련 뉴스에도 요구하는데 그 목록은 이 섹션 밖(아래 행)에
  * 있기 때문이다. 이제 `StockDetailBody`가 소유하고 여기는 받아 쓴다.
  *
- * ### 핀은 차트와 같은 조회를 보지 않는다
+ * ### 차트 위에는 아무것도 얹지 않는다 (2026-09-21 — 토픽 핀을 걷었다)
  *
- * 봉은 `/chart`, 토픽은 `/topics`에서 온다. **일부러 나눠 둔 것**이다(FR-028) — 토픽 조회가
- * 실패해도 가격 라인은 그대로 있어야 한다. 핀만 사라진다.
+ * 2026-09-21까지 이 섹션은 `/topics`를 따로 조회해 봉 위에 국가색 핀(`TopicPin`)을 얹었다.
+ * **오너 요청으로 걷어냈고**(002 FR-014 폐기) 그래서 여기가 보는 조회는 `/chart` 하나다.
  *
- * 반대로 핀과 아래 관련 뉴스 목록은 **같은 키**(`qk.companyTopics(id, range)`)를 쓴다.
- * TanStack Query가 요청을 한 번만 보내므로 둘이 다른 집합을 볼 수 없다(FR-015: *"핀과 같은
- * 토픽 집합"*).
+ * **토픽이 화면에서 사라진 것은 아니다** — 겹침 캡션(FR-016)과 관련 뉴스 목록(FR-015)이
+ * `/topics`를 그대로 쓴다. 조회하는 자리가 `StockDetailBody`·`RelatedNewsList` 둘로 남았을
+ * 뿐이고, 둘은 **같은 키**(`qk.companyTopics(id, range)`)라 요청은 여전히 한 번만 나간다.
  */
 export function ChartSection({
   companyId,
@@ -46,12 +45,11 @@ export function ChartSection({
   onRangeChange: (range: ChartRange) => void;
 }) {
   const { data, isPending, error, refetch } = useCompanyChart(companyId, range);
-  const { data: topics } = useCompanyTopics(companyId, range);
 
   /*
    * **통화는 `/chart`가 주지 않는다.** 봉의 `close`는 종목 통화의 값인데(백엔드 `getCloseLocal`)
    * 어느 통화인지는 `/companies/{id}`에만 있다. 그래서 헤더가 이미 쓰고 있는 훅을 여기서도 쓴다 —
-   * **같은 쿼리 키라 요청은 한 번만 나간다**(핀과 관련 뉴스가 `/topics`를 나눠 쓰는 것과 같다).
+   * **같은 쿼리 키라 요청은 한 번만 나간다**(캡션과 관련 뉴스가 `/topics`를 나눠 쓰는 것과 같다).
    *
    * 실패하거나 아직 안 왔으면 `undefined`다. 그때 눈금은 **기호를 추측하지 않고** 숫자만 쓴다
    * (`lib/format.formatLocalPrice`) — `$`를 붙였다가 `₩`로 바꾸는 것이 조용한 거짓말이다.
@@ -69,7 +67,6 @@ export function ChartSection({
    */
   const bars = data?.bars ?? [];
   const hasBars = bars.length > 0;
-  const pinGroups = groupTopicsByBar(topics?.items ?? [], bars);
 
   /*
    * **표면을 갖지 않는다** (2026-09-16). 예전에는 이 섹션이 자기 `glass` 카드였고 종목
@@ -83,9 +80,9 @@ export function ChartSection({
     /*
       `data-saw="chart"`가 이 섹션에 있는 이유 (003 FR-007 · `lib/useSawWatch.ts`).
 
-      스펙이 차트 확인으로 인정하는 신호가 셋이다 — **기간 탭 변경**·마커 클릭·차트 호버.
-      그 셋이 이 섹션 안에 흩어져 있고, 기간 탭은 플롯 밖(위 줄)에 있다. 플롯에만 표시를
-      붙이면 탭을 눌러 3M·1Y를 오간 사람이 차트를 안 본 것이 된다.
+      스펙이 차트 확인으로 인정하는 신호가 **기간 탭 변경**과 차트 호버다(마커 클릭은
+      2026-09-21에 핀과 함께 빠졌다). 둘이 이 섹션 안에 흩어져 있고, 기간 탭은 플롯 밖(위 줄)에
+      있다. 플롯에만 표시를 붙이면 탭을 눌러 3M·1Y를 오간 사람이 차트를 안 본 것이 된다.
 
       **거래량은 이 안에 있지만 따로 센다.** 판정이 `closest`로 가장 가까운 표시를 집으므로
       `VolumeChart`의 `data-saw="volume"`이 먼저 걸린다 — 거래량을 만져도 차트는 켜지지 않는다.
@@ -107,13 +104,12 @@ export function ChartSection({
             <>
               {hasBars ? (
                 /*
-                 * 축 눈금 칸 + 플롯. **핀 레인은 플롯 열 안에** 있다(`ChartAxisRow`가 그 열을
-                 * `relative`로 준다) — 눈금 칸까지 덮으면 핀의 `left: %`가 봉보다 왼쪽으로 밀린다.
-                 * 레인 자체는 `pointer-events-none`이고 핀만 클릭을 받는다(AGENTS.md §7).
+                 * 축 눈금 칸 + 플롯. 플롯 열은 `relative`다(`ChartAxisRow`가 준다) — 커서
+                 * 오버레이가 그 상자를 기준으로 자리를 잡는다. **눈금 칸은 그 상자 밖에** 있어야
+                 * 오버레이의 `left: %`가 봉과 맞는다.
                  */
                 <ChartAxisRow axis={<PriceAxis bars={bars} currency={currency} />}>
                   <PriceChart bars={bars} currency={currency} />
-                  <TopicPinLane groups={pinGroups} />
                 </ChartAxisRow>
               ) : (
                 <ChartAxisRow>

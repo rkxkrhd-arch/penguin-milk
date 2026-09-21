@@ -25,7 +25,7 @@ export const qk = {
   companyChart: (id: number, period: string) => ["company", id, "chart", period] as const,
   /**
    * 기간이 키에 들어간다 — 차트와 **같은 기간 파라미터**를 쓰기 때문이다(002 FR-015).
-   * 빼면 `3M`으로 채워진 캐시가 `1Y` 탭에도 그대로 나와 핀·뉴스가 차트와 어긋난다.
+   * 빼면 `3M`으로 채워진 캐시가 `1Y` 탭에도 그대로 나와 뉴스·캡션이 차트와 어긋난다.
    */
   companyTopics: (id: number, period: string) => ["company", id, "topics", period] as const,
   companyMetrics: (id: number) => ["company", id, "metrics"] as const,

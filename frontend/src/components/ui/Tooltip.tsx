@@ -19,7 +19,7 @@ export type TooltipPlacement = "top" | "right";
  * 패널의 **모양** — 한 줄로 흐르나, 폭이 묶인 덩어리인가.
  *
  * 하는 일이 아니라 생김새로 이름을 붙인다. `ui/`는 모양만 아는 층이고(`AGENTS.md §10`),
- * 실제로 `block`을 쓰는 것이 지표 설명 3줄과 차트 토픽 핀 둘이라 `help`로는 후자를 못 담는다.
+ * 실제로 `block`을 쓰는 것이 지표 설명 3줄과 차트 커서 읽음창 둘이라 `help`로는 후자를 못 담는다.
  */
 export type TooltipVariant = "line" | "block";
 

@@ -15,7 +15,7 @@ import { StockDetailBody } from "./StockDetailBody";
  * > 하단 `MobileOrderBar`를 붙였다. **둘은 다른 자리라 내용 충돌이 아니었다** — `ChartSection`·
  * > `PriceHeader`·`Skeleton` import가 `StockDetailBody`로 옮겨간 것만 정리하면 됐다.
  *
- * 본문(헤더·차트·핀·캡션·뉴스·지표)은 `StockDetailBody`가 갖는다 — 기간 탭 하나가 차트·핀·
+ * 본문(헤더·차트·캡션·뉴스·지표)은 `StockDetailBody`가 갖는다 — 기간 탭 하나가 차트·캡션·
  * 뉴스를 함께 갱신해야 해서(FR-015) 클라이언트 경계가 거기 있다.
  *
  * > **배치 변경 (2026-09-04)** — 주문 패널이 `sticky`가 됐다: *"스크롤에 따라 사라지지 않고,
@@ -28,7 +28,7 @@ import { StockDetailBody } from "./StockDetailBody";
  * | --- | --- | --- |
  * | 헤더(현재가·등락률·52주·기준환율·지연) | T023 `PriceHeader` | ✅ US1 · 차트와 한 카드(2026-09-16) |
  * | 기간 탭 · 가격·거래량 차트 | T024·T025·T026 `ChartSection` | ✅ US1 |
- * | 토픽 핀 · 겹침 캡션 | T034 `TopicPin` · T036 `OverlapCaption` | ✅ US2 |
+ * | 겹침 캡션 | T036 `OverlapCaption` | ✅ US2 · 같은 줄에 있던 토픽 핀(T034)은 2026-09-21에 걷혔다 |
  * | 관련 뉴스 | T035 `RelatedNewsList` | ✅ US2 |
  * | 참고 지표 | T054 `MetricStrip` | US4 |
  * | 주문 패널 | 003 T079 `OrderPanel` | ✅ `lg:` 우측 sticky 열. 모바일 CTA 바는 003 T081 |
@@ -65,7 +65,7 @@ export function StockDetailShell({ companyId }: { companyId: number }) {
       {/* `mt-4`는 위 `목록으로`와의 간격이다. `wide`에서는 그 링크가 없어 카드가 맨 위에 선다 */}
       <div className="mt-4 flex flex-col gap-6 lg:flex-row">
         {/*
-         * 본문 열은 통째로 `StockDetailBody`가 갖는다(T037). 기간 탭 하나가 차트·핀·뉴스를
+         * 본문 열은 통째로 `StockDetailBody`가 갖는다(T037). 기간 탭 하나가 차트·캡션·뉴스를
          * 함께 갱신해야 해서(FR-015) 그 셋 위에 클라이언트 경계가 필요했다.
          * 이 파일은 배치만 하고 조회하지 않으므로 **서버 컴포넌트로 남는다**.
          */}

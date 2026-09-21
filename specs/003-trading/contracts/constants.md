@@ -50,7 +50,7 @@
 | ④ | +10% 이상 익절 매도 | `take_profit` | 체결 응답 (003) | 매도 체결가 vs `position.avg_price_local` |
 | ⑤ | 포트폴리오 누적 수익률 +20% 이상 | `genius` | 포트폴리오 열람 (004) | — |
 | ⑥ | 포트폴리오 누적 수익률 −20% 이하 | `hodl` | 포트폴리오 열람 (004) | — |
-| ⑦ | 전액 현금인데 그 시장 6업종 평균 등락률 +3% 이상 | `watching` | 포트폴리오 열람 (004) | — |
+| ⑦ | 전액 현금인데 그 시장 **종목 평균** 등락률 +3% 이상 | `watching` | 포트폴리오 열람 (004) | `CompanyRepository.findByMarket` 전 종목의 `changePct` 산술평균 |
 | ⑧ | 한 종목 비중 80% 이상 | `all_in` | 체결 응답 (003) | 체결 후 `AssetValuationService` `weightPct` |
 
 - 동시 충족 시 우선순위 **①→⑧ 순서로 1개만**. 같은 조건은 하루 1회.

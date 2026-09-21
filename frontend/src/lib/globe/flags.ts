@@ -327,10 +327,23 @@ export function __resetFootprints(): void {
  * 메인 스레드를 잡는 자리가 LCP 앞이 되지 않게 지형과 같은 시점에 받는다.
  *
  * <p><b>준비된 것부터 그린다.</b> 다섯이 다 올 때까지 기다리면 한 장이 404일 때 나머지 넷도
- * 영원히 안 나온다. `renderGlobe`는 매 프레임 이 맵을 보고 있는 것만 그린다 — rAF 루프가 늘
- * 돌고 있으므로 도착을 알리는 신호가 따로 필요 없다.
+ * 영원히 안 나온다. `renderGlobe`는 이 맵을 보고 있는 것만 그린다.
+ *
+ * <p>⚠️ <b>도착을 {@link flagsVersion}으로 알린다.</b> 2026-09-21까지는 rAF 루프가 조건 없이
+ * 매 프레임 `renderGlobe`를 불렀으므로 신호가 필요 없었다. 지금은 `engine.ts`의
+ * `globeRenderSignature`가 같은 그림이면 그리기를 건너뛰는데, 이미지가 맵에 들어오는 것은
+ * 그 서명의 어떤 값도 바꾸지 않는다 — 나라에 호버해 자전이 멈춘 화면에서는 국기가 영영
+ * 그려지지 않는다. 그래서 한 장 도착할 때마다 판 번호를 올려 서명에 태운다.
  */
 const images = new Map<CountryCode, HTMLImageElement>();
+
+/**
+ * 국기가 몇 번째 판인가 — `palette.ts`의 `paletteVersion()`과 같은 꼴이다.
+ *
+ * <p>맵의 내용을 서명에 풀어 넣는 대신 번호 하나만 올린다. 서명은 매 프레임 만들어지므로
+ * 만드는 비용이 그리는 비용보다 훨씬 싸야 한다.
+ */
+let version = 0;
 
 let started = false;
 
@@ -350,7 +363,11 @@ export function loadGlobeFlags(codes: readonly CountryCode[]): void {
   for (const code of codes) {
     const img = new Image();
     // 디코드가 끝난 뒤에 넣는다 — `naturalWidth`가 0인 이미지를 그리면 행렬이 0으로 나눠진다.
-    img.onload = () => images.set(code, img);
+    img.onload = () => {
+      images.set(code, img);
+      // 그림이 바뀌었음을 알린다. 이 한 줄이 없으면 정지 상태에서 국기가 나오지 않는다.
+      version += 1;
+    };
     // 실패는 삼킨다. 그 나라만 국기 없이 테두리로 남고 나머지는 그대로 그려진다.
     img.onerror = () => {};
     img.src = FLAG_URL(code);
@@ -362,8 +379,20 @@ export function flagImage(code: CountryCode): HTMLImageElement | null {
   return images.get(code) ?? null;
 }
 
+/**
+ * 지금까지 도착한 국기가 만든 판 번호.
+ *
+ * <p>`engine.ts`의 `globeRenderSignature`가 이 값을 넣는다. 실패한 국기는 맵에 들어가지
+ * 않으므로 번호도 오르지 않는다 — 404 다섯 장이면 서명은 그대로이고 다시 그릴 이유도 없다.
+ */
+export function flagsVersion(): number {
+  return version;
+}
+
 /** 테스트·HMR 정리용. */
 export function __resetFlags(): void {
   images.clear();
+  // 판 번호도 함께 되돌린다. 남겨 두면 다음 스위트가 이미 국기가 온 것으로 본다.
+  version = 0;
   started = false;
 }

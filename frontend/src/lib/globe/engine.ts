@@ -1,8 +1,10 @@
 "use client";
 
 import { geoOrthographic, type GeoProjection } from "d3-geo";
+import type { CountryCode } from "@/api/news";
 import { loadGlobeGeo, type GlobeGeo } from "./geo";
-import { loadGlobeFlags } from "./flags";
+import { flagsVersion, loadGlobeFlags } from "./flags";
+import { paletteVersion } from "./palette";
 import { createFocus, type Focus } from "./focus";
 import { createInertia, type Inertia } from "./inertia";
 import { useGlobeStore, type GlobeDensity, type GlobePlacement } from "./store";
@@ -71,6 +73,27 @@ interface Engine {
    * 새 캔버스가 이미 반영됐다고 오인한다. 아직 한 번도 반영하지 않았으면 `null`이다.
    */
   applied: { placement: GlobePlacement; density: GlobeDensity } | null;
+  /**
+   * 아직 `step()`에 넘기지 않고 쌓아 둔 시간 (ms).
+   *
+   * <p>건너뛴 프레임의 몫도 `step(dt)`에 넘겨야 자전과 패널 애니메이션이 느려지지 않는다.
+   * 그래서 배경에서 그리지 않은 시간을 이 값에 모은다.
+   *
+   * <p>⚠️ `applied`와 같은 이유로 모듈 변수가 아니라 엔진에 둔다. `destroyGlobeEngine()`이
+   * 엔진을 버릴 때 함께 사라져야 다음 `initGlobeEngine()`이 0에서 시작한다.
+   */
+  pendingMs: number;
+  /**
+   * 캔버스에 마지막으로 그린 그림의 서명 ({@link globeRenderSignature} · 2026-09-21).
+   *
+   * <p>같은 서명이면 `renderGlobe`를 건너뛴다. 아직 한 장도 그리지 않았으면 `null`이라
+   * 첫 프레임은 반드시 그려진다.
+   *
+   * <p>⚠️ `applied`·`pendingMs`와 같은 이유로 모듈 변수가 아니라 엔진에 둔다.
+   * `destroyGlobeEngine()`이 엔진을 버릴 때 함께 사라져야 다음 `initGlobeEngine()`이
+   * 새 캔버스를 이미 그린 것으로 오인하지 않는다.
+   */
+  rendered: string | null;
   unsubscribe: (() => void) | null;
 }
 
@@ -254,6 +277,8 @@ export function initGlobeEngine(): void {
     geoSettled: false,
     readyReported: false,
     applied: null,
+    pendingMs: 0,
+    rendered: null,
     unsubscribe: null,
   };
 
@@ -392,20 +417,185 @@ function layer(canvas: HTMLCanvasElement): void {
   canvas.style.display = "block";
 }
 
+/**
+ * 배치별 그리기 간격 (005 FR-028).
+ *
+ * <p><b>`backdrop`은 초당 24장이면 충분하다.</b> 한 장마다 육지 177개 feature를 다시 투영해
+ * path를 만들고 두 번 채운 뒤 한 번 스트로크한다(`render.ts`). `/stocks`에서는 그 위에
+ * `backdrop-filter: blur(22px)`인 유리 카드가 5~7개 놓여, 캔버스가 바뀔 때마다 카드의
+ * backdrop-filter도 다시 계산한다. 반면 자동 자전은 초당 4도라 24장으로 나누면 한 장에
+ * 0.17도이고, `attach()`가 건 `blur(5px)`와 36% 이하의 불투명도에서는 구분할 수 없다.
+ *
+ * <p><b>`stage`는 줄이지 않는다.</b> `/news`와 랜딩(`/`)에서는 `filter: none`·`opacity: 1`인
+ * 지구본을 직접 드래그하고 정면 회전이 손을 따라와야 하므로 간격 0으로 매 프레임 그린다.
+ * 랜딩도 `stage`라 배경의 첫 장이 최대 41.7ms 늦어지는 것과 무관하고, 배경에서는
+ * `markRenderReady()`가 지형 조회 완료(`geoSettled`)까지 함께 기다리므로 가림막(010 FR-020)에
+ * 영향을 주지 않는다.
+ *
+ * <p>⚠️ 이 값은 움직임의 속도가 아니라 <b>그림을 새로 만드는 장수</b>만 줄인다. 건너뛴 시간은
+ * {@link planGlobeTick}이 다음 `step(dt)`로 넘긴다. 120장의 평균을 8ms 예산과 견주는
+ * `reportFrame` 게이트(005 FR-036)를 바꾸거나, 배경의 blur·불투명도를 걷어 디테일이 보이게
+ * 만들면 이 상한도 다시 잰다.
+ */
+export const GLOBE_DRAW_INTERVAL_MS: Record<GlobePlacement, number> = {
+  backdrop: 1000 / 24,
+  stage: 0,
+};
+
+/**
+ * `placement`가 바뀐 바로 그 틱에 간격도 바뀌어야 하므로 현재 배치에서 직접 찾는다.
+ *
+ * <p>{@link globeDpr}과 같은 이유로 순수 함수다 — 배선 안에 두면 테스트가 닿지 않는다.
+ */
+export function globeDrawIntervalMs(placement: GlobePlacement): number {
+  return GLOBE_DRAW_INTERVAL_MS[placement];
+}
+
+/** rAF 배선과 시간 누적 규칙을 갈라 테스트하기 위한 {@link planGlobeTick}의 결과다. */
+export interface GlobeTick {
+  /** 이번 틱에 `step()`을 돌리는가. */
+  draw: boolean;
+  /** 돌린다면 `step()`에 넘길 시간. 건너뛴 프레임의 몫이 들어 있다. */
+  dtMs: number;
+  /** 다음 틱으로 넘길 시간. */
+  pendingMs: number;
+}
+
+/**
+ * 건너뛴 시간까지 모아 `step(dt)`에 넘기되, 목표 간격을 넘은 몫은 다음 장으로 이월한다.
+ *
+ * <p>⚠️ 초과분을 0으로 버리면 60Hz에서 41.67ms를 처음 넘는 세 번째 프레임(50.0ms)마다
+ * 그려 초당 20장으로 떨어진다. 다음 장으로 넘기면 5프레임에 2장, 곧 초당 24장이 되고
+ * 30·50·120·144Hz에서도 같은 장수를 지킨다. 프레임당 `delta`만 `step()`에 넘기는 쪽도
+ * 고르지 않았다 — 자동 자전과 `approach = 1 - Math.pow(0.001, dtMs / 600)`인 패널
+ * 애니메이션이 함께 느려지기 때문이다.
+ *
+ * <p><b>남길 몫은 한 간격까지만 둔다.</b> 상한이 없으면 5초 멈춘 탭이 돌아온 뒤 밀린
+ * 4,958ms를 60Hz에서 약 197프레임(3.3초) 동안 나눠 쓰며, 그동안 자전이 2.5배 속도로 몰아친다
+ * (매 프레임 16.7ms가 흐르는데 `dt`는 41.7ms씩 나간다). 상한을 두면 밀린 시간은
+ * 그 한 장의 `dt`로 나가고 곧바로 초당 24장으로 돌아온다. 여기서 자르는 것은 시간이 아니다 —
+ * `dtMs + pendingMs`는 들어온 누적값과 항상 같고, 남긴 몫도 다음 장의 `dt`로 흘러간다.
+ *
+ * <p>은하(`components/shell/GalaxyBackground.tsx`)는 `elapsed`와 `sinceDraw`를 따로 두지만,
+ * 지구본은 이 누적값 하나가 흐른 시간과 그릴 간격을 함께 맡으므로 `dt = 쌓인 시간 - 남길 시간`으로
+ * 나눈다. `stage`의 간격 0에서는 남길 몫도 0이라 배경에서 넘어올 때 쌓여 있던 시간까지 그
+ * 프레임에 함께 나간다.
+ */
+export function planGlobeTick(pendingMs: number, intervalMs: number): GlobeTick {
+  if (pendingMs < intervalMs) return { draw: false, dtMs: 0, pendingMs };
+  const carry = Math.min(pendingMs - intervalMs, intervalMs);
+  return { draw: true, dtMs: pendingMs - carry, pendingMs: carry };
+}
+
 function start(): void {
   if (!engine || engine.frame !== null) return;
   const tick = (ts: number) => {
     if (!engine) return;
-    const dt = engine.lastTs ? ts - engine.lastTs : 0;
+    const delta = engine.lastTs ? ts - engine.lastTs : 0;
     engine.lastTs = ts;
     // 프레임 비용은 별 배경을 전 화면에 유지할지 판정하는 게이트다(005 FR-036).
     // `?perf=1`이 아니면 `reportFrame`이 곧바로 돌아온다.
     const started = performance.now();
-    step(dt);
+    const plan = planGlobeTick(
+      engine.pendingMs + delta,
+      globeDrawIntervalMs(useGlobeStore.getState().placement),
+    );
+    engine.pendingMs = plan.pendingMs;
+    if (plan.draw) step(plan.dtMs);
+    // 건너뛴 틱의 실제 비용(거의 0)도 넘긴다. 그린 장만 재면 120장 평균이 "그린 장의 평균"으로
+    // 바뀌어 8ms 예산 게이트(005 FR-036)가 실제보다 나쁘게 나온다.
     reportFrame(performance.now() - started);
     engine.frame = requestAnimationFrame(tick);
   };
   engine.frame = requestAnimationFrame(tick);
+}
+
+/**
+ * 이번 프레임의 그림을 정하는 값 전부 ({@link globeRenderSignature}).
+ *
+ * <p>`renderGlobe`가 읽는 것을 하나도 빠뜨리지 않는 것이 이 타입의 일이다. 빠뜨리면
+ * 그 값이 바뀐 프레임이 조용히 건너뛰어지고, 화면은 낡은 그림인 채로 콘솔은 조용하다.
+ */
+export interface GlobeRenderInputs {
+  /** `projection.rotate()`의 경도. */
+  lambda: number;
+  /** `projection.rotate()`의 위도. `gamma`는 엔진이 건드리지 않으므로 넣지 않는다. */
+  phi: number;
+  /** `projection.translate()` — 구의 중심(CSS px). 패널·나라 칸이 열리면 옮겨 앉는다. */
+  translateX: number;
+  translateY: number;
+  /** `projection.scale()` — 구의 반지름(CSS px). */
+  scale: number;
+  hovered: CountryCode | null;
+  selected: CountryCode | null;
+  /** 밝게 남길 나라(005 FR-023 · 010 FR-004). 목록 밖은 `light.ts`의 `COUNTRY_FILL_ALPHA.dimmed`로 낮춰진다. */
+  highlights: readonly CountryCode[];
+  /**
+   * 지형이 도착했는가.
+   *
+   * <p>지형 자체를 서명에 풀지 않는다. `engine.geo`는 `loadGlobeGeo()`가 한 번 채우고
+   * 그 뒤로 바뀌지 않으므로(위 `initGlobeEngine`) 도착 여부 한 비트로 충분하다.
+   */
+  hasGeo: boolean;
+  /** `palette.ts`의 `paletteVersion()` — 테마가 바뀌면 오른다. */
+  palette: number;
+  /** `flags.ts`의 `flagsVersion()` — 국기가 한 장 도착할 때마다 오른다. */
+  flags: number;
+  /**
+   * 캔버스 백킹 스토어 크기 (`canvas.width` · `canvas.height`).
+   *
+   * <p>⚠️ <b>이 둘이 서명에서 빠지면 빈 캔버스가 화면에 남는다.</b> `resizeToHost`가
+   * `canvas.width`/`height`에 값을 쓰는 순간 캔버스가 지워지는데, 창 크기·DPR·패널 폭이
+   * 바뀐 프레임에서 그리기를 건너뛰면 그 지워진 상태가 그대로 보인다. 특히 DPR만 바뀌는
+   * 경로(모니터를 옮기거나 브라우저 확대)는 투영이 CSS 픽셀 기준이라 `translate`·`scale`이
+   * 그대로여서, 이 두 값 말고는 달라지는 것이 없다.
+   */
+  backingW: number;
+  backingH: number;
+}
+
+/**
+ * 같은 그림인지 가리는 서명 (005 FR-028 · 2026-09-21).
+ *
+ * <p><b>왜 필요한가.</b> `shouldAutoSpin`이 거짓이면 지구본은 완전히 멈춘다 — 나라를
+ * 골랐거나, 누르고 있거나, 커서가 나라 위에 있거나, 랜딩이 나라를 비추는 동안이다.
+ * `prefers-reduced-motion: reduce`에서는 `autoSpinDegPerSec`가 0이라 처음부터 끝까지
+ * 멈춰 있다. 그런데도 `step()`이 조건 없이 `renderGlobe`를 부르면 육지 177개 feature를
+ * 초당 24~60번 다시 투영해 두 번 채우고 한 번 스트로크한다(`render.ts`) — 화면에는
+ * 아무 변화도 없는 일이다.
+ *
+ * <p><b>왜 문자열인가.</b> 값을 필드마다 견주는 쪽도 된다. 다만 그러면 직전 프레임의 값을
+ * 담을 객체를 엔진에 두고 필드가 늘 때마다 비교문도 함께 늘려야 하므로, 넣는 자리와 견주는
+ * 자리가 둘로 갈린다. 문자열은 그 둘을 이 함수 하나로 합치고 엔진은 지난 문자열만 들고 있다.
+ * <b>필드를 빠뜨리는 것을 문자열이 막아 주지는 않는다</b> — 이 배열에서 빠뜨려도 결과는 같다.
+ * 그래서 {@link GlobeRenderInputs}의 필드를 빠짐없이 넣었는지는 테스트가 지킨다
+ * (`__tests__/renderSignature.test.ts`의 "모든 입력이 서명에 들어 있다").
+ *
+ * <p><b>반올림하지 않는다.</b> `0.0001`도 바뀌면 다른 서명이어야 한다. 뭉개면 그 자릿수
+ * 아래의 움직임이 통째로 사라지는데, 이 엔진에는 끝으로 갈수록 한없이 작아지는 움직임이
+ * 셋 있다 — `focus`의 정면 회전 마지막 구간, `inertia`가 잦아드는 꼬리, 그리고 패널·크기·
+ * 가라앉기의 지수 감쇠(`approach`)다. 뒤의 것들은 0.5px·0.001에서 목표에 붙이지만
+ * 붙기 전까지는 그보다 잘게 움직인다. 그리고 뭉개서 얻을 것도 없다: 여기서 걸러 내려는
+ * 것은 "거의 같은 프레임"이 아니라 <b>아무것도 바뀌지 않은 프레임</b>이고, 그 프레임은
+ * 반올림 없이도 완전히 같은 값을 낸다.
+ */
+export function globeRenderSignature(i: GlobeRenderInputs): string {
+  return [
+    i.lambda,
+    i.phi,
+    i.translateX,
+    i.translateY,
+    i.scale,
+    // `null`과 빈 문자열을 가르려고 `-`를 쓴다. 나라 코드는 두 글자라 섞이지 않는다.
+    i.hovered ?? "-",
+    i.selected ?? "-",
+    i.highlights.join(","),
+    i.hasGeo ? 1 : 0,
+    i.palette,
+    i.flags,
+    i.backingW,
+    i.backingH,
+  ].join("|");
 }
 
 function step(dtMs: number): void {
@@ -502,17 +692,58 @@ function step(dtMs: number): void {
   const cssW = parent?.clientWidth ?? 0;
   const cssH = parent?.clientHeight ?? 0;
   if (cssW === 0 || cssH === 0) return;
-  const dpr = window.devicePixelRatio || 1;
+
+  /*
+   * ⚠️ **DPR은 여기서 한 번만 정하고 렌더러에 넘긴다.** 그전에는 이 함수와
+   * `render.ts`의 `renderGlobe`가 각자 `window.devicePixelRatio`를 읽었다. 그 상태로
+   * 한쪽에만 상한을 걸면 백킹 스토어 배율(`resizeToHost`)과 컨텍스트 배율
+   * (`ctx.setTransform`)이 어긋나 **그려지는 자리와 눌리는 자리가 달라진다.**
+   *
+   * 배율이 어긋나면 어디까지 밀리는지는 아래 `resizeToHost`의 경고에 실측이 남아 있다 —
+   * DPR 1.5에서 클릭 판정이 구 반지름의 47%만큼 밀렸다(2026-09-02). 화면은 멀쩡해 보여
+   * 알아채기 어려우므로, 배율을 두 곳에서 읽는 구조로 되돌리지 않는다.
+   */
+  const dpr = globeDpr(state.placement, window.devicePixelRatio);
 
   resizeToHost(cssW, cssH, dpr, engine.panelInset, engine.fill, engine.sink);
-  renderGlobe(
-    engine.canvas,
-    engine.projection,
-    engine.geo,
-    hoveredCountry,
+
+  /*
+   * **그림이 그대로면 다시 그리지 않는다** (005 FR-028 · 2026-09-21).
+   *
+   * 서명은 `resizeToHost` **뒤에** 만든다. 그 함수가 `fitProjection`으로 투영을 옮기고
+   * 백킹 스토어 크기를 바꾸므로, 앞에서 만들면 이번 프레임이 아니라 지난 프레임의 그림을
+   * 재는 꼴이 된다. 크기를 바꾼 프레임은 캔버스가 지워진 상태라 반드시 다시 그려야 하는데,
+   * 서명이 그 크기를 담고 있으니 저절로 그렇게 된다.
+   */
+  const [rotLambda, rotPhi] = engine.projection.rotate();
+  const [centerX, centerY] = engine.projection.translate();
+  const signature = globeRenderSignature({
+    lambda: rotLambda,
+    phi: rotPhi,
+    translateX: centerX,
+    translateY: centerY,
+    scale: engine.projection.scale(),
+    hovered: hoveredCountry,
+    selected: selectedCountry,
     highlights,
-    selectedCountry,
-  );
+    hasGeo: engine.geo !== null,
+    palette: paletteVersion(),
+    flags: flagsVersion(),
+    backingW: engine.canvas.width,
+    backingH: engine.canvas.height,
+  });
+  if (signature !== engine.rendered) {
+    engine.rendered = signature;
+    renderGlobe(
+      engine.canvas,
+      dpr,
+      engine.projection,
+      engine.geo,
+      hoveredCountry,
+      highlights,
+      selectedCountry,
+    );
+  }
 
   /*
    * **여기가 "지구본이 준비됐다"의 정의다** (010 FR-020 · `store.ts`의 `renderReady`).
@@ -524,6 +755,12 @@ function step(dtMs: number): void {
    * **`renderGlobe` 뒤에 두는 것이 요점이다.** 지형이 도착한 것만으로 알리면 가림막이
    * 걷히는 프레임에 캔버스는 아직 구체만 그려져 있다 — 지형이 실린 그림이 **이미 한 장
    * 나와 있어야** 검정이 걷히는 순간 대륙이 보인다.
+   *
+   * ⚠️ **위의 서명 분기 안으로 들여놓지 않는다.** 건너뛴 프레임에서도 여기는 지나가야
+   * 한다. 안 그러면 지형이 도착한 뒤 아무것도 바뀌지 않는 화면 — `prefers-reduced-motion`이나
+   * 랜딩이 나라를 비추는 동안 — 에서 이 분기가 영영 오지 않아 랜딩 가림막이 **열리지 않는
+   * 문**이 된다(010 FR-020). 건너뛰었다는 것은 그림이 이미 나와 있다는 뜻이므로,
+   * 바로 위 문단이 요구하는 "한 장 나와 있어야 한다"는 그대로 지켜진다.
    *
    * `readyReported`가 없으면 매 프레임 스토어를 건드린다. 스토어 쪽도 멱등이지만
    * (`markRenderReady`) 초당 60번 부를 이유가 없다.
@@ -567,6 +804,38 @@ function resizeToHost(
 /** 백킹 스토어 크기 — 해상도만 담당한다. 투영은 이 값을 보지 않는다. */
 export function backingSize(cssW: number, cssH: number, dpr: number): { w: number; h: number } {
   return { w: Math.round(cssW * dpr), h: Math.round(cssH * dpr) };
+}
+
+/**
+ * 배치별 DPR 상한 (005 FR-028).
+ *
+ * <p><b>`backdrop`은 DPR 1이면 충분하다.</b> `attach()`가 캔버스에 `blur(5px)`를 걸고
+ * 진하기를 {@link BACKDROP_OPACITY}(36%, 밀집 화면 24%)까지 내리므로, 해상도로 얻은
+ * 디테일을 블러가 도로 지운다. 1920×1080·DPR 2면 백킹 스토어가 3840×2160(830만 픽셀)이고
+ * 그 결과가 블러를 지나 36%로 깔린다 — 상한을 걸면 207만 픽셀이다.
+ *
+ * <p><b>반면 `stage`에서는 낮추지 않는다.</b> `/news`의 지구본은 같은 `attach()`가
+ * `filter: none`·`opacity: 1`로 세우는 1급 요소다. 지워 줄 블러가 없으므로 여기서 DPR을
+ * 내리면 해안선 계단이 그대로 보인다.
+ */
+export const GLOBE_DPR_CAP: Record<GlobePlacement, number> = {
+  backdrop: 1,
+  stage: 2,
+};
+
+/**
+ * 이 프레임에 쓸 배율. **{@link step}과 {@link renderGlobe}가 함께 보는 단일 출처다.**
+ *
+ * <p>{@link fitProjection}·{@link backingSize}와 같은 이유로 순수 함수다 — 틀리면 화면이
+ * 조용히 어긋나는 계산이고, 배선 안에 두면 테스트가 닿지 않는다.
+ *
+ * <p>`window.devicePixelRatio`가 0·음수·NaN·Infinity면 1로 떨어뜨린다. 0을 그대로 넘기면
+ * 백킹 스토어가 0×0이 되어 캔버스가 통째로 사라진다.
+ */
+export function globeDpr(placement: GlobePlacement, devicePixelRatio: number): number {
+  const raw =
+    Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  return Math.min(raw, GLOBE_DPR_CAP[placement]);
 }
 
 /**

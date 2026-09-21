@@ -261,6 +261,11 @@ export function invalidateGradients(): void {
 
 export function renderGlobe(
   canvas: HTMLCanvasElement,
+  /**
+   * 이 프레임의 배율. **여기서 읽지 않고 받는다** — `engine.ts`의 `globeDpr`이 단일
+   * 출처이고, 같은 값이 `resizeToHost`의 백킹 스토어에도 들어간다.
+   */
+  dpr: number,
   projection: GeoProjection,
   geo: GlobeGeo | null,
   hovered: CountryCode | null,
@@ -275,11 +280,15 @@ export function renderGlobe(
   const colors = readPalette();
 
   /*
-   * **투영은 CSS 픽셀 좌표계다**(engine.resizeToHost). 백킹 스토어는 DPR배 크므로
+   * **투영은 CSS 픽셀 좌표계다**(`engine.ts`의 `resizeToHost`). 백킹 스토어는 DPR배 크므로
    * 컨텍스트를 그만큼 확대해서 그린다 — 그리는 좌표와 히트 테스트 좌표가 같아진다.
    * 투영에 DPR을 곱하면 눈에 보이는 나라와 눌리는 나라가 달라진다.
+   *
+   * ⚠️ **배율을 여기서 읽지 않는다.** `window.devicePixelRatio`를 이 함수와 `step()`이
+   * 각자 읽던 때가 있었는데, 그러면 한쪽에만 상한이 걸리는 날 백킹 스토어와 이 아래
+   * `setTransform`이 다른 배율을 쓰게 된다. 그 어긋남이 무엇을 만드는지는
+   * `engine.ts`의 `resizeToHost` 경고에 실측으로 남아 있다.
    */
-  const dpr = window.devicePixelRatio || 1;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
 

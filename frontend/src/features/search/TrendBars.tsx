@@ -241,8 +241,8 @@ function Graph({ daily, window, selectedDate, onPickDate }: Props) {
               //
               // 데이터에서 나오는 크기는 인라인 style로 둔다 — Tailwind 클래스로는 90개 값을
               // 표현할 방법이 없다. AGENTS.md의 인라인 style 금지는 **고정 스타일**을 겨냥한
-              // 것이고, 퍼센트 크기는 이 리포에 선례가 있다: TopicPin(003, 2026-09-02 머지)·
-              // WalletCard·IndustryStatCard가 같은 방식을 쓴다.
+              // 것이고, 퍼센트 크기는 이 리포에 선례가 있다: WalletCard(003, 2026-09-02 머지)·
+              // IndustryStatCard가 같은 방식을 쓴다.
               style={{ height: `${Math.max(8, (point.count / peak) * 100)}%` }}
             />
           );

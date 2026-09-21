@@ -74,7 +74,7 @@ export const stocksApi = {
   chart: (companyId: number, range: ChartRange = DEFAULT_RANGE) =>
     api.get<Chart>(`/api/companies/${companyId}/chart${queryString({ range })}`),
 
-  /** 관련 토픽 — **핀·관련 뉴스·겹침 캡션의 단일 원천**이다(FR-014~017). 셋을 따로 조회하지 않는다. */
+  /** 관련 토픽 — **관련 뉴스·겹침 캡션의 단일 원천**이다(FR-015~017). 둘을 따로 조회하지 않는다. */
   topics: (companyId: number, range: ChartRange = DEFAULT_RANGE) =>
     api.get<CompanyTopics>(`/api/companies/${companyId}/topics${queryString({ range })}`),
 

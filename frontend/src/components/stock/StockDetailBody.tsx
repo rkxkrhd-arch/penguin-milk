@@ -18,7 +18,7 @@ import { RelatedNewsList } from "./RelatedNewsList";
  *
  * ### 왜 이 경계가 생겼나
  *
- * US1에서는 `ChartSection`이 `range`를 들고 있었다. US2가 *"기간 탭 변경 시 차트·핀·뉴스가
+ * US1에서는 `ChartSection`이 `range`를 들고 있었다. US2가 *"기간 탭 변경 시 차트·뉴스가
  * **함께** 갱신"*(FR-015)을 요구하는데 **관련 뉴스는 차트 섹션 밖(아래 행)에 있다.**
  * 그래서 둘 위에 클라이언트 경계가 하나 필요해졌고, 그게 여기다.
  *
@@ -53,7 +53,7 @@ export function StockDetailBody({ companyId }: { companyId: number }) {
   const [range, setRange] = useState<ChartRange>(DEFAULT_RANGE);
 
   /*
-   * 캡션은 핀·뉴스와 **같은 쿼리 키**를 쓴다 — 요청은 한 번만 나가고 셋이 같은 집합을 본다.
+   * 캡션은 관련 뉴스와 **같은 쿼리 키**를 쓴다 — 요청은 한 번만 나가고 둘이 같은 집합을 본다.
    * 실패해도 `data`가 `undefined`라 캡션이 안 그려질 뿐이고, 오류 카드는 관련 뉴스 영역이
    * 하나만 띄운다(FR-028). 캡션 자리에까지 오류 카드를 두면 한 번 실패에 카드가 둘 뜬다.
    */
@@ -62,7 +62,7 @@ export function StockDetailBody({ companyId }: { companyId: number }) {
   return (
     <>
       {/*
-        ── 1급 · 종목 정보 + 차트 + 토픽 핀 (T023·T024·T025·T026·T034) ──
+        ── 1급 · 종목 정보 + 차트 (T023·T024·T025·T026) ──
 
         **한 카드다** (2026-09-16 요청). 예전에는 현재가 헤더가 2열 행 위의 배경에 맨몸으로
         놓이고 차트만 `glass` 카드였다. 같은 종목을 말하는 두 덩어리가 서로 다른 층에 있어

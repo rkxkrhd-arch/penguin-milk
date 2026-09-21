@@ -25,7 +25,7 @@ import { ChartSection } from "../ChartSection";
  * `ChartSection`은 T037에서 `range`를 **props로 받게** 바뀌었다(소유자는 `StockDetailBody`).
  * 탭이 실제로 도는지 보려면 테스트가 그 소유자 역할을 해 줘야 한다.
  *
- * 기간이 차트·핀·**뉴스**까지 함께 갱신되는지는 여기서 볼 수 없다 —
+ * 기간이 차트와 **뉴스**까지 함께 갱신되는지는 여기서 볼 수 없다 —
  * 그건 `StockDetailBody.test.tsx`가 잠근다.
  */
 function Harness({ companyId }: { companyId: number }) {

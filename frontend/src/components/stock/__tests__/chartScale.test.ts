@@ -199,7 +199,7 @@ describe("nearestIndex — 가로 비율을 봉 인덱스로", () => {
 });
 
 describe("xPct · yPct — SVG 밖 HTML이 쓰는 백분율", () => {
-  it("xPct는 xAt과 같은 자리를 가리킨다 — 핀·커서가 봉 위에 서려면 같아야 한다", () => {
+  it("xPct는 xAt과 같은 자리를 가리킨다 — 커서가 봉 위에 서려면 같아야 한다", () => {
     for (const i of [0, 3, 9]) {
       expect(xPct(i, 10)).toBeCloseTo((xAt(i, 10) / VIEW_W) * 100);
     }

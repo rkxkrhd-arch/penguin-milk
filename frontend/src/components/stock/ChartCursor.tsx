@@ -126,7 +126,7 @@ export function ChartCursor({
 
           {/*
             초점 점 + 툴팁. 바깥 상자가 자리를 잡고 `ui/Tooltip`은 그 상자를 재서 붙는다 —
-            안쪽을 `absolute`로 두면 상자가 0×0이 되어 툴팁만 왼쪽 끝에 뜬다(`TopicPin`과 같은 함정).
+            안쪽을 `absolute`로 두면 상자가 흐름에서 빠져 0×0이 되고 툴팁만 왼쪽 끝에 뜬다.
           */}
           <div
             style={{ left: `${points[index].xPct}%`, top: `${points[index].yPct}%` }}

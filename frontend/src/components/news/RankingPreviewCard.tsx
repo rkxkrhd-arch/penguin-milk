@@ -95,7 +95,8 @@ export function RankingPreviewCard({ enabled }: { enabled: boolean }) {
  */
 function Row({ row }: { row: RankingRow }) {
   return (
-    <LinkRow href={portfolioHref(row.userId)} align="baseline">
+    // 내 줄의 목적지는 `me`다 — 계정 메뉴·랭킹 표와 같은 주소여야 자기 포트폴리오가 한 주소다.
+    <LinkRow href={portfolioHref(row.isMe ? "me" : row.userId)} align="baseline">
       <span className="num w-7 shrink-0 text-xs text-ink-dim">#{row.rank}</span>
       <span
         className={`min-w-0 flex-1 truncate text-xs text-ink ${row.isMe ? "font-bold" : ""}`}

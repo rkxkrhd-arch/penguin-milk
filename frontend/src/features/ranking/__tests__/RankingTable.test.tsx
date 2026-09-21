@@ -116,12 +116,21 @@ describe("RankingTable", () => {
     expect(screen.getByText("30.00%").className).not.toContain("text-ink-faint");
   });
 
-  it("내 행은 강조되고 닉네임이 링크가 아니다 — 자기 포트폴리오로 가는 길은 헤더다", () => {
+  /**
+   * ⚠️ <b>2026-09-21에 뒤집었다.</b> 종전 단언은 *"내 행의 닉네임은 링크가 아니다 — 자기
+   * 포트폴리오로 가는 길은 헤더다"*였는데, <b>그 헤더가 없어졌다</b>(길은 계정 메뉴 안에 있다).
+   * 표 안에서 옆줄이 전부 눌리는데 내 이름만 죽어 있을 이유가 사라졌고, 004 US4의 Independent
+   * Test도 `내 닉네임 클릭`을 적고 있다.
+   *
+   * <p>내 줄만 목적지가 `me`인 것이 이 단언의 요점이다. 계정 메뉴와 같은 주소여야 자기
+   * 포트폴리오가 한 주소이고 캐시도 한 칸이다.
+   */
+  it("내 행은 강조되고 닉네임이 `/portfolio/me`로 간다", () => {
     renderTable([row(1, { nickname: "나", isMe: true }), row(2)]);
 
     const me = screen.getByTestId("ranking-row-me");
     expect(me.className).toContain("border-neon-blue");
-    expect(screen.queryByRole("link", { name: "나" })).toBeNull();
+    expect(screen.getByRole("link", { name: "나" })).toHaveAttribute("href", "/portfolio/me");
     expect(screen.getByRole("link", { name: "u002" })).toHaveAttribute("href", "/portfolio/2");
   });
 
@@ -225,6 +234,16 @@ describe("MyRankBar", () => {
     render(<MyRankBar row={row(47, { checkRatePct: null })} />);
 
     expect(screen.getByTestId("ranking-me-bar")).toHaveTextContent("—");
+  });
+
+  /**
+   * 100등에게는 이 줄이 자기 이름이 보이는 유일한 자리다 — 내 행이 목록 안으로 들어올 때까지
+   * 스크롤해야 하므로, 표의 내 행만 링크로 두면 요청의 절반만 이룬다.
+   */
+  it("이름을 누르면 내 포트폴리오로 간다", () => {
+    render(<MyRankBar row={row(47, { nickname: "나" })} />);
+
+    expect(screen.getByRole("link", { name: "나" })).toHaveAttribute("href", "/portfolio/me");
   });
 });
 

@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import type { RankingRow } from "@/api/ranking";
 import { formatKrw, formatPct, formatSignedPct } from "@/lib/format";
+import { portfolioHref } from "@/lib/routes";
 import { pctTone } from "@/lib/tone";
 
 /**
@@ -35,7 +37,20 @@ export function MyRankBar({ row }: { row: RankingRow }) {
     >
       <span className="text-xs text-ink-faint">내 순위</span>
       <span className="num font-display text-lg font-bold text-neon-blue">{row.rank}위</span>
-      <span className="font-semibold text-ink">{row.nickname}</span>
+      {/*
+        **이름을 누르면 내 포트폴리오로 간다**(2026-09-21 요청). 표의 다른 줄과 같은 규칙이다 —
+        누르는 곳은 닉네임이고 줄 전체가 아니다. 이 줄에는 자산·수익률·확인율이 나란히 서 있어서
+        줄째 링크로 만들면 숫자를 읽으려고 짚은 곳이 화면을 옮긴다.
+
+        **100등에게는 여기가 자기 이름이 보이는 유일한 자리다.** 내 행이 목록 안으로 들어올
+        때까지 스크롤해야 하므로, 표의 내 행만 링크로 만들면 요청의 절반만 이룬다.
+      */}
+      <Link
+        href={portfolioHref("me")}
+        className="font-semibold text-ink transition-colors hover:text-neon-blue"
+      >
+        {row.nickname}
+      </Link>
 
       {/* 오른쪽 끝으로 민다 — 왼쪽은 "누가 몇 등인가", 오른쪽은 표와 같은 순서의 숫자들이다. */}
       <span className="num ml-auto text-ink">{formatKrw(row.totalAssetKrw)}</span>

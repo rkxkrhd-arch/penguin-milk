@@ -25,9 +25,9 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: (href: string) => nav.pushed.push(href), replace: () => {} }),
 }));
 
-import { TOUR_LABEL, TOUR_STEPS } from "@/lib/tutorial/steps";
+import { TOUR_LABEL, TOUR_SCENARIOS, TOUR_STEPS, tourSteps, tourTotal } from "@/lib/tutorial/steps";
 import { SEEK_FRAMES } from "../TutorialOverlay";
-import { tourOffered, useTourStore } from "@/lib/tutorial/store";
+import { markTourOffered, tourOffered, useTourStore } from "@/lib/tutorial/store";
 import { TutorialOverlay } from "../TutorialOverlay";
 
 /**
@@ -47,6 +47,23 @@ function renderTour() {
 
   return render(<TutorialOverlay />);
 }
+
+/**
+ * 가리킬 자리 하나를 화면에 세운다.
+ *
+ * <p>대상이 아예 없으면 오버레이가 탐색을 포기하고 <b>딤까지 걷는다</b>(아래 "가리킬 것이
+ * 없는 화면"). 그러면 말풍선의 버튼도 없어져 무엇을 눌렀는지 잴 수 없다.
+ */
+function anchor(name: string, inner = ""): HTMLElement {
+  const el = document.createElement("div");
+  el.dataset.tour = name;
+  el.innerHTML = inner;
+  document.body.appendChild(el);
+  return el;
+}
+
+/** 그 구역의 단계가 배열에서 몇 번째인가. 순서가 바뀌어도 따라온다. */
+const stepAt = (area: string) => TOUR_STEPS.findIndex((s) => s.area === area);
 
 beforeEach(() => {
   document.body.innerHTML = "";
@@ -167,5 +184,116 @@ describe("가리킬 것이 없는 화면", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+/**
+ * 과거 모의투자까지 이어지는 마지막 두 걸음 (001 FR-043b · S15P21E103-288).
+ *
+ * <p><b>여기서 지키는 것 셋이다.</b> ① 로그인한 사람은 랭킹에서 시나리오 목록으로 이어진다.
+ * ② 비로그인 방문자는 거기가 끝이고 닿을 수 없는 단계를 분모에 세지 않는다. ③ 안내가
+ * 시나리오를 <b>대신 시작하지 않는다.</b>
+ *
+ * <p>③이 가장 조용한 위험이다. 회차는 사용자당 하나라(009 FR-027) 진행 중인 것이 있으면
+ * `시작`이 "종료하고 시작할까요"를 먼저 띄운다 — 안내가 그 버튼을 눌러 버리면 남의 회차를
+ * 끝낸다. 지금은 마지막 단계의 주 버튼이 대신 눌러 주기로 가기 전에 빠져나가므로 안전한데,
+ * <b>뒤에 단계가 하나 붙는 순간 그 이른 반환이 사라진다.</b> 그때 이 단언이 잡는다.
+ */
+describe("과거 모의투자로 이어질 때", () => {
+  beforeEach(() => {
+    // 저절로 열리는 길을 막는다 — 열리면 묻는 자리로 돌아가 아래 상태가 지워진다.
+    markTourOffered();
+  });
+
+  it("★ 로그인했으면 랭킹의 `다음`이 시나리오 목록으로 데려간다", async () => {
+    auth.state = { authenticated: true, isLoading: false };
+    nav.pathname = "/ranking";
+    useTourStore.setState({ open: true, index: stepAt("ranking"), run: 1 });
+    anchor("ranking");
+    renderTour();
+
+    await userEvent.click(screen.getByRole("button", { name: TOUR_LABEL.next }));
+
+    expect(nav.pushed).toContain("/replay");
+  });
+
+  it("★ 로그인하지 않았으면 랭킹이 끝이고 과거 모의투자로 가지 않는다", async () => {
+    auth.state = { authenticated: false, isLoading: false };
+    nav.pathname = "/ranking";
+    useTourStore.setState({ open: true, index: stepAt("ranking"), run: 1 });
+    anchor("ranking");
+    renderTour();
+
+    // 마지막이므로 `다음`이 아니라 `시작하기`다.
+    expect(screen.queryByRole("button", { name: TOUR_LABEL.next })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: TOUR_LABEL.done }));
+
+    expect(useTourStore.getState().open).toBe(false);
+    // 닿을 수 없는 화면으로 보내면 `RequireAuth`가 되돌려 안내가 막다른 길이 된다.
+    expect(nav.pushed).not.toContain("/replay");
+    expect(nav.pushed).toContain("/news");
+  });
+
+  it("★ 진행 표시의 분모가 그 사람이 실제로 도는 단계 수다", () => {
+    auth.state = { authenticated: false, isLoading: false };
+    nav.pathname = "/ranking";
+    useTourStore.setState({ open: true, index: stepAt("ranking"), run: 1 });
+    anchor("ranking");
+    renderTour();
+
+    const open = tourTotal(tourSteps(false));
+    const all = tourTotal(tourSteps(true));
+
+    expect(open).toBeLessThan(all);
+    expect(screen.getByText(`${open} / ${open}`)).toBeInTheDocument();
+  });
+
+  it("★ 안내가 시나리오를 대신 시작하지 않는다", async () => {
+    auth.state = { authenticated: true, isLoading: false };
+    nav.pathname = "/replay";
+    useTourStore.setState({ open: true, index: stepAt("replay"), run: 1 });
+    // 진짜 목록과 같은 모양이다 — 카드마다 `시작` 버튼이 하나씩 있다.
+    const list = anchor(TOUR_SCENARIOS, "<button>시작</button><button>시작</button>");
+    const started = vi.fn();
+    list.querySelectorAll("button").forEach((b) => b.addEventListener("click", started));
+    renderTour();
+
+    const step = TOUR_STEPS[stepAt("replay")];
+    await userEvent.click(screen.getByRole("button", { name: step?.doneLabel ?? "" }));
+
+    expect(started).not.toHaveBeenCalled();
+    expect(useTourStore.getState().open).toBe(false);
+    // 고를 화면 앞에 선 사람을 뉴스로 끌고 가지 않는다 — 그 자리에 두고 닫기만 한다.
+    expect(nav.pushed).toEqual([]);
+  });
+
+  it("★ 구간을 고르면 주차 화면에서 안내가 스스로 닫힌다", () => {
+    auth.state = { authenticated: true, isLoading: false };
+    nav.pathname = "/replay";
+    useTourStore.setState({ open: true, index: stepAt("replay"), run: 1 });
+    anchor(TOUR_SCENARIOS, "<button>시작</button>");
+    const view = renderTour();
+
+    expect(useTourStore.getState().open).toBe(true);
+
+    // 시작을 누르면 세션 주차 화면으로 옮겨 간다(`replaySessionHref`).
+    nav.pathname = "/replay/42";
+    view.rerender(<TutorialOverlay />);
+
+    // 닫지 않으면 목록으로 돌아오는 순간 끝낸 단계가 다시 켜진다.
+    expect(useTourStore.getState().open).toBe(false);
+  });
+
+  it("지난 회차의 채점표를 열어 본 것은 구간을 고른 것이 아니다", () => {
+    auth.state = { authenticated: true, isLoading: false };
+    nav.pathname = "/replay";
+    useTourStore.setState({ open: true, index: stepAt("replay"), run: 1 });
+    anchor(TOUR_SCENARIOS, "<button>시작</button>");
+    const view = renderTour();
+
+    nav.pathname = "/replay/runs/2026-03-01-covid";
+    view.rerender(<TutorialOverlay />);
+
+    expect(useTourStore.getState().open).toBe(true);
   });
 });

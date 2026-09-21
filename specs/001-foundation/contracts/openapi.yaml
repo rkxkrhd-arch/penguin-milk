@@ -14,7 +14,7 @@ info:
     - 인증은 세션 쿠키(Spring Security OAuth2 위임, 헌법 VII). `security: []`인 것만 비로그인 허용(001 FR-006).
     - 401 = 로그인 필요(→ 로그인 유도 다이얼로그, 001 FR-007). 403 `NICKNAME_REQUIRED` = 구글 인증은 됐으나 닉네임 미확정(001 FR-003).
     - 공유 조회 실패는 503 + `retryable: true` → 그 카드만 `일시적으로 불러올 수 없습니다 · 다시 시도`(001 FR-029).
-    - 파생 값(이동평균·핀·캡션·MAX 수량 등)은 서버가 계산해 내려준다. 클라이언트는 표시만 한다 — 랭킹·지갑·헤더가 같은 숫자여야 하기 때문(NF-01).
+    - 파생 값(이동평균·캡션·MAX 수량 등)은 서버가 계산해 내려준다. 클라이언트는 표시만 한다 — 랭킹·지갑·헤더가 같은 숫자여야 하기 때문(NF-01).
 
 servers:
   - url: /
@@ -258,7 +258,7 @@ paths:
     get:
       tags: [companies]
       summary: 일봉 + 이동평균 20/60 + 거래량 20일 평균·급증
-      description: 거래일이 모자라는 선은 `null`(002 FR-010, 엣지 "20일 미만"). 핀·캡션은 `/topics` 응답과 이 응답을 날짜로 맞춰 화면이 그린다.
+      description: 거래일이 모자라는 선은 `null`(002 FR-010, 엣지 "20일 미만"). 겹침 캡션은 `/topics` 응답과 이 응답을 날짜로 맞춰 서버가 계산한다.
       x-fr: 002 FR-009, FR-010, FR-011
       security: []
       parameters:
@@ -275,7 +275,7 @@ paths:
   /api/companies/{companyId}/topics:
     get:
       tags: [companies]
-      summary: 이 종목 관련 토픽 — 핀·관련 뉴스·캡션의 단일 원천
+      summary: 이 종목 관련 토픽 — 관련 뉴스·캡션의 단일 원천
       description: 관련 = 직접 영향 대상 토픽 ∪ 이 종목 업종에 매핑된 토픽(002 FR-017). 최신순. `caption`은 토픽 발생일 ∩ 거래량 급증일 중 최근 1건(같은 날은 직접 영향 우선), 없으면 null.
       x-fr: 002 FR-014, FR-015, FR-016, FR-017
       security: []

@@ -48,13 +48,23 @@ export function RankingRow({ row, rivalSlot }: { row: Row; rivalSlot?: ReactNode
     >
       <td className={"num block px-3 py-2 sm:table-cell " + rankTone(row.rank)}>{row.rank}</td>
       <td className="block px-3 py-2 sm:table-cell">
-        {row.isMe ? (
-          <span className="font-semibold text-ink">{row.nickname}</span>
-        ) : (
-          <Link href={portfolioHref(row.userId)} className="text-ink hover:text-neon-blue">
-            {row.nickname}
-          </Link>
-        )}
+        {/*
+          **내 이름도 눌린다**(2026-09-21 요청). 종전에는 내 행만 `span`이었고 그 근거로
+          *"자기 포트폴리오로 가는 길은 헤더다"*라고 적어 두었는데, **그 헤더가 없어졌다** —
+          지금 그 길은 계정 메뉴 안에 있고(`AccountMenu`의 `내 지갑`), 표 안에서 내 이름만
+          죽어 있으면 옆줄이 전부 눌리는 자리에서 내 것만 안 눌리는 셈이다. 004 US4의
+          Independent Test도 `내 닉네임 클릭 → 포폴 +20% 상태면 컷인`을 적고 있다.
+
+          목적지는 내 id가 아니라 `me`다. 계정 메뉴와 같은 주소여야 캐시가 한 칸이고
+          (`usePortfolio`가 `me`를 내 id로 풀어 키를 통일한다), 화면이 본인 여부를 조회 전에
+          판정할 수 있다(004 FR-028).
+        */}
+        <Link
+          href={portfolioHref(row.isMe ? "me" : row.userId)}
+          className={"hover:text-neon-blue " + (row.isMe ? "font-semibold text-ink" : "text-ink")}
+        >
+          {row.nickname}
+        </Link>
       </td>
       <td className="num block px-3 py-2 text-right text-ink sm:table-cell">
         {formatKrw(row.totalAssetKrw)}

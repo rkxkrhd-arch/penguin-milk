@@ -863,7 +863,15 @@ paths:
         목록 게이트는 쿼리에 있다(FR-020 — "품질이 낮을 수 있다"고 써 붙이고 내보내지 않는다).
         `reviewed`가 참이고 구간의 **모든 날짜**가 `news_day_status`에 있는 프리셋만 온다.
         해설(`commentary`)은 여기 없다 — 채점 화면에서만 보인다(FR-049-A).
+
+        **비로그인 열람이다**(2026-09-21 오너 요청). replay 경로 중 유일하다. 고르기 전의 사람에게
+        무엇을 고르는 화면인지 보여 주지 않으면 로그인할 이유도 알 수 없고, 이 응답이 싣는 것은
+        사건 이름·기간·주 수·한 줄 요약뿐이라 감출 것이 없다. **정답에 해당하는 해설은 애초에
+        여기 없다**(FR-049-A). 순위표를 비로그인에게 연 것과 같은 판단이다(AU-06).
+
+        세션을 만드는 것부터는 여전히 로그인이 필요하다 — `POST /api/replay/sessions`는 그대로다.
       x-fr: 009 FR-019, FR-020, FR-021
+      security: []
       responses:
         '200':
           description: 성공. 착수 시점에는 셋이다(SC-006)
@@ -876,8 +884,6 @@ paths:
                   items:
                     type: array
                     items: { $ref: '#/components/schemas/ScenarioPreset' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/NicknameRequired' }
 
   /api/replay/sessions/current:
     get:

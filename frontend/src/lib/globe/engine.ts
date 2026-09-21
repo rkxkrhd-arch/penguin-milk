@@ -1,8 +1,10 @@
 "use client";
 
 import { geoOrthographic, type GeoProjection } from "d3-geo";
+import type { CountryCode } from "@/api/news";
 import { loadGlobeGeo, type GlobeGeo } from "./geo";
-import { loadGlobeFlags } from "./flags";
+import { flagsVersion, loadGlobeFlags } from "./flags";
+import { paletteVersion } from "./palette";
 import { createFocus, type Focus } from "./focus";
 import { createInertia, type Inertia } from "./inertia";
 import { useGlobeStore, type GlobeDensity, type GlobePlacement } from "./store";
@@ -81,6 +83,17 @@ interface Engine {
    * 엔진을 버릴 때 함께 사라져야 다음 `initGlobeEngine()`이 0에서 시작한다.
    */
   pendingMs: number;
+  /**
+   * 캔버스에 마지막으로 그린 그림의 서명 ({@link globeRenderSignature} · 2026-09-21).
+   *
+   * <p>같은 서명이면 `renderGlobe`를 건너뛴다. 아직 한 장도 그리지 않았으면 `null`이라
+   * 첫 프레임은 반드시 그려진다.
+   *
+   * <p>⚠️ `applied`·`pendingMs`와 같은 이유로 모듈 변수가 아니라 엔진에 둔다.
+   * `destroyGlobeEngine()`이 엔진을 버릴 때 함께 사라져야 다음 `initGlobeEngine()`이
+   * 새 캔버스를 이미 그린 것으로 오인하지 않는다.
+   */
+  rendered: string | null;
   unsubscribe: (() => void) | null;
 }
 
@@ -265,6 +278,7 @@ export function initGlobeEngine(): void {
     readyReported: false,
     applied: null,
     pendingMs: 0,
+    rendered: null,
     unsubscribe: null,
   };
 
@@ -496,6 +510,94 @@ function start(): void {
   engine.frame = requestAnimationFrame(tick);
 }
 
+/**
+ * 이번 프레임의 그림을 정하는 값 전부 ({@link globeRenderSignature}).
+ *
+ * <p>`renderGlobe`가 읽는 것을 하나도 빠뜨리지 않는 것이 이 타입의 일이다. 빠뜨리면
+ * 그 값이 바뀐 프레임이 조용히 건너뛰어지고, 화면은 낡은 그림인 채로 콘솔은 조용하다.
+ */
+export interface GlobeRenderInputs {
+  /** `projection.rotate()`의 경도. */
+  lambda: number;
+  /** `projection.rotate()`의 위도. `gamma`는 엔진이 건드리지 않으므로 넣지 않는다. */
+  phi: number;
+  /** `projection.translate()` — 구의 중심(CSS px). 패널·나라 칸이 열리면 옮겨 앉는다. */
+  translateX: number;
+  translateY: number;
+  /** `projection.scale()` — 구의 반지름(CSS px). */
+  scale: number;
+  hovered: CountryCode | null;
+  selected: CountryCode | null;
+  /** 밝게 남길 나라(005 FR-023 · 010 FR-004). 목록 밖은 `light.ts`의 `COUNTRY_FILL_ALPHA.dimmed`로 낮춰진다. */
+  highlights: readonly CountryCode[];
+  /**
+   * 지형이 도착했는가.
+   *
+   * <p>지형 자체를 서명에 풀지 않는다. `engine.geo`는 `loadGlobeGeo()`가 한 번 채우고
+   * 그 뒤로 바뀌지 않으므로(위 `initGlobeEngine`) 도착 여부 한 비트로 충분하다.
+   */
+  hasGeo: boolean;
+  /** `palette.ts`의 `paletteVersion()` — 테마가 바뀌면 오른다. */
+  palette: number;
+  /** `flags.ts`의 `flagsVersion()` — 국기가 한 장 도착할 때마다 오른다. */
+  flags: number;
+  /**
+   * 캔버스 백킹 스토어 크기 (`canvas.width` · `canvas.height`).
+   *
+   * <p>⚠️ <b>이 둘이 서명에서 빠지면 빈 캔버스가 화면에 남는다.</b> `resizeToHost`가
+   * `canvas.width`/`height`에 값을 쓰는 순간 캔버스가 지워지는데, 창 크기·DPR·패널 폭이
+   * 바뀐 프레임에서 그리기를 건너뛰면 그 지워진 상태가 그대로 보인다. 특히 DPR만 바뀌는
+   * 경로(모니터를 옮기거나 브라우저 확대)는 투영이 CSS 픽셀 기준이라 `translate`·`scale`이
+   * 그대로여서, 이 두 값 말고는 달라지는 것이 없다.
+   */
+  backingW: number;
+  backingH: number;
+}
+
+/**
+ * 같은 그림인지 가리는 서명 (005 FR-028 · 2026-09-21).
+ *
+ * <p><b>왜 필요한가.</b> `shouldAutoSpin`이 거짓이면 지구본은 완전히 멈춘다 — 나라를
+ * 골랐거나, 누르고 있거나, 커서가 나라 위에 있거나, 랜딩이 나라를 비추는 동안이다.
+ * `prefers-reduced-motion: reduce`에서는 `autoSpinDegPerSec`가 0이라 처음부터 끝까지
+ * 멈춰 있다. 그런데도 `step()`이 조건 없이 `renderGlobe`를 부르면 육지 177개 feature를
+ * 초당 24~60번 다시 투영해 두 번 채우고 한 번 스트로크한다(`render.ts`) — 화면에는
+ * 아무 변화도 없는 일이다.
+ *
+ * <p><b>왜 문자열인가.</b> 값을 필드마다 견주는 쪽도 된다. 다만 그러면 직전 프레임의 값을
+ * 담을 객체를 엔진에 두고 필드가 늘 때마다 비교문도 함께 늘려야 하므로, 넣는 자리와 견주는
+ * 자리가 둘로 갈린다. 문자열은 그 둘을 이 함수 하나로 합치고 엔진은 지난 문자열만 들고 있다.
+ * <b>필드를 빠뜨리는 것을 문자열이 막아 주지는 않는다</b> — 이 배열에서 빠뜨려도 결과는 같다.
+ * 그래서 {@link GlobeRenderInputs}의 필드를 빠짐없이 넣었는지는 테스트가 지킨다
+ * (`__tests__/renderSignature.test.ts`의 "모든 입력이 서명에 들어 있다").
+ *
+ * <p><b>반올림하지 않는다.</b> `0.0001`도 바뀌면 다른 서명이어야 한다. 뭉개면 그 자릿수
+ * 아래의 움직임이 통째로 사라지는데, 이 엔진에는 끝으로 갈수록 한없이 작아지는 움직임이
+ * 셋 있다 — `focus`의 정면 회전 마지막 구간, `inertia`가 잦아드는 꼬리, 그리고 패널·크기·
+ * 가라앉기의 지수 감쇠(`approach`)다. 뒤의 것들은 0.5px·0.001에서 목표에 붙이지만
+ * 붙기 전까지는 그보다 잘게 움직인다. 그리고 뭉개서 얻을 것도 없다: 여기서 걸러 내려는
+ * 것은 "거의 같은 프레임"이 아니라 <b>아무것도 바뀌지 않은 프레임</b>이고, 그 프레임은
+ * 반올림 없이도 완전히 같은 값을 낸다.
+ */
+export function globeRenderSignature(i: GlobeRenderInputs): string {
+  return [
+    i.lambda,
+    i.phi,
+    i.translateX,
+    i.translateY,
+    i.scale,
+    // `null`과 빈 문자열을 가르려고 `-`를 쓴다. 나라 코드는 두 글자라 섞이지 않는다.
+    i.hovered ?? "-",
+    i.selected ?? "-",
+    i.highlights.join(","),
+    i.hasGeo ? 1 : 0,
+    i.palette,
+    i.flags,
+    i.backingW,
+    i.backingH,
+  ].join("|");
+}
+
 function step(dtMs: number): void {
   if (!engine || dtMs <= 0) return;
   const state = useGlobeStore.getState();
@@ -604,15 +706,44 @@ function step(dtMs: number): void {
   const dpr = globeDpr(state.placement, window.devicePixelRatio);
 
   resizeToHost(cssW, cssH, dpr, engine.panelInset, engine.fill, engine.sink);
-  renderGlobe(
-    engine.canvas,
-    dpr,
-    engine.projection,
-    engine.geo,
-    hoveredCountry,
+
+  /*
+   * **그림이 그대로면 다시 그리지 않는다** (005 FR-028 · 2026-09-21).
+   *
+   * 서명은 `resizeToHost` **뒤에** 만든다. 그 함수가 `fitProjection`으로 투영을 옮기고
+   * 백킹 스토어 크기를 바꾸므로, 앞에서 만들면 이번 프레임이 아니라 지난 프레임의 그림을
+   * 재는 꼴이 된다. 크기를 바꾼 프레임은 캔버스가 지워진 상태라 반드시 다시 그려야 하는데,
+   * 서명이 그 크기를 담고 있으니 저절로 그렇게 된다.
+   */
+  const [rotLambda, rotPhi] = engine.projection.rotate();
+  const [centerX, centerY] = engine.projection.translate();
+  const signature = globeRenderSignature({
+    lambda: rotLambda,
+    phi: rotPhi,
+    translateX: centerX,
+    translateY: centerY,
+    scale: engine.projection.scale(),
+    hovered: hoveredCountry,
+    selected: selectedCountry,
     highlights,
-    selectedCountry,
-  );
+    hasGeo: engine.geo !== null,
+    palette: paletteVersion(),
+    flags: flagsVersion(),
+    backingW: engine.canvas.width,
+    backingH: engine.canvas.height,
+  });
+  if (signature !== engine.rendered) {
+    engine.rendered = signature;
+    renderGlobe(
+      engine.canvas,
+      dpr,
+      engine.projection,
+      engine.geo,
+      hoveredCountry,
+      highlights,
+      selectedCountry,
+    );
+  }
 
   /*
    * **여기가 "지구본이 준비됐다"의 정의다** (010 FR-020 · `store.ts`의 `renderReady`).
@@ -624,6 +755,12 @@ function step(dtMs: number): void {
    * **`renderGlobe` 뒤에 두는 것이 요점이다.** 지형이 도착한 것만으로 알리면 가림막이
    * 걷히는 프레임에 캔버스는 아직 구체만 그려져 있다 — 지형이 실린 그림이 **이미 한 장
    * 나와 있어야** 검정이 걷히는 순간 대륙이 보인다.
+   *
+   * ⚠️ **위의 서명 분기 안으로 들여놓지 않는다.** 건너뛴 프레임에서도 여기는 지나가야
+   * 한다. 안 그러면 지형이 도착한 뒤 아무것도 바뀌지 않는 화면 — `prefers-reduced-motion`이나
+   * 랜딩이 나라를 비추는 동안 — 에서 이 분기가 영영 오지 않아 랜딩 가림막이 **열리지 않는
+   * 문**이 된다(010 FR-020). 건너뛰었다는 것은 그림이 이미 나와 있다는 뜻이므로,
+   * 바로 위 문단이 요구하는 "한 장 나와 있어야 한다"는 그대로 지켜진다.
    *
    * `readyReported`가 없으면 매 프레임 스토어를 건드린다. 스토어 쪽도 멱등이지만
    * (`markRenderReady`) 초당 60번 부를 이유가 없다.

@@ -39,16 +39,18 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p><b>전량을 읽는다.</b> 창 조회가 아니라 ZSET 전체다. 이유는 동점 규칙이고 자세한 것은
  * {@link RankingOrder} 주석에 있다. 사용자 수백 규모(§14)에서 Redis 한 번 + SQL 두 번이다.
+ * <b>페이지를 넘길 때마다 그 한 벌이 다시 돈다</b> — 페이지는 정렬된 전량의 부분 목록이고,
+ * 그래서 경계에서 순위가 어긋날 자리가 없다(R-16).
  *
- * <p><b>닉네임 검색도 같은 목록의 필터다.</b> 표 밖(상위 10 · 내 주변 ±3 밖)에 있는 사람을
- * 라이벌로 등록할 방법이 없어 {@link #search(long, String)}을 뒀다 — 걸러 내는 규칙은
+ * <p><b>닉네임 검색도 같은 목록의 필터다.</b> 첫 페이지 밖에 있는 사람을 이름으로 찾을 길이
+ * 없어 {@link #search(long, String)}을 뒀다 — 걸러 내는 규칙은
  * {@link RankingSearch}에 있다. 입력 중의 자동완성({@link #suggest(String)})은 <b>여기에 얹지
  * 않는다</b>: 타이핑마다 순위표 전량을 읽을 수는 없어 닉네임 인덱스만 본다.
  *
  * <p><b>viewer가 없을 수 있다.</b> 순위표 조회는 로그인 없이도 열려 있어(AU-06)
- * {@link #board(Long, String)}의 viewer는 {@code null}일 수 있다. 그때 이 클래스가 하지 않는 일이
+ * {@link #board(Long, String, String, int)}의 viewer는 {@code null}일 수 있다. 그때 이 클래스가 하지 않는 일이
  * 셋이다 — 자기 행 자가 복구, 라이벌 집합 조회, {@code isMe}·{@code isRival} 표시.
- * 정렬과 상위 N은 누가 보든 같다.
+ * 정렬과 페이지는 누가 보든 같다.
  *
  * <p><b>라이벌 탭은 필터다.</b> 같은 정렬 목록을 `나 + 등록한 라이벌`로 걸러 1위부터 다시 매긴다 —
  * 별도 ZSET도 별도 점수도 없다(FR-012, RK-13). 등록·해제는 {@code RivalService}(US3)가 맡고
@@ -83,15 +85,23 @@ public class RankingService {
     }
 
     /**
-     * 순위표 한 화면.
+     * 순위표 한 페이지 (FR-002 개정 2026-09-21).
+     *
+     * <p><b>페이지를 넘겨도 하는 일은 같다.</b> 전량을 읽어 정렬하고(R-02) 그 결과를 커서로 자른다 —
+     * 그래서 {@code rank}가 전체 순위 그대로이고 페이지 경계에서 순위가 어긋날 자리가 없다.
+     * 대가는 페이지마다 같은 조회가 한 번씩 더 도는 것이고, 사용자 수백 규모에서는 수 ms다(R-16).
      *
      * @param viewerUserId 보고 있는 사람. <b>{@code null}이면 비로그인(또는 닉네임 미확정)</b>이고
-     *                     그때 {@code me}·{@code around}는 비고 모든 행의
+     *                     그때 {@code me}는 비고 모든 행의
      *                     {@code isMe}·{@code isRival}이 거짓이다 — 순위표 자체는 누구나 본다(AU-06)
+     * @param cursor       앞 페이지의 {@code nextCursor}. {@code null}이면 1위부터
+     * @param limit        한 페이지 행 수. 1~{@value RankingOrder#MAX_LIMIT} 밖이면 {@code VALIDATION}
      */
     @Transactional(readOnly = true)
-    public RankingResponse board(@Nullable Long viewerUserId, String tab) {
+    public RankingResponse board(@Nullable Long viewerUserId, String tab, @Nullable String cursor,
+            int limit) {
         String normalized = normalizeTab(tab);
+        int pageSize = normalizeLimit(limit);
 
         List<RankingOrder.Ranked> ranked = rankedAll();
         if (viewerUserId != null && missingMe(ranked, viewerUserId)) {
@@ -109,7 +119,7 @@ public class RankingService {
                 ? rivalScope(ranked, viewerUserId, rivalIds)
                 : ranked;
 
-        RankingOrder.Slice slice = RankingOrder.slice(scoped, viewerUserId);
+        RankingOrder.Page page = RankingOrder.page(scoped, cursor, pageSize, viewerUserId);
 
         return new RankingResponse(
                 normalized,
@@ -117,17 +127,17 @@ public class RankingService {
                 currentFx(),
                 scoped.size(),
                 rivalIds.size(),
-                toRow(slice.me(), viewerUserId, rivalIds),
-                toRows(slice.top(), viewerUserId, rivalIds),
-                toRows(slice.around(), viewerUserId, rivalIds));
+                toRow(page.me(), viewerUserId, rivalIds),
+                toRows(page.items(), viewerUserId, rivalIds),
+                page.nextCursor());
     }
 
     /**
      * 닉네임으로 사람 찾기 (FR-010·011). {@code GET /api/ranking/search}.
      *
-     * <p><b>왜 필요한가.</b> 랭킹 표에는 상위 10명과 내 주변 ±3만 있다(FR-002). 그 밖에 있는
-     * 사람은 화면에 나타날 방법이 없어 <b>라이벌로 등록할 수도 없었다</b> — 1위와 내 이웃만
-     * 겨룰 상대로 삼을 수 있는 셈이었다. 이 경로는 그 구멍만 메운다.
+     * <p><b>왜 필요한가.</b> 순위표는 한 페이지씩 이어 내리면 끝까지 닿지만(FR-002 개정),
+     * 등록하려는 상대가 몇 등인지 모르면 그 목록은 <b>훑는 수밖에 없다</b> — 200등을 찾으려고
+     * 일곱 페이지를 내리는 것은 사람을 찾는 방법이 아니다. 이 경로는 그 구멍만 메운다.
      *
      * <p><b>순위표와 같은 목록을 본다.</b> {@code users}를 따로 조회하지 않고 {@link #rankedAll()}을
      * 걸러 낸다 — 그래야 검색 결과의 순위·자산이 표에서 본 값과 같다(NF-01). 대가로 순위표에
@@ -293,6 +303,21 @@ public class RankingService {
                     Map.of("q", RankingSearch.MIN_QUERY + "~" + RankingSearch.MAX_QUERY + "자"));
         }
         return trimmed;
+    }
+
+    /**
+     * 한 페이지 행 수를 본다.
+     *
+     * <p><b>조용히 상한으로 깎지 않는다.</b> {@code limit=500}을 50으로 줄여 200을 주면, 부른 쪽은
+     * 50행짜리 응답을 500행의 전부로 읽고 나머지를 버린다 — 페이지네이션이 있는 줄 모르는 채로.
+     * 범위를 벗어난 요청은 잘못된 요청이다.
+     */
+    private static int normalizeLimit(int limit) {
+        if (limit < 1 || limit > RankingOrder.MAX_LIMIT) {
+            throw new CustomError(ErrorCode.VALIDATION, ErrorCode.VALIDATION.defaultMessage(),
+                    Map.of("limit", "1~" + RankingOrder.MAX_LIMIT));
+        }
+        return limit;
     }
 
     private String normalizeTab(@Nullable String tab) {

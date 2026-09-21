@@ -105,12 +105,12 @@ class RankingControllerIT extends PostgresRedisContainers {
 
     /** 닉네임으로 행을 찾는다 — seed 사용자의 순위는 목 시세에 달려 있어 인덱스로 집지 않는다. */
     private static JsonNode rowOf(JsonNode board, String nickname) {
-        for (JsonNode row : board.get("top")) {
+        for (JsonNode row : board.get("items")) {
             if (nickname.equals(row.get("nickname").asText())) {
                 return row;
             }
         }
-        throw new AssertionError("top에 " + nickname + " 행이 없다: " + board.get("top"));
+        throw new AssertionError("items에 " + nickname + " 행이 없다: " + board.get("items"));
     }
 
     /** 배열에서 닉네임으로 행 찾기 — 검색 결과의 순서는 순위 순이라 인덱스로 집지 않는다. */
@@ -155,14 +155,14 @@ class RankingControllerIT extends PostgresRedisContainers {
     // ── 기본 조회 (FR-001~004) ─────────────────────────────────────
 
     @Test
-    @DisplayName("seed 3명 — 전부 top에 들어가고 around는 비어 있다 (사용자 수 < N)")
-    void seed_users_all_fit_in_top() throws Exception {
+    @DisplayName("seed 3명 — 한 페이지로 끝나고 다음 커서가 없다 (사용자 수 < 한 페이지)")
+    void seed_users_all_fit_in_one_page() throws Exception {
         JsonNode board = board(get("/api/ranking").with(oidcLogin().oidcUser(as("mock-sub-1"))));
 
         assertThat(board.get("tab").asText()).isEqualTo("all");
         assertThat(board.get("total").asInt()).isEqualTo(3);
-        assertThat(board.get("top")).hasSize(3);
-        assertThat(board.get("around")).isEmpty();
+        assertThat(board.get("items")).hasSize(3);
+        assertThat(board.get("nextCursor").isNull()).isTrue();
         assertThat(board.get("me").get("isMe").asBoolean()).isTrue();
         assertThat(board.get("me").get("nickname").asText()).isEqualTo("penguin1");
         assertThat(board.get("updatedAt").isNull()).isFalse();
@@ -175,7 +175,7 @@ class RankingControllerIT extends PostgresRedisContainers {
 
         List<Long> assets = new ArrayList<>();
         int expectedRank = 1;
-        for (JsonNode row : board.get("top")) {
+        for (JsonNode row : board.get("items")) {
             assertThat(row.get("rank").asInt()).isEqualTo(expectedRank++);
             assets.add(row.get("totalAssetKrw").asLong());
         }
@@ -217,10 +217,10 @@ class RankingControllerIT extends PostgresRedisContainers {
                 .doesNotContain("\"qty\"");
     }
 
-    // ── 창 (FR-002, SC-001) ────────────────────────────────────────
+    // ── 페이지 (FR-002 개정 2026-09-21, SC-001·SC-012) ─────────────
 
     @Test
-    @DisplayName("100명 중 47등 — top 1~10 + around 44~50이 한 화면에 온다 (quickstart 시나리오 1)")
+    @DisplayName("100명 중 47등 — 첫 페이지는 1~30위이고 내 행이 그와 함께 온다 (quickstart 시나리오 1)")
     void rank_47_sees_own_row() throws Exception {
         givenRicherUsers(100);
 
@@ -229,11 +229,51 @@ class RankingControllerIT extends PostgresRedisContainers {
         assertThat(board.get("total").asInt()).isEqualTo(103);   // 픽스처 100 + seed 3
         assertThat(board.get("me").get("rank").asInt()).isEqualTo(47);
         assertThat(board.get("me").get("nickname").asText()).isEqualTo("u047");
-        assertThat(board.get("top")).hasSize(10);
-        assertThat(board.get("top").get(0).get("rank").asInt()).isEqualTo(1);
-        assertThat(board.get("around")).hasSize(7);
-        assertThat(board.get("around").get(0).get("rank").asInt()).isEqualTo(44);
-        assertThat(board.get("around").get(6).get("rank").asInt()).isEqualTo(50);
+        assertThat(board.get("items")).hasSize(30);
+        assertThat(board.get("items").get(0).get("rank").asInt()).isEqualTo(1);
+        assertThat(board.get("items").get(29).get("rank").asInt()).isEqualTo(30);
+        assertThat(board.get("nextCursor").isNull())
+                .as("103명이 한 페이지에 들어가지 않는다 — 이어 읽을 커서가 있어야 한다")
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("커서로 끝까지 이어 읽으면 전원이 정확히 한 번씩 나온다 (SC-012)")
+    void walking_the_cursor_covers_everyone_once() throws Exception {
+        givenRicherUsers(100);
+
+        List<String> seen = new ArrayList<>();
+        int expectedRank = 1;
+        String cursor = null;
+        int pages = 0;
+        do {
+            var request = get("/api/ranking").param("limit", "40");
+            if (cursor != null) {
+                request = request.param("cursor", cursor);
+            }
+            JsonNode page = board(request);
+            for (JsonNode row : page.get("items")) {
+                assertThat(row.get("rank").asInt())
+                        .as("순위는 전체 기준이고 페이지 안에서 다시 매기지 않는다")
+                        .isEqualTo(expectedRank++);
+                seen.add(row.get("nickname").asText());
+            }
+            cursor = page.get("nextCursor").isNull() ? null : page.get("nextCursor").asText();
+            pages++;
+        } while (cursor != null && pages < 10);
+
+        assertThat(pages).isEqualTo(3);            // 40 + 40 + 23
+        assertThat(seen).hasSize(103).doesNotHaveDuplicates();
+    }
+
+    @Test
+    @DisplayName("범위 밖 limit과 망가진 커서는 400 VALIDATION — 조용히 깎아 주지 않는다")
+    void bad_paging_parameters_are_rejected() throws Exception {
+        mvc.perform(get("/api/ranking").param("limit", "0")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/ranking").param("limit", "51")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/ranking").param("limit", "abc")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/ranking").param("cursor", "not-a-cursor"))
+                .andExpect(status().isBadRequest());
     }
 
     // ── 자가 복구·유령 정리 (R-01·R-02) ────────────────────────────
@@ -304,10 +344,13 @@ class RankingControllerIT extends PostgresRedisContainers {
         assertThat(board.get("tab").asText()).isEqualTo("rivals");
         assertThat(board.get("total").asInt()).isEqualTo(2);
         assertThat(board.get("rivalCount").asInt()).isEqualTo(1);
-        assertThat(board.get("top")).hasSize(2);
-        assertThat(board.get("top").get(0).get("rank").asInt())
+        assertThat(board.get("items")).hasSize(2);
+        assertThat(board.get("items").get(0).get("rank").asInt())
                 .as("전체 순위가 아니라 1위부터 다시 매긴다")
                 .isEqualTo(1);
+        assertThat(board.get("nextCursor").isNull())
+                .as("상한이 나 + 20명이라 라이벌 탭은 늘 한 페이지다")
+                .isTrue();
         assertThat(board.get("me").get("isMe").asBoolean()).isTrue();
     }
 
@@ -498,28 +541,27 @@ class RankingControllerIT extends PostgresRedisContainers {
     // ── 인증 (FR-005) ──────────────────────────────────────────────
 
     @Test
-    @DisplayName("비로그인도 순위표를 본다 — 정렬과 상위 N은 로그인 사용자가 보는 것과 같다")
+    @DisplayName("비로그인도 순위표를 본다 — 정렬과 페이지는 로그인 사용자가 보는 것과 같다")
     void anonymous_reads_the_same_board() throws Exception {
         JsonNode mine = board(get("/api/ranking").with(oidcLogin().oidcUser(as("mock-sub-1"))));
         JsonNode theirs = board(get("/api/ranking"));
 
         assertThat(theirs.get("total").asInt()).isEqualTo(mine.get("total").asInt());
-        assertThat(nicknamesOf(theirs.get("top")))
+        assertThat(nicknamesOf(theirs.get("items")))
                 .as("순위는 누가 보든 같다 — viewer가 가르는 것은 관계뿐이다")
-                .isEqualTo(nicknamesOf(mine.get("top")));
+                .isEqualTo(nicknamesOf(mine.get("items")));
     }
 
     @Test
-    @DisplayName("비로그인 응답에는 내 행이 없다 — me·around가 비고 모든 행의 isMe·isRival이 거짓")
+    @DisplayName("비로그인 응답에는 내 행이 없다 — me가 비고 모든 행의 isMe·isRival이 거짓")
     void anonymous_has_no_row_of_their_own() throws Exception {
-        givenRicherUsers(20);   // 내 주변 ±3이 실제로 채워지는 규모로 만든다
+        givenRicherUsers(20);   // 목록이 실제로 채워지는 규모로 만든다
 
         JsonNode board = board(get("/api/ranking"));
 
         assertThat(board.get("me").isNull()).isTrue();
-        assertThat(board.get("around")).isEmpty();
         assertThat(board.get("rivalCount").asInt()).isZero();
-        for (JsonNode row : board.get("top")) {
+        for (JsonNode row : board.get("items")) {
             assertThat(row.get("isMe").asBoolean()).isFalse();
             assertThat(row.get("isRival").asBoolean()).isFalse();
         }
@@ -532,7 +574,8 @@ class RankingControllerIT extends PostgresRedisContainers {
 
         assertThat(board.get("tab").asText()).isEqualTo("rivals");
         assertThat(board.get("total").asInt()).isZero();
-        assertThat(board.get("top")).isEmpty();
+        assertThat(board.get("items")).isEmpty();
+        assertThat(board.get("nextCursor").isNull()).isTrue();
         assertThat(board.get("me").isNull()).isTrue();
     }
 
@@ -553,7 +596,7 @@ class RankingControllerIT extends PostgresRedisContainers {
         JsonNode board = board(get("/api/ranking").with(oidcLogin().oidcUser(pending)));
 
         assertThat(board.get("me").isNull()).isTrue();
-        assertThat(board.get("top")).isNotEmpty();
+        assertThat(board.get("items")).isNotEmpty();
     }
 
     private static List<String> nicknamesOf(JsonNode rows) {

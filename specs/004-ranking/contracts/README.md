@@ -7,7 +7,7 @@
 
 | method · path | 스키마 | `x-fr` | 004 코드 |
 | --- | --- | --- | --- |
-| `GET /api/ranking?tab=all\|rivals` | `Ranking` | 004 FR-001~004, FR-012; 001 FR-014·015 | `ranking.RankingController` |
+| `GET /api/ranking?tab=all\|rivals&cursor=&limit=` | `Ranking` | 004 FR-001~004, FR-012; 001 FR-014·015 | `ranking.RankingController` |
 | `GET /api/ranking/search?q=` | `UserSearch` | 004 FR-010·011 | `ranking.RankingController` |
 | `GET /api/ranking/suggest?q=` | `UserSuggest` | 004 FR-010·011 | 〃 |
 | `POST /api/rivals` `{userId}` → `201 {rivalCount}` / `404` / `409 RIVAL_LIMIT·RIVAL_SELF` | — | 004 FR-010·011 | `ranking.RivalController` |
@@ -21,7 +21,9 @@
 
 ### 응답 의미 — 계약 description을 그대로 구현한다
 
-- `Ranking.top` ≤ 10, `around` ≤ 7 = 내 순위 ±3, **내가 top 안이면 `[]`**, 사용자 수 < N이면 `[]`. `me`는 라이벌 탭에서도 내 행(순위는 재계산된 것).
+- `Ranking.items` = 커서가 가리키는 자리부터 `limit`행(기본 30·상한 50). `rank`는 **전체 순위 그대로**이고 페이지 안에서 다시 매기지 않는다. `nextCursor`가 `null`이면 마지막 페이지다 — 커서는 불투명한 문자열이고 화면이 만들거나 해석하지 않는다(FR-002 개정 2026-09-21, research R-16).
+- `Ranking.me`는 **어느 페이지를 읽어도 함께 온다.** 화면이 목록 밖에 고정해 그려 100등의 자기 행도 늘 보이게 한다(SC-001) — 2026-09-21 이전의 `around`·`···`를 대신한다. 라이벌 탭에서도 내 행이며 순위는 재계산된 것이다.
+- `limit`이 1~50 밖이거나 `cursor` 형식이 깨졌으면 `400 VALIDATION`. 커서가 가리키던 사람이 사라졌어도 **400이 아니다** — 그 정렬 키 뒤의 첫 행부터 이어 준다.
 - `Ranking.me`는 **거의 항상 채워진다** — 가입 커밋 후 등재 + 읽기 시점 자가 복구(research R-01). `null`은 자가 복구까지 실패한 때뿐이다(현재가·환율 조회 불가). 신규 가입자도 시드 금액으로 목록에 들어간다(spec Edge Cases).
 - `RankingRow.checkRatePct` `null` = 주문 0건 → 화면 `—`. 30 미만은 흐리게(화면). 정렬에는 동점일 때만 관여(FR-001).
 - `RankingRow.isRival`은 **viewer 기준**. 내 행은 `isMe: true, isRival: false`.

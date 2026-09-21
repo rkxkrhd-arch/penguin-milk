@@ -17,10 +17,16 @@ import java.util.List;
  *                  국내 종목만 보유한 사용자의 순위까지 503으로 막지 않는다(001 FR-019).
  *                  <b>점수를 만든 환율이라는 보장은 아니다</b>: 점수는 ZSET에 이미 들어 있고
  *                  007 스트림이 다른 시점 값으로 썼을 수 있다.
- * @param me        내 행. 신규 가입자도 포함된다(가입 커밋 후 등재 + 조회 시 자가 복구).
- *                  {@code null}은 현재가·환율을 못 읽어 자가 복구까지 실패한 때뿐이고,
- *                  그때도 {@code top}·{@code around}는 정상이다.
- * @param around    내 순위 ±3. 내가 {@code top} 안이거나 사용자 수가 N 미만이면 빈 배열.
+ * @param total      탭 범위의 전체 사람 수. 페이지가 아니라 목록 전체의 수다 —
+ *                   화면 헤더의 `총 N명`이 이 값을 쓴다.
+ * @param me         내 행. 신규 가입자도 포함된다(가입 커밋 후 등재 + 조회 시 자가 복구).
+ *                   <b>어느 페이지를 읽어도 같은 값이 함께 나간다</b> — 화면이 목록 밖에 고정해
+ *                   그려 100등의 자기 행도 늘 보이게 한다(SC-001). {@code null}은 비로그인이거나
+ *                   현재가·환율을 못 읽어 자가 복구까지 실패한 때뿐이고, 그때도 {@code items}는 정상이다.
+ * @param items      이 페이지의 행들. {@code rank}는 <b>전체 순위 그대로</b>다 — 페이지 안에서
+ *                   다시 매기지 않는다(FR-002 개정 2026-09-21).
+ * @param nextCursor 다음 페이지를 부를 커서. <b>{@code null}이면 마지막 페이지다.</b>
+ *                   불투명한 문자열이라 화면이 해석하지 않고 그대로 되돌려보낸다({@code RankingCursor}).
  */
 public record RankingResponse(
         String tab,
@@ -29,8 +35,8 @@ public record RankingResponse(
         int total,
         int rivalCount,
         Row me,
-        List<Row> top,
-        List<Row> around) {
+        List<Row> items,
+        String nextCursor) {
 
     /**
      * openapi {@code RankingRow}.

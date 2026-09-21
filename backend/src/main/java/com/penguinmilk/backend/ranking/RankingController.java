@@ -11,11 +11,11 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * {@code GET /api/ranking} — 상위 N + 내 주변 ±3 (FR-001~005·012).
+ * {@code GET /api/ranking} — 순위 한 페이지 + 내 행 (FR-001~005·012).
  *
  * <p><b>조회는 로그인 없이도 열려 있다</b>(FR-005 개정, AU-06). 남의 순위를 보는 것은 뉴스·주식
  * 열람과 같은 성질이고, 로그인이 필요한 것은 <b>그 표에 자기 행으로 서는 것</b>과 라이벌 등록이다.
- * 그래서 {@code principal}이 없을 수 있고, 그때 서비스는 {@code me}·{@code around}를 비운다.
+ * 그래서 {@code principal}이 없을 수 있고, 그때 서비스는 {@code me}를 비운다.
  *
  * <p><b>검색·자동완성은 그대로 로그인 전용이다.</b> 그 둘은 순위표를 보는 경로가 아니라
  * 라이벌로 등록할 상대를 찾는 경로라서다(FR-024·025) — {@code SecurityConfig}가 401로 막는다.
@@ -32,11 +32,20 @@ public class RankingController {
         this.rankingService = rankingService;
     }
 
+    /**
+     * <p><b>{@code cursor}·{@code limit}은 화면이 정한다</b>(FR-002 개정 2026-09-21). 커서 없이
+     * 부르면 1위부터이고, 응답의 {@code nextCursor}를 그대로 실어 보내면 그다음 행들이다.
+     * 커서가 깨졌거나 {@code limit}이 범위 밖이면 서비스가 {@code VALIDATION}(400)을 던진다 —
+     * 숫자가 아닌 {@code limit}은 여기까지 오지 않고 Spring이 던져
+     * {@code GlobalExceptionHandler}가 같은 코드로 바꾼다.
+     */
     @GetMapping("/api/ranking")
     public RankingResponse ranking(
             @RequestParam(name = "tab", defaultValue = RankingService.TAB_ALL) String tab,
+            @RequestParam(name = "cursor", required = false) @Nullable String cursor,
+            @RequestParam(name = "limit", defaultValue = "" + RankingOrder.DEFAULT_LIMIT) int limit,
             @AuthenticationPrincipal @Nullable PenguinPrincipal principal) {
-        return rankingService.board(viewerId(principal), tab);
+        return rankingService.board(viewerId(principal), tab, cursor, limit);
     }
 
     /**
@@ -54,8 +63,9 @@ public class RankingController {
     /**
      * {@code GET /api/ranking/search?q=} — 닉네임 부분 일치 (FR-010·011).
      *
-     * <p>표에 보이는 것은 상위 10명과 내 주변 ±3뿐이라, 그 밖의 사람은 라이벌로 등록할 방법이
-     * 없었다. 이 경로가 그 사람을 화면에 올려 준다 — 등록·해제는 {@code /api/rivals} 그대로다.
+     * <p>순위표는 이어 내리면 끝까지 닿지만(FR-002 개정), 몇 등인지 모르는 사람을 찾으려면 그
+     * 목록을 훑는 수밖에 없다. 이 경로가 이름으로 그 사람을 곧장 올려 준다 — 등록·해제는
+     * {@code /api/rivals} 그대로다.
      *
      * <p>{@code q}는 필수다. 빠지면 Spring이 던지고 {@code GlobalExceptionHandler}가
      * {@code VALIDATION}(400)으로 바꾼다 — 길이 검증은 서비스가 같은 코드로 한다.

@@ -38,7 +38,16 @@ interface TourState {
    * 무엇인지 알리고 볼지를 먼저 묻는다.
    */
   offer: () => void;
-  next: () => void;
+  /**
+   * 다음 단계로. **마지막에서 부르면 닫는다.**
+   *
+   * <p><b>몇 개가 마지막인지를 부르는 쪽이 알려 준다.</b> 단계 수가 로그인 여부로 갈리기
+   * 때문이다(`tourSteps` · 001 FR-043b) — 여기서 `TOUR_STEPS.length`를 직접 세면 비로그인
+   * 방문자가 <b>도달할 수 없는 단계에서</b> 안내가 끝나기를 기다리게 되고, 랭킹에서 누른
+   * `시작하기`가 아무 일도 하지 않는다. 스토어에 로그인 상태를 복사해 두지 않는 것은
+   * 좌표를 두지 않는 것과 같은 이유다(위 주석).
+   */
+  next: (stepCount: number) => void;
   /**
    * 그 단계로 건너뛴다 — 사용자가 화면을 옮겨 뒷단계에 도착했을 때 오버레이가 부른다.
    *
@@ -106,9 +115,9 @@ export const useTourStore = create<TourState>((set) => ({
   run: 0,
   start: () => set((s) => ({ open: true, index: FIRST_STEP, run: s.run + 1 })),
   offer: () => set((s) => ({ open: true, index: 0, run: s.run + 1 })),
-  next: () =>
+  next: (stepCount) =>
     set((s) => {
-      const last = s.index >= TOUR_STEPS.length - 1;
+      const last = s.index >= stepCount - 1;
       // 마지막에서 `next`가 오면 닫는다. 인덱스를 범위 밖으로 올리면 오버레이가
       // 없는 단계를 찾다가 조용히 빈 화면을 덮는다.
       return last ? { open: false, index: 0 } : { index: s.index + 1 };

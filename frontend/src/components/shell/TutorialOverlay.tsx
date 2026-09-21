@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -15,9 +16,9 @@ import { placeTooltip } from "@/components/ui/Tooltip";
 import {
   TOUR_AREA,
   TOUR_LABEL,
-  TOUR_STEPS,
-  TOUR_TOTAL,
   tourProgress,
+  tourSteps,
+  tourTotal,
   type TourArea,
   type TourStep,
 } from "@/lib/tutorial/steps";
@@ -47,6 +48,15 @@ const DIM_COLOR = `color-mix(in srgb, var(--color-ink) ${DIM}%, transparent)`;
 
 /** 빛이 켜지고 말풍선이 뜨기까지의 사이 (ms). 한 박자 — 없으면 단계가 통째로 갈아 끼워진다. */
 const BUBBLE_BEAT_MS = 260;
+
+/**
+ * 과거 모의투자 **세션 주차 화면**의 주소 — `/replay/42`.
+ *
+ * 마지막 단계가 스스로 닫히는 신호다(`waitFor: "replayStarted"`). 숫자 하나로 끝나는 것만
+ * 잡으므로 채점표(`/replay/runs/{runId}`)와 시나리오 목록(`/replay`)은 걸리지 않는다 —
+ * 지난 회차의 결과를 열어 본 것을 "구간을 골랐다"로 세면 안내가 엉뚱한 때 닫힌다.
+ */
+const REPLAY_SESSION_PATH = /^\/replay\/\d+$/;
 
 /**
  * 대상이 붙기를 몇 프레임까지 기다리나.
@@ -272,7 +282,6 @@ export function TutorialOverlay() {
    */
   const params = useSearchParams();
   const router = useRouter();
-  const step = TOUR_STEPS[index];
 
   /*
    * **처음 온 사람에게는 저절로 열린다.**
@@ -301,6 +310,15 @@ export function TutorialOverlay() {
    * 이 화면이 살아 있는 동안 다시 열리는 것을 ref가 막는다.
    */
   const { authenticated, isLoading: authLoading } = useAuth();
+  /*
+   * **이 사람이 실제로 도는 단계들** (001 FR-043b). 과거 모의투자 단계는 로그인한 사람에게만
+   * 붙는다 — 비로그인 방문자에게 보이면 `RequireAuth`가 되돌려 안내가 막다른 길이 된다.
+   *
+   * 걸러지는 단계가 배열 뒤쪽에만 있어 **앞의 인덱스는 두 경우가 같다**(`tourSteps`). 그래서
+   * 도는 중에 로그인 상태가 바뀌어도 보고 있던 단계가 딴 것으로 바뀌지 않는다.
+   */
+  const steps = useMemo(() => tourSteps(authenticated), [authenticated]);
+  const step = steps[index];
   const offered = useRef(false);
 
   useEffect(() => {
@@ -324,11 +342,11 @@ export function TutorialOverlay() {
     // 여러 단계가 있을 때(종목 상세의 지표·주문) 도착하자마자 그 구역의 마지막까지 밀려
     // 중간 단계를 통째로 건너뛴다. 따라가기는 **다른 화면에 발이 묶였을 때만** 하는 일이다.
     if (TOUR_AREA[step.area](pathname, params)) return;
-    const ahead = TOUR_STEPS.findIndex((s, i) => i > index && TOUR_AREA[s.area](pathname, params));
+    const ahead = steps.findIndex((s, i) => i > index && TOUR_AREA[s.area](pathname, params));
     if (ahead >= 0) goTo(ahead);
-  }, [open, step, index, pathname, params, goTo]);
+  }, [open, step, steps, index, pathname, params, goTo]);
 
-  const upcoming = step === undefined ? undefined : TOUR_STEPS[index + 1];
+  const upcoming = step === undefined ? undefined : steps[index + 1];
   /** 다음 단계가 **다른 화면**에 사는가. 그때만 "갈 링크"라는 개념이 성립한다. */
   const crosses = step !== undefined && upcoming !== undefined && upcoming.area !== step.area;
 
@@ -666,8 +684,29 @@ export function TutorialOverlay() {
   useEffect(() => {
     if (waitFor !== "countrySelected") return;
     if (selectedCountry === null || selectedCountry === entrySelection.current) return;
-    next();
-  }, [waitFor, selectedCountry, next]);
+    next(steps.length);
+  }, [waitFor, selectedCountry, next, steps.length]);
+
+  /*
+   * **시나리오를 골라 주차 화면으로 옮겨 갔으면 안내가 스스로 닫힌다** (001 FR-043b).
+   *
+   * 위의 `countrySelected`와 갈리는 것은 **이것이 화면을 건너는 신호**라는 점이다. 그래서
+   * `active`를 지난 `waitFor`를 볼 수 없다 — 주차 화면은 `replay` 구역이 아니므로 옮겨 가는
+   * 순간 `active`가 거짓이 되고 그 값이 사라진다. 단계의 값을 직접 본다.
+   *
+   * **닫지 않으면 끝낸 안내가 되살아난다.** 마지막 단계라 따라갈 뒷단계가 없어서, 그냥 두면
+   * 스토어는 열린 채 남고 사용자가 시나리오 목록으로 돌아오는 순간 같은 말풍선이 다시 뜬다.
+   *
+   * ⚠️ **채점표는 세지 않는다.** 시나리오 목록에서 지난 회차를 눌러도 `/replay/runs/…`로
+   * 가는데, 그것은 구간을 고른 것이 아니라 결과를 본 것이다. 세션 주소는 숫자
+   * 하나다(`replaySessionHref`).
+   */
+  const awaitingReplay = open && step?.waitFor === "replayStarted";
+
+  useEffect(() => {
+    if (!awaitingReplay || !REPLAY_SESSION_PATH.test(pathname)) return;
+    next(steps.length);
+  }, [awaitingReplay, pathname, next, steps.length]);
 
 
   // Escape로 닫는다. 덮는 것에는 빠져나갈 길이 있어야 한다.
@@ -730,9 +769,9 @@ export function TutorialOverlay() {
     frame !== null &&
     frame.run === run &&
     sunk !== leaveId
-      ? TOUR_STEPS.findIndex((s) => s.target === bubbleFor)
+      ? steps.findIndex((s) => s.target === bubbleFor)
       : -1;
-  const leavingStep = leaving < 0 ? undefined : TOUR_STEPS[leaving];
+  const leavingStep = leaving < 0 ? undefined : steps[leaving];
 
   /*
    * **빛이 옮겨 앉는가, 아니면 꺼졌다 켜지는가.**
@@ -768,16 +807,21 @@ export function TutorialOverlay() {
 
   const onNext = () => {
     /*
-     * **마지막에는 시작한 화면으로 돌려보낸다.** 화면 안내가 끝난 자리는 랭킹인데, 거기 두고
-     * 끝내면 방금 배운 것을 써 볼 곳이 아니라 결과표 앞에 남는다. 시작점으로 데려다 놓는다.
+     * **마지막에는 단계가 정한 곳으로 돌려보낸다**(`doneHref`).
      *
-     * 그 시작점은 **`/news`**다(010 FR-001). 2026-09-09까지 `/`였는데 그 자리는 서비스를
-     * 소개하는 랜딩이 갖게 되었고, <b>둘러보기를 마친 사람을 소개 화면으로 보내면</b> 방금
-     * 본 것을 다시 소개받는다.
+     * 랭킹에서 끝난 사람은 시작한 화면으로 보낸다 — 거기 두고 끝내면 방금 배운 것을 써 볼
+     * 곳이 아니라 결과표 앞에 남는다. 그 시작점은 **`/news`**다(010 FR-001). 2026-09-09까지
+     * `/`였는데 그 자리는 서비스를 소개하는 랜딩이 갖게 되었고, <b>둘러보기를 마친 사람을
+     * 소개 화면으로 보내면</b> 방금 본 것을 다시 소개받는다.
+     *
+     * ⚠️ **어디로 갈지를 단계가 갖는 이유는 마지막이 하나가 아니게 됐기 때문이다**
+     * (001 FR-043b). 로그인한 사람은 시나리오 목록에서 끝나는데, 거기서 뉴스로 보내면 방금
+     * "구간을 골라 보세요"라고 해 놓고 고를 화면을 치우는 셈이다. 갈 곳이 없으면 그 자리에
+     * 두고 닫기만 한다.
      */
     if (last) {
       close();
-      router.push("/news");
+      if (step.doneHref !== undefined) router.push(step.doneHref);
       return;
     }
     /*
@@ -789,7 +833,7 @@ export function TutorialOverlay() {
      * 사용자가 먼저 나라를 골랐을 때 따라가려는 것이지 버튼이 대신 누르라는 뜻이 아니다.
      */
     if (step.gate === true) {
-      next();
+      next(steps.length);
       return;
     }
     /*
@@ -817,7 +861,7 @@ export function TutorialOverlay() {
       return;
     }
     if (!needsAction) {
-      next();
+      next(steps.length);
       return;
     }
     const scope = findTarget(step.target, step.fallback);
@@ -868,7 +912,7 @@ export function TutorialOverlay() {
      * 같은 화면 안에서 누를 것이 없는 경우는 FR-039대로 그냥 넘긴다 — 거기서는 넘어가도
      * 다음 단계가 이 화면에 있어 말풍선이 남는다.
      */
-    if (!crosses) next();
+    if (!crosses) next(steps.length);
   };
 
   return createPortal(
@@ -947,7 +991,14 @@ export function TutorialOverlay() {
         className={`${BUBBLE_SKIN} pointer-events-auto ${placed ? "animate-rise-in" : "invisible"}`}
         style={{ left: measured?.bubble.left ?? 0, top: measured?.bubble.top ?? 0 }}
       >
-        <TourCard step={step} index={index} onSkip={close} onNext={onNext} copy={emptyCopy} />
+        <TourCard
+          step={step}
+          index={index}
+          steps={steps}
+          onSkip={close}
+          onNext={onNext}
+          copy={emptyCopy}
+        />
       </div>
 
       {leavingStep !== undefined && frame !== null ? (
@@ -955,6 +1006,7 @@ export function TutorialOverlay() {
           key={leaveId}
           id={leaveId}
           step={leavingStep}
+          steps={steps}
           index={leaving}
           from={frame}
           spotlight={dissolving}
@@ -1027,6 +1079,7 @@ function Leaving({
   id,
   step,
   index,
+  steps,
   from,
   spotlight,
   fade,
@@ -1035,6 +1088,8 @@ function Leaving({
   readonly id: string;
   readonly step: TourStep;
   readonly index: number;
+  /** 끝인지와 몇 개인지를 재는 목록 — 살아 있는 말풍선과 같은 것을 그려야 한다. */
+  readonly steps: readonly TourStep[];
   readonly from: Frame;
   readonly spotlight: boolean;
   readonly fade: boolean;
@@ -1059,7 +1114,7 @@ function Leaving({
     <>
       {spotlight ? <Spotlight f={frozen} className={fade ? "animate-spot-out" : undefined} /> : null}
       <div aria-hidden className={`${BUBBLE_SKIN} animate-sink-out`} style={frozen.bubble}>
-        <TourCard step={step} index={index} />
+        <TourCard step={step} index={index} steps={steps} />
       </div>
     </>
   );
@@ -1075,12 +1130,21 @@ function Leaving({
 function TourCard({
   step,
   index,
+  steps,
   onSkip,
   onNext,
   copy,
 }: {
   readonly step: TourStep;
   readonly index: number;
+  /**
+   * 이 사람이 실제로 도는 단계들. **끝인지와 몇 개인지를 둘 다 여기서 답한다.**
+   *
+   * 모듈의 `TOUR_STEPS`를 직접 보지 않는 이유는 그 목록이 로그인 여부로 갈리기 때문이다
+   * (`tourSteps` · 001 FR-043b). 비로그인 방문자에게 전체를 보이면 랭킹에서 `6 / 7`이 뜨고
+   * 버튼도 `다음`으로 남아, 닿을 수 없는 단계 앞에서 안내가 멈춘다.
+   */
+  readonly steps: readonly TourStep[];
   readonly onSkip?: () => void;
   readonly onNext?: () => void;
   /** 강조한 자리가 비었을 때의 문구. 넘어오면 그것을 그리고 `다음`을 감춘다. */
@@ -1088,16 +1152,22 @@ function TourCard({
 }) {
   const gate = step.gate === true;
   /*
-   * ⚠️ **`TOUR_TOTAL`로 재지 않는다.** 그 값은 묻는 자리를 빼고 세므로 배열의 끝 인덱스보다
-   * 하나 작다. 그것으로 재면 진짜 마지막 단계에서 버튼이 `다음`으로 남아, 여섯 번째를 본
+   * ⚠️ **`tourTotal`로 재지 않는다.** 그 값은 묻는 자리를 빼고 세므로 배열의 끝 인덱스보다
+   * 하나 작다. 그것으로 재면 진짜 마지막 단계에서 버튼이 `다음`으로 남아, 마지막을 본
    * 사람이 끝나지 않는 안내 앞에 선다. 끝인지를 묻는 것은 세는 것과 다른 질문이다.
    */
-  const last = index === TOUR_STEPS.length - 1;
+  const last = index === steps.length - 1;
   /** 묻는 자리에서는 `null`이고, 그때는 진행 표시를 그리지 않는다. */
   const progress = tourProgress(index);
-  /** 주 버튼의 이름. 빈 상태 → 묻는 자리 → 마지막 → 평소 순으로 갈린다. */
+  /**
+   * 주 버튼의 이름. 빈 상태 → 묻는 자리 → 마지막 → 평소 순으로 갈린다.
+   *
+   * 마지막에서는 단계가 이름을 따로 줄 수 있다(`doneLabel`) — 시나리오 목록처럼 화면에 이미
+   * `시작`이 여럿인 자리에서 `시작하기`가 그중 하나로 읽히는 것을 막는다.
+   */
   const primary =
-    copy?.action ?? (gate ? TOUR_LABEL.begin : last ? TOUR_LABEL.done : TOUR_LABEL.next);
+    copy?.action ??
+    (gate ? TOUR_LABEL.begin : last ? (step.doneLabel ?? TOUR_LABEL.done) : TOUR_LABEL.next);
 
   return (
     <>
@@ -1114,7 +1184,7 @@ function TourCard({
       >
         {progress !== null && (
           <span className="text-xs tabular-nums text-ink-faint">
-            {progress} / {TOUR_TOTAL}
+            {progress} / {tourTotal(steps)}
           </span>
         )}
         <div className="flex items-center gap-2">

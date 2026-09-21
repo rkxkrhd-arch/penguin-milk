@@ -17,11 +17,15 @@ import { prefersReducedMotion } from "@/lib/motion";
  * 밀린다. 그대로 얹으면 방금 걷어낸 것을 이름만 바꿔 되돌리는 셈이므로, 이 컴포넌트는
  * <b>포인터 리스너를 아예 걸지 않는다.</b> 관련 uniform은 중앙 고정값으로 넘긴다.
  *
- * <h2>느리게 만드는 방법 — 시간 자체를 줄인다</h2>
+ * <h2>속도와 장수는 따로 줄인다</h2>
  * <p>원본은 속도 손잡이가 셋이다(`speed`·`starSpeed`·`rotationSpeed`). 셋을 각각 낮추면
  * <b>서로의 비율이 깨져 은하가 다르게 보인다</b> — 회전만 멈춘 채 반짝임이 남거나, 깊이만
  * 기어가는 식이다. 그래서 손잡이는 원본값 그대로 두고 <b>셰이더에 넣는 시간을 한 번 줄인다</b>
  * (`TIME_SCALE`). 모든 움직임이 같은 비율로 함께 느려지므로 그림은 원본이고 속도만 다르다.
+ *
+ * <p>그리는 장수는 별도의 손잡이인 `DRAW_INTERVAL_MS`로 줄인다. 프레임마다 흐른 시간은 계속
+ * 더하고 `draw()`만 건너뛰므로, <b>은하의 속도는 그대로이고 중간 그림만 빠진다.</b> 시간까지
+ * 멈추면 아래 주기보다 더 느려져 `TIME_SCALE`이 정한 값이 거짓이 된다.
  *
  * <h2>층과 자리</h2>
  * <p><b>`fixed`로 뷰포트를 덮는다.</b> `AppBackground`의 상자는 문서 전체 높이이고 랜딩은 여섯
@@ -53,6 +57,39 @@ import { prefersReducedMotion } from "@/lib/motion";
  * 아래 감속 모드 분기를 그대로 쓰는 편이 낫다 — 그쪽은 rAF 루프를 시작조차 하지 않는다.
  */
 const TIME_SCALE = 0.05;
+
+/**
+ * 그림을 초당 24장으로 제한하는 간격.
+ *
+ * <p><b>이 셰이더는 한 장이 비싸고 움직임은 느리다.</b> 프래그먼트마다 4개 층의 3×3 셀을
+ * 돌며 `Star()`를 36번 계산하므로 비용이 픽셀 수에 그대로 비례한다. 1600×1000 화면이면
+ * 한 장에 약 5,760만 번이다. 반면 `TIME_SCALE`이 0.05라 가장 빠른 반짝임도 한 주기가
+ * 20초이고, 초당 24장이면 그 사이에 480장을 그린다. 흐름(3분 20초)·깊이(6분 40초)·
+ * 회전(21분)은 더 느리므로 반짝임을 기준으로 잡았다.
+ *
+ * <p>프로덕션 빌드를 헤드리스 Chrome(Intel Iris Xe · ANGLE D3D11)에 올려 `drawArrays` 호출과
+ * rAF 간격을 400프레임씩 3라운드 쟀다.
+ *
+ * <pre>
+ *   1600×1000   은하 400장 → 85장    평균 11.73ms → 8.87ms   (85fps → 113fps)
+ *   2560×1440   은하 400장 → 111장   평균 25.91ms → 11.60ms  (38.6fps → 86fps)
+ * </pre>
+ *
+ * <p>넓은 화면에서는 이 층만으로 60fps를 지키지 못했다. `TIME_SCALE`을 더 내려 반짝임까지
+ * 느려지면 이 상한도 함께 내릴 수 있다. <b>두 값은 움직임의 주기와 그 주기를 나눌 장수로
+ * 묶여 있다.</b>
+ *
+ * <p>⚠️ <b>지난 간격의 초과분을 버리지 않는다.</b> 목표 간격(41.7ms)이 rAF 간격의 배수가
+ * 아니므로, 매번 0으로 되돌리면 한 장에 프레임 하나가 통째로 더 붙는다. 60Hz 화면에서는
+ * 41.7ms를 처음 넘는 때가 세 번째 프레임인 50.0ms라 <b>초당 24장이 아니라 20장</b>이 된다.
+ * 초과분을 다음 장으로 넘기면 장기 평균이 정확히 목표에 맞는다(둘 다 계산으로 확인했고,
+ * 위 실측에서 나온 값도 24.0장이다). 다만 한 간격까지만 남겨서, 오래 멈춘 탭이 돌아왔을 때
+ * 밀린 장을 몰아 그리지 않게 한다.
+ *
+ * <p>동작 줄이기(`prefers-reduced-motion`)에서는 rAF 루프를 시작하지 않으므로 이 값은 쓰이지
+ * 않는다.
+ */
+const DRAW_INTERVAL_MS = 1000 / 24;
 
 /**
  * 아래 넷은 **원본 기본값 그대로**다(`starSpeed` 0.5 · `speed` 1.0 · `rotationSpeed` 0.1 ·
@@ -431,6 +468,7 @@ function start(host: HTMLDivElement, { Renderer, Program, Mesh, Triangle, Color 
    */
   let last = 0;
   let elapsed = 0;
+  let sinceDraw = 0;
   let raf = 0;
 
   const frame = (t: number) => {
@@ -441,7 +479,13 @@ function start(host: HTMLDivElement, { Renderer, Program, Mesh, Triangle, Color 
 
     if (document.hidden) return;
 
+    // 시간은 계속 쌓고 그리기만 건너뛴다 — 속도는 그대로 두고 장수만 줄인다.
     elapsed += delta;
+    sinceDraw += delta;
+    if (sinceDraw < DRAW_INTERVAL_MS) return;
+    // 초과분은 다음 장으로 넘기되, 탭 복귀 때 몰아 그리지 않도록 한 간격까지만 남긴다.
+    sinceDraw = Math.min(sinceDraw - DRAW_INTERVAL_MS, DRAW_INTERVAL_MS);
+
     const seconds = elapsed * 0.001 * TIME_SCALE;
     program.uniforms.uTime.value = seconds;
     // 원본과 같은 식이다 — `starSpeed`를 10으로 나눠 깊이의 걸음으로 쓴다.

@@ -122,7 +122,7 @@ npx @stoplight/prism-cli mock specs/001-foundation/contracts/openapi.yaml -p 401
 | 7 | **열람 전용국(cn·jp·de) 토픽의 종목 칩이 100% 거래 가능 종목**이다. 시드의 `mock-jp-semi-1`(직접 매핑 없음 → 업종 대표 폴백)과 `mock-de-auto-1`(TSLA 직접 매핑) **둘 다** 확인한다 | FR-016 · **SC-006** · [data-model.md §3](data-model.md) |
 | 8 | 제목이 `반도체 · 수출규제 · 상무부`처럼 **키워드 나열**인 폴백 토픽에서 요약 영역이 통째로 빠지고 기사 카드만 보인다. **오류처럼 보이지 않는다** | FR-015 |
 | 9 | 레포트를 여는 동안 **언어 모델 호출이 0건**이다 — 백엔드 로그·네트워크에 외부 호출이 없다 | FR-014 · **SC-005** · 헌법 IV |
-| 10 | 002 종목 상세의 차트 핀·관련 뉴스에서 진입해도 **같은 레포트**가 열린다 | FR-017 · US3 Acceptance 6 |
+| 10 | 002 종목 상세의 관련 뉴스·겹침 캡션에서 진입해도 **같은 레포트**가 열린다 | FR-017 · US3 Acceptance 6 |
 | 11 | 백엔드를 내리고 레포트를 열면 그 자리에 `RetryCard`가 뜬다. `404`(없는 토픽)와 화면이 **다르다** | 001 FR-029 · [contracts/README.md §2](contracts/README.md) |
 | 12 | 원문 링크가 죽은 기사도 링크가 그대로 있다 — 우리가 아무것도 하지 않는다 | spec.md Edge Case |
 

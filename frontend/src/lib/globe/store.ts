@@ -191,7 +191,19 @@ export const useGlobeStore = create<GlobeState>((set) => ({
   setGrabbing: (grabbing) => set({ grabbing }),
 
   select: (selectedCountry, lonLat = null) => set({ selectedCountry, focusLonLat: lonLat }),
-  hover: (hoveredCountry) => set({ hoveredCountry }),
+  /**
+   * ⚠️ **`markRenderReady`와 같은 수단으로 같은 값을 거른다**(005 FR-004 · 2026-09-21).
+   * zustand는 `set`에 새 부분 상태를 넘기면 값이 같아도 구독자에게 알린다. 이 스토어에는
+   * 선택자 없이 전부를 듣는 `engine.ts`의 `useGlobeStore.subscribe`가 있으므로 알림 하나가
+   * `attach()` 호출 하나로 이어진다.
+   *
+   * <p>`hover()`는 포인터가 움직일 때마다 오고 마우스 보고율은 초당 125회까지 올라간다.
+   * 커서가 지구본 밖의 빈자리를 지날 때 `null`을 계속 새 객체로 넣으면 화면에는 아무 변화가
+   * 없어도 구독자 전부가 그 횟수만큼 깨어난다. 그래서 값이 같을 때는 현재 상태 객체를 그대로
+   * 돌려 zustand의 `Object.is` 단락을 탄다.
+   */
+  hover: (hoveredCountry) =>
+    set((s) => (s.hoveredCountry === hoveredCountry ? s : { hoveredCountry })),
   highlight: (highlightedCountries) => set({ highlightedCountries }),
 
   setTopicCountries: (topicCountries) => set({ topicCountries }),

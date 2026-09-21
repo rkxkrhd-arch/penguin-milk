@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { CountryCode } from "@/api/news";
 import { clampPhi, degPerPx, getEngine } from "@/lib/globe/engine";
 import { hitCountry } from "@/lib/globe/hit";
@@ -14,11 +14,12 @@ import { RAIL, RAIL_SHIFT, useSideNavStore } from "@/lib/sidenav";
  *
  * <p><b>캔버스를 데려오지 않는다.</b> 예전에는 620px 상자를 만들어 캔버스를 그 안으로 옮겼는데,
  * 화면을 옮길 때마다 지구본이 620에서 뷰포트 크기로 튀어 보였다(1440×900에서 약 896).
- * 이제 캔버스는 배경 슬롯을 떠나지 않고, 이 컴포넌트는 두 가지만 한다.
+ * 이제 캔버스는 배경 슬롯을 떠나지 않고, 이 컴포넌트는 세 가지만 한다.
  *
  * <ol>
  *   <li>`placement`를 `stage`로 올려 흐림을 걷고 진하기를 100%로 만든다.</li>
  *   <li><b>투명한 판을 깔아 드래그와 클릭을 받는다.</b></li>
+ *   <li>커서 좌표를 판 안에 두고 나라 툴팁을 그린다(005 FR-004 · 2026-09-21).</li>
  * </ol>
  *
  * <p><b>판은 뷰포트를 덮고 `-z-10`에 놓인다.</b> 캔버스는 콘텐츠(`main`, z-20)보다 아래에 있어
@@ -42,10 +43,27 @@ import { RAIL, RAIL_SHIFT, useSideNavStore } from "@/lib/sidenav";
 export function GlobeStage({
   onPick,
   onHoverChange,
+  tooltip,
 }: {
   onPick: (code: CountryCode, centroid: [number, number]) => void;
-  /** 툴팁 좌표는 **뷰포트 기준**이다 — 툴팁이 `fixed`로 붙기 때문이다. */
-  onHoverChange?: (hover: { code: CountryCode; clientX: number; clientY: number } | null) => void;
+  /**
+   * 커서 아래의 나라가 <b>바뀌었을 때만</b> 불린다(005 FR-004 · 2026-09-21).
+   *
+   * <p>이 콜백은 뉴스 화면 최상위의 상태를 바꾼다. 좌표까지 올리던 때에는 같은 나라 안에서
+   * 움직이기만 해도 날짜 선택기·지표 카드 넷·개인 열·브리핑 패널까지 화면 전체가 마우스
+   * 보고율(초당 최대 125회)을 따라 다시 그려졌다. 위에는 나라 코드만 올리고, 매번 바뀌는
+   * 좌표는 이 판이 가진다.
+   */
+  onHoverChange?: (code: CountryCode | null) => void;
+  /**
+   * 커서를 따라다니는 툴팁을 그리는 함수. 좌표는 <b>뷰포트 기준</b>이다 — 툴팁이 `fixed`로
+   * 붙기 때문이다.
+   *
+   * <p>나라 이름과 토픽 건수는 뉴스 화면이 알고, 커서 좌표는 이 판이 안다. 둘을 어느 한쪽의
+   * 상태로 모으면 반대쪽까지 매 프레임 다시 그려진다. 렌더 prop은 각자 가진 값을 옮기지 않고
+   * 툴팁 한 장에서만 만나게 한다(005 FR-004 · 2026-09-21).
+   */
+  tooltip?: (clientX: number, clientY: number) => ReactNode;
 }) {
   const enterStage = useGlobeStore((s) => s.enterStage);
   const leaveStage = useGlobeStore((s) => s.leaveStage);
@@ -75,6 +93,81 @@ export function GlobeStage({
     velocity: 0,
     velocityY: 0,
   });
+
+  /** 좌표가 바뀔 때 다시 그려야 하는 툴팁 하나만 이 판 안에서 갱신한다. `null`이면 닫힌다. */
+  const [cursor, setCursor] = useState<{ clientX: number; clientY: number } | null>(null);
+  /** 다음 프레임이 판정할 최신 포인터. 중간 이벤트는 덮어써서 오래된 좌표를 차례로 처리하지 않는다. */
+  const pending = useRef<{ x: number; y: number; clientX: number; clientY: number } | null>(null);
+  /** 예약한 호버 rAF. 0이 아니면 같은 프레임의 다음 포인터 이벤트는 예약을 늘리지 않는다. */
+  const hoverFrame = useRef(0);
+  /** 위로 마지막으로 알린 나라. 좌표가 아니라 이 값이 달라질 때만 뉴스 화면을 깨운다. */
+  const lastCode = useRef<CountryCode | null>(null);
+
+  function cancelHoverFrame(): void {
+    if (hoverFrame.current === 0) return;
+    cancelAnimationFrame(hoverFrame.current);
+    hoverFrame.current = 0;
+  }
+
+  /**
+   * 포인터 이벤트를 <b>프레임당 한 번</b>으로 묶는다(005 FR-004 · 2026-09-21).
+   * `hitCountry()`는 `projection.invert` 뒤에 다섯 나라의 `geoContains`를 돌리므로, 보고율대로
+   * 전부 판정하지 않으면 히트 테스트와 스토어 갱신이 함께 줄어든다.
+   *
+   * <p>⚠️ <b>콜백 안에서도 드래그 상태를 다시 본다.</b> 호버 프레임을 예약한 뒤 포인터를 눌러
+   * 드래그가 시작될 수 있다. 여기서 거르지 않으면 지구본을 돌리는 중간에 늦은 호버 판정이
+   * 끼어들어 툴팁과 강조가 다시 나타난다.
+   */
+  function scheduleHover(): void {
+    if (hoverFrame.current !== 0) return;
+    hoverFrame.current = requestAnimationFrame(() => {
+      hoverFrame.current = 0;
+      const at = pending.current;
+      const engine = getEngine();
+      if (!at || !engine || drag.current.active) return;
+
+      const found = engine.geo
+        ? hitCountry(engine.projection, engine.geo.countries, at.x, at.y)
+        : null;
+      const code = found?.code ?? null;
+
+      hover(code);
+      if (code !== lastCode.current) {
+        lastCode.current = code;
+        onHoverChange?.(code);
+      }
+      setCursor(code === null ? null : { clientX: at.clientX, clientY: at.clientY });
+    });
+  }
+
+  /**
+   * 호버 값과 <b>아직 도착하지 않은 판정</b>을 함께 비운다.
+   *
+   * <p>둘을 다 남기면 판을 떠난 뒤에 도착한 프레임이 마지막 좌표로 다시 판정해 <b>툴팁이
+   * 되살아난다.</b> `pending`을 비우는 쪽은 그 프레임이 읽을 좌표를 없애고,
+   * `cancelHoverFrame()`은 그 프레임 자체를 돌지 않게 한다.
+   *
+   * <p>⚠️ <b>둘 중 하나만 지워도 테스트는 통과한다</b>(2026-09-21 실측). 어느 쪽이든 혼자서
+   * 되살아남을 막기 때문이다. 그러니 이 두 줄에서 테스트의 보호를 기대하지 말고 한 몸으로 본다.
+   */
+  function clearHover(): void {
+    pending.current = null;
+    cancelHoverFrame();
+    hover(null);
+    if (lastCode.current !== null) {
+      lastCode.current = null;
+      onHoverChange?.(null);
+    }
+    setCursor(null);
+  }
+
+  // 판이 사라진 뒤 예약 콜백이 state를 만지지 않게 정리한다. `clearHover()`를 거치지 않고
+  // 화면 전환으로 언마운트되는 길도 있으므로 포인터 이탈 처리만으로는 부족하다.
+  useEffect(() => {
+    return () => {
+      if (hoverFrame.current !== 0) cancelAnimationFrame(hoverFrame.current);
+    };
+  }, []);
 
   /**
    * 좌표를 되돌리는 기준은 **판이 아니라 캔버스**다.
@@ -164,9 +257,8 @@ export function GlobeStage({
     }
 
     // 드래그 중이 아닐 때만 호버를 본다 — 돌리는 중에 툴팁이 따라다니면 시선이 흔들린다.
-    const found = engine.geo ? hitCountry(engine.projection, engine.geo.countries, x, y) : null;
-    hover(found?.code ?? null);
-    onHoverChange?.(found ? { code: found.code, clientX: e.clientX, clientY: e.clientY } : null);
+    pending.current = { x, y, clientX: e.clientX, clientY: e.clientY };
+    scheduleHover();
   }
 
   function onPointerUp(e: React.PointerEvent<HTMLDivElement>) {
@@ -191,8 +283,7 @@ export function GlobeStage({
   }
 
   function onPointerLeave() {
-    hover(null);
-    onHoverChange?.(null);
+    clearHover();
   }
 
   return (
@@ -217,6 +308,13 @@ export function GlobeStage({
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
       onPointerLeave={onPointerLeave}
-    />
+    >
+      {/*
+        판의 자식이어도 실제 패널은 여기에 갇히지 않는다. `CountryTooltip`이 쓰는
+        `TooltipPanel`은 `#tooltip-root`로 포털하므로 이 판의 `aria-hidden`·`-z-10`·`touch-none`을
+        물려받지 않는다(`components/ui/Tooltip.tsx` · 005 FR-004).
+      */}
+      {cursor && tooltip?.(cursor.clientX, cursor.clientY)}
+    </div>
   );
 }

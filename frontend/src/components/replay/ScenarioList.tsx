@@ -21,6 +21,7 @@ import {
 } from "@/lib/replay";
 import { replayScorecardHref, replaySessionHref } from "@/lib/routes";
 import { useAuth } from "@/lib/session";
+import { TOUR_SCENARIOS } from "@/lib/tutorial/steps";
 
 /**
  * 시나리오 선택 화면의 몸통 (009 FR-019·FR-020·FR-027 · S42).
@@ -53,22 +54,36 @@ export function ScenarioList() {
         />
       )}
 
-      <AreaState
-        isPending={presets.isPending || current.isPending}
-        error={presets.error}
-        hasData={presets.data !== undefined}
-        onRetry={() => void presets.refetch()}
-        skeleton={<ListSkeleton />}
-        empty={{
-          when: presets.data?.items.length === 0,
-          // 검수 통과 + 구간 전체 백필이 목록 게이트라(FR-020) 준비 전에는 비어 있을 수 있다.
-          message: "고를 수 있는 시나리오가 아직 없습니다",
-        }}
-      >
-        {presets.data && (
-          <PresetCards presets={presets.data.items} current={current.data ?? null} />
-        )}
-      </AreaState>
+      {/*
+        화면 안내의 마지막 단계가 가리키는 자리 (001 FR-043b).
+
+        ⚠️ **카드 목록이 아니라 이 껍데기가 앵커를 든다.** 랭킹에서 넘어오면 프리셋 조회가
+        아직 돌고 있어 `AreaState`가 스켈레톤을 그리는데, 앵커를 카드 목록에 두면 **그 순간
+        가리킬 것이 없다.** 오버레이의 탐색 루프는 몇 프레임만 찾아보고 포기하므로
+        (`SEEK_FRAMES`), 목록이 그려질 즈음에는 이미 딤까지 걷고 사라진 뒤다 — 안내가
+        6단계에서 조용히 끊긴다(2026-09-21 실측).
+
+        조회 상태와 무관하게 서 있는 이 자리에 두면 스켈레톤이 카드로 바뀌는 동안 빛이
+        그대로 남고, 대상이 자라면 오버레이가 좌표만 다시 잰다.
+      */}
+      <div data-tour={TOUR_SCENARIOS}>
+        <AreaState
+          isPending={presets.isPending || current.isPending}
+          error={presets.error}
+          hasData={presets.data !== undefined}
+          onRetry={() => void presets.refetch()}
+          skeleton={<ListSkeleton />}
+          empty={{
+            when: presets.data?.items.length === 0,
+            // 검수 통과 + 구간 전체 백필이 목록 게이트라(FR-020) 준비 전에는 비어 있을 수 있다.
+            message: "고를 수 있는 시나리오가 아직 없습니다",
+          }}
+        >
+          {presets.data && (
+            <PresetCards presets={presets.data.items} current={current.data ?? null} />
+          )}
+        </AreaState>
+      </div>
 
       <SectionCard title="지난 회차">
         <AreaState

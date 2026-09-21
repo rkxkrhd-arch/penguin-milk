@@ -54,6 +54,21 @@ describe("배경 슬롯", () => {
     expect(canvas?.style.filter).toBe("blur(5px)");
   });
 
+  it("★ 엔진을 버리고 다시 띄워도 흐림을 처음부터 적용한다", () => {
+    const slot = mountSlot();
+    initGlobeEngine();
+
+    const first = slot.querySelector("canvas") as HTMLCanvasElement | null;
+    expect(first?.style.filter).toBe("blur(5px)");
+
+    destroyGlobeEngine();
+    initGlobeEngine();
+
+    const second = slot.querySelector("canvas") as HTMLCanvasElement | null;
+    expect(second).not.toBe(first);
+    expect(second?.style.filter).toBe("blur(5px)");
+  });
+
   it("정리하면 걷힌다", () => {
     const slot = mountSlot();
     initGlobeEngine();

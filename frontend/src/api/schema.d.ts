@@ -1514,6 +1514,8 @@ export interface paths {
                     companyId?: number;
                     /** @description 추이 그래프 막대 클릭 — 그 날짜 하루로 기간을 좁힌다(FR-007). `period`보다 우선. */
                     date?: string;
+                    /** @description 기준 시점(006 FR-017 · 009 FR-053). 과거 모의투자 세션에서 키워드 칩을 눌러 들어올 때 그 주차의 종료일이 실린다. `period`와 `date`가 **기준으로 삼는 날짜**를 바꾸므로 우선순위 표(`date` > `period`)는 그대로다. 동시에 **상한이기도 하다** — `occurred_on <= asOf`가 함께 걸려 그 시점 이후 토픽이 결과에 들어오지 않는다. 생략하면 오늘(KST) 기준이다. 오늘보다 뒤면 400 `VALIDATION`. */
+                    asOf?: string;
                     /** @description 0부터. 페이지 크기 20 고정(006 FR-010). */
                     page?: components["parameters"]["Page"];
                 };
@@ -1532,7 +1534,7 @@ export interface paths {
                         "application/json": components["schemas"]["SearchResult"];
                     };
                 };
-                /** @description `VALIDATION` — 2자 미만·공백 */
+                /** @description `VALIDATION` — 2자 미만·공백, 미래 `asOf`, `asOf`보다 뒤인 `date` */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -1564,6 +1566,13 @@ export interface paths {
          * @description 목록 게이트는 쿼리에 있다(FR-020 — "품질이 낮을 수 있다"고 써 붙이고 내보내지 않는다).
          *     `reviewed`가 참이고 구간의 **모든 날짜**가 `news_day_status`에 있는 프리셋만 온다.
          *     해설(`commentary`)은 여기 없다 — 채점 화면에서만 보인다(FR-049-A).
+         *
+         *     **비로그인 열람이다**(2026-09-21 오너 요청). replay 경로 중 유일하다. 고르기 전의 사람에게
+         *     무엇을 고르는 화면인지 보여 주지 않으면 로그인할 이유도 알 수 없고, 이 응답이 싣는 것은
+         *     사건 이름·기간·주 수·한 줄 요약뿐이라 감출 것이 없다. **정답에 해당하는 해설은 애초에
+         *     여기 없다**(FR-049-A). 순위표를 비로그인에게 연 것과 같은 판단이다(AU-06).
+         *
+         *     세션을 만드는 것부터는 여전히 로그인이 필요하다 — `POST /api/replay/sessions`는 그대로다.
          */
         get: {
             parameters: {
@@ -1585,8 +1594,6 @@ export interface paths {
                         };
                     };
                 };
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["NicknameRequired"];
             };
         };
         put?: never;

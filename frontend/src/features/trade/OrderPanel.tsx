@@ -218,7 +218,13 @@ export function OrderPanel({
         </p>
       )}
       {panel.quote === null && (
-        <p className="text-center text-sm text-ink-faint">현재가를 불러오지 못했습니다 · 다시 시도</p>
+        /*
+          문구는 003 스펙이 정한 것이다(Acceptance 6 · Edge Cases). 종전에는 `현재가를 불러오지
+          못했습니다 · 다시 시도`였는데 **다시 시도할 수단이 이 화면에 없다** — 주문 패널은 스스로
+          폴링해서 값이 돌아오면 저절로 풀린다. 그리고 그 문장은 바로 위 버튼이 왜 잠겼는지를
+          말해 주지 않는다. 잠긴 버튼과 이유를 한 문장으로 붙인다(2026-09-21).
+        */
+        <p className="text-center text-sm text-ink-faint">현재가를 불러올 수 없어 주문할 수 없습니다</p>
       )}
       {flow.error && !flow.preview && (
         <p className="text-center text-sm text-neon-pink">{flow.error.message}</p>

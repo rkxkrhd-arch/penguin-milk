@@ -5,30 +5,38 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 
 import com.penguinmilk.backend.company.CompanyTopicService;
+import com.penguinmilk.backend.fx.FxStaleRule;
 
 /**
  * 최근 7일 급증 키워드 (005 T070 · FR-025 · 006 FR-009).
  *
- * <p><b>최소 구현이다.</b> 006이 착수하며 확장한다 — 001 {@code -9}가 {@code /api/companies}
- * 최소 구현을 만들고 002가 확장한 것과 같은 방식이다.
+ * <p><b>급증을 여기서 정의하지 않는다 — 006의 질의를 그대로 부른다</b>
+ * ({@link SearchRepository#findSpikingKeywords}). 005 SC-010이 "첫 화면 칩과 006 제안이 100%
+ * 일치한다"를 요구하므로 산식은 한 벌이어야 한다.
  *
- * <p>급증 판정을 여기서 새로 정의하지 않는다. {@code keyword_daily.spike_ratio}는
- * <b>007이 계산해 넣은 값</b>이고({@code SearchResponse.DailyPoint}가 이미 그렇게 읽는다),
- * 005는 그 값으로 정렬만 한다 — 임계를 다시 쓰면 검색 화면의 급증 표시와 어긋난다.
+ * <h2>2026-09-21: {@code spike_ratio}를 읽던 것을 걷어냈다</h2>
+ *
+ * <p>종전에는 {@code keyword_daily.spike_ratio}로 정렬했다. 007이 계산해 넣기로 한 값인데
+ * <b>아직 생산자가 없다</b> — {@code ai/batch/persist.py}가 그 칸을 늘 {@code None}으로 적재한다
+ * (007 {@code review-guide.md} analyze M3, 미결). 그런데 질의가 {@code spike_ratio is not null}로
+ * 걸러서 <b>파이프라인이 채운 데이터에서는 0건</b>이 나왔고, 화면은 카드를 통째로 숨겼다(FR-026).
+ * seed가 {@code 관세} 하나에만 값을 넣어 두어 로컬에서는 칩이 한 개 떠서 드러나지 않았다.
+ *
+ * <p>006은 같은 것을 <b>조회 시 계산</b>한다: 최근 7일 합 ÷ 90일 일평균. 007의 결정을 기다리지
+ * 않아도 되고, 스펙이 요구한 "006이 쓰는 {@code keyword_daily} 쿼리"가 원래 이것이다
+ * (005 Assumptions). {@code spike_ratio}가 채워지더라도 바꿀 이유는 없다 — 두 화면이 같은 답을
+ * 말하는 것이 이 값의 요건이고, 그 요건은 <b>부르는 곳이 하나일 때</b>만 지켜진다.
  */
 @Service
 public class TrendingKeywordService {
 
-    /** FR-025 "최근 7일". 창을 넓히면 어제 뜬 키워드가 묻힌다. */
-    private static final int WINDOW_DAYS = 7;
-
     /** 계약 {@code limit}의 상한. 카드 한 장에 그 이상은 지구본과 경쟁한다. */
     private static final int MAX_LIMIT = 10;
 
-    private final TrendingKeywordRepository keywords;
+    private final SearchRepository searchRepository;
 
-    public TrendingKeywordService(TrendingKeywordRepository keywords) {
-        this.keywords = keywords;
+    public TrendingKeywordService(SearchRepository searchRepository) {
+        this.searchRepository = searchRepository;
     }
 
     /**
@@ -37,8 +45,12 @@ public class TrendingKeywordService {
      */
     public List<CompanyTopicService.KeywordChip> trending(int limit) {
         int capped = Math.clamp(limit, 1, MAX_LIMIT);
-        return keywords.findTrending(LocalDate.now().minusDays(WINDOW_DAYS), capped).stream()
-                .map(r -> new CompanyTopicService.KeywordChip(r.getId(), r.getTerm()))
+        // 존을 고정한다 — UTC 컨테이너에서 `LocalDate.now()`는 KST 00~09시에 하루가 밀려
+        // 창이 매일 두 번 흔들린다(`SearchController`가 같은 이유로 같은 값을 쓴다).
+        return searchRepository.findSpikingKeywords(LocalDate.now(FxStaleRule.KST),
+                        SearchService.TREND_DAYS, SearchService.SUGGESTION_RECENT_DAYS, capped)
+                .stream()
+                .map(k -> new CompanyTopicService.KeywordChip(k.getId(), k.getTerm()))
                 .toList();
     }
 }

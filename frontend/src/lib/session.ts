@@ -43,7 +43,23 @@ export function useWallet(enabled: boolean) {
     queryFn: () => api.get<Wallet>("/api/wallet"),
     enabled,
   });
+  /*
+   * ⚠️ **`enabled: false`는 요청만 막는다 — 캐시는 그대로 돌려준다.**
+   *
+   * 지갑 키는 사용자별이 아니라 하나뿐이고(`qk.wallet`), 그 자리는 S1 뉴스의 `PersonalColumn`이
+   * 들어오자마자 채운다. 그래서 끈 채로 `data`를 읽으면 **내 지갑**이 나온다. 남의 포트폴리오가
+   * 그 값을 받아 그 사람 보유 대신 내 종목·손익·현금을 세우고 있었다(S9, 2026-09-21 신고).
+   *
+   * 끈 쪽이 값을 못 보게 여기서 끊는다. 부르는 곳마다 `enabled && wallet`을 다시 쓰는 방식이면
+   * 다음에 이 훅을 쓰는 화면이 같은 자리에 다시 빠진다 — 훅이 "안 부른다"고 했으면 읽히는 것도
+   * 없어야 한다.
+   */
   // enabled=false면 TanStack은 isLoading이 아니라 isPending을 세운다. 호출 자체가 없는 상태를
   // "불러오는 중"으로 보고하면 헤더가 영원히 스켈레톤에 머문다.
-  return { wallet: data, error, isLoading: enabled && isLoading, refresh: refetch };
+  return {
+    wallet: enabled ? data : undefined,
+    error: enabled ? error : null,
+    isLoading: enabled && isLoading,
+    refresh: refetch,
+  };
 }

@@ -21,6 +21,7 @@ import {
 } from "@/lib/replay";
 import { replayScorecardHref, replaySessionHref } from "@/lib/routes";
 import { useAuth } from "@/lib/session";
+import { useRequireLogin } from "@/lib/useRequireLogin";
 import { TOUR_SCENARIOS } from "@/lib/tutorial/steps";
 
 /**
@@ -41,7 +42,15 @@ import { TOUR_SCENARIOS } from "@/lib/tutorial/steps";
  */
 export function ScenarioList() {
   const { nicknameConfirmed } = useAuth();
-  const presets = useReplayPresets(nicknameConfirmed);
+  /*
+   * ⚠️ **시나리오 카드만 로그인 없이 받는다**(2026-09-21 오너 요청 · `app/replay/page.tsx`).
+   * 계약에서 이 경로 하나가 `security: []`이고 나머지 replay 경로는 그대로 보호된다.
+   *
+   * 아래 둘은 **남의 것을 보여 줄 수 없는 조회**라 로그인한 사람에게만 나간다. 조건 없이 부르면
+   * 아무것도 누르지 않은 방문자에게 403이 나고, `client.ts`가 그것을 받아 로그인 다이얼로그를
+   * 띄운다 — FR-007이 막는 바로 그 화면이다(`AGENTS.md §4`).
+   */
+  const presets = useReplayPresets(true);
   const current = useCurrentSession(nicknameConfirmed);
   const runs = useReplayRuns(nicknameConfirmed);
 
@@ -68,7 +77,14 @@ export function ScenarioList() {
       */}
       <div data-tour={TOUR_SCENARIOS}>
         <AreaState
-          isPending={presets.isPending || current.isPending}
+          /*
+            ⚠️ **`current.isPending`을 조건 없이 보면 안 된다.** 비로그인에게는 그 조회가 꺼져
+            있고(`enabled: false`), 꺼진 쿼리는 영영 `isPending`이라 **카드 자리에 끝나지 않는
+            스켈레톤**이 남는다(2026-09-21 실측 — 회색 상자 셋이 그대로 서 있었다).
+            로그인한 사람에게만 기다린다: 진행 중인 회차를 모른 채 카드를 그리면 `시작`이
+            무엇을 할지가 한 프레임 갈린다.
+          */
+          isPending={presets.isPending || (nicknameConfirmed && current.isPending)}
           error={presets.error}
           hasData={presets.data !== undefined}
           onRetry={() => void presets.refetch()}
@@ -85,18 +101,25 @@ export function ScenarioList() {
         </AreaState>
       </div>
 
-      <SectionCard title="지난 회차">
-        <AreaState
-          isPending={runs.isPending}
-          error={runs.error}
-          hasData={runs.data !== undefined}
-          onRetry={() => void runs.refetch()}
-          skeleton={<Skeleton className="h-10 w-full" />}
-          empty={{ when: runs.data?.items.length === 0, message: "아직 마친 회차가 없습니다" }}
-        >
-          {runs.data && <RunList runs={runs.data.items} />}
-        </AreaState>
-      </SectionCard>
+      {/*
+        ⚠️ **로그인한 사람에게만 세운다.** 조회가 꺼져 있으면(`enabled: false`) 쿼리는 영영
+        `isPending`이라, 조건 없이 그리면 비로그인 방문자에게 **끝나지 않는 스켈레톤**이 남는다.
+        내 회차 목록이라 비로그인에게는 보여 줄 것 자체가 없다.
+      */}
+      {nicknameConfirmed && (
+        <SectionCard title="지난 회차">
+          <AreaState
+            isPending={runs.isPending}
+            error={runs.error}
+            hasData={runs.data !== undefined}
+            onRetry={() => void runs.refetch()}
+            skeleton={<Skeleton className="h-10 w-full" />}
+            empty={{ when: runs.data?.items.length === 0, message: "아직 마친 회차가 없습니다" }}
+          >
+            {runs.data && <RunList runs={runs.data.items} />}
+          </AreaState>
+        </SectionCard>
+      )}
     </div>
   );
 }
@@ -114,6 +137,12 @@ function PresetCards({
 }) {
   const router = useRouter();
   const start = useStartSession();
+  /*
+   * 로그인은 **진입이 아니라 이 버튼에서** 요구한다(001 AU-06 · 2026-09-21 오너 요청).
+   * 화면은 누구에게나 열리고, 누르는 순간 로그인 다이얼로그가 뜬다 — 종목 상세의 매수 버튼과
+   * 라이벌 추가가 이미 같은 훅을 쓴다.
+   */
+  const { run } = useRequireLogin();
   /** 종료할지 물어야 하는 상태 — 어느 프리셋을 시작하려 했고 어느 세션이 막고 있는가. */
   const [ask, setAsk] = useState<{ presetId: number; sessionId: number } | null>(null);
 
@@ -151,7 +180,7 @@ function PresetCards({
               </p>
               <p className="text-sm text-ink-dim">{preset.blurb}</p>
               <Button
-                onClick={() => begin(preset.id)}
+                onClick={() => run(() => begin(preset.id))}
                 disabled={start.isPending}
                 className="mt-auto"
                 aria-label={`${preset.title} 시작`}

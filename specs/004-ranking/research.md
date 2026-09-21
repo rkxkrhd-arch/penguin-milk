@@ -39,7 +39,7 @@
 - **결정**: `RankingService.board()`는 `ZREVRANGE ranking:live 0 -1 WITHSCORES`로 **전체를 한 번에** 읽고, `users`(닉네임)·확인율(R-04)을 SQL 한 번으로 조인해 메모리에서 정렬한다.
   - 정렬 키: `totalAssetKrw DESC` → `checkRate DESC NULLS LAST` → `nickname ASC`(FR-001 동점 규칙).
   - 순위 = 정렬 후 1부터. 동점이어도 순위는 갈린다(닉네임 순) — 스펙이 그렇게 정했다.
-  - `top` = 1~N(N=10), `me` = 내 행, `around` = `max(N+1, myRank−3) … myRank+3`(top과 겹치는 구간 제외). 내가 top 안이면 `around = []`, 사용자 수 ≤ N이면 `around = []`(Edge "N 미만은 전부 표시").
+  - `items` = 커서가 가리키는 자리부터 `limit`행, `me` = 내 행(어느 페이지를 읽어도 함께 나간다), `nextCursor` = 마지막 행의 정렬 키(더 없으면 `null`). 자르는 규칙은 R-16에 있다 — 2026-09-21 이전에는 `top`(1~10) + `around`(내 순위 ±3)였다.
   - **라이벌 탭**은 같은 정렬 목록을 `나 + 내 라이벌`로 필터한 뒤 1부터 다시 매긴다. `total` = 그 목록 크기, `rivalCount` = 라이벌 수. 별도 ZSET·별도 점수 없음(FR-012, RK-13).
   - ZSET에 있지만 `users`에 없는 멤버(탈퇴 직후 경합)는 건너뛰고 `RankingBoard.remove`로 지운다.
 - **근거**:
@@ -169,7 +169,7 @@
 ## R-13 — 프론트: S8·S9 두 화면, 훅은 `lib/ranking.ts`, 001 셸 컴포넌트 배치
 
 - **결정**:
-  - `app/ranking/page.tsx`(스텁 교체, S8): 탭 `전체/라이벌`은 `useState`(URL 파라미터 아님 — 새로고침에 살아야 할 상태가 아니다) · `useRanking(tab)`(`qk.ranking(tab)`, **`refetchInterval: 30_000`** — SC-003 30초·SC-006 1초는 mutation 후 즉시 무효화로) · 헤더 `갱신 HH:MM`(`formatHhmm(updatedAt)`) + **`FxRateLabel`(001)** · 행: 1~3위 accent, 내 행 `neon-blue/10 + border-l-2`, 확인율 `< 30 → text-ink-faint`, `null → —`, 닉네임 → `/portfolio/{userId}`, `RivalButton`(내 행에는 없음) · `···`는 `around[0].rank > N+1`일 때 · 하단 `RankingDisclaimer`(001) · 라이벌 0명 빈 상태 문구(S8 표).
+  - `app/ranking/page.tsx`(스텁 교체, S8): 탭 `전체/라이벌`은 `useState`(URL 파라미터 아님 — 새로고침에 살아야 할 상태가 아니다) · `useRankingBoard(tab)`(`useInfiniteQuery`, `qk.rankingBoard(tab)`, **`refetchInterval: 30_000`** — SC-003 30초·SC-006 1초는 mutation 후 즉시 무효화로) · 헤더 `갱신 HH:MM`(`formatHhmm(updatedAt)`) + **`FxRateLabel`(001)** · 행: 1~3위 accent, 내 행 `neon-blue/10 + border-l-2`, 확인율 `< 30 → text-ink-faint`, `null → —`, 닉네임 → `/portfolio/{userId}`, `RivalButton`(내 행에는 없음) · 목록 끝에 `더 보기` + 그 버튼이 보이면 자동으로 이어 읽음(R-16) · 내 순위는 목록 아래 `sticky` 한 줄 · 하단 `RankingDisclaimer`(001) · 라이벌 0명 빈 상태 문구(S8 표).
   - **헤더 환율의 출처는 `FxRateLabel` 하나다 (2026-09-02 analyze D1)**. 그 컴포넌트는 props가 없고 `useFx()`로 직접 읽으며 `환율 정보 없음`·`⚠ StaleFxBadge`를 이미 안에서 처리한다. 004가 `Ranking.fx`로 같은 줄을 다시 그리면 표시 경로가 둘이 되고, 프런트 규칙(`AGENTS.md §4` "환율은 `useFx()` 단일 통과 지점")과도 어긋난다. 응답의 `Ranking.fx`는 계약이 요구하는 필드라 **조회 시점 게이트 값**으로 채우되 화면은 읽지 않는다 — 001 `Wallet.fx`와 헤더 `useFx()`의 관계가 같다. **점수를 만든 환율과 같다고 주장하지 않는다**: `board()`는 ZSET 점수를 읽을 뿐 `valuate()`를 부르지 않고, 그 점수는 007 스트림이 다른 시점 값으로 썼을 수 있다(analyze 2차 I2).
   - 퍼센트 표기 함수가 `@/lib/format.ts`에 없다(원화·환율·시각만 있다). 부호 있는 퍼센트는 003 `features/trade/format.ts`의 `pct`에 있고, 그 파일이 *"쓰는 곳이 늘면 그때 `lib`으로 올린다"*고 스스로 적어 두었다 — `WalletCard`(003 S10)가 이미 거기서 끌어 쓰고 004가 세 번째다. `pct`를 `lib/format`으로 올려 `formatSignedPct`로 두고 거래 모듈은 재수출만 남긴다(그 파일이 `won`·`rate`·`hhmmKst`를 이미 그렇게 넘겼다). 부호 없는 `formatPct`는 확인율·비중용으로 새로 만든다.
   - 같은 이유로 `WalletCard`의 `INDUSTRY_LABEL`(업종 한글 표기)도 `lib/industry.ts`로 올린다 — 004 보유 목록이 두 번째 소비자다. 003 S10과 004 S9는 보유 목록의 모양이 거의 같으므로 행 구성·손익 색 규칙을 그쪽에 맞춘다. 다른 점은 **004에 수량·평단 열이 없다**는 것 하나다(FR-015).
@@ -188,7 +188,8 @@
 
 | 테스트 | 검증 | 근거 |
 | --- | --- | --- |
-| `RankingOrderingTest` | 동점 → 확인율 DESC → 닉네임 ASC, `null` 확인율 최후, top/around 경계(내가 12위·5위·N 미만) | FR-001·002 |
+| `RankingOrderingTest` | 동점 → 확인율 DESC → 닉네임 ASC, `null` 확인율 최후, 커서 페이지 경계(첫 페이지·이어 읽기·마지막 페이지·`limit` 범위·목록이 움직인 뒤의 커서) | FR-001·002 |
+| `RankingCursorTest` | 인코딩 ↔ 디코딩 왕복, 닉네임에 구분자가 섞여도 깨지지 않음, 손상된 커서 → `VALIDATION` | FR-002 |
 | `CheckRateTest` | 4·2·0·4 → 62.5%, 0건 → null, seed penguin1 → 66.67% | FR-021 |
 | `ScoringEngineTest` | 매수/매도 부호, T+1 공휴일 → 다음 거래일, US 종목 US 캘린더(KST 23:00 체결 → ET 당일), 종가 없음 → 미채점 유지, 재실행 멱등 | FR-019, Edge |
 | `ScorecardTest` | MDD(고점 갱신·하루 표본 0·날짜별 마지막 값), 기여도 = 매도−매수+평가액, 누적 수익률 | FR-022 |
@@ -213,6 +214,28 @@
 
 ---
 
+## R-16 — 순위표 페이지네이션: 정렬 키 커서 (2026-09-21, FR-002 개정)
+
+- **결정**: `GET /api/ranking`이 `cursor`·`limit`(기본 30, 상한 50)을 받고 `items`·`nextCursor`를 돌려준다. `top`·`around`는 없앤다.
+  - 커서는 **마지막 행의 정렬 키**(`totalAssetKrw`·`checkRate`·`nickname` + 진단용 `userId`)를 base64url로 감싼 불투명 문자열이다. 서버는 정렬된 목록에서 `RankingOrder.ORDER.compare(row, cursor) > 0`인 **첫 자리**부터 `limit`행을 자른다.
+  - `rank`는 전체 순위 그대로다. 전량을 이미 정렬해 들고 있으므로(R-02) 페이지를 잘라도 번호가 어긋날 자리가 없다 — DB 키셋 페이징과 다른 점이다.
+  - `me`는 모든 페이지 응답에 실린다. 화면은 목록 밖에 `sticky`로 고정해 그린다(SC-001).
+  - 라이벌 탭도 같은 경로다. 상한이 나 + 20명이라 늘 한 페이지로 끝난다.
+- **근거**:
+  - **offset은 이 목록에서 쓸 수 없다.** 007 스트림이 5초마다 점수를 고쳐 쓰므로(R-01) `page=2`로 끊으면 그사이 한 명이 위로 올라오는 것만으로 다음 페이지 전체가 한 칸 밀린다 — 같은 사람이 두 번 나오거나 통째로 빠진다. `useMyOrders`가 `page`로 되어 있는 것은 주문이 **다시 정렬되지 않는 목록**이라서고, 그 선례가 여기로 넘어오지 못하는 이유가 이것이다.
+  - **정렬 키는 이미 하나다.** `RankingOrder.ORDER`가 FR-001의 규칙 전부를 담고 있고 닉네임이 유일하므로 `(자산, 확인율, 닉네임)`은 목록에서 유일하다. 커서 비교에 같은 comparator를 그대로 쓰면 정렬 의미가 둘로 갈리지 않는다.
+  - **잘라 내는 비용이 사실상 없다.** `board()`는 원래도 전량을 읽어 정렬한다 — 페이지는 그 결과의 `subList`다.
+- **대가 (알고 고른 것)**:
+  - 커서를 받아 둔 뒤 그 행의 자산이 크게 움직이면 경계에서 몇 행이 겹치거나 빠진다. 자리 번호로 끊을 때의 **체계적인** 밀림과 달리 한 행의 이동에만 걸리는 오차이고, 30초 폴링이 첫 페이지부터 순서대로 다시 이어 읽으며 메운다(TanStack `useInfiniteQuery`는 refetch 때 `getNextPageParam`으로 커서 사슬을 다시 만든다).
+  - 페이지를 넘길 때마다 `rankedAll()`(Redis 전량 + `findAllById` + 확인율 집계)이 한 번 더 돈다. 사용자 수백 규모에서는 수 ms이고 p95 100ms 안이다.
+- **기각한 대안**:
+  - `page`·`hasMore`(주문 목록과 같은 모양) — 위의 밀림. 스크롤을 내리는 사람에게 같은 닉네임이 두 번 보이는 화면이 된다.
+  - 조회 세션 동안 정렬 결과를 얼려 두기(스냅샷 토큰) — 사용자마다 목록 한 벌을 서버가 들고 있어야 하고, 그동안 순위가 멈춘다. SC-003(30초 반영)과 정면으로 부딪힌다.
+  - `around`를 남기고 무한 스크롤을 얹기 — 같은 사람이 목록과 `around`에 두 번 나오고, 그때 `+ 라이벌` 버튼도 둘이 되어 어느 쪽을 눌렀는지 알 수 없다(`app/ranking/page.tsx`가 검색 결과에 대해 이미 적어 둔 이유와 같다).
+  - `anchor=me`(내 순위가 든 페이지로 점프) — 커서를 한 종류 더 만들고 `useInfiniteQuery`의 사슬이 1페이지에서 시작하지 않게 된다. 고정 줄이 순위·자산을 이미 보여 주므로 스펙 Out of Scope로 미뤘다.
+- `ponytail:` 정렬 결과를 5초쯤 캐시하면(007 마이크로배치 주기) 페이지를 넘길 때마다 도는 확인율 전체 집계가 한 번으로 줄어든다. 지금 넣지 않은 이유는 `me` 자가 복구 경로(R-01)가 같은 요청 안에서 목록을 **다시** 읽기 때문이다 — 캐시를 두면 그 재읽기를 무효화하는 규칙이 하나 더 붙고, 수백 규모에서 아직 그럴 값이 없다. R-02의 1만 명 임계와 같은 자리에서 함께 본다.
+
+
 ## Technical Context 미확정 항목 → 해결
 
 | 항목 | 해결 |
@@ -231,6 +254,7 @@
 ## 이 plan이 다른 스펙·후속에 남기는 것
 
 - **007**: `stream_realtime.process_batch()` 끝에 `ranking:updated_at` SET 한 줄([contracts/internal.md](./contracts/internal.md) §1). 007 오너 코드 MR.
+- **001 계약 docs MR (2026-09-21, FR-002 개정)**: `GET /api/ranking`에 `cursor`·`limit` 파라미터와 `400`, `Ranking`의 `top`·`around` → `items`·`nextCursor`. **코드 MR보다 먼저 머지한다** — `pnpm gen:api`가 만든 타입이 화면보다 늦으면 프런트가 통째로 깨진다(R-16).
 - **001 계약 docs MR (US1 착수 전)**: [contracts/README.md](./contracts/README.md) §2 — `Ranking.fx` nullable(환율 성공값 전무 시 랭킹은 살아야 한다 — 001 clarify Q4·`Wallet.fx`와 같은 규칙), `Ranking.me` null 조건 명시, `POST /api/rivals` 409 문구, 선택으로 `503` 선언. **②는 US1 구현이 계약을 어기지 않으려면 선행이다**(analyze O1).
 - **001 코드**: `RegistrationService`에 가입 후 등재 한 줄, `UserRepository.findForUpdateById`, `CompanyRepository.findByMarket`, `OrderRepository` 집계·채점 쿼리, `RivalRepository.findByUserId`, `RankingBoard` 확장 — 전부 additive, 001 오너 리뷰.
 - **003**: `OrderService.place()`에 `rankingRefresher.refresh(userId)` 한 줄(커밋 후, 컷인 판정이 이미 부른 `valuate()` 결과를 재사용) · `order/dto/MyOrderResponse` 삭제 · `CutInLayer`에 `useCutInOnce` — additive, 003 오너 리뷰.

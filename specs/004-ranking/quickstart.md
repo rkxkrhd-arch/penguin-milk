@@ -21,20 +21,22 @@
 
 ## 시나리오 1 — 전체 랭킹에서 내 위치를 본다 (US1, P1)
 
-**목표**: 100명 중 47위 사용자가 첫 화면에서 자기 행을 본다.
+**목표**: 100명 중 47위 사용자가 첫 화면에서 자기 행을 보고, 목록을 끝까지 이어 내린다.
 
 1. 테스트 픽스처: 사용자 100명 INSERT(닉네임 `u001`~`u100`), 지갑 현금을 `10,000,000 + (100 − i) × 1,000`으로 두어 순위가 정해지게 한다. 47위 사용자(`u047`)에게 주문 4건(saw 합 4·2·0·4 → 62.5%)과 18% 사용자 1명(saw 합 3·2·2 / 12 → 58%가 아님 — 3건 중 합 2 → 2/12 = 16.7%)을 만든다. `RankingRefresher.refreshAll()`로 ZSET 적재.
 2. `u047`로 `GET /api/ranking` →
-   - `top[0..9].rank` = 1~10, `me.rank = 47`, `me.isMe = true`
-   - `around` = rank 44~50 (7행), `total = 100`, `tab = "all"`
+   - `items[0..29].rank` = 1~30, `me.rank = 47`, `me.isMe = true`
+   - `nextCursor`가 비어 있지 않고, `total = 100`, `tab = "all"`
+   - 그 커서로 `GET /api/ranking?cursor=…` → `items[0].rank = 31`, 겹치는 행 없음. 네 번째 페이지(91~100)에서 `nextCursor = null`
+   - `?limit=0`·`?limit=51`·망가뜨린 `cursor` → `400 VALIDATION`
    - 정렬은 `totalAssetKrw` 내림차순. 확인율 16.7% 행의 `checkRatePct < 30` → 화면에서 `text-ink-faint`. 확인율은 순위에 영향 없음(자산 기준 유지).
    - 자산 필드는 `totalAssetKrw` 하나(원화) — 달러 필드 없음.
 3. `updatedAt`이 `HH:MM`으로, `fx.rate`·`fx.stale`이 헤더에. `fx:usdkrw` 값을 지우고 `fx_rate`의 `as_of`를 3일 전으로 → `fx.stale = true` → `⚠`.
 4. 화면 하단 `※ 모의 투자 성적이며 실제 수익과 무관합니다`(`RankingDisclaimer`, 001 FR-014).
-5. 비로그인 `GET /api/ranking` → `200`. `me = null`, `around = []`, `rivalCount = 0`, 모든 행의 `isMe`·`isRival`이 `false`이고 `top`·`total`은 로그인 응답과 같다. `?tab=rivals`도 `200`이며 `total = 0`에 빈 목록이다. 화면은 표 위에 안내 한 줄과 로그인 버튼을 두고 다이얼로그를 띄우지 않는다.
+5. 비로그인 `GET /api/ranking` → `200`. `me = null`, `rivalCount = 0`, 모든 행의 `isMe`·`isRival`이 `false`이고 `items`·`total`·`nextCursor`는 로그인 응답과 같다. `?tab=rivals`도 `200`이며 `total = 0`에 빈 목록이다. 화면은 표 위에 안내 한 줄과 로그인 버튼을 두고 다이얼로그를 띄우지 않는다.
    - `GET /api/ranking/search?q=penguin`·`/suggest?q=penguin`은 비로그인에서 그대로 `401 UNAUTHENTICATED`다 — 순위표를 연 것이 그 아래 경로까지 열지 않았음을 여기서 함께 확인한다.
 6. 동점: 사용자 3명 총자산 동일, 확인율 80/`null`/80, 닉네임 `b`/`a`/`a2` → 순위 `a2`(80, 닉네임 앞) → `b`(80) → `a`(null 최후). (`RankingOrderingTest`)
-7. 사용자 3명뿐(seed) → `top` 3행, `around = []`, `···` 없음.
+7. 사용자 3명뿐(seed) → `items` 3행, `nextCursor = null` — 한 페이지로 끝난다.
 8. **신규 가입자**(Edge Cases, SC-001): 구글 인증 → 닉네임 확정(`POST /api/users/me/nickname`) → **거래 없이 바로** `GET /api/ranking` → `me`가 채워지고 `totalAssetKrw = 10,000,000`, `checkRatePct = null`(화면 `—`), `returnPct = 0`. 목록에도 그 행이 있다. 정시 스냅샷 잡을 기다리지 않는다.
 9. **자가 복구**: 위 사용자의 ZSET 엔트리를 지우고(`ZREM ranking:live <userId>`) 다시 조회 → `me`가 다시 채워지고 엔트리가 복구되어 있다.
 10. **환율 지연·갱신 지연**: `fx_rate`의 `as_of`를 3일 전으로 → 헤더 `⚠`가 붙고 **순위는 마지막 성공 환율로 계속 계산된다**(응답 200, 행 수 불변). `ranking:updated_at`을 지우면 `updatedAt`이 최신 스냅샷 `captured_at`으로 떨어지고 화면에 그 시각이 그대로 드러난다(별도 오류 화면 없음).
@@ -68,7 +70,7 @@
 ## 시나리오 3 — 라이벌만 모아 좁은 판에서 겨룬다 (US3, P2)
 
 1. `penguin1`로 `POST /api/rivals {userId: penguin2}` → `201 {rivalCount: 1}`. 상대(`penguin2`)에게는 아무 변화 없음 — 알림·동의 없음. 화면 버튼 `+ 라이벌` → `✓ 라이벌`(mutation 성공 후 `['ranking']` 무효화, 1초 이내 — SC-006).
-2. `penguin3`도 등록 → `rivalCount: 2`. `GET /api/ranking?tab=rivals` → `total = 3`(나 + 2), `top` 3행 순위 1~3 재계산, `rivalCount = 2`, 헤더 `라이벌 2명`.
+2. `penguin3`도 등록 → `rivalCount: 2`. `GET /api/ranking?tab=rivals` → `total = 3`(나 + 2), `items` 3행 순위 1~3 재계산, `nextCursor = null`(상한 21명이라 늘 한 페이지), `rivalCount = 2`, 헤더 `라이벌 2명`.
 3. 라이벌 0명 사용자(`penguin3`)의 `?tab=rivals` → `total = 1`, `rivalCount = 0` → 화면 `라이벌을 추가하면 그 사람들과만 겨루는 순위를 볼 수 있어요`.
 4. `DELETE /api/rivals/{penguin2}` → `204` → 라이벌 탭에서 사라짐(2행). 다시 `DELETE` → `404`.
 5. 21명 상한: 사용자 25명 픽스처 → 20명 등록 후 21번째 `POST` → `409 RIVAL_LIMIT` `라이벌은 20명까지 등록할 수 있습니다`. 동시 20·21번째 요청 2건(스레드 2) → 성공은 정확히 1건(사용자 행 잠금, `RivalServiceIT`). SC-006 "21명째 성공 0건".
@@ -113,7 +115,7 @@
 
 ## 시나리오 6 — 표에 없는 사람을 찾아 라이벌로 등록한다 (US6, P3)
 
-1. 사용자 25명 픽스처(`u001`~`u025`, seed 3명보다 부유) → `penguin1`은 28등. `GET /api/ranking` → `top` 10 + `around` 7. **`u020`은 어디에도 없다.**
+1. 사용자 60명 픽스처(`u001`~`u060`, seed 3명보다 부유) → `penguin1`은 63등. `GET /api/ranking` → `items` 30행(1~30). **`u045`는 첫 페이지에 없다** — 이어 내리면 닿지만 몇 등인지 모르면 훑는 수밖에 없다.
 2. `GET /api/ranking/suggest?q=u02` → `items` 5명(`u020`~`u024`), 닉네임 오름차순. 응답에 `rank`·`totalAssetKrw`·`checkRatePct`·`isRival`이 **없다**(FR-025).
 3. `GET /api/ranking/search?q=u020` → `total: 1`, `items[0].rank`가 **전체 랭킹의 순위**(20)와 같다. 같은 사용자의 `totalAssetKrw`가 `GET /api/ranking`의 값과 원 단위까지 같다 — SC-010.
 4. `POST /api/rivals {userId: u020}` → `201` → `GET /api/ranking?tab=rivals`에 `u020`이 나온다. 표에 없던 사람을 등록한 것이다(FR-010·024).
@@ -159,9 +161,10 @@ cd backend && sh gradlew check
 | T+1 매수 | 체결 71,000 · T+1 종가 72,420 | +2.0000% |
 | T+1 매도 | 체결 73,500 · T+1 종가 72,420 | +1.4694% |
 | 동점 순위 | 자산 동일, 확인율 80/null/80, 닉네임 b/a/a2 | a2 → b → a |
-| around | 내 순위 47, N=10 | 44~50 (7행) |
-| around | 내 순위 12, N=10 | 11~15 (top 9·10 제외) |
-| around | 내 순위 5 | `[]` |
+| 첫 페이지 | 100명, `limit` 기본값 | rank 1~30, `nextCursor` 있음 |
+| 이어 읽기 | 위 커서로 재조회 | rank 31~60, 겹침 0 |
+| 마지막 페이지 | rank 91~100 | 10행, `nextCursor = null` |
+| 커서 뒤 목록 이동 | 커서 행의 자산이 오른 뒤 재조회 | 그 정렬 키 뒤의 첫 행부터 — 순위 번호는 여전히 전체 기준 |
 | MDD | 일별 10.0M·10.5M·9.8M·10.2M | 6.67% |
 | MDD | 표본 1일 | 0% |
 | 누적 수익률 | 총자산 10,240,000 | +2.4% |

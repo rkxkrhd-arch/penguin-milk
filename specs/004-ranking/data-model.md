@@ -214,7 +214,8 @@ ZSET 쓰기마다 `ranking:updated_at = now()`. `valuate()`가 `QUOTE_UNAVAILABL
 | --- | --- | --- | --- |
 | 순위 `rank` | `totalAssetKrw DESC, checkRate DESC NULLS LAST, nickname ASC` 정렬 후 1부터 | `RankingService` | 랭킹·포트폴리오·스냅샷 |
 | 라이벌 순위 | 같은 목록을 `나 + 라이벌`로 필터 후 1부터 | 〃 | 라이벌 탭 |
-| `around` | `max(N+1, myRank−3) … myRank+3` — top과 겹치면 제외, 내가 top이면 `[]` | 〃 | 랭킹 |
+| `items` | 커서가 가리키는 자리부터 `limit`행. `rank`는 전체 순위 그대로 | 〃 | 랭킹 |
+| `nextCursor` | 마지막 행의 정렬 키(`자산`·`확인율`·`닉네임`·`userId`)를 base64url로. 더 없으면 `null` | `ranking.RankingCursor` | 랭킹 |
 | 수익률 `returnPct` | `(totalAssetKrw − SEED_KRW) ÷ SEED_KRW × 100` | 〃 | 랭킹 행·포트폴리오·성적표(누적 수익률과 같은 값) |
 | 확인율 `checkRatePct` | `Σ saw_* ÷ (주문 수 × 4) × 100`, 0건 `null` | `scoring.CheckRate` ← `OrderRepository` 집계 | 랭킹·포트폴리오·성적표·스냅샷(소수) |
 | T+1 성과율 `t1.returnPct` | `score_return × 100`; `scored_at IS NULL` → `status: pending` | `scoring.MyOrdersService` | 성적표 목록 |

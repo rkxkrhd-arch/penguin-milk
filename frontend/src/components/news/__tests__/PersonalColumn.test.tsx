@@ -86,8 +86,8 @@ const RANKING = {
   total: 340,
   rivalCount: 0,
   me: rankingRow(12, "펭귄", 2.4, true),
-  top: [rankingRow(1, "펭귄왕", 23.4), rankingRow(2, "물범", 11.2), rankingRow(3, "범고래", -3.1)],
-  around: [],
+  items: [rankingRow(1, "펭귄왕", 23.4), rankingRow(2, "물범", 11.2), rankingRow(3, "범고래", -3.1)],
+  nextCursor: "next-page",
 };
 
 function renderColumn() {
@@ -111,7 +111,7 @@ describe("PersonalColumn — 비로그인 (005 FR-026 · 001 FR-007)", () => {
     routes.map.set("/api/auth/me", { authenticated: false, nicknameConfirmed: false, user: null });
     // 부르면 나올 응답을 일부러 넣어 둔다 — 404로 실패해서 통과하는 가짜 초록불을 막는다.
     routes.map.set("/api/wallet", walletWith());
-    routes.map.set("/api/ranking?tab=all", RANKING);
+    routes.map.set("/api/ranking?tab=all&limit=3", RANKING);
   });
 
   it("★ /api/wallet을 부르지 않는다 — 401이 로그인 다이얼로그를 띄운다 (001 FR-007)", async () => {
@@ -164,7 +164,7 @@ describe("PersonalColumn — 닉네임 미확정 (005 FR-026 · 001 FR-007)", ()
   beforeEach(() => {
     routes.map.set("/api/auth/me", { authenticated: true, nicknameConfirmed: false, user: null });
     routes.map.set("/api/wallet", walletWith());
-    routes.map.set("/api/ranking?tab=all", RANKING);
+    routes.map.set("/api/ranking?tab=all&limit=3", RANKING);
   });
 
   it("★ /api/wallet을 부르지 않는다 — 403이 무한 리다이렉트를 만든다 (001 FR-003)", async () => {
@@ -290,7 +290,7 @@ describe("PersonalColumn — 랭킹 미리보기 (004 FR-001~004)", () => {
       user: { id: 1, nickname: "펭귄" },
     });
     routes.map.set("/api/wallet", walletWith());
-    routes.map.set("/api/ranking?tab=all", RANKING);
+    routes.map.set("/api/ranking?tab=all&limit=3", RANKING);
   });
 
   it("상위 셋과 전체 인원을 보인다", async () => {
@@ -310,10 +310,10 @@ describe("PersonalColumn — 랭킹 미리보기 (004 FR-001~004)", () => {
   });
 
   it("★ 내가 상위 셋 안이면 두 번 그리지 않는다", async () => {
-    routes.map.set("/api/ranking?tab=all", {
+    routes.map.set("/api/ranking?tab=all&limit=3", {
       ...RANKING,
       me: rankingRow(2, "물범", 11.2, true),
-      top: [rankingRow(1, "펭귄왕", 23.4), rankingRow(2, "물범", 11.2, true), rankingRow(3, "범고래", -3.1)],
+      items: [rankingRow(1, "펭귄왕", 23.4), rankingRow(2, "물범", 11.2, true), rankingRow(3, "범고래", -3.1)],
     });
     renderColumn();
 
@@ -343,10 +343,10 @@ describe("PersonalColumn — 랭킹 미리보기 (004 FR-001~004)", () => {
   });
 
   it("★ 조회가 실패하면 카드째 사라진다 — 지갑 옆에 두 번째 오류 상자를 세우지 않는다", async () => {
-    routes.map.delete("/api/ranking?tab=all");
+    routes.map.delete("/api/ranking?tab=all&limit=3");
     renderColumn();
 
-    await waitFor(() => expect(routes.called).toContain("/api/ranking?tab=all"));
+    await waitFor(() => expect(routes.called).toContain("/api/ranking?tab=all&limit=3"));
     // 지갑은 살아 있어야 한다 — 미리보기 하나가 죽었다고 내 자산이 사라지면 안 된다.
     expect(await screen.findByRole("link", { name: /총 평가자산/ })).toBeInTheDocument();
     expect(screen.queryByText("랭킹")).toBeNull();

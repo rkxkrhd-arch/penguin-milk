@@ -827,9 +827,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 랭킹 — 상위 N + 내 주변 ±3
-         * @description 총 평가자산 내림차순, 동점은 확인율 → 닉네임(FR-001). `tab=rivals`는 나 + 라이벌만으로 다시 매긴 순위(FR-012). 사용자 수가 N 미만이면 `around`는 빈 배열.
-         *     **비로그인도 조회한다**(AU-06 · 004 FR-005 개정 2026-09-08). 로그인이 필요한 것은 그 표에 자기 행으로 서는 것과 라이벌 등록이며, 남의 순위를 보는 것은 뉴스·주식 열람과 같은 성질이다. 비로그인 응답에서는 `me`가 null, `around`가 빈 배열, `rivalCount`가 0이고 모든 행의 `isMe`·`isRival`이 false다 — 정렬과 상위 N은 누가 보든 같다.
+         * 랭킹 — 순위 한 페이지 + 내 행
+         * @description 총 평가자산 내림차순, 동점은 확인율 → 닉네임(FR-001). `tab=rivals`는 나 + 라이벌만으로 다시 매긴 순위(FR-012).
+         *     **한 페이지씩 준다**(004 FR-002 개정 2026-09-21). `cursor` 없이 부르면 1위부터 `limit`행이고, 응답의 `nextCursor`를 다시 실어 보내면 그다음 행들이다. `nextCursor`가 null이면 마지막 페이지다.
+         *     **커서는 자리 번호가 아니라 정렬 키다.** 순위표는 007 스트림이 5초마다 점수를 고쳐 쓰는 목록이라, `page=2` 같은 자리 번호로 끊으면 그 사이 한 명이 올라오는 것만으로 다음 페이지 전체가 한 칸씩 밀려 같은 사람이 두 번 나오거나 통째로 빠진다. 커서에는 마지막 행의 정렬 키(자산·확인율·닉네임)가 들어 있고 서버는 **그 키보다 뒤에 오는 첫 행**부터 잘라 준다. 형식은 불투명하며 화면이 만들거나 해석하지 않는다.
+         *     `rank`는 언제나 **전체 순위**다 — 페이지 안에서 다시 매기지 않는다(`UserSearch`와 같은 규칙, NF-01).
+         *     `me`는 **어느 페이지를 읽어도 함께 온다.** 100등이어도 자기 행이 항상 보여야 하므로(SC-001) 화면이 이 값을 목록과 별개로 고정해 그린다 — 예전의 `around`·`···`가 하던 일을 그것이 대신한다.
+         *     **비로그인도 조회한다**(AU-06 · 004 FR-005 개정 2026-09-08). 로그인이 필요한 것은 그 표에 자기 행으로 서는 것과 라이벌 등록이며, 남의 순위를 보는 것은 뉴스·주식 열람과 같은 성질이다. 비로그인 응답에서는 `me`가 null, `rivalCount`가 0이고 모든 행의 `isMe`·`isRival`이 false다 — 정렬과 순서는 누가 보든 같다.
          *     `tab=rivals`를 비로그인으로 부르면 `total` 0에 빈 목록이다(라이벌은 세션의 사용자에게 딸린 관계라 담을 것이 없다). 400이 아닌 이유는 없는 것을 오류로 만들지 않기 위해서다 — 화면은 애초에 그 탭을 비로그인에게 보여 주지 않는다.
          *     **검색·자동완성은 그대로 로그인 전용이다.** 그 둘은 순위표를 보는 경로가 아니라 라이벌로 등록할 상대를 찾는 경로다(FR-024·025).
          */
@@ -837,6 +841,10 @@ export interface paths {
             parameters: {
                 query?: {
                     tab?: "all" | "rivals";
+                    /** @description 앞 페이지 응답의 `nextCursor`를 그대로 돌려보낸다. 없으면 1위부터. 형식이 깨졌으면 `400 VALIDATION` */
+                    cursor?: string;
+                    /** @description 한 페이지 행 수. 범위 밖이면 `400 VALIDATION` */
+                    limit?: number;
                 };
                 header?: never;
                 path?: never;
@@ -853,6 +861,7 @@ export interface paths {
                         "application/json": components["schemas"]["Ranking"];
                     };
                 };
+                400: components["responses"]["ValidationError"];
                 503: components["responses"]["Unavailable"];
             };
         };
@@ -2709,13 +2718,15 @@ export interface components {
             updatedAt: string;
             /** @description 응답 시점 환율 게이트 값. 성공값이 한 번도 없으면 null → 화면은 `환율 정보 없음`(001 FR-019). stale은 null이 아니다 — 마지막 성공값 + ⚠. 국내 종목만 보유한 사용자의 순위까지 503으로 막지 않기 위해 nullable이다(`Wallet.fx`와 같은 규칙). 점수를 만든 환율과 같다고 보장하지 않는다 — 점수는 ZSET에 이미 들어 있고 007 스트림이 다른 시점 값으로 썼을 수 있다. */
             fx: components["schemas"]["FxRate"] | null;
+            /** @description 탭 범위의 전체 사람 수. 페이지가 아니라 목록 전체의 수다 — 화면은 이 값으로 `총 N명`을 쓴다 */
             total: number;
             rivalCount: number;
-            /** @description 내 행. 신규 가입자도 시드 금액으로 포함된다 — 닉네임 확정 커밋 후 등재 + 조회 시 자가 복구(004 research R-01). **비로그인·닉네임 미확정은 null이다** — 표에 자기 행으로 설 계정이 아직 없다(AU-06). 로그인 상태에서의 null은 현재가·환율을 읽지 못해 자가 복구까지 실패한 경우뿐이며, 그때도 목록(`top`·`around`)은 정상 응답한다. */
+            /** @description 내 행. 신규 가입자도 시드 금액으로 포함된다 — 닉네임 확정 커밋 후 등재 + 조회 시 자가 복구(004 research R-01). **어느 페이지를 읽어도 같은 값이 함께 온다** — 화면은 이걸 목록 밖에 고정해 그려 100등의 자기 행도 항상 보이게 한다(SC-001). **비로그인·닉네임 미확정은 null이다** — 표에 자기 행으로 설 계정이 아직 없다(AU-06). 로그인 상태에서의 null은 현재가·환율을 읽지 못해 자가 복구까지 실패한 경우뿐이며, 그때도 `items`는 정상 응답한다. */
             me: components["schemas"]["RankingRow"] | null;
-            top: components["schemas"]["RankingRow"][];
-            /** @description 내 순위 ±3. 내가 top 안이거나 비로그인이면 빈 배열 */
-            around: components["schemas"]["RankingRow"][];
+            /** @description 이 페이지의 행들. `rank`는 전체 순위 그대로이고 페이지 안에서 다시 매기지 않는다 */
+            items: components["schemas"]["RankingRow"][];
+            /** @description 다음 페이지를 부를 커서. **null이면 마지막 페이지다.** 불투명한 문자열이고 화면은 해석하지 않는다 — 그대로 `cursor`에 실어 다시 부를 뿐이다. */
+            nextCursor: string | null;
         };
         RankingRow: {
             rank: number;

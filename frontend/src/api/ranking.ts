@@ -21,10 +21,10 @@ export type RankingTab = NonNullable<
 >;
 
 /**
- * 행 타입은 응답에서 좁혀 쓴다. `top`이 비어 있을 수 있으니 인덱스 접근이 아니라
+ * 행 타입은 응답에서 좁혀 쓴다. `items`가 비어 있을 수 있으니 인덱스 접근이 아니라
  * `[number]`로 뽑는다 — 별칭을 손으로 쓰면 계약이 바뀌어도 조용히 통과한다.
  */
-export type RankingRow = Ranking["top"][number];
+export type RankingRow = Ranking["items"][number];
 
 /**
  * `GET /api/ranking/search` 200 — 닉네임 부분 일치 (FR-010·011).
@@ -70,11 +70,23 @@ export type RivalCount =
 
 export const rankingApi = {
   /**
-   * 상위 N + 내 주변 ±3. **비로그인도 부를 수 있다**(FR-005 개정) — 그때 `me`는 `null`,
-   * `around`는 빈 배열이고 모든 행의 `isMe`·`isRival`이 거짓이다. 401이 나지 않으므로
-   * 로그인 다이얼로그도 뜨지 않는다. 아래 두 경로(`search`·`suggest`)는 그대로 로그인 전용이다.
+   * 순위 한 페이지 + 내 행 (FR-002 개정 2026-09-21). **비로그인도 부를 수 있다**(FR-005 개정) —
+   * 그때 `me`는 `null`이고 모든 행의 `isMe`·`isRival`이 거짓이다. 401이 나지 않으므로 로그인
+   * 다이얼로그도 뜨지 않는다. 아래 두 경로(`search`·`suggest`)는 그대로 로그인 전용이다.
+   *
+   * <b>커서를 만들지 않는다.</b> 앞 페이지 응답의 `nextCursor`를 <b>그대로</b> 돌려보낼 뿐이다 —
+   * 그 안에 무엇이 들었는지 화면이 알기 시작하면 서버가 형식을 못 바꾼다(계약 description).
+   *
+   * @param cursor 앞 페이지의 `nextCursor`. 없으면 1위부터
+   * @param limit  한 페이지 행 수. 생략하면 서버 기본값(30)
    */
-  board: (tab: RankingTab) => api.get<Ranking>(`/api/ranking?tab=${tab}`),
+  board: (tab: RankingTab, cursor?: string | null, limit?: number) => {
+    const query = new URLSearchParams({ tab });
+    // 커서는 서버가 base64url로 만든 값이라 `+`·`=`가 섞일 수 있다 — 그대로 붙이면 쿼리가 어긋난다.
+    if (cursor) query.set("cursor", cursor);
+    if (limit !== undefined) query.set("limit", String(limit));
+    return api.get<Ranking>(`/api/ranking?${query}`);
+  },
 
   /**
    * 닉네임으로 사람 찾기 (FR-010·011). 표 밖에 있는 사람을 라이벌로 등록할 유일한 경로다.

@@ -58,6 +58,14 @@ export const qk = {
 
   orders: ["orders", "me"] as const,
   ranking: (scope: "all" | "rivals" = "all") => ["ranking", scope] as const,
+
+  /**
+   * 순위표 화면의 이어 읽기(FR-002 개정 2026-09-21). `ranking(scope)`와 **일부러 다른 키**다 —
+   * `useInfiniteQuery`가 들고 있는 것은 페이지 배열이라 한 장짜리 `useQuery` 캐시와 모양이 다르고,
+   * 같은 키를 나눠 쓰면 뉴스 첫 화면의 미리보기 카드가 서른 행짜리 페이지 사슬을 물려받는다.
+   * 둘 다 `["ranking"]` 아래라 체결·라이벌 무효화는 그대로 한 번에 걸린다.
+   */
+  rankingBoard: (scope: "all" | "rivals" = "all") => ["ranking", scope, "infinite"] as const,
   /**
    * 닉네임 검색. **`["ranking"]` 아래 둔다.** 라이벌 등록·해제와 체결 후 무효화가
    * `["ranking"]`을 통째로 지우므로 검색 결과의 `isRival`·자산도 함께 따라온다(SC-006).

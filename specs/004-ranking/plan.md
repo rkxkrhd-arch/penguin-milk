@@ -12,7 +12,7 @@
 
 ## Summary
 
-로그인 사용자가 헤더의 랭킹 버튼으로 **총 평가자산(원화) 기준 전체 순위**를 보고, 상위 10 + 내 순위 ±3으로 100등이어도 자기 자리를 찾는다. 각 행에 **확인율**이 병기되어 "확인 없이 번 사람"이 드러나되 정렬에는 관여하지 않는다. `+ 라이벌`로 최대 20명을 단방향 등록해 **나 + 라이벌만의 순위**를 따로 보고, 닉네임을 누르면 그 사람의 **포트폴리오**(비중·수익률·평가액 — 수량·주문 시각·체결 이력 없음)가 열린다. 주문은 **T+1 종가로 채점**되어 내 성적표에 확인 체크리스트·T+1 성과·누적 수익률·MDD·종목별 기여도가 쌓인다. 핵심 넷:
+로그인 사용자가 헤더의 랭킹 버튼으로 **총 평가자산(원화) 기준 전체 순위**를 보고, 1위부터 이어 내려가는 목록과 화면에 고정된 내 순위 줄로 100등이어도 자기 자리를 찾는다. 각 행에 **확인율**이 병기되어 "확인 없이 번 사람"이 드러나되 정렬에는 관여하지 않는다. `+ 라이벌`로 최대 20명을 단방향 등록해 **나 + 라이벌만의 순위**를 따로 보고, 닉네임을 누르면 그 사람의 **포트폴리오**(비중·수익률·평가액 — 수량·주문 시각·체결 이력 없음)가 열린다. 주문은 **T+1 종가로 채점**되어 내 성적표에 확인 체크리스트·T+1 성과·누적 수익률·MDD·종목별 기여도가 쌓인다. 핵심 넷:
 
 1. **점수는 계산하지 않는다** — `ranking:live` ZSET 점수는 001 `AssetValuationService.valuate()`(Java)와 007 `total_asset_krw`(Python, 같은 산식·같은 환율)에서만 나온다. 004는 **체결 직후 내 점수 1건**과 **매시 전체 재계산 + 스냅샷**을 더하고, 조회·정렬·라이벌 필터·복원을 만든다(R-01·R-02·R-06).
 2. **동점 규칙은 애플리케이션에서** — ZSET 전량(사용자 수백)을 읽어 `자산 DESC → 확인율 DESC → 닉네임 ASC`로 정렬한다. 신규 사용자는 전부 ₩10,000,000 동점이라 Redis 순서로는 스펙을 못 지킨다(R-02).
@@ -26,7 +26,7 @@
 
 | 004가 하는 일 | baseline과의 관계 |
 | --- | --- |
-| 랭킹 조회·동점 정렬·top/around·라이벌 필터 | `ranking.RankingService` 신규. `RankingBoard`(001) 확장 — ZSET 읽기·`updated_at` |
+| 랭킹 조회·동점 정렬·커서 페이지·라이벌 필터 | `ranking.RankingService` 신규. `RankingBoard`(001) 확장 — ZSET 읽기·`updated_at` |
 | 가입·체결 직후 내 점수 갱신 · 매시 전체 재계산 · 읽기 시점 자가 복구 | `ranking.RankingRefresher` 신규. `RegistrationService`(001)·`OrderService.place()`(003)에 호출 1줄씩 additive |
 | 스냅샷(매시·마감) · 복원 | `ranking.RankingSnapshotJob`·`RankingSnapshot` 엔티티 신규(테이블은 001 `ranking_snapshot`) |
 | 라이벌 등록·해제·20 상한 | `ranking.RivalService`·`RivalController` 신규. `Rival`·`RivalRepository`(001) 그대로 + `findByUserId`, `UserRepository.findForUpdateById` additive |
@@ -62,9 +62,9 @@
 
 **Project Type**: web application — `backend/`(`backend.ranking` 확장 + `backend.scoring` 신규 + 001·003 파일 additive) · `frontend/`(`app/ranking`·`app/portfolio/[userId]`·`features/ranking`·`lib/ranking.ts`)
 
-**Performance Goals** (`spec.md` SC, `arch/infra.md §10`): 랭킹 조회 p95 100ms(전량 ZREVRANGE + SQL 1회, 사용자 수백) · 랭킹 진입 1초(SC-009) · 현재가·환율 갱신 → 30초 반영(SC-003, 007 5초 마이크로배치) · 라이벌 등록·해제·탭 전환 1초(SC-006, mutation 후 즉시 무효화) · 종가 확정 → 1시간 내 채점(SC-007, 10분 폴링)
+**Performance Goals** (`spec.md` SC, `arch/infra.md §10`): 랭킹 조회 p95 100ms(전량 ZREVRANGE + SQL 1회, 사용자 수백 — 페이지를 넘길 때마다 같은 비용이 한 번씩 더 든다, R-16) · 랭킹 진입 1초(SC-009) · 현재가·환율 갱신 → 30초 반영(SC-003, 007 5초 마이크로배치) · 라이벌 등록·해제·탭 전환 1초(SC-006, mutation 후 즉시 무효화) · 종가 확정 → 1시간 내 채점(SC-007, 10분 폴링)
 
-**Constraints**: 기준 통화 KRW, 랭킹 행 자산은 원화만 · 총 평가자산·환율은 `AssetValuationService`/`FxGate` 단일 경유(헌법 III, ArchUnit) · 새 테이블·Kafka 토픽·이벤트 금지, 확인율은 `orders.saw_*` 집계, 컷인은 상수 맵(헌법 V) · DB·Redis 저수준 접근은 리포지토리·`ranking` 패키지만, 컨트롤러는 서비스만 주입(헌법 VI) · 채점 엔진 ≠ 트리거(헌법 VI·SC-01) · 타인 포트폴리오에 실명·이메일·프로필·주문 시각·체결 이력·수량 없음(헌법 VII·FR-015) · 친구·팔로우·채팅·댓글·비공개 토글·벤치마크 없음(FR-013·017·023) · 상위 N=10·±3·라이벌 20·시드 ₩10,000,000은 상수(§14·Assumptions)
+**Constraints**: 기준 통화 KRW, 랭킹 행 자산은 원화만 · 총 평가자산·환율은 `AssetValuationService`/`FxGate` 단일 경유(헌법 III, ArchUnit) · 새 테이블·Kafka 토픽·이벤트 금지, 확인율은 `orders.saw_*` 집계, 컷인은 상수 맵(헌법 V) · DB·Redis 저수준 접근은 리포지토리·`ranking` 패키지만, 컨트롤러는 서비스만 주입(헌법 VI) · 채점 엔진 ≠ 트리거(헌법 VI·SC-01) · 타인 포트폴리오에 실명·이메일·프로필·주문 시각·체결 이력·수량 없음(헌법 VII·FR-015) · 친구·팔로우·채팅·댓글·비공개 토글·벤치마크 없음(FR-013·017·023) · 한 페이지 30행·상한 50·라이벌 20·시드 ₩10,000,000은 상수(§14·Assumptions)
 
 **Scale/Scope**: 사용자 수백(+ seed 3) · 종목 48 · 주문 사용자당 수십 건 · 스냅샷 시간당 사용자 수 행(6주 ≈ 1,000행/사용자) · 화면 2(S8 랭킹·S9 포트폴리오) + 성적표·주문 목록 섹션 · API 5 operation
 
@@ -95,7 +95,7 @@
 | VIII | 도메인 `토픽`과 Kafka 토픽 구분 | ✅ 예 | 004 코드에 Kafka 없음 |
 | **IX** | 돈 경로 변경에 테스트가 선행되는가 | ✅ 예 | R-14 표. 실패 상태로 먼저 커밋(001 관례) |
 | **IX** | NF-01 실패가 머지를 차단하는가 | ✅ 예 | `RankingConsistencyIT` = `./gradlew check` 필수, Jenkins `test` 스테이지 |
-| 추가 | `spec/plan.md §14`와 다른 상수가 코드에 없는가 | ✅ 예 | 시드·라이벌 20은 `Constants`(001) 재사용. N=10·±3·cron은 스펙 Assumptions 값 |
+| 추가 | `spec/plan.md §14`와 다른 상수가 코드에 없는가 | ✅ 예 | 시드·라이벌 20은 `Constants`(001) 재사용. 페이지 30·상한 50·cron은 스펙 Assumptions 값 |
 | 추가 | `core` 프로파일만으로 기동·개발되는가 | ✅ 예 | 스케줄 잡은 `@Scheduled`(008 `scheduler` 불필요), Kafka 의존 없음. 30초 틱 반영만 `data`에서(R-15) |
 | 워크플로 | 돈 경로 MR 리뷰어 2명, 코드 MR에 `spec.md` 안 섞음, 001·003 파일 변경은 additive + 오너 리뷰 | ✅ 예 | 프로세스. §"001·003·007 조율" 참조 |
 
@@ -124,7 +124,7 @@ specs/004-ranking/
 backend/src/main/java/com/penguinmilk/backend/
 ├── ranking/                          ← 001이 RankingBoard 하나로 시작한 패키지. 004가 주인
 │   ├── RankingBoard                  # (001) 확장: all()·putAll()·updatedAt() + put이 ranking:updated_at SET (R-01·R-03)
-│   ├── RankingService                # ZSET 전량 + users·확인율 조인 → 정렬(자산↓·확인율↓·닉네임↑) → top/around/me · 라이벌 필터 · 복원 (R-02·R-06)
+│   ├── RankingService                # ZSET 전량 + users·확인율 조인 → 정렬(자산↓·확인율↓·닉네임↑) → 커서 페이지 + me · 라이벌 필터 · 복원 (R-02·R-06·R-16)
 │   ├── RankingController             # GET /api/ranking?tab= · /search?q= · /suggest?q= (FR-024·025)
 │   ├── RankingSearch                 # 순수 함수 — 닉네임 부분 일치·상한 20. 순위는 다시 매기지 않는다 (FR-024)
 │   ├── RankingRefresher              # refresh(userId)·refreshAll() — valuate() → RankingBoard.put. 실패는 로그, 이전 점수 유지 (R-01)

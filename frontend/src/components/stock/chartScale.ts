@@ -189,7 +189,7 @@ export function axisTicks(min: number, max: number, lines: number): number[] {
   return Array.from({ length: lines }, (_, i) => max - ((max - min) / (lines - 1)) * i);
 }
 
-/** `xAt`을 **백분율**로. 커서·핀처럼 SVG 밖 HTML이 자리를 잡을 때 쓴다. */
+/** `xAt`을 **백분율**로. 커서·날짜 눈금처럼 SVG 밖 HTML이 자리를 잡을 때 쓴다. */
 export function xPct(i: number, count: number): number {
   if (count <= 1) return 50;
   return (i / (count - 1)) * 100;

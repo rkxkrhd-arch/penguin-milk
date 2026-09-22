@@ -77,8 +77,8 @@ vi.mock("@/api/client", () => ({
           total: 2,
           rivalCount: 0,
           me: signedOut ? null : mine,
-          top: signedOut ? [row({ nickname: "나" }), other] : [mine, other],
-          around: [],
+          items: signedOut ? [row({ nickname: "나" }), other] : [mine, other],
+          nextCursor: null,
         };
       }
       throw new Error(`no route ${path}`);   // 환율은 없어도 된다 — 라벨이 스스로 처리한다

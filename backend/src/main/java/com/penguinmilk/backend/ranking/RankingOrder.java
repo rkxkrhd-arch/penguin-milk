@@ -7,7 +7,7 @@ import java.util.List;
 import org.springframework.lang.Nullable;
 
 /**
- * 순위 정렬과 화면에 보낼 창 잘라내기 (FR-001·002). <b>순수 함수</b> — 조회는 호출부가 한다.
+ * 순위 정렬과 화면에 보낼 페이지 잘라내기 (FR-001·002). <b>순수 함수</b> — 조회는 호출부가 한다.
  *
  * <p><b>이 클래스가 있는 이유는 동점이다.</b> ZSET의 동점 순서는 멤버 문자열(userId) 순인데
  * FR-001은 확인율 내림차순 → 닉네임 오름차순으로 가르라고 한다. 그리고 동점은 예외가 아니라
@@ -22,11 +22,11 @@ import org.springframework.lang.Nullable;
  */
 public final class RankingOrder {
 
-    /** 상위 몇 명을 항상 보여 주는가 (FR-002 기본값). */
-    public static final int TOP_N = 10;
+    /** 한 페이지 행 수 기본값 (FR-002 Assumptions). 좁은 폭 한 화면에 여덟 행쯤이라 서너 화면이다. */
+    public static final int DEFAULT_LIMIT = 30;
 
-    /** 내 순위 위아래로 몇 행을 함께 보여 주는가 (FR-002). */
-    public static final int AROUND = 3;
+    /** 한 페이지 상한. 넘으면 {@code VALIDATION} — 페이지네이션을 우회해 전량을 받아 가지 못하게 한다. */
+    public static final int MAX_LIMIT = 50;
 
     /**
      * 닉네임 오름차순은 코드포인트 순이다. 스펙이 콜레이션을 정하지 않았고(FR-001 "닉네임 오름차순"),
@@ -56,13 +56,15 @@ public final class RankingOrder {
     }
 
     /**
-     * 화면에 보낼 세 조각.
+     * 화면에 보낼 한 페이지.
      *
-     * @param me     내 행. 목록에 내가 없으면 {@code null}
-     * @param around 내 순위 ±{@value #AROUND}. 내가 {@code top} 안이거나 내가 없으면 빈 목록.
-     *               {@code top}과 겹치는 구간은 빼서 같은 행을 두 번 보내지 않는다
+     * @param items      이 페이지의 행들. {@code rank}는 <b>전체 순위 그대로</b>이고 페이지 안에서
+     *                   다시 매기지 않는다 — 두 번째 페이지의 첫 행은 31위다
+     * @param me         내 행. <b>어느 페이지를 잘라도 함께 나간다</b>(SC-001) — 화면이 목록 밖에
+     *                   고정해 그리기 때문이다. 목록에 내가 없거나 비로그인이면 {@code null}
+     * @param nextCursor 다음 페이지를 부를 커서. 더 없으면 {@code null}
      */
-    public record Slice(@Nullable Ranked me, List<Ranked> top, List<Ranked> around) {
+    public record Page(List<Ranked> items, @Nullable Ranked me, @Nullable String nextCursor) {
     }
 
     /** 정렬해 1위부터 순위를 붙인다. */
@@ -79,14 +81,23 @@ public final class RankingOrder {
     }
 
     /**
-     * 상위 N + 내 주변을 잘라낸다.
+     * 커서가 가리키는 자리부터 {@code limit}행을 잘라낸다 (FR-002 개정 2026-09-21, research R-16).
      *
-     * <p>100등이어도 첫 화면에 자기 행이 있어야 한다(SC-001) — 그래서 상위와 내 주변을 함께 보낸다.
-     * 사이는 화면이 {@code ···}로 압축한다.
+     * <p><b>자르는 규칙이 줄 세우는 규칙과 같다.</b> 커서에는 마지막 행의 정렬 키가 들어 있고
+     * 여기서는 {@link #ORDER}로 <b>그 키보다 뒤에 오는 첫 자리</b>를 찾는다 — 자리 번호로 끊으면
+     * 그사이 한 명이 올라오는 것만으로 다음 페이지 전체가 밀려 같은 사람이 두 번 나온다.
+     *
+     * <p><b>내 행은 페이지와 무관하게 늘 찾는다.</b> 100등이어도 자기 행이 보여야 하는데(SC-001)
+     * 그 자리를 목록 안에서 만들지 않고 화면이 고정된 한 줄로 그리기 때문이다.
+     *
+     * <p>찾기는 앞에서부터 훑는다. 목록이 정렬돼 있어 이분 탐색도 되지만, 사용자 수백 규모(§14)에서
+     * 얻는 것이 없고 <b>정렬이 조금이라도 어긋났을 때 조용히 틀린 자리를 주는</b> 쪽이 더 나쁘다.
+     *
+     * @param cursor 앞 페이지의 {@code nextCursor}. {@code null}이면 1위부터. 깨졌으면 {@code VALIDATION}
+     * @param limit  호출부가 이미 1~{@value #MAX_LIMIT}로 검증한 값
      */
-    public static Slice slice(List<Ranked> ranked, @Nullable Long meUserId) {
-        List<Ranked> top = ranked.subList(0, Math.min(TOP_N, ranked.size()));
-
+    public static Page page(List<Ranked> ranked, @Nullable String cursor, int limit,
+            @Nullable Long meUserId) {
         Ranked me = null;
         if (meUserId != null) {
             for (Ranked r : ranked) {
@@ -97,13 +108,33 @@ public final class RankingOrder {
             }
         }
 
-        if (me == null || me.rank() <= TOP_N) {
-            return new Slice(me, List.copyOf(top), List.of());
-        }
+        int from = cursor == null ? 0 : firstAfter(ranked, RankingCursor.decode(cursor));
+        int to = Math.min(ranked.size(), from + limit);
+        List<Ranked> items = List.copyOf(ranked.subList(from, to));
 
-        // 창은 1-based 순위로 계산하고 top과 겹치는 앞부분을 잘라낸다.
-        int fromRank = Math.max(TOP_N + 1, me.rank() - AROUND);
-        int toRank = Math.min(ranked.size(), me.rank() + AROUND);
-        return new Slice(me, List.copyOf(top), List.copyOf(ranked.subList(fromRank - 1, toRank)));
+        // 마지막 페이지에는 커서를 달지 않는다 — 화면이 `더 없음`을 이 null 하나로 읽는다.
+        String nextCursor = to < ranked.size() && !items.isEmpty()
+                ? RankingCursor.encode(items.get(items.size() - 1))
+                : null;
+        return new Page(items, me, nextCursor);
+    }
+
+    /**
+     * 커서의 정렬 키보다 뒤에 오는 첫 자리. 목록이 그 순서로 정렬돼 있으므로 곧 다음 페이지의 시작이다.
+     *
+     * <p>커서가 가리키던 사람이 사라졌어도(탈퇴·평가 실패) 성립한다 — 찾는 것은 그 사람이 아니라
+     * <b>그 자리</b>다. 그래서 커서에 담긴 {@code userId}는 비교에 쓰지 않는다.
+     */
+    private static int firstAfter(List<Ranked> ranked, Row cursor) {
+        for (int i = 0; i < ranked.size(); i++) {
+            if (ORDER.compare(rowOf(ranked.get(i)), cursor) > 0) {
+                return i;
+            }
+        }
+        return ranked.size();
+    }
+
+    private static Row rowOf(Ranked r) {
+        return new Row(r.userId(), r.nickname(), r.totalAssetKrw(), r.checkRate());
     }
 }

@@ -11,7 +11,7 @@ import { industryLabel } from "./industry";
  * 한 화면에서만 쓰는 것만 그 화면 옆에 둔다).
  */
 
-/** 토픽 레포트(S3). 002 차트 핀·관련 뉴스·겹침 캡션, 005 토픽 카드, 006 검색 결과가 쓴다. */
+/** 토픽 레포트(S3). 002 관련 뉴스·겹침 캡션, 005 토픽 카드, 006 검색 결과가 쓴다. */
 export function topicHref(topicId: number): string {
   return `/topics/${topicId}`;
 }

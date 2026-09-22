@@ -769,3 +769,42 @@ SC-003(30초 반영, 007 `data` 프로파일 필요)·SC-009 화면 진입 p95�
 **검증 결과** — 백엔드 129 pass / 0 fail(Testcontainers), 프론트 478 pass · tsc 0 · eslint 0 · `next build` 통과. 가드 파괴 확인: 디바운스를 지우면 T087의 2개, `change`에서도 검색을 확정하면 4개가 실패한다.
 
 **남은 것** — SC-010·011의 **화면 수동 확인**이 T070과 같은 이유로 남아 있다(구글 OAuth 자격증명 필요). API 응답 경로는 T080이 seed 사용자로 덮는다.
+
+---
+
+## Phase 11: 순위표 무한 스크롤 (FR-002 개정, 2026-09-21)
+
+**왜 고치는가** — `상위 10 + ··· + 내 주변 ±3`은 *그 사이를 볼 방법이 없어서* 있던 창이다.
+11등부터 43등까지는 화면에 나타날 자리가 없었고 `···`는 그 사실을 적은 기호였다. 목록을
+이어 내릴 수 있게 되면 접을 구간 자체가 없다. 자기 행이 늘 보여야 한다는 요구(SC-001)는
+`around`가 아니라 **고정된 한 줄**이 받는다. 설계 근거와 기각한 대안은 research R-16.
+
+**계약이 먼저다** — T089는 T090 이후의 모든 태스크를 막는다. `pnpm gen:api`가 만든 타입이
+화면보다 늦으면 프런트가 통째로 깨진다(004 T001과 같은 사정).
+
+- [ ] T089 001 `openapi.yaml` — `GET /api/ranking`에 `cursor`·`limit`(1~50, 기본 30)과 `400`, `Ranking`의 `top`·`around` → `items`·`nextCursor`. `contracts/README.md` 응답 의미도 함께 (FR-002)
+- [X] T090 [P] `ranking/RankingCursor.java` — 정렬 키 ↔ 불투명 문자열. base64url, 닉네임을 **맨 뒤**에 둬 구분자가 섞여도 깨지지 않게. 손상되면 `VALIDATION`
+- [X] T091 [P] `ranking/RankingCursorTest.java` — 왕복·닉네임 구분자·손상 커서·빈 문자열
+- [X] T092 `RankingOrder` — `slice()`·`Slice`·`TOP_N`·`AROUND` 제거, `page(ranked, cursor, limit, meUserId)` 추가. 자르는 기준은 `ORDER.compare(row, cursor) > 0`인 첫 자리 — **정렬 comparator를 그대로 쓴다**(의미가 둘로 갈리지 않게)
+- [X] T093 `RankingOrderingTest` — 창 테스트 5개를 페이지 테스트로 교체. 첫 페이지·이어 읽기·마지막 페이지·`limit` 경계·커서 행이 움직인 뒤
+- [X] T094 `RankingResponse`·`RankingService.board(viewer, tab, cursor, limit)`·`RankingController` — `limit` 범위 검증은 `VALIDATION`. `me`는 페이지와 무관하게 늘 채운다
+- [X] T095 `RankingControllerIT` — `top`/`around` 단언을 `items`/`nextCursor`로. 이어 읽기 3페이지·겹침 0·`limit` 400·비로그인 응답이 로그인과 같은 목록
+- [X] T096 [P] 프론트 데이터 계층 — `api/ranking.ts`의 `board(tab, cursor, limit)`, `qk.rankingBoard(tab)`, `lib/ranking.ts`의 `useRankingBoard`(`useInfiniteQuery`, `refetchInterval: 30_000`). `useRanking`은 첫 페이지 한 장으로 남긴다 — 뉴스 미리보기 카드가 쓴다
+- [X] T097 `features/ranking/RankingTable.tsx` — `board` 대신 `rows`를 받고 `···`·`hasGap` 제거. 목록 끝 `더 보기` + `IntersectionObserver` 자동 이어 읽기. **버튼을 남긴다** — 관찰자만 두면 키보드·스크린리더 사용자가 목록 끝에 닿을 수 없다
+- [X] T098 [P] `features/ranking/MyRankBar.tsx` — 내 순위 고정 줄(`sticky bottom-0`). 순위·닉네임·총 평가자산·수익률·확인율. `me`가 없으면 그리지 않는다(비로그인·자가 복구 실패)
+- [X] T099 `app/ranking/page.tsx` — `useRankingBoard`로 교체, `MyRankBar` 배치. 검색 중에는 고정 줄도 함께 감춘다(그 화면의 주어가 내가 아니다)
+- [X] T100 [P] `components/news/RankingPreviewCard.tsx` — `data.top` → `data.items`, `useRanking(…, 3)`. 셋만 그리는 카드가 서른 행을 받아 올 이유가 없다
+- [X] T101 프론트 테스트 — `RankingTable.test.tsx`의 `···` 3개를 `더 보기`·이어 붙임·중복 0으로 교체, `MyRankBar` 단위, 페이지 테스트에 고정 줄 단언
+
+**검증 결과** — 백엔드 1,079 pass / 0 fail(Testcontainers, `RankingContractTest` 포함),
+프런트 1,469 pass · `tsc --noEmit` 0 · `next build` 통과. eslint는 무관한 파일
+(`lib/__tests__/auth.test.tsx`)의 기존 경고 1건만 남아 있고 이 변경과 상관없다.
+
+**`schema.d.ts`는 `pnpm gen:api` 출력 그대로다.** 작업 중에는 그 파일이 `openapi.yaml`보다
+낡아 있어서(006 `asOf`, 009 replay 비로그인) 전체 재생성이 남의 변경을 함께 끌고 왔고, 그동안은
+004 소유 구역 두 곳만 떼어 옮겼다. `docs-spec-sync-with-impl`이 dev에 들어오며 그 드리프트가
+사라져서, 리베이스 뒤에는 통째로 재생성한 결과와 커밋된 내용이 같다(확인함).
+
+**남은 것** — `docker compose --profile core up` 후 `/ranking` **수동 확인**: 실제 스크롤로
+이어 읽기, 고정 줄이 목록 위를 덮지 않는지(390px), SC-009의 다음 페이지 1초. T070과 같은
+이유로 구글 OAuth 자격증명이 필요하다.

@@ -1,48 +1,55 @@
 "use client";
 
-import type { ReactNode } from "react";
-import type { Ranking, RankingRow as Row } from "@/api/ranking";
+import { useEffect, useRef, type ReactNode } from "react";
+import type { RankingRow as Row } from "@/api/ranking";
 import { RankingRow } from "./RankingRow";
 
+/** 목록 끝이 이만큼 가까워지면 미리 이어 읽는다 — 바닥에 닿은 뒤 부르면 빈 화면을 한 번 본다. */
+const PREFETCH_MARGIN = "240px";
+
 /**
- * S8 순위표 — 상위 N + `···` + 내 주변 (FR-002·003).
+ * S8 순위표 — 1위부터 이어 내려가는 목록 (FR-002 개정 2026-09-21·FR-003).
  *
- * <p><b>`···`가 이 표의 설계다.</b> 100등이어도 첫 화면에 자기 행이 있어야 하므로(SC-001)
- * 서버가 상위 10과 내 주변 ±3을 따로 보내고, 사이를 여기서 한 줄로 접는다.
- * 그 사이가 실제로 비어 있을 때만 접는다 — 내 순위가 11이면 접을 것이 없다.
+ * <p><b>`···`가 없어졌다.</b> 예전에는 상위 10과 내 주변 ±3만 받고 그 사이를 한 줄로 접었는데,
+ * 접었던 이유는 <b>그 사이를 볼 방법이 없어서</b>였다. 이어 내릴 수 있게 되면 접을 구간 자체가
+ * 없다. 자기 행이 늘 보여야 한다는 요구(SC-001)는 목록 밖의 {@link MyRankBar}가 받는다.
+ *
+ * <p><b>`더 보기` 버튼을 관찰자 뒤에 숨기지 않는다.</b> 화면에 들어오면 알아서 이어 읽지만
+ * (`LoadMoreRow`), 버튼 자체는 그대로 남는다 — 관찰자만 두면 키보드·스크린리더 사용자가 목록
+ * 끝에 닿을 방법이 없고, `IntersectionObserver`가 없는 환경에서는 목록이 30행에서 멈춘다.
  *
  * <p>라이벌 버튼은 슬롯으로 받는다(US3). 내 행에는 넘기지 않는다 — 자기 자신은 등록할 수 없고
  * 화면에 버튼 자체가 없어야 한다(FR-010, AC6).
  */
 export function RankingTable({
-  board,
+  rows,
+  total,
+  hasMore,
+  onMore,
+  isLoadingMore = false,
   rivalSlot,
 }: {
-  board: Ranking;
+  /** 지금까지 이어 붙인 행들. 순위 번호는 서버가 매긴 전체 기준 그대로다 */
+  rows: Row[];
+  /** 탭 범위의 전체 사람 수 — 스크린리더에 "몇 중 몇까지 보이는가"를 알린다 */
+  total: number;
+  hasMore: boolean;
+  onMore: () => void;
+  isLoadingMore?: boolean;
   /** 행마다 그릴 `+ 라이벌` 버튼. 없으면 그 칸은 빈다(US1) */
   rivalSlot?: (row: Row) => ReactNode;
 }) {
-  const gap = hasGap(board);
-
   return (
     <RankingRowsTable
-      caption={`총 평가자산 내림차순 순위. 상위 ${board.top.length}명과 내 주변을 함께 보여 준다.`}
+      caption={`총 평가자산 내림차순 순위. ${total}명 가운데 ${rows.length}명까지 보이고, 목록 끝에서 이어집니다.`}
     >
-      {board.top.map((row) => (
+      {rows.map((row) => (
         <RankingRow key={row.userId} row={row} rivalSlot={slotFor(row, rivalSlot)} />
       ))}
 
-      {gap && (
-        <tr data-testid="ranking-gap" className="grid sm:table-row">
-          <td colSpan={6} className="num block px-3 py-1 text-center text-ink-faint sm:table-cell">
-            ···
-          </td>
-        </tr>
+      {hasMore && (
+        <LoadMoreRow onMore={onMore} isLoading={isLoadingMore} loadedCount={rows.length} />
       )}
-
-      {board.around.map((row) => (
-        <RankingRow key={row.userId} row={row} rivalSlot={slotFor(row, rivalSlot)} />
-      ))}
     </RankingRowsTable>
   );
 }
@@ -86,20 +93,75 @@ export function RankingRowsTable({
   );
 }
 
+/**
+ * 목록 끝의 이어 읽기 줄.
+ *
+ * <p><b>버튼이 주(主)이고 관찰자가 보조다.</b> 눈으로 보는 사람에게는 스크롤만으로 이어지지만,
+ * 탭으로 목록을 훑는 사람에게는 <b>누를 것</b>이 있어야 다음 30행에 닿는다. 관찰자가 먼저 부르면
+ * 버튼은 `불러오는 중`으로 잠겨 같은 페이지를 두 번 부르지 않는다.
+ *
+ * <p>콜백을 ref에 담아 두는 이유: `onMore`는 렌더마다 새 함수일 수 있는데 그것을 의존성에 넣으면
+ * 관찰자가 매번 붙었다 떨어진다 — 그 사이에 바닥을 지나가면 이어 읽기가 한 번 통째로 새어 나간다.
+ *
+ * <p><b>한 페이지를 붙일 때마다 관찰자를 다시 단다</b>(`loadedCount`). `IntersectionObserver`는
+ * <b>교차 상태가 바뀔 때</b> 부르므로, 30행을 붙였는데도 버튼이 여전히 화면 안이면 다시 부르지
+ * 않는다 — 큰 화면에서 목록이 한 번 자라고 멈춘다. 다시 달면 `observe()` 직후의 첫 호출이
+ * 현재 상태로 한 번 오고, 버튼이 화면 밖으로 밀려나는 순간 저절로 멎는다.
+ */
+function LoadMoreRow({
+  onMore,
+  isLoading,
+  loadedCount,
+}: {
+  onMore: () => void;
+  isLoading: boolean;
+  /** 지금까지 붙인 행 수 — 값이 바뀌면 관찰자를 다시 단다(위 주석) */
+  loadedCount: number;
+}) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const onMoreRef = useRef(onMore);
+  const isLoadingRef = useRef(isLoading);
+
+  useEffect(() => {
+    onMoreRef.current = onMore;
+    isLoadingRef.current = isLoading;
+  });
+
+  useEffect(() => {
+    const el = buttonRef.current;
+    // 구형 브라우저에는 없다 — 그때는 버튼이 그대로 남아 손으로 누르면 된다.
+    if (!el || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (isLoadingRef.current) return;
+        if (entries.some((entry) => entry.isIntersecting)) onMoreRef.current();
+      },
+      { rootMargin: PREFETCH_MARGIN },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [loadedCount]);
+
+  return (
+    <tr className="grid sm:table-row">
+      <td colSpan={6} className="block px-3 py-3 text-center sm:table-cell">
+        <button
+          ref={buttonRef}
+          type="button"
+          data-testid="ranking-more"
+          onClick={onMore}
+          disabled={isLoading}
+          className="text-sm text-ink-dim transition-colors hover:text-ink disabled:text-ink-faint"
+        >
+          {isLoading ? "불러오는 중" : "더 보기"}
+        </button>
+      </td>
+    </tr>
+  );
+}
+
 function slotFor(row: Row, rivalSlot?: (row: Row) => ReactNode): ReactNode {
   if (!rivalSlot || row.isMe) return null;
   return rivalSlot(row);
-}
-
-/**
- * 접을 구간이 실제로 있는가.
- *
- * `around`의 첫 순위가 `top`의 마지막 순위 바로 다음이면 이어지는 것이므로 접지 않는다.
- * 서버가 이미 겹침을 제거해 보내지만, 그 계산을 화면이 다시 믿고 `···`를 무조건 그리면
- * 11등에게 존재하지 않는 생략 구간이 보인다.
- */
-function hasGap(board: Ranking): boolean {
-  if (board.around.length === 0 || board.top.length === 0) return false;
-  const lastTopRank = board.top[board.top.length - 1].rank;
-  return board.around[0].rank > lastTopRank + 1;
 }

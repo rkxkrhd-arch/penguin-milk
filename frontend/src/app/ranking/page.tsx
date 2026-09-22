@@ -5,13 +5,14 @@ import type { RankingTab } from "@/api/ranking";
 import { AreaState } from "@/components/shell/AreaState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { RankingDisclaimer } from "@/components/shell/RankingDisclaimer";
+import { MyRankBar } from "@/features/ranking/MyRankBar";
 import { RankingHeader } from "@/features/ranking/RankingHeader";
 import { RankingSignInNote } from "@/features/ranking/RankingSignInNote";
 import { RankingTable } from "@/features/ranking/RankingTable";
 import { RivalButton } from "@/features/ranking/RivalButton";
 import { UserSearchBox } from "@/features/ranking/UserSearchBox";
 import { UserSearchResults } from "@/features/ranking/UserSearchResults";
-import { MIN_USER_QUERY, useRanking } from "@/lib/ranking";
+import { MIN_USER_QUERY, useRankingBoard } from "@/lib/ranking";
 import { useAuth } from "@/lib/session";
 
 /**
@@ -23,7 +24,7 @@ import { useAuth } from "@/lib/session";
  * 로그인 다이얼로그를 띄웠는데, 그건 아무것도 누르지 않은 사람에게 로그인을 요구하는 일이었다
  * (001 FR-007 "필요할 때"). `/wallet`·`/portfolio`는 그대로 `RequireAuth`를 쓴다.
  *
- * <p><b>로그인이 가르는 것은 참여다.</b> 표는 누구에게나 같지만 <b>자기 행</b>(`me`·내 주변 ±3)과
+ * <p><b>로그인이 가르는 것은 참여다.</b> 목록은 누구에게나 같지만 <b>자기 행</b>(`me`)과
  * 라이벌은 세션에 딸린 것이라, 비로그인 방문자에게는 세 가지가 함께 사라진다 — `라이벌` 탭,
  * 유저 검색창, 행마다의 `+ 라이벌` 버튼. 셋 다 서버가 401로 답할 조작이고, <b>누를 수 없는 것을
  * 보여 주고 나서 막지 않는다.</b> 무엇이 빠졌는지는 {@link RankingSignInNote}가 한 줄로 말한다.
@@ -31,9 +32,13 @@ import { useAuth } from "@/lib/session";
  * <p><b>탭은 `useState`다.</b> `useSearchParams()`를 쓰면 Suspense 경계가 필요해지고 이 트리가
  * 통째로 클라이언트 렌더로 내려간다(AGENTS.md §8). 탭은 새로고침에 살아남아야 할 상태가 아니다.
  *
- * <p><b>검색은 표를 대체한다.</b> 순위표에는 상위 10명과 내 주변 ±3만 있어(FR-002) 그 밖의
- * 사람을 라이벌로 등록할 길이 없었다 — `UserSearchBox`가 그 사람을 찾아 오고, 결과는 순위표와
- * 같은 행으로 그려져 `+ 라이벌`이 그대로 붙는다(FR-010·011).
+ * <p><b>순위표는 한 페이지씩 이어 내려간다</b>(FR-002 개정 2026-09-21). 예전의 `상위 10 + ··· +
+ * 내 주변 ±3`을 대신하는 것이 둘이다 — 목록은 {@link RankingTable}이 이어 붙이고, 자기 행은
+ * {@link MyRankBar}가 목록 밖에 고정해 그린다. 그래서 100등도 스크롤 어디에서나 자기 줄을 본다.
+ *
+ * <p><b>검색은 표를 대체한다.</b> 목록은 끝까지 닿지만 등록하려는 상대가 몇 등인지 모르면 훑는
+ * 수밖에 없다 — `UserSearchBox`가 이름으로 그 사람을 찾아 오고, 결과는 순위표와 같은 행으로
+ * 그려져 `+ 라이벌`이 그대로 붙는다(FR-010·011).
  *
  * <p><b>검색은 확정될 때만 나간다.</b> 입력칸은 초안(`draft`)을 들고, 엔터나 제안 선택으로
  * 확정된 값만 `query`가 된다 — 치는 동안의 자동완성은 검색창이 따로 맡는다(`UserSearchBox`).
@@ -55,7 +60,20 @@ export default function RankingPage() {
    * 가드가 아니다(`lib/ranking.ts` 주석). 인증 확인을 기다리지 않는 것도 의도다: 응답은 서버가
    * 쿠키를 보고 만들므로 `auth/me` → `ranking` 워터폴을 만들 이유가 없다.
    */
-  const { data, isPending, error, refetch } = useRanking(tab, true);
+  const {
+    rows,
+    me,
+    total,
+    rivalCount,
+    updatedAt,
+    isPending,
+    error,
+    refetch,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+    data,
+  } = useRankingBoard(tab, true);
 
   function clearSearch() {
     setDraft("");
@@ -72,13 +90,13 @@ export default function RankingPage() {
           setTab(next);
           clearSearch();
         }}
-        updatedAt={data?.updatedAt ?? null}
-        rivalCount={data?.rivalCount ?? 0}
+        updatedAt={updatedAt}
+        rivalCount={rivalCount}
         // 라이벌 탭은 등록할 수 있는 사람에게만 있다 — 없는 관계를 담은 빈 표를 보여 주지 않는다.
         showTabs={nicknameConfirmed}
         /*
-          유저 검색 (FR-010·011) — 표에 보이는 것은 상위 10명과 내 주변 ±3뿐이라(FR-002)
-          그 밖의 사람은 라이벌로 등록할 방법이 없었다. 탭 박스 맞은편에 앉는다.
+          유저 검색 (FR-010·011) — 목록은 끝까지 이어지지만(FR-002) 몇 등인지 모르는 사람은
+          훑어서만 닿는다. 이름으로 곧장 가는 길이고, 탭 박스 맞은편에 앉는다.
 
           검색창 자체를 넘기지 않는 것이 요점이다. `enabled={false}`로 두면 칸은 보이는데
           엔터에 아무 일도 일어나지 않아, 고장 난 검색창이 된다.
@@ -105,7 +123,7 @@ export default function RankingPage() {
         /*
           검색 중에는 결과가 순위표 자리를 차지한다. 둘을 함께 두면 같은 사람이 두 표에 나올 수
           있고, 그때 라이벌 버튼도 두 개가 되어 어느 쪽을 눌렀는지 알 수 없다.
-          순위표 조회는 뒤에서 계속 돈다(`useRanking`) — 검색을 지우면 기다림 없이 돌아온다.
+          순위표 조회는 뒤에서 계속 돈다(`useRankingBoard`) — 검색을 지우면 기다림 없이 돌아온다.
         */
         <UserSearchResults query={query} enabled={nicknameConfirmed} onClear={clearSearch} />
       ) : (
@@ -118,20 +136,31 @@ export default function RankingPage() {
           empty={
             // 라이벌 0명일 때만 쓰는 문구다(S8 표). 전체 탭에는 빈 상태가 없다 —
             // 사용자가 하나도 없을 수는 없고(나는 항상 포함된다) 없는 문구를 만들지 않는다.
-            tab === "rivals" && data?.rivalCount === 0
+            tab === "rivals" && rivalCount === 0
               ? { when: true, message: "라이벌을 추가하면 그 사람들과만 겨루는 순위를 볼 수 있어요" }
               : undefined
           }
         >
           {data && (
             <RankingTable
-              board={data}
+              rows={rows}
+              total={total}
+              hasMore={hasNextPage}
+              onMore={() => void fetchNextPage()}
+              isLoadingMore={isFetchingNextPage}
               // 등록할 수 없는 사람에게는 버튼 자체를 주지 않는다 — 슬롯이 없으면 그 칸은 빈다.
               rivalSlot={nicknameConfirmed ? (row) => <RivalButton row={row} /> : undefined}
             />
           )}
         </AreaState>
       )}
+
+      {/*
+        내 순위 고정 줄 (SC-001). **검색 중에는 그리지 않는다** — 그 화면의 주어는 내가 아니라
+        찾고 있는 사람이고, 결과 위에 내 순위가 붙어 있으면 무엇에 대한 순위인지 흐려진다.
+        비로그인·닉네임 미확정은 `me`가 애초에 null이라 조건이 하나 더 필요하지 않다.
+      */}
+      {!searching && me && <MyRankBar row={me} />}
 
       <RankingDisclaimer />
     </section>

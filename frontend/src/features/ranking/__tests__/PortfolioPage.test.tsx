@@ -46,6 +46,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import PortfolioPage from "@/app/portfolio/[userId]/page";
+import { qk } from "@/lib/queryKeys";
 
 function holding(over: Record<string, unknown> = {}) {
   return {
@@ -84,8 +85,13 @@ function portfolio(over: Record<string, unknown> = {}) {
   };
 }
 
-function renderWithClient(ui: React.ReactNode) {
+/**
+ * @param seed 화면을 열기 <b>전에</b> 캐시에 들어 있던 것. 실제 사용자는 S1 뉴스를 거쳐 오므로
+ *             남의 포트폴리오를 열 때 내 지갑이 이미 캐시에 있다 — 그 상태를 만든다.
+ */
+function renderWithClient(ui: React.ReactNode, seed?: (client: QueryClient) => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  seed?.(client);
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
@@ -287,6 +293,53 @@ describe("PortfolioPage", () => {
     expect(screen.queryByText("손익")).toBeNull();
     expect(screen.queryByText("손익 중 환율 효과")).toBeNull();
     expect(routes.called).not.toContain("/api/wallet");
+  });
+
+  /**
+   * ⚠️ <b>부르지 않는 것으로는 부족했다</b> — 신고: 남의 포트폴리오에 그 사람이 산 종목이
+   * 없고 내 종목이 서 있었다.
+   *
+   * <p>`useWallet(false)`는 요청을 막을 뿐이고, 같은 키(`qk.wallet`)에 값이 이미 있으면
+   * TanStack은 그 값을 그대로 돌려준다. 내 지갑은 S1 뉴스의 `PersonalColumn`이 채워 두므로
+   * (뉴스 → 랭킹 → 남의 포트폴리오가 이 화면에 닿는 정상 경로다) 남의 화면에서도 `wallet`이
+   * 차 있었고, 화면의 `wallet ? 내 지갑 : 그 사람 holdings` 갈래가 <b>내 것</b>으로 넘어갔다.
+   *
+   * <p>바로 위 테스트가 이것을 놓친 이유는 매번 빈 `QueryClient`로 그렸기 때문이다. 캐시를
+   * 미리 채우는 것이 이 테스트의 전부다.
+   */
+  it("★ 내 지갑이 캐시에 있어도 남의 화면은 그 사람 보유를 그린다 (뉴스를 거쳐 들어온 경로)", async () => {
+    routes.map.set("/api/auth/me", {
+      authenticated: true,
+      nicknameConfirmed: true,
+      user: { id: 2, nickname: "penguin2" },
+    });
+    // 그 사람은 SK하이닉스를 샀고, 내 지갑(아래 캐시)에는 삼성전자가 있다 — 둘을 구분한다.
+    routes.map.set(
+      "/api/users/7/portfolio",
+      portfolio({
+        holdings: [
+          holding({
+            company: {
+              id: 2,
+              market: "KR",
+              code: "000660",
+              name: "SK하이닉스",
+              industry: "semiconductor",
+              currency: "KRW",
+            },
+          }),
+        ],
+      }),
+    );
+
+    renderWithClient(<PortfolioPage />, (client) => client.setQueryData(qk.wallet, wallet()));
+
+    expect(await screen.findByText("SK하이닉스")).toBeInTheDocument();
+    // 내 보유·수량·손익·현금이 남의 화면에 실리지 않는다(FR-015 — 여기서는 거꾸로 샌 것이다).
+    expect(screen.queryByText("삼성전자")).toBeNull();
+    expect(screen.queryByText(/주$/)).toBeNull();
+    expect(screen.queryByText("손익")).toBeNull();
+    expect(screen.queryByText(/현금 ₩4,500,000/)).toBeNull();
   });
 
   /**

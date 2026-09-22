@@ -114,7 +114,8 @@ describe("장 마감 중 주문 패널", () => {
     routes.map.set("/api/companies/1/order-panel", { ...CLOSED_PANEL, quote: null });
     renderPanel();
 
-    await screen.findByText(/현재가를 불러오지 못했습니다/);
+    // 문구는 003 스펙이 정한 것이다(Acceptance 6 · Edge Cases) — 잠긴 버튼의 이유를 말한다.
+    await screen.findByText("현재가를 불러올 수 없어 주문할 수 없습니다");
     expect(submitButton()).toBeDisabled();
   });
 

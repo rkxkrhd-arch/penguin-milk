@@ -21,7 +21,11 @@ import { useAuth } from "./session";
  */
 
 /**
- * 랭킹 조회 (FR-001~004·012).
+ * 랭킹 <b>첫 페이지 한 장</b> (FR-001~004·012).
+ *
+ * <p><b>순위표 화면은 이걸 쓰지 않는다</b>({@link useRankingBoard}). 여기 남은 소비자는 뉴스 첫
+ * 화면의 미리보기 카드 하나다 — 상위 셋과 내 줄만 보여 주는 자리라 이어 읽을 것이 없고,
+ * `useInfiniteQuery`의 페이지 배열을 물려받을 이유도 없다.
  *
  * <p>`refetchInterval`이 30초인 이유는 SC-003이다 — 현재가·환율 갱신이 30초 안에 순위에
  * 반영되어야 하고, 서버는 그것을 007 스트림(5초 마이크로배치)으로 하므로 화면은 30초마다
@@ -31,15 +35,17 @@ import { useAuth } from "./session";
  *
  * @param enabled 조회를 켜는가. <b>`/api/ranking`은 로그인을 요구하지 않으므로</b>(FR-005 개정)
  *                이 인자는 더 이상 401을 피하는 가드가 아니다 — 화면이 그 순위표를 <b>지금
- *                필요로 하는지</b>를 말한다. 랭킹 화면은 늘 켜고(`app/ranking/page.tsx`), 뉴스
- *                첫 화면의 미리보기 카드는 자기 행이 있는 사용자에게만 켠다
- *                (`RankingPreviewCard` — 그 카드가 답하는 질문이 "내 돈이 몇 번째인가"다).
- *                인자를 남겨 둔 이유는 그 판단의 주인이 호출부라서다(AGENTS.md §4).
+ *                필요로 하는지</b>를 말한다. 뉴스 첫 화면의 미리보기 카드는 자기 행이 있는
+ *                사용자에게만 켠다(`RankingPreviewCard` — 그 카드가 답하는 질문이 "내 돈이 몇
+ *                번째인가"다). 인자를 남겨 둔 이유는 그 판단의 주인이 호출부라서다(AGENTS.md §4).
+ * @param limit   받아 올 행 수. <b>몇 줄을 그릴지 아는 쪽이 정한다</b> — 셋만 그리는 카드가
+ *                서른 행을 받아 올 이유가 없다. 생략하면 서버 기본값(30)
  */
-export function useRanking(tab: RankingTab, enabled: boolean) {
+export function useRanking(tab: RankingTab, enabled: boolean, limit?: number) {
   const query = useQuery<Ranking>({
-    queryKey: qk.ranking(tab),
-    queryFn: () => rankingApi.board(tab),
+    // `limit`이 키에 들어간다 — 같은 탭이어도 세 줄짜리 응답과 서른 줄짜리 응답은 다른 자원이다.
+    queryKey: [...qk.ranking(tab), limit ?? null],
+    queryFn: () => rankingApi.board(tab, null, limit),
     enabled,
     refetchInterval: 30_000,
   });
@@ -47,6 +53,49 @@ export function useRanking(tab: RankingTab, enabled: boolean) {
   // enabled=false면 TanStack은 isLoading이 아니라 isPending을 세운다. 호출조차 없는 상태를
   // "불러오는 중"으로 보고하면 화면이 영원히 스켈레톤에 머문다(001 useWallet과 같은 처리).
   return { ...query, isPending: enabled && query.isPending };
+}
+
+/**
+ * 순위표 이어 읽기 (FR-002 개정 2026-09-21) — S8 화면이 쓰는 훅.
+ *
+ * <p><b>페이지를 손으로 이어 붙이지 않는다.</b> `useMyOrders`와 같은 이유다 — 커서와 배열을
+ * 직접 들면 창 포커스 복귀·체결 후 무효화로 같은 페이지를 다시 읽을 때 같은 행이 두 번 쌓인다.
+ *
+ * <p><b>커서를 해석하지 않는다.</b> `getNextPageParam`이 하는 일은 응답의 `nextCursor`를 그대로
+ * 다음 요청에 넘기는 것뿐이고, `null`이면 `undefined`로 바꿔 "더 없음"을 알린다.
+ *
+ * <p><b>폴링은 적재한 페이지를 처음부터 순서대로 다시 읽는다.</b> TanStack이 refetch 때 첫
+ * 페이지를 먼저 읽고 그 응답으로 다음 커서를 <b>다시 만들어</b> 사슬을 잇기 때문에, 그사이
+ * 순위가 움직여도 이어 붙인 목록이 중간에서 갈라지지 않는다(research R-16). 일부만 새로 읽으면
+ * 한 표 안에 시각이 다른 두 구간이 생기는데 그게 더 나쁘다.
+ *
+ * <p>`total`·`rivalCount`·`updatedAt`·`me`는 <b>첫 페이지의 값</b>을 쓴다. 모든 페이지에 같은
+ * 값이 실려 오지만 가장 나중에 받은 것이 아니라 <b>사슬의 머리</b>를 봐야 헤더와 목록의 시각이
+ * 어긋나지 않는다.
+ */
+export function useRankingBoard(tab: RankingTab, enabled: boolean) {
+  const query = useInfiniteQuery<Ranking>({
+    queryKey: qk.rankingBoard(tab),
+    queryFn: ({ pageParam }) => rankingApi.board(tab, pageParam as string | null),
+    initialPageParam: null,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled,
+    refetchInterval: 30_000,
+  });
+
+  const head = query.data?.pages[0];
+
+  return {
+    ...query,
+    /** 지금까지 이어 붙인 모든 행. 순위 번호는 서버가 매긴 전체 기준 그대로다. */
+    rows: query.data?.pages.flatMap((page) => page.items) ?? [],
+    /** 내 행 — 목록 어디까지 내려갔는지와 무관하다. 화면이 고정해 그린다(SC-001). */
+    me: head?.me ?? null,
+    total: head?.total ?? 0,
+    rivalCount: head?.rivalCount ?? 0,
+    updatedAt: head?.updatedAt ?? null,
+    isPending: enabled && query.isPending,
+  };
 }
 
 /**

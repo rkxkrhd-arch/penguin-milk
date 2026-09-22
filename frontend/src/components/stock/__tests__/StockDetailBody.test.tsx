@@ -37,7 +37,7 @@ import { NO_RELATED_NEWS, RELATED_NEWS_SHOWN } from "../RelatedNewsList";
 import { StockDetailBody } from "../StockDetailBody";
 
 /**
- * ★ T037이 요구하는 것은 하나다 — **기간 탭을 바꾸면 차트·핀·뉴스가 함께 갱신된다**(FR-015).
+ * ★ T037이 요구하는 것은 하나다 — **기간 탭을 바꾸면 차트·뉴스가 함께 갱신된다**(FR-015).
  *
  * 이게 깨지는 방식은 조용하다: `RelatedNewsList`에 `range`를 넘기는 것을 빼먹으면 뉴스만
  * `3M`에 머무르고 차트는 `1Y`를 그린다. **화면은 멀쩡해 보이고** 사용자는 1년 차트 옆에서
@@ -237,10 +237,11 @@ describe("StockDetailBody — T037 기간 연동", () => {
   });
 
   /**
-   * ★ 핀·뉴스·캡션이 **같은 쿼리 키**를 쓴다는 설계를 잠근다(FR-015 *"핀과 같은 토픽 집합"*).
-   * 셋이 각자 다른 키로 조회하면 요청이 셋 나가고, 같은 화면에서 다른 집합을 볼 수 있다.
+   * ★ 뉴스와 캡션이 **같은 쿼리 키**를 쓴다는 설계를 잠근다(FR-015·FR-016 — 캡션이 가리키는
+   * 토픽은 목록에 있는 토픽이다). 둘이 각자 다른 키로 조회하면 요청이 둘 나가고, 같은 화면에서
+   * 다른 집합을 볼 수 있다.
    */
-  it("핀·뉴스·캡션이 /topics를 한 번만 부른다", async () => {
+  it("뉴스와 캡션이 /topics를 한 번만 부른다", async () => {
     renderBody();
     await waitFor(() => expect(screen.getByText("AI 칩 수요 급증")).toBeInTheDocument());
 
@@ -276,10 +277,10 @@ describe("StockDetailBody — T037 기간 연동", () => {
   });
 
   /**
-   * ★ FR-028 — `/topics`가 죽어도 **가격 라인은 산다.** 핀만 사라진다.
+   * ★ FR-028 — `/topics`가 죽어도 **가격 라인은 산다.** 뉴스·캡션만 사라진다.
    * 토픽과 차트를 한 조회로 묶으면 이 테스트가 깨진다.
    */
-  it("토픽 조회가 실패해도 차트는 그려진다 — 핀만 사라진다", async () => {
+  it("토픽 조회가 실패해도 차트는 그려진다 — 뉴스·캡션만 사라진다", async () => {
     routes.map.delete("/api/companies/5/topics?range=3M");
     const { container } = renderBody();
 

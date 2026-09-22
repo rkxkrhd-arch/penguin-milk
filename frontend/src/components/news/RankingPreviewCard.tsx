@@ -37,9 +37,10 @@ const SHOWN = 3;
  * 마지막 줄이 거기로 간다. 좌측 지표 카드 셋도 같은 처리를 한다(`app/page.tsx`).
  */
 export function RankingPreviewCard({ enabled }: { enabled: boolean }) {
-  const { data } = useRanking("all", enabled);
+  // 셋만 그리는 카드가 서른 행을 받아 올 이유가 없다 — 몇 줄을 쓰는지 아는 쪽이 정한다.
+  const { data } = useRanking("all", enabled, SHOWN);
 
-  const top = data?.top ?? [];
+  const top = data?.items ?? [];
   if (top.length === 0) return null;
 
   /*
@@ -47,7 +48,7 @@ export function RankingPreviewCard({ enabled }: { enabled: boolean }) {
    * `me`가 null인 경우는 현재가·환율을 못 읽어 자가 복구까지 실패한 때뿐이고(계약 `Ranking.me`),
    * 그때는 내 줄 없이 상위 셋만 보인다 — 목록은 정상 응답이므로 카드를 없앨 이유가 없다.
    */
-  const shown = top.slice(0, SHOWN);
+  const shown = top.slice(0, SHOWN);   // 서버가 이미 SHOWN개로 잘라 주지만 계약은 상한만 약속한다
   const me = data?.me ?? null;
   const meBelow = me && !shown.some((row) => row.userId === me.userId) ? me : null;
 
@@ -94,7 +95,8 @@ export function RankingPreviewCard({ enabled }: { enabled: boolean }) {
  */
 function Row({ row }: { row: RankingRow }) {
   return (
-    <LinkRow href={portfolioHref(row.userId)} align="baseline">
+    // 내 줄의 목적지는 `me`다 — 계정 메뉴·랭킹 표와 같은 주소여야 자기 포트폴리오가 한 주소다.
+    <LinkRow href={portfolioHref(row.isMe ? "me" : row.userId)} align="baseline">
       <span className="num w-7 shrink-0 text-xs text-ink-dim">#{row.rank}</span>
       <span
         className={`min-w-0 flex-1 truncate text-xs text-ink ${row.isMe ? "font-bold" : ""}`}

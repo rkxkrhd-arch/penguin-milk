@@ -7,7 +7,7 @@
 
 | method · path | 스키마 | `x-fr` | 004 코드 |
 | --- | --- | --- | --- |
-| `GET /api/ranking?tab=all\|rivals` | `Ranking` | 004 FR-001~004, FR-012; 001 FR-014·015 | `ranking.RankingController` |
+| `GET /api/ranking?tab=all\|rivals&cursor=&limit=` | `Ranking` | 004 FR-001~004, FR-012; 001 FR-014·015 | `ranking.RankingController` |
 | `GET /api/ranking/search?q=` | `UserSearch` | 004 FR-010·011 | `ranking.RankingController` |
 | `GET /api/ranking/suggest?q=` | `UserSuggest` | 004 FR-010·011 | 〃 |
 | `POST /api/rivals` `{userId}` → `201 {rivalCount}` / `404` / `409 RIVAL_LIMIT·RIVAL_SELF` | — | 004 FR-010·011 | `ranking.RivalController` |
@@ -21,14 +21,16 @@
 
 ### 응답 의미 — 계약 description을 그대로 구현한다
 
-- `Ranking.top` ≤ 10, `around` ≤ 7 = 내 순위 ±3, **내가 top 안이면 `[]`**, 사용자 수 < N이면 `[]`. `me`는 라이벌 탭에서도 내 행(순위는 재계산된 것).
+- `Ranking.items` = 커서가 가리키는 자리부터 `limit`행(기본 30·상한 50). `rank`는 **전체 순위 그대로**이고 페이지 안에서 다시 매기지 않는다. `nextCursor`가 `null`이면 마지막 페이지다 — 커서는 불투명한 문자열이고 화면이 만들거나 해석하지 않는다(FR-002 개정 2026-09-21, research R-16).
+- `Ranking.me`는 **어느 페이지를 읽어도 함께 온다.** 화면이 목록 밖에 고정해 그려 100등의 자기 행도 늘 보이게 한다(SC-001) — 2026-09-21 이전의 `around`·`···`를 대신한다. 라이벌 탭에서도 내 행이며 순위는 재계산된 것이다.
+- `limit`이 1~50 밖이거나 `cursor` 형식이 깨졌으면 `400 VALIDATION`. 커서가 가리키던 사람이 사라졌어도 **400이 아니다** — 그 정렬 키 뒤의 첫 행부터 이어 준다.
 - `Ranking.me`는 **거의 항상 채워진다** — 가입 커밋 후 등재 + 읽기 시점 자가 복구(research R-01). `null`은 자가 복구까지 실패한 때뿐이다(현재가·환율 조회 불가). 신규 가입자도 시드 금액으로 목록에 들어간다(spec Edge Cases).
 - `RankingRow.checkRatePct` `null` = 주문 0건 → 화면 `—`. 30 미만은 흐리게(화면). 정렬에는 동점일 때만 관여(FR-001).
 - `RankingRow.isRival`은 **viewer 기준**. 내 행은 `isMe: true, isRival: false`.
 - `Portfolio.holdings[]`에 수량·평단·손익 분해 필드가 **없다**(FR-015). `scorecard`·`cutIn`은 본인만, 타인은 `null`.
 - `Portfolio.cutIn.key`는 003 `CutInRule.imageKey()` 값 중 `PORTFOLIO_VIEW` 것(`sold_too_early`·`genius`·`hodl`·`watching`).
 - `MyOrder.t1.status` `pending` → 화면 `채점 대기`, `scored`면 `closeLocal`·`returnPct`(% 단위) 채움.
-- `UserSearch.items[]`는 `RankingRow`와 **같은 행**이다 — 순위·자산·수익률·확인율은 전체 랭킹의 값 그대로이고 결과 안에서 다시 매기지 않는다. 상위 20명까지만 주고 `total`이 그보다 크면 화면이 좁히라고 안내한다. 검색어는 다듬은 뒤 2~12자, 아니면 `400 VALIDATION`.
+- `UserSearch.items[]`는 `RankingRow`와 **같은 행**이다 — 순위·자산·수익률·확인율은 전체 랭킹의 값 그대로이고 결과 안에서 다시 매기지 않는다. 상위 20명까지만 주고 `total`이 그보다 크면 화면이 좁히라고 안내한다. 검색어는 다듬은 뒤 2~16자, 아니면 `400 VALIDATION`.
 - `UserSuggest.items[]`는 `UserRef`(id·닉네임)뿐이다 — 입력 중에 나가는 요청이라 순위·자산을 계산하지 않는다. `users`를 보므로 순위표에 아직 오르지 않은 사람도 제안에 나오고, 그를 골라 검색하면 잠시 0건일 수 있다(등재 직전).
 - `POST /api/rivals` 재등록은 **상태 변경 없이 201** + 현재 `rivalCount`(research R-07). 자기 자신 → `409 RIVAL_SELF`, 21번째 → `409 RIVAL_LIMIT`, 대상 없음 → `404`.
 

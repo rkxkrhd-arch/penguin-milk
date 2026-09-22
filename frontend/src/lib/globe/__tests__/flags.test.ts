@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { geoCentroid, geoContains, geoDistance, geoOrthographic } from "d3-geo";
@@ -7,7 +7,16 @@ import type { Feature, Geometry } from "geojson";
 import type { Topology, GeometryCollection } from "topojson-specification";
 import { COUNTRY_ORDER, type CountryCode } from "@/api/news";
 import { __ISO_NUMERIC, mainlandOnly } from "../geo";
-import { FLAG_ASPECT, FLAG_SPAN_DEG, flagSpanDeg, flagTransform } from "../flags";
+import {
+  FLAG_ASPECT,
+  FLAG_SPAN_DEG,
+  __resetFlags,
+  flagImage,
+  flagSpanDeg,
+  flagTransform,
+  flagsVersion,
+  loadGlobeFlags,
+} from "../flags";
 
 /**
  * 지구본 위의 국기 (2026-09-17 오너 결정) — 캔버스가 아니라 **행렬**을 잰다.
@@ -373,3 +382,81 @@ function offsetDeg(
     north: lat - cLat,
   };
 }
+
+/**
+ * 국기가 도착했음을 알리는 통로 (2026-09-21 · `engine.ts`의 `globeRenderSignature`).
+ *
+ * <p>⚠️ <b>이 판 번호가 없으면 정지 화면에서 국기가 영영 그려지지 않는다.</b> 엔진이
+ * 그림이 그대로면 `renderGlobe`를 건너뛰게 되면서, 이미지가 맵에 들어오는 것만으로는
+ * 서명의 어떤 값도 바뀌지 않는 상태가 되었다. 나라에 호버해 자전이 멈춘 화면과
+ * `prefers-reduced-motion: reduce`가 그 상태다.
+ *
+ * <p>jsdom은 이미지를 실제로 받지 않으므로 `Image`를 바꿔 끼우고 `onload`를 손으로 부른다 —
+ * 여기서 재는 것은 디코드가 아니라 <b>도착이 바깥에 알려지는가</b>다.
+ */
+describe("flagsVersion — 국기 도착을 밖에 알린다", () => {
+  class StubImage {
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    src = "";
+    constructor() {
+      made.push(this);
+    }
+  }
+
+  let made: StubImage[] = [];
+
+  beforeEach(() => {
+    made = [];
+    // `started` 때문에 두 번째 테스트부터 이미지가 안 만들어진다 — 먼저 비운다.
+    __resetFlags();
+    vi.stubGlobal("Image", StubImage);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    __resetFlags();
+  });
+
+  it("받기 시작한 것만으로는 오르지 않는다 — 그릴 것이 아직 없다", () => {
+    loadGlobeFlags(["kr", "us"]);
+    expect(made).toHaveLength(2);
+    expect(flagsVersion()).toBe(0);
+    expect(flagImage("kr")).toBeNull();
+  });
+
+  it("★ 한 장 도착할 때마다 판 번호가 오른다", () => {
+    loadGlobeFlags(["kr", "us"]);
+
+    made[0]?.onload?.();
+    expect(flagsVersion()).toBe(1);
+
+    made[1]?.onload?.();
+    expect(flagsVersion()).toBe(2);
+  });
+
+  it("★ 도착한 국기는 그릴 수 있다 — 판 번호와 맵이 함께 움직인다", () => {
+    loadGlobeFlags(["kr"]);
+    expect(flagImage("kr")).toBeNull();
+
+    made[0]?.onload?.();
+    expect(flagImage("kr")).not.toBeNull();
+    expect(flagsVersion()).toBe(1);
+  });
+
+  it("실패한 국기는 올리지 않는다 — 다시 그려도 달라질 것이 없다", () => {
+    loadGlobeFlags(["kr"]);
+    made[0]?.onerror?.();
+    expect(flagsVersion()).toBe(0);
+  });
+
+  it("★ __resetFlags()가 판 번호도 되돌린다 — 남기면 다음 스위트가 이미 왔다고 본다", () => {
+    loadGlobeFlags(["kr"]);
+    made[0]?.onload?.();
+    expect(flagsVersion()).toBe(1);
+
+    __resetFlags();
+    expect(flagsVersion()).toBe(0);
+    expect(flagImage("kr")).toBeNull();
+  });
+});

@@ -13,7 +13,7 @@
  * <p><b>라이벌은 필터다.</b> 전체 순위 목록을 {@code 나 + 등록한 라이벌}로 걸러 다시 매길 뿐,
  * 별도 ZSET도 별도 점수도 만들지 않는다(FR-012, RK-13). 친구 요청·수락·알림은 없다(FR-013).
  *
- * <p>스펙: {@code specs/004-ranking/}. 상수(상위 N·주변 ±3)는 {@code RankingOrder},
+ * <p>스펙: {@code specs/004-ranking/}. 상수(한 페이지 행 수·상한)는 {@code RankingOrder},
  * 라이벌 상한·시드는 {@code backend.common.config.Constants} → {@code spec/plan.md §14}.
  */
 package com.penguinmilk.backend.ranking;

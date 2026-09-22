@@ -5,6 +5,7 @@ import com.penguinmilk.backend.auth.PenguinPrincipal;
 import com.penguinmilk.backend.auth.OAuth2SuccessHandler;
 import com.penguinmilk.backend.auth.ReturnToCaptureFilter;
 import com.penguinmilk.backend.common.error.CustomError;
+import com.penguinmilk.backend.common.observability.UserIdMdcFilter;
 import com.penguinmilk.backend.common.error.ErrorCode;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -20,6 +21,7 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestRedirectFilter;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
@@ -102,6 +104,19 @@ public class SecurityConfig {
                 .addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class)
                 // 구글로 떠나기 전에 returnTo를 세션에 적어 둔다(T065) — 인가 요청 리다이렉트보다 앞서야 한다
                 .addFilterBefore(returnToCaptureFilter, OAuth2AuthorizationRequestRedirectFilter.class)
+                // 요청 로그에 내부 userId를 싣는다(S15P21E103-289). 자리가 세션에서 컨텍스트를
+                // 복원하는 필터 <b>바로 뒤</b>인 것이 요점이다. 체인을 중간에 끊는 필터가 뒤쪽에
+                // 여럿 있는데(CsrfFilter는 토큰이 틀리면 거기서 끝내고, AuthorizationFilter는
+                // 권한이 모자라면 막는다), 그 자리들이야말로 누가 그랬는지 알고 싶은 자리다.
+                // 필터를 뒤에 두면 그 요청들의 로그에서 userId가 통째로 빠진다.
+                //
+                // ⚠️ **구글 로그인 콜백(/login/oauth2/code/google)의 로그는 이번 로그인을 가리키지
+                // 않는다.** 이 자리는 OAuth2LoginAuthenticationFilter보다 앞이라 콜백 요청에서도
+                // 실행되기는 하는데, 그때 읽는 것은 이번 인증이 끝나기 전의 컨텍스트다. 비로그인
+                // 상태에서 로그인하면 그 요청의 로그에는 userId가 없고, 이미 로그인한 세션이 다시
+                // 로그인하면 이전 userId가 남는다. 새로 로그인한 사람이 누구인지는 다음 요청부터
+                // 남는다 — 그 한 줄이 필요해지면 OAuth2SuccessHandler에서 따로 남겨야 한다.
+                .addFilterAfter(new UserIdMdcFilter(), SecurityContextHolderFilter.class)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, PERMIT_ALL_GET).permitAll()
                         .requestMatchers("/oauth2/**", "/login/oauth2/**", "/error").permitAll()

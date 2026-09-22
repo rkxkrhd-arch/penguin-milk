@@ -86,8 +86,8 @@ export function useCompanyChart(companyId: number, range: ChartRange = DEFAULT_R
 }
 
 /**
- * 관련 토픽 (FR-014~017). **핀·관련 뉴스·겹침 캡션이 이 하나를 나눠 쓴다** —
- * 셋을 따로 조회하면 같은 화면에서 핀과 뉴스 목록이 다른 집합이 될 수 있다.
+ * 관련 토픽 (FR-015~017). **관련 뉴스와 겹침 캡션이 이 하나를 나눠 쓴다** —
+ * 둘을 따로 조회하면 같은 화면에서 캡션이 목록에 없는 토픽을 가리킬 수 있다.
  */
 export function useCompanyTopics(companyId: number, range: ChartRange = DEFAULT_RANGE) {
   return useQuery<CompanyTopics>({

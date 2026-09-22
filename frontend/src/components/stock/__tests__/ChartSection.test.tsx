@@ -94,6 +94,36 @@ describe("ChartSection — 기간 전환", () => {
     await waitFor(() => expect(container.querySelectorAll("g > rect:first-of-type").length).toBe(8));
   });
 
+  /**
+   * ★ 탭 목록은 계약 `ChartRange`의 값 전부다. 화면이 일부만 그리면 서버는 받는데 아무도 못 부르는
+   * 기간이 생긴다. 순서는 짧은 것부터 — 백엔드 `PriceWindow.Range`의 선언 순서와 같다.
+   */
+  it("★ 기간 탭 다섯 개를 짧은 것부터 그린다 — 2W가 맨 앞이다", async () => {
+    routes.map.set("/api/companies/5/chart?range=3M", { range: "3M", bars: bars(3, 100) });
+    renderSection();
+
+    const group = screen.getByRole("group", { name: "차트 기간" });
+    const names = within(group)
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+
+    expect(names).toEqual(["2W", "1M", "3M", "6M", "1Y"]);
+  });
+
+  /** 새 탭도 제 기간으로 조회한다 — 탭만 늘고 요청이 안 바뀌면 3M 캐시가 2W 자리에 그려진다. */
+  it("2W 탭은 range=2W로 조회한다", async () => {
+    routes.map.set("/api/companies/5/chart?range=3M", { range: "3M", bars: bars(3, 100) });
+    routes.map.set("/api/companies/5/chart?range=2W", { range: "2W", bars: bars(10, 100) });
+
+    const { container } = renderSection();
+    await waitFor(() => expect(container.querySelectorAll("g > rect:first-of-type").length).toBe(3));
+
+    await userEvent.click(screen.getByRole("button", { name: "2W" }));
+
+    await waitFor(() => expect(routes.called).toContain("/api/companies/5/chart?range=2W"));
+    await waitFor(() => expect(container.querySelectorAll("g > rect:first-of-type").length).toBe(10));
+  });
+
   /** 눌린 것은 하나뿐이다. `aria-current`로 바꾸거나 `aria-pressed`를 지우면 깨진다. */
   it("활성 탭만 aria-pressed=true다", async () => {
     routes.map.set("/api/companies/5/chart?range=3M", { range: "3M", bars: bars(3, 100) });

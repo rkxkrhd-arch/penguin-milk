@@ -203,7 +203,7 @@ class CompanyTopicControllerTest extends PostgresRedisContainers {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
 
-        mvc.perform(get("/api/companies/" + semiconductorId("KR") + "/topics?range=2W"))
+        mvc.perform(get("/api/companies/" + semiconductorId("KR") + "/topics?range=3W"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION"));
     }

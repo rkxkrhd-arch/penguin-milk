@@ -36,6 +36,7 @@ class PriceWindowTest {
 
     @ParameterizedTest(name = "{0} -> 표시 {1}봉, 조회 {2}봉")
     @CsvSource({
+            "2W, 10, 70",
             "1M, 21, 81",
             "3M, 62, 122",
             "6M, 124, 184",
@@ -71,7 +72,7 @@ class PriceWindowTest {
     @Test
     @DisplayName("계약 enum에 없는 값은 거절한다 — 컨트롤러가 400으로 옮긴다")
     void rejectsUnknownRange() {
-        assertThatThrownBy(() -> PriceWindow.Range.from("2W"))
+        assertThatThrownBy(() -> PriceWindow.Range.from("3W"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -89,6 +90,30 @@ class PriceWindowTest {
                 .as("표시 첫 봉의 기준선 — null이면 자르고 계산한 것이다")
                 .isEqualTo(100.0);
         assertThat(bars).allSatisfy(b -> assertThat(b.volumeAvg20()).isNotNull());
+    }
+
+    @Test
+    @DisplayName("★ 2W도 이동평균선이 끊기지 않는다 — 표시 10봉이 전부 선행 60봉 뒤에 있다")
+    void twoWeeksStillCarryLongMovingAverage() {
+        // 짧은 기간이라고 파생 값이 사라지면 2W 탭만 선 없는 차트가 된다. 그렇게 되지 않는
+        // 근거는 fetchSize가 표시 구간과 무관하게 LOOKBACK을 통째로 더한다는 것 하나다 —
+        // 70봉을 읽으므로 ma60의 첫 비-null(59번)이 표시 시작(60번)보다 앞선다.
+        //
+        // ⚠️ 봉 수를 70으로 적지 않고 fetchSize에서 받는다. 숫자를 박아 두면 "짧은 기간에는
+        // 선행을 덜 읽자"는 변경이 들어와도 이 테스트가 초록으로 남는다 — 서비스는 그 함수가
+        // 정한 만큼만 읽으므로, 여기도 같은 함수를 지나야 같은 것을 재는 것이다.
+        int fetched = PriceWindow.fetchSize(PriceWindow.Range.W2);
+        List<PriceWindow.Bar> bars = PriceWindow.build(candles(fetched, 100), PriceWindow.Range.W2);
+
+        assertThat(bars).hasSize(10);
+        assertThat(bars).allSatisfy(b -> {
+            assertThat(b.ma60()).as("MA60 — 이게 null이면 2W에서 장기선이 사라진다").isEqualTo(100.0);
+            assertThat(b.ma20()).isEqualTo(100.0);
+            assertThat(b.volumeAvg20()).isNotNull();
+        });
+        assertThat(bars.get(0).date())
+                .as("가장 최근 10봉이어야 한다 — 오래된 쪽이 남았으면 자르는 방향이 뒤집힌 것이다")
+                .isEqualTo(DAY0.plusDays(fetched - 10));
     }
 
     @Test

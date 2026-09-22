@@ -13,8 +13,6 @@ import com.penguinmilk.backend.scoring.CheckRate;
 import com.penguinmilk.backend.scoring.ReturnRate;
 import com.penguinmilk.backend.user.User;
 import com.penguinmilk.backend.user.UserRepository;
-import com.penguinmilk.backend.wallet.OrderRepository;
-import com.penguinmilk.backend.wallet.SawAggregate;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -69,18 +67,18 @@ public class RankingService {
     private final RankingSnapshotRepository snapshotRepository;
     private final UserRepository userRepository;
     private final RivalService rivalService;
-    private final OrderRepository orderRepository;
+    private final CheckRateBoard checkRateBoard;
     private final FxGate fxGate;
 
     public RankingService(RankingBoard rankingBoard, RankingRefresher rankingRefresher,
             RankingSnapshotRepository snapshotRepository, UserRepository userRepository,
-            RivalService rivalService, OrderRepository orderRepository, FxGate fxGate) {
+            RivalService rivalService, CheckRateBoard checkRateBoard, FxGate fxGate) {
         this.rankingBoard = rankingBoard;
         this.rankingRefresher = rankingRefresher;
         this.snapshotRepository = snapshotRepository;
         this.userRepository = userRepository;
         this.rivalService = rivalService;
-        this.orderRepository = orderRepository;
+        this.checkRateBoard = checkRateBoard;
         this.fxGate = fxGate;
     }
 
@@ -221,10 +219,10 @@ public class RankingService {
         Map<Long, String> nicknames = new HashMap<>();
         userRepository.findAllById(userIds).forEach(u -> nicknames.put(u.getId(), u.getNickname()));
 
-        Map<Long, BigDecimal> checkRates = new HashMap<>();
-        for (SawAggregate agg : orderRepository.sawAggregateAll()) {
-            checkRates.put(agg.userId(), CheckRate.of(agg.sawSum(), agg.orderCount()));
-        }
+        // 확인율은 캐시를 경유한다. 예전에는 여기서 orders 전량을 wallet과 조인해 group by 했고,
+        // 그 비용이 요청마다가 아니라 페이지마다 × 방문자 전체로 들어왔다(012). 왜 그렇게 되는지와
+        // 실측값은 CheckRateBoard 주석에 있다.
+        Map<Long, BigDecimal> checkRates = checkRateBoard.allCheckRates();
 
         List<RankingOrder.Row> rows = new ArrayList<>(entries.size());
         for (RankingBoard.Entry entry : entries) {

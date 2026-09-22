@@ -20,7 +20,9 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
@@ -48,6 +50,13 @@ class AssetValuationTest {
 
     private final List<Company> companies = new ArrayList<>();
 
+    /**
+     * 012 — 평가가 시세를 {@code getQuotes} 한 번으로 읽으므로 스텁도 맵 하나다.
+     * {@link #quote}가 여기 담고 {@link #positions}가 통째로 돌려준다.
+     * <b>키를 안 넣으면 그 종목은 시세가 없는 것</b>이고, 평가는 거기서 503을 던진다.
+     */
+    private final Map<Long, QuoteService.Quote> quotesByCompanyId = new LinkedHashMap<>();
+
     private void wallet(long cashKrw) {
         when(walletRepository.findById(WALLET_ID)).thenReturn(Optional.of(new Wallet(1L, cashKrw)));
     }
@@ -66,17 +75,18 @@ class AssetValuationTest {
         return Position.open(WALLET_ID, companyId, qty, new BigDecimal(avgPrice), new BigDecimal(avgFx));
     }
 
-    /** Quote를 먼저 다 만든 뒤 스텁한다 — when(...) 안에서 다른 목을 부르면 Mockito가 꼬인다. */
+    /** Quote를 먼저 다 만든 뒤 담는다 — when(...) 안에서 다른 목을 부르면 Mockito가 꼬인다. */
     private void quote(Company company, String price) {
         BigDecimal priceLocal = new BigDecimal(price);
         QuoteService.Quote quote = new QuoteService.Quote(company.getId(), priceLocal,
                 company.getCurrency(), OffsetDateTime.now(), 0, BigDecimal.ZERO, priceLocal);
-        when(quoteService.getQuote(company)).thenReturn(quote);
+        quotesByCompanyId.put(company.getId(), quote);
     }
 
     private void positions(Position... rows) {
         when(positionRepository.findByWalletId(WALLET_ID)).thenReturn(Arrays.asList(rows));
         when(companyRepository.findAllById(any())).thenReturn(companies);
+        when(quoteService.getQuotes(any())).thenReturn(quotesByCompanyId);
     }
 
     private void fx(String rate) {
@@ -312,8 +322,9 @@ class AssetValuationTest {
     @Test
     void quoteFailurePropagatesAsQuoteUnavailable() {
         wallet(0L);
-        Company nvda = company(2L, "NVDA", "USD");
-        when(quoteService.getQuote(nvda)).thenThrow(new CustomError(ErrorCode.QUOTE_UNAVAILABLE));
+        company(2L, "NVDA", "USD");
+        // quote()를 부르지 않는다 — 일괄 조회가 결측을 부재로 주므로 맵에 키가 없는 것이
+        // 곧 "시세를 못 읽었다"다(012). 예전에는 getQuote가 던지도록 스텁했다.
         positions(position(2L, 3, "180", "1300"));
 
         assertThatThrownBy(() -> service.valuate(WALLET_ID))

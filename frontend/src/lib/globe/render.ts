@@ -269,7 +269,10 @@ export function renderGlobe(
   projection: GeoProjection,
   geo: GlobeGeo | null,
   hovered: CountryCode | null,
-  /** 업종 통계 호버 시 밝게 그릴 국가 (FR-023). 비어 있으면 강조 없음. */
+  /**
+   * 밝게 남길 국가 — 목록 밖은 `countryPaint`가 흐린다(FR-023 · 010 FR-004). 비어 있으면 강조 없음.
+   * 업종 행 호버·랜딩의 비춤·뉴스의 고름이 모두 이 자리로 들어온다(`engine.ts`의 `highlightList`).
+   */
   highlighted: readonly CountryCode[] = [],
   /** 지금 고른 나라. 시안으로 칠한다(2026-09-15). */
   selected: CountryCode | null = null,

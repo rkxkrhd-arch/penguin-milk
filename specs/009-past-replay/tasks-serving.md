@@ -132,7 +132,7 @@
 - [X] **S39** [US3] `POST /api/replay/sessions` · `GET .../current` · `POST .../finish` 구현
 - [X] **S40** [US3] ★ **격리 증명** `replay/ReplayIsolationIT` — 과거 플레이 열 회차를 매매까지 돌린 뒤 **실시간 지갑 잔고 0원 · 랭킹 0계단 · 확인율 불변 · 기여도 불변 · 주문 목록 건수 불변 · 플레이 주문의 T+1 채점 0건**(SC-003). S02·S04가 여기서 값을 한다
 - [X] **S41** [P] [US3] `frontend/src/components/shell/AccountMenu.tsx`에 `과거 모의 투자` 진입점을 더한다(FR-018). **좌측 레일에 두지 않는다**(S8) — `navItems.ts`의 "네 개다" 결정을 뒤집지 않고 `SideNav.test.tsx`의 모드 토글 가드도 그대로 통과한다
-- [X] **S42** [US3] `frontend/src/app/replay/page.tsx` — 타임라인 + 히트맵 + 프리셋 목록
+- [X] **S42** [US3] `frontend/src/app/replay/page.tsx` — 타임라인 + 히트맵 + 프리셋 목록 *(아래 "S35·S42의 '타임라인 + 히트맵'이 FR-019와 어긋난다" 참고 — 만든 것은 프리셋 카드 목록뿐이다. **2026-09-22에 그 카드를 사건 사진 + 오버레이로 바꿨다**(FR-019-A) — `components/replay/ScenarioList.tsx`의 `ScenarioCard`와 `scenarioImage.ts`, 사진은 `public/replay/`)*
 - [X] **S43** [US3] `frontend/src/lib/replay.ts` 훅과 쿼리 키. 세션 상태는 서버가 소유하므로 **Zustand에 사본을 두지 않는다**
 - [X] **S44** [US3] 세션 중 화면 가장자리 글로우(FR-026)와 종료 후 흔적 없음(FR-025)
 

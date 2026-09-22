@@ -563,6 +563,64 @@
           "sort": "desc"
         }
       }
+    },
+    {
+      "id": 11,
+      "title": "순위표 조회 p95 (FR-021 목표 100ms)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "008 FR-021의 일곱 목표 가운데 이것만 임계가 100ms다. 위의 `응답 지연 p95`는 모든 URI를 한 장에 그리느라 임계선이 200ms·300ms라서 순위표가 목표를 넘겨도 초록으로 보인다. 그래서 이 경로만 따로 둔다. 012에서 확인율 집계를 saw:agg 캐시로 옮긴 뒤 주문 10만 건에서 1.95초 → 6.67ms였다. 이 선이 다시 0.1s로 올라오면 그 캐시가 안 먹고 있다는 뜻이다 — bench/README.md 참고.",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 48
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, server) (rate(http_server_requests_seconds_bucket{uri=\"/api/ranking\"}[5m])))",
+          "legendFormat": "{{server}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {},
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 0.1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
     }
   ]
 }

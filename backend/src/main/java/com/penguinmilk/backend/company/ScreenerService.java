@@ -134,9 +134,13 @@ public class ScreenerService {
                 sortKey.hasBadge() ? snapshots(ids) : Map.of();
         Map<String, IndustryMetricAverage.Stat> industryAvgs =
                 sortKey.hasBadge() ? industryAverages(sortKey) : Map.of();
+        // 시세도 SQL 넷과 같이 일괄로 읽는다. 예전에는 toCard가 종목마다 GET을 내서 한 화면에
+        // 48왕복까지 갔다 — 배칭을 논하는 이 클래스의 유일한 미배치 읽기였다(012).
+        Map<Long, QuoteService.Quote> quotes = quoteService.getQuotes(companies);
 
         List<CompanyCard> items = companies.stream()
-                .map(company -> toCard(company, usdKrw, sortKey, volumeRatios, newsCounts, snapshots, industryAvgs))
+                .map(company -> toCard(company, usdKrw, sortKey, quotes, volumeRatios, newsCounts,
+                        snapshots, industryAvgs))
                 .filter(Objects::nonNull)
                 .sorted(sortKey.comparator())
                 .toList();
@@ -190,21 +194,18 @@ public class ScreenerService {
      * 표현할 방법이 없다. {@code price} nullable 정정을 요청했다(요청 ⑰). 그때까지는 빠지는 쪽이
      * 낫다: 0원짜리 카드는 거짓이고, 없는 카드는 그냥 없다.
      *
-     * <p>{@code QUOTE_UNAVAILABLE}만 삼킨다 — 다른 {@code CustomError}(설정 오류 등)를 함께
-     * 삼키면 진짜 고장이 조용히 사라진다.
+     * <p>일괄 조회가 결측을 <b>예외가 아니라 부재</b>로 주므로 여기서 삼킬 예외가 없다(012).
+     * 예전에는 {@code QUOTE_UNAVAILABLE}만 골라 삼키고 다른 {@code CustomError}는 다시 던졌는데,
+     * 그 분기는 단건 조회가 던지던 시절의 것이다. 지금은 맵에 없으면 없는 것이다.
      */
     private CompanyCard toCard(Company company, BigDecimal usdKrw, ScreenerSort sortKey,
+            Map<Long, QuoteService.Quote> quotes,
             Map<Long, BigDecimal> volumeRatios, Map<Long, Integer> newsCounts,
             Map<Long, ScreenerStatsRepository.SnapshotRow> snapshots,
             Map<String, IndustryMetricAverage.Stat> industryAvgs) {
 
-        QuoteService.Quote quote;
-        try {
-            quote = quoteService.getQuote(company);
-        } catch (CustomError e) {
-            if (e.code() != ErrorCode.QUOTE_UNAVAILABLE) {
-                throw e;
-            }
+        QuoteService.Quote quote = quotes.get(company.getId());
+        if (quote == null) {
             log.warn("시세를 읽을 수 없어 스크리너에서 제외: companyId={} code={}",
                     company.getId(), company.getCode());
             return null;

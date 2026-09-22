@@ -1268,7 +1268,7 @@ components:
     ChartRange:
       name: range
       in: query
-      schema: { type: string, enum: [1M, 3M, 6M, 1Y], default: 3M }
+      schema: { type: string, enum: [2W, 1M, 3M, 6M, 1Y], default: 3M }
     AsOfDate:
       name: date
       in: query

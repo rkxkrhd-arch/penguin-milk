@@ -90,9 +90,40 @@
 
 ---
 
+### 2026-09-22 — 기간 탭에 `2W`를 더했다 (계약 `ChartRange` 변경)
+
+**바뀐 것**: `openapi.yaml`의 공유 파라미터 `ChartRange`가 `[1M, 3M, 6M, 1Y]`에서
+**`[2W, 1M, 3M, 6M, 1Y]`**가 됐다. `default: 3M`은 그대로다. `/chart`와 `/topics`가 이 파라미터를
+공유하므로 **두 경로가 함께** 두 주를 받는다.
+
+**왜 계약부터 고쳤나**: 이 enum이 프론트 타입(`pnpm gen:api` → `schema.d.ts`)과 백엔드
+`PriceWindow.Range`의 **공통 출처**다. 어느 한쪽에만 값을 더하면 화면에는 탭이 있는데 서버가
+400을 주거나, 서버는 받는데 아무도 못 부르는 기간이 생긴다.
+
+**새로 만든 데이터는 없다.** `2W`는 표시 10거래일이고 `daily_price`를 그대로 읽는다.
+**파생 값도 그대로 나온다** — `fetchSize`가 기간과 무관하게 선행 60거래일을 더하므로(70봉 조회)
+표시 10봉이 전부 MA60 뒤에 선다. `PriceWindowTest#twoWeeksStillCarryLongMovingAverage`가 잠근다.
+
+**처음에는 `1W`(5봉)였다.** 화면으로 보니 거래량 막대 하나가 논리 폭의 14%를 차지해 추세가 아니라
+블록으로 읽혔다(`VolumeChart`의 막대 폭이 봉 수에 반비례한다). 10봉이면 1M(21봉)과 같은 결이다.
+그리고 **`2W`는 그때까지 테스트에서 "계약 밖 값"으로 쓰이던 문자열이었다** — 세 곳(`ChartControllerTest`·
+`CompanyTopicControllerTest`·`PriceWindowTest`)을 `3W`로 옮겼다. 계약에 값을 더할 때는 그 값이
+음성 테스트의 고정값인지 먼저 본다.
+
+**이보다 짧은 `24H`는 같은 방식으로 못 넣는다.** 저장하는 시세가 `daily_price` 하루 한 행뿐이고,
+실시간 틱은 Redis `price:{mkt}:{code}`에 60초만 머문 뒤 사라진다(`jobs/stream_realtime.py`,
+011 `data-model.md` — *"영속 데이터를 추가하지 않는다"*). 분·시간 봉은 새 표와 새 수집 경로,
+그리고 `Bar.date`(`format: date`)를 시각으로 바꾸는 계약 변경이 함께 필요하다.
+
+---
+
 ### 검증
 
 `CompanyContractTest`(`backend/src/test/.../contract/`)가 002 소유 경로 5개에 대해 springdoc `/v3/api-docs`와 `openapi.yaml`을 대조한다. 어긋나면 머지 차단.
+
+⚠️ **이 대조가 `range`의 enum까지 보지는 않는다** — `ChartController`가 `String`으로 받아
+springdoc이 허용 값을 모른다. 계약 enum과 `PriceWindow.Range`가 어긋나는 것은
+`ChartControllerTest`(계약 밖 값 400)와 `PriceWindowTest`(값 대조)가 잡는다.
 
 비교 규칙은 `ContractDocs`에 있다 — 001 `OpenApiDiffTest`(T030)와 같은 방식이지만 **별도 파일**이다. 001 파일은 자기 사본을 그대로 갖고 있으며, 한 벌로 합칠지는 001 오너가 정한다.
 

@@ -3258,7 +3258,7 @@ export interface components {
         UserId: number;
         /** @description 사용자 id 또는 `me` */
         UserIdOrMe: number | "me";
-        ChartRange: "1M" | "3M" | "6M" | "1Y";
+        ChartRange: "2W" | "1M" | "3M" | "6M" | "1Y";
         /**
          * @description 열람할 날짜 `YYYY-MM-DD` (009 FR-009·FR-011·FR-017). **생략하면 지금과 똑같이** 적재된
          *     최신 날짜다(FR-009 — 아무것도 조작하지 않으면 1차와 동일). 네 뉴스 경로가 이 파라미터

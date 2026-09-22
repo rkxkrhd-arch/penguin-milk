@@ -233,6 +233,44 @@ export function shouldAutoSpin(s: {
   );
 }
 
+/**
+ * 렌더러가 받는 **강조 목록 하나**를 정한다 — 목록 밖은 `light.ts`의 `COUNTRY_FILL_ALPHA.dimmed`로
+ * 낮춰지므로, 여기서 고른 나라만 밝게 남는다(005 FR-023 · 010 FR-004).
+ *
+ * <p><b>비어 있지 않은 쪽 하나를 고른다.</b> 셋을 합치거나 서로 섞으면 "업종 행을 가리키는 동안
+ * 고른 나라도 같이 밝은" 상태가 생겨 무엇을 묻고 있는지가 흐려진다.
+ *
+ * <p>★ <b>`selectedCountry`가 2026-09-22에 들어왔다</b>(오너 보고 — *"뉴스 페이지 지구본은
+ * 안 되어 있다"*). 나라를 고르면 물러나는 그림은 랜딩에만 있었고 `/news`에는 없었다. 두 화면이
+ * 같은 렌더러를 쓰는데도 갈렸던 이유는 <b>고르는 통로가 달라서다</b> — 랜딩은 `spotlight()`,
+ * 뉴스는 `select()`를 쓴다(그 둘을 나눈 이유는 `store.ts`의 `spotlightCountry` 주석에 있다).
+ * 나뉜 것은 <b>자리와 크기</b>이고 강조까지 나눌 이유는 없었다.
+ *
+ * <p><b>가리킨 나라는 고름이 흐릴 때만 함께 남긴다.</b> `/news`의 지구본은 조작 대상이라, 고른
+ * 나라를 보는 동안에도 다른 나라를 가리켜 견주고 그 자리에서 바꾼다(그래서 `shouldLabelCountry`가
+ * 그때 코드를 둘 다 적는다). 가리킨 나라까지 물러나게 하면 <b>커서가 닿은 것이 물러나는</b>
+ * 그림이 되어, 국기가 옅어지는 것 말고는 손이 닿았다는 신호가 테두리 0.2px뿐이다.
+ *
+ * <p>⚠️ <b>업종 행(`highlightedCountries`)에서는 가리킴을 빼 주지 않는다.</b> 그 목록은 "이 업종
+ * 토픽이 있는 나라"라는 <b>답</b>이고, 목록 밖을 가리켰다고 밝히면 커서가 답을 뒤집는다 —
+ * 그쪽에서 흐림이 이기는 이유는 `light.ts`의 `countryPaint` 주석에 있다.
+ */
+export function highlightList(s: {
+  highlightedCountries: readonly CountryCode[];
+  spotlightCountry: CountryCode | null;
+  selectedCountry: CountryCode | null;
+  hoveredCountry: CountryCode | null;
+}): readonly CountryCode[] {
+  if (s.highlightedCountries.length > 0) return s.highlightedCountries;
+  if (s.spotlightCountry) return [s.spotlightCountry];
+  if (!s.selectedCountry) return s.highlightedCountries;
+  // 같은 나라를 두 번 넣지 않는다 — 서명이 목록을 그대로 이어 붙이므로(`globeRenderSignature`)
+  // `kr`과 `kr,kr`이 다른 문자열이 되어, 고른 나라에 커서를 올리기만 해도 다시 그린다.
+  return s.hoveredCountry && s.hoveredCountry !== s.selectedCountry
+    ? [s.selectedCountry, s.hoveredCountry]
+    : [s.selectedCountry];
+}
+
 /** 위아래 회전의 한계 — 극을 넘어가면 지구본이 뒤집혀 방향 감각을 잃는다(005 FR-002). */
 export const PHI_LIMIT = 90;
 
@@ -604,20 +642,14 @@ function step(dtMs: number): void {
   const { hoveredCountry, selectedCountry, highlightedCountries, spotlightCountry } =
     state;
 
-  /*
-   * 렌더러가 받는 강조 목록은 **하나다**(010 FR-004). 목록에 없는 나라는 0.22로 낮춰지므로
-   * 비추는 나라만 밝게 남는다 — 랜딩이 원하는 것이 정확히 그것이고 `render.ts`가 이미 한다.
-   *
-   * 둘 중 비어 있지 않은 쪽을 고른다. 뉴스 화면은 `spotlightCountry`를 채우지 않고 랜딩은
-   * `highlightedCountries`(업종 행 호버, 005 FR-023)를 채우지 않으므로 둘이 동시에 차는 일이
-   * 없다. 합치거나 우선순위를 만들면 쓰이지 않는 분기가 생긴다.
-   */
-  const highlights =
-    highlightedCountries.length > 0
-      ? highlightedCountries
-      : spotlightCountry
-        ? [spotlightCountry]
-        : highlightedCountries;
+  // 어느 나라를 밝게 남길지는 `highlightList`가 정한다 — 셋이 들어오는 자리라 분기를
+  // 캔버스 루프 안에 두면 테스트로 잴 수 없다(`__tests__/highlightList.test.ts`).
+  const highlights = highlightList({
+    highlightedCountries,
+    spotlightCountry,
+    selectedCountry,
+    hoveredCountry,
+  });
 
   /*
    * **정면 회전이 돌 때는 드래그·자전을 겹치지 않는다.** 겹치면 목표에 도착해도

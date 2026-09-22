@@ -51,28 +51,59 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
      * <p>제목(④)이 빠져 있는 것이 요점이다. 제목은 <b>2순위</b>라 정렬의 첫 키가 "이 조건으로
      * 잡혔는가"이고(§3 ④), 그래서 이 조각만 따로 필요하다.
      *
-     * <p>{@code aliasCompanyId}는 검색어가 종목 별칭일 때 결과를 <b>넓힌다</b>(FR-016) —
+     * <p>{@code aliasCompanyId}는 검색어가 별칭일 때 결과를 <b>넓힌다</b>(FR-016) —
      * 좁히는 {@code scopeCompanyId}(FR-014)와 방향이 반대다. 자세한 표는
      * {@link SearchFilters} docblock에.
+     *
+     * <h4>참/거짓이 아니라 id 목록이다 ({@code S15P21E103-291})</h4>
+     * 갈래마다 {@code t.id}·{@code t.industry}를 받아 쓰는 {@code EXISTS}였는데, 그러면 바깥
+     * {@code topic} 행마다 다시 실행된다. 플래너는 그런 서브플랜의 선택도를 추정하지 못해
+     * 기본값 0.5를 쓰고, {@code OR}로 묶이면 0.75가 된다 — 2026-09-21 pm 실측에서 행 추정이
+     * 35,697인데 실제는 407이었고, 그 추정으로 매긴 비용 1,262,097이 JIT까지 불러 1,029ms가 됐다.
+     *
+     * <p>그래서 <b>바깥 행을 참조하지 않는 네 개의 {@code select}</b>로 바꿨다. 각각 한 번만
+     * 돌고, {@link #MATCH_WHERE}가 {@code t.id in (…)}으로 받으면 플래너가 세미 조인으로 풀어
+     * 실제에 가까운 행 수를 추정한다(502 대 408).
+     *
+     * <p>업종·별칭 갈래의 {@code <> ''}·{@code is not null} 가드는 값이 비었을 때 그 갈래를
+     * {@code One-Time Filter: false}로 접게 한다. 없으면 검색어가 업종명이 아닐 때에도
+     * {@code topic}을 한 번 더 훑는다.
      */
-    String PRIMARY_MATCH = """
-            (exists (select 1 from topic_keyword tk
-                     where tk.topic_id = t.id
-                       and tk.keyword_id = any (case when :keywordIds = '' then '{}'::bigint[]
-                                                     else string_to_array(:keywordIds, ',')::bigint[] end))
-             or t.industry = any (case when :industries = '' then '{}'::text[]
-                                       else string_to_array(:industries, ',') end)
-             or (cast(:aliasCompanyId as bigint) is not null
-                 and (exists (select 1 from topic_company tc
-                              where tc.topic_id = t.id
-                                and tc.company_id = cast(:aliasCompanyId as bigint))
-                   or t.industry = (select c.industry from company c
-                                    where c.id = cast(:aliasCompanyId as bigint)))))""";
+    String PRIMARY_IDS = """
+        select tk.topic_id
+          from topic_keyword tk
+         where tk.keyword_id = any (case when :keywordIds = '' then '{}'::bigint[]
+                                        else string_to_array(:keywordIds, ',')::bigint[] end)
+        union
+        select t2.id
+          from topic t2
+        where :industries <> ''
+          and t2.industry = any (string_to_array(:industries, ','))
+        union
+        select tc.topic_id
+          from topic_company tc
+        where tc.company_id = cast(:aliasCompanyId as bigint)
+        union
+        select t3.id
+          from topic t3
+        where cast(:aliasCompanyId as bigint) is not null
+           and t3.industry = (select c.industry from company c
+                              where c.id = cast(:aliasCompanyId as bigint))""";
 
-    /** 계약 §3 <b>④</b> — 제목 부분 일치. 자모 유사는 1차에 없다({@code S15P21E103-128}). */
-    String TITLE_MATCH = """
-            exists (select 1 from unnest(string_to_array(:words, ' ')) as w(text)
-                    where t.title ilike '%' || w.text || '%')""";
+    /**
+     * 계약 §3 <b>④</b> — 제목 부분 일치. 자모 유사는 1차에 없다({@code S15P21E103-128}).
+     *
+     * <p><b>{@code unnest}가 바깥이고 {@code topic}이 안쪽인 것이 요점이다.</b> 이 순서라야
+     * {@code t4}에 닿는 시점에 패턴이 상수로 정해져 있고, 그때만 {@code idx_topic_title_trgm}이
+     * 인덱스 조건으로 쓰인다. 이것을 {@code exists (… where t.title ilike …)}로 되돌리면
+     * 제목이 바깥 행에서 오는 값이 되어 인덱스가 있어도 계획에서 사라지고, 행마다 본문을 읽는다
+     * (2026-09-21 pm 실측 {@code loops=46943} · 46,763행을 꺼내서 버림).
+     * {@code SearchQueryShapeIT}가 그 회귀를 인덱스 이름으로 잡는다.
+     */
+    String TITLE_IDS = """
+        select t4.id
+          from unnest(string_to_array(:words, ' ')) as w(text)
+          join topic t4 on t4.title ilike '%' || w.text || '%'""";
 
     /**
      * 계약 §7 필터 — 전부 조합 가능하고 <b>기본 전체</b>(FR-005).
@@ -89,7 +120,7 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
      * {@code asOf}가 창의 시작만 옮겨 2020년 주차에서 2026년 기사가 딸려 온다.
      *
      * <p>{@code scopeCompanyId}의 "관련" 정의는 002 FR-017 그대로 — 직접 영향 ∪ 그 종목의 업종.
-     * {@link #PRIMARY_MATCH}의 별칭 분기와 <b>같은 조건이고 방향만 반대다</b>({@code is null or}
+     * {@link #PRIMARY_IDS}의 별칭 분기와 <b>같은 조건이고 방향만 반대다</b>({@code is null or}
      * 대 {@code is not null and}). 한쪽만 고치면 검색 진입과 필터가 다른 집합을 보게 된다.
      *
      * <p><b>002 {@code CompanyTopicRepository.findRelated}와는 두 벌이다.</b> 그쪽은
@@ -121,8 +152,8 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
      * {@code CompanyTopicRepository.findRelated}와 같은 규칙이다.
      */
     String MATCH_WHERE = """
-            where t.industry is not null
-              and (""" + PRIMARY_MATCH + " or " + TITLE_MATCH + ")\n" + FILTERS;
+        where t.industry is not null
+          and t.id in (""" + PRIMARY_IDS + "\nunion\n" + TITLE_IDS + ")\n" + FILTERS;
 
     /** 1단계 결과 — 매칭된 키워드 하나(006 R-04). */
     interface MatchedKeyword {
@@ -267,7 +298,9 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
      * <b>2단계 — 토픽을 한 번에</b>(R-04). 계약 {@code search-matching.md} §3 ①~④의 합집합.
      *
      * <p><b>{@code DISTINCT}가 없는 것이 요점이다.</b> {@code topic}을 기준으로 한 번만 조회하고
-     * 조건은 {@code EXISTS}로 붙이므로 한 토픽은 구조적으로 한 행이다(SC-007). 조인으로 붙였다면
+     * 조건을 {@code t.id in (…)}으로 붙이므로 한 토픽은 구조적으로 한 행이다(SC-007) —
+     * {@code IN}은 세미 조인이라 안쪽이 같은 id를 몇 번 내든 바깥은 한 번만 나온다. 그래서
+     * 안쪽 합집합도 {@code union all}이 아니라 <b>{@code union}</b>이어야 한다. 조인으로 붙였다면
      * 키워드 수만큼 행이 불어나 {@code DISTINCT}로 지워야 했을 텐데, 그건 증상을 지우는 방식이라
      * 조건이 하나 늘었을 때 중복이 새로 생겨도 아무도 모른다.
      *
@@ -318,8 +351,8 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
             """ + MATCH_WHERE + """
 
             order by
-                case when """ + PRIMARY_MATCH + """
-                     then 0 else 1 end asc,
+                case when t.id in (""" + PRIMARY_IDS + """
+                    ) then 0 else 1 end asc,
                 (select count(*)
                  from unnest(string_to_array(:words, ' ')) with ordinality as w(text, pos)
                  join unnest(string_to_array(:wordKeywords, '|')) with ordinality as wk(ids, pos)

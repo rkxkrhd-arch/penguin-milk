@@ -90,9 +90,6 @@ class SearchQueryShapeIT extends PostgresRedisContainers {
     /** R-05가 정한 쿼리 수 상한. 환율이 개입하지 않는 경로에 적용한다(위 docblock). */
     private static final int QUERY_BUDGET = 8;
 
-    /** R-06 재검토 조건. 이 값을 넘으면 topic.title trigram 인덱스를 다시 판단해야 한다. */
-    private static final long TOPIC_SCALE_ASSUMPTION = 50_000;
-
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @Autowired
@@ -207,9 +204,10 @@ class SearchQueryShapeIT extends PostgresRedisContainers {
     /**
      * 키워드 사전 조회가 <b>trigram 인덱스를 쓸 수 있는 형태인지</b> 본다(R-05).
      *
-     * <p>{@code keyword}는 007이 실제 사전을 채우면 수천 행으로 늘어나는 표다. 조건을 인덱스가
-     * 못 타는 형태로 바꾸면(예: 컬럼을 함수로 감싸면) 그때부터 사전 전체를 훑는다. 목 사전이
-     * 20행인 지금은 그 회귀가 느려짐으로 드러나지 않으므로 계획의 형태로 잡아야 한다.
+     * <p>{@code keyword}는 007이 채운 실제 사전이 들어간 표다 — 2026-09-21 pm 실측 184,315행.
+     * 조건을 인덱스가 못 타는 형태로 바꾸면(예: 컬럼을 함수로 감싸면) 그때부터 사전 전체를
+     * 훑는다. 목 사전이 20행인 여기서는 그 회귀가 느려짐으로 드러나지 않으므로 계획의 형태로
+     * 잡아야 한다.
      *
      * <p><b>{@code enable_seqscan}을 끄는 이유</b>: 20행짜리 표에서는 인덱스가 있어도 플래너가
      * 항상 순차 스캔을 고른다. 실제로 그것이 더 싸기 때문이며 잘못된 선택이 아니다. 그래서
@@ -289,25 +287,47 @@ class SearchQueryShapeIT extends PostgresRedisContainers {
     }
 
     /**
-     * R-06이 기댄 가정을 고정한다. {@code topic.title} trigram 인덱스를 1차에 넣지 않기로 한
-     * 근거가 "토픽이 수천 행이므로 제목 순차 스캔이 응답 예산의 1퍼센트에도 못 미친다"였다.
-     * 규모가 그 가정을 벗어나면 판단을 다시 해야 하는데, 알려 주는 장치가 없으면 아무도 모르고
-     * 넘어간다.
+     * 제목 2순위 매칭이 <b>trigram 인덱스를 쓸 수 있는 형태인지</b> 본다(R-05).
      *
-     * <p><b>재검토 조건</b>: {@code topic}이 {@value #TOPIC_SCALE_ASSUMPTION}행을 넘거나, 제목
-     * 매칭이 응답 시간 예산의 20퍼센트를 넘는 경우다. 인덱스를 넣으려면 스키마를 바꿔야 하므로
-     * 마이그레이션 절차 문제({@code S15P21E103-123})가 먼저 풀려 있어야 한다.
+     * <p>이 자리에는 원래 "{@code topic}이 50,000행을 넘지 않는다"는 단언이 있었다. R-06이
+     * 제목 인덱스를 1차에 넣지 않으면서 "토픽이 수천 행이라 제목 순차 스캔이 예산의 1퍼센트에도
+     * 못 미친다"를 근거로 삼았고, 그 가정이 깨지면 알려 주라고 둔 장치였다.
+     *
+     * <p><b>그 장치는 한 번도 울리지 않았다.</b> 세고 있던 것이 Testcontainers의 목 DB(30여 행)
+     * 였기 때문이다. 2026-09-21 pm 운영 DB는 이미 70,334행이었고 {@code findTopics}가 1,029ms
+     * 였다({@code S15P21E103-291}). 운영 규모를 테스트가 알 방법이 없으므로 규모를 세는 단언은
+     * 되살리지 않는다 — 대신 인덱스를 넣고, <b>그 인덱스가 계획에 실제로 쓰이는지</b>를 본다.
+     *
+     * <p>잡으려는 회귀는 이것이다. {@link SearchRepository#TITLE_IDS}를 예전처럼
+     * {@code exists (… where t.title ilike …)}로 되돌리면 제목이 바깥 행에서 오는 값이 되어,
+     * {@code idx_topic_title_trgm}이 있어도 계획에서 사라지고 행마다 본문을 읽는다. 목 데이터
+     * 규모에서는 그것이 느려짐으로 드러나지 않으므로 인덱스 <b>이름</b>으로 잡는다.
+     *
+     * <p>{@code keywordIds}를 비우는 이유는 제목 갈래만 남겨 그 갈래가 인덱스를 타는지 또렷하게
+     * 보기 위해서다. {@code enable_seqscan}을 끄는 이유는
+     * {@link #keywordLookupCanUseTheTrigramIndex}와 같다.
      */
     @Test
     @Transactional
-    @DisplayName("R-06의 토픽 규모 가정이 유지된다")
-    void topicScaleAssumptionStillHolds() {
-        // 재검토 조건이 "넘으면"이므로 경계값 자체는 아직 가정 안이다. isLessThan으로 두면
-        // 정확히 50,000행에서 실패해 문서와 어긋난다(코드리뷰 2026-09-03 지적).
-        assertThat(count("topic"))
-                .as("이 값이 %d를 넘으면 R-06(제목 인덱스 미추가)을 다시 검토한다",
-                        TOPIC_SCALE_ASSUMPTION)
-                .isLessThanOrEqualTo(TOPIC_SCALE_ASSUMPTION);
+    @DisplayName("토픽 제목 매칭이 trigram 인덱스를 탄다")
+    void topicTitleLookupCanUseTheTrigramIndex() {
+        Map<String, String> literals = new LinkedHashMap<>();
+        literals.put("words", quote("반도체"));
+        literals.put("keywordIds", quote(""));
+        literals.put("industries", quote(""));
+        literals.put("aliasCompanyId", "null");
+        literals.put("country", "null");
+        literals.put("industryFilter", "null");
+        literals.put("fromDate", "null");
+        literals.put("untilDate", "null");
+        literals.put("onDate", "null");
+        literals.put("scopeCompanyId", "null");
+
+        String plan = explainWithoutSeqScan(sqlOf("countTopics"), literals);
+
+        assertThat(plan).as("계획 전문:%n%s", plan)
+                .contains("idx_topic_title_trgm")
+                .doesNotContain("Seq Scan on topic t4");
     }
 
     // 도우미
@@ -344,11 +364,6 @@ class SearchQueryShapeIT extends PostgresRedisContainers {
     /** SQL 문자열 리터럴로 감싼다. 테스트가 넣는 값에 홑따옴표는 없지만 형태를 지켜 둔다. */
     private static String quote(String value) {
         return "'" + value.replace("'", "''") + "'";
-    }
-
-    private long count(String table) {
-        return ((Number) entityManager.createNativeQuery("select count(*) from " + table)
-                .getSingleResult()).longValue();
     }
 
     private long totalFor(String q, String... params) throws Exception {

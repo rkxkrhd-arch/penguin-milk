@@ -74,14 +74,19 @@ class ChartControllerTest extends PostgresRedisContainers {
     @DisplayName("★ 가장 최근 구간이다 — 오래된 쪽이 잘려 나왔으면 마지막 봉이 옛날이다")
     void barsEndAtTheMostRecentTradingDay() throws Exception {
         long id = anyCompanyId();
+        JsonNode w2 = chart(id, "?range=2W").get("bars");
         JsonNode m3 = chart(id, "?range=3M").get("bars");
         JsonNode y1 = chart(id, "?range=1Y").get("bars");
 
+        String w2Last = w2.get(w2.size() - 1).get("date").asText();
         String m3Last = m3.get(m3.size() - 1).get("date").asText();
         String y1Last = y1.get(y1.size() - 1).get("date").asText();
 
         assertThat(m3Last)
                 .as("기간이 달라도 끝나는 날은 같아야 한다 — 최근에서 거슬러 올라가므로")
+                .isEqualTo(y1Last);
+        assertThat(w2Last)
+                .as("★ 2W는 '최근 두 주'다 — 가장 짧은 구간이라 방향이 뒤집히면 여기서 먼저 드러난다")
                 .isEqualTo(y1Last);
     }
 
@@ -92,15 +97,18 @@ class ChartControllerTest extends PostgresRedisContainers {
     }
 
     @Test
-    @DisplayName("기간 탭을 바꾸면 봉 수가 바뀐다 — 1M ≤ 3M")
+    @DisplayName("기간 탭을 바꾸면 봉 수가 바뀐다 — 2W ≤ 1M ≤ 3M")
     void rangeChangesBarCount() throws Exception {
         long id = anyCompanyId();
 
+        int w2 = chart(id, "?range=2W").get("bars").size();
         int m1 = chart(id, "?range=1M").get("bars").size();
         int m3 = chart(id, "?range=3M").get("bars").size();
 
+        assertThat(w2).isEqualTo(10);           // seed 90봉 > 10이라 정확히 10
         assertThat(m1).isEqualTo(21);           // seed 90봉 > 21이라 정확히 21
         assertThat(m3).isLessThanOrEqualTo(62); // seed가 90봉이라 62를 채운다
+        assertThat(w2).isLessThanOrEqualTo(m1);
         assertThat(m1).isLessThanOrEqualTo(m3);
     }
 
@@ -150,7 +158,7 @@ class ChartControllerTest extends PostgresRedisContainers {
     @Test
     @DisplayName("계약에 없는 기간은 400 — 500이 아니다")
     void badRangeIsValidationError() throws Exception {
-        mvc.perform(get("/api/companies/" + anyCompanyId() + "/chart?range=2W"))
+        mvc.perform(get("/api/companies/" + anyCompanyId() + "/chart?range=3W"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION"));
     }

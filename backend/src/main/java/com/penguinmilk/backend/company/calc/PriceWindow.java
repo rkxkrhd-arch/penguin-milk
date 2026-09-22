@@ -47,8 +47,23 @@ public final class PriceWindow {
                       Double volumeAvg20, Double volumeRatio, boolean spike) {
     }
 
-    /** 기간 탭 — 001 계약 {@code ChartRange} enum({@code 1M/3M/6M/1Y})과 1:1. */
+    /**
+     * 기간 탭 — 001 계약 {@code ChartRange} enum({@code 2W/1M/3M/6M/1Y})과 1:1.
+     *
+     * <p>선언 순서가 화면의 탭 순서이자 400 응답의 {@code allowed: …} 순서다
+     * ({@code ChartRangeParam}이 이 순서를 유지한다). 짧은 것부터 적는다.
+     */
     public enum Range {
+        /**
+         * 두 주 — 거래일 10일. <b>봉이 열 개뿐이라 MA60이 표시 구간을 덮는지 먼저 본다</b>:
+         * {@link #fetchSize}가 70봉을 읽으므로 표시 10봉은 전부 선행 60봉을 갖는다. 즉
+         * 이동평균선이 끊기지 않는다 — 짧은 구간이라고 파생 값이 사라지지 않는 것은 이 덕이다.
+         *
+         * <p>가장 짧은 칸을 <b>한 주(5봉)가 아니라 두 주</b>로 둔 것은 그림이 너무 성겨지기
+         * 때문이다. 봉이 다섯이면 거래량 막대 폭이 논리 폭의 14%까지 벌어져 추세가 아니라
+         * 블록으로 읽힌다(2026-09-22, 화면으로 확인하고 되돌렸다).
+         */
+        W2("2W", 10, 14),
         M1("1M", 21, 30),
         M3("3M", 62, 91),
         M6("6M", 124, 182),
@@ -67,7 +82,7 @@ public final class PriceWindow {
             this.calendarDays = calendarDays;
         }
 
-        /** 계약의 query 값 그대로 — {@code 1M}·{@code 3M}·{@code 6M}·{@code 1Y}. */
+        /** 계약의 query 값 그대로 — {@code 2W}·{@code 1M}·{@code 3M}·{@code 6M}·{@code 1Y}. */
         public String code() {
             return code;
         }

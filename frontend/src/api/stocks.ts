@@ -34,7 +34,7 @@ export type CompanyTopics =
 export type CompanyMetrics =
   paths["/api/companies/{companyId}/metrics"]["get"]["responses"]["200"]["content"]["application/json"];
 
-/** `1M | 3M | 6M | 1Y` — 차트와 토픽이 **같은 파라미터를 공유한다**(백엔드 `ChartRangeParam`). */
+/** `2W | 1M | 3M | 6M | 1Y` — 차트와 토픽이 **같은 파라미터를 공유한다**(백엔드 `ChartRangeParam`). */
 export type ChartRange = components["parameters"]["ChartRange"];
 export type ScreenerQuery = NonNullable<paths["/api/companies"]["get"]["parameters"]["query"]>;
 

@@ -104,6 +104,77 @@ describe("ScenarioList — 카드 목록 (FR-019)", () => {
   });
 });
 
+describe("ScenarioList — 사진 카드 (FR-019 · S42)", () => {
+  it("카드마다 그 사건의 사진이 깔리고 1x·2x를 함께 준다", async () => {
+    const { container } = renderList();
+    await screen.findByRole("heading", { name: "코로나 급락" });
+
+    const images = [...container.querySelectorAll("img")];
+    expect(images.map((img) => img.getAttribute("src"))).toEqual([
+      "/replay/covid-1x.webp",
+      "/replay/ukraine-1x.webp",
+      "/replay/svb-1x.webp",
+    ]);
+    expect(images[0].getAttribute("srcset")).toContain("/replay/covid-2x.webp 2x");
+  });
+
+  it("★ 사진에는 이름을 붙이지 않는다 — 같은 말을 제목이 이미 읽는다", async () => {
+    const { container } = renderList();
+    await screen.findByRole("heading", { name: "코로나 급락" });
+
+    for (const img of container.querySelectorAll("img")) {
+      expect(img.getAttribute("alt")).toBe("");
+      expect(img).toHaveAttribute("aria-hidden");
+    }
+  });
+
+  it("★ 제목의 `· 첫 4주`는 헤딩에서 뗀다 — 바로 아랫줄이 같은 말을 한다", async () => {
+    routes.map.set("/api/replay/presets", {
+      items: [
+        {
+          ...PRESETS[0],
+          title: "코로나 침체 · 첫 4주",
+          startOn: "2020-02-17",
+          endOn: "2020-03-15",
+          weeks: 4,
+        },
+      ],
+    });
+    renderList();
+
+    expect(await screen.findByRole("heading", { name: "코로나 침체" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /첫 4주/ })).toBeNull();
+    // 기간 줄은 그대로 남는다 — 뗀 것은 제목의 중복뿐이다.
+    expect(screen.getByText(/2020\.02\.17 ~ 2020\.03\.15/)).toBeInTheDocument();
+    // 버튼 이름도 같은 이름을 쓴다 — 보이는 말과 읽히는 말이 갈리지 않는다(`AGENTS.md` §6).
+    expect(screen.getByRole("button", { name: "코로나 침체 시작" })).toBeInTheDocument();
+  });
+
+  it("★ 가리기 전에는 이름과 기간만 보이고, 설명과 `시작`이 드러나는 자리에 있다", async () => {
+    renderList();
+    const first = (await screen.findByRole("heading", { name: "코로나 급락" })).closest("article")!;
+
+    // 드러나는 블록은 설명과 `시작`을 함께 감싼다 — 호버하면 이 둘이 올라오며 나타난다.
+    const revealed = within(first).getByText(PRESETS[0].blurb).closest("div.grid")!;
+    expect(revealed).toContainElement(
+      within(first).getByRole("button", { name: "코로나 급락 시작" }),
+    );
+
+    // 이름과 기간은 그 밖이라 가리지 않아도 보인다.
+    expect(revealed).not.toContainElement(
+      within(first).getByRole("heading", { name: "코로나 급락" }),
+    );
+    expect(revealed).not.toContainElement(
+      within(first).getByText(/2020\.02\.03 ~ 2020\.04\.24/),
+    );
+
+    // 호버로만 되는 정보는 없는 정보다(`frontend/AGENTS.md` §6) — 마우스·키보드·터치 셋이다.
+    expect(revealed.className).toContain("group-hover:grid-rows-[1fr]");
+    expect(revealed.className).toContain("group-focus-within:grid-rows-[1fr]");
+    expect(revealed.className).toContain("pointer-coarse:grid-rows-[1fr]");
+  });
+});
+
 describe("ScenarioList — 진행 중인 회차가 있을 때 (FR-027)", () => {
   it("★ 시작을 누르면 먼저 종료할지 묻고, 답하기 전에는 아무 요청도 보내지 않는다", async () => {
     routes.map.set("/api/replay/sessions/current", SESSION);

@@ -1,0 +1,17 @@
+-- 006 검색 2단계 — topic.title 트라이그램 인덱스 (S15P21E103-291).
+--
+-- R-06은 "토픽이 수천 행이라 제목 순차 스캔이 예산의 1퍼센트에도 못 미친다"는 근거로 이
+-- 인덱스를 1차에 넣지 않았다. 2026-09-21 pm 실측에서 topic은 70,334행이었고, 제목 검사가
+-- 46,943번 돌아 findTopics가 1,029ms였다. 재검토 조건(50,000행)을 넘은 것을 그때 확인했다.
+--
+-- IF NOT EXISTS인 이유: 운영에는 2026-09-22에 `create index concurrently`로 먼저 만들어
+-- 효과를 재 봤다. Flyway는 트랜잭션 안에서 돌아 concurrently를 못 쓰고, 그냥 CREATE INDEX면
+-- 운영에서 "already exists"로 기동이 죽는다. 로컬과 CI는 여기서 새로 만들고, 운영은 건너뛴다.
+-- SchemaSyncIT는 pg_dump 결과를 비교하므로 이 절이 있어도 schema.sql과 같다고 판정한다.
+--
+-- Blue-Green 전환 중에도 안전하다 — 인덱스를 더하기만 하므로 구 버전은 이 인덱스를 모르는 채로
+-- 그대로 돈다(README.md "두 버전이 동시에 뜨는 동안").
+--
+-- 인덱스만으로는 아무것도 빨라지지 않는다. 같은 MR의 SearchRepository 변경이 제목 조건을
+-- 인덱스가 닿는 모양으로 바꿔야 쓰인다. 실측: 인덱스만 있을 때 180ms, 쿼리까지 바꾸면 24ms.
+CREATE INDEX IF NOT EXISTS idx_topic_title_trgm ON topic USING gin (title gin_trgm_ops);

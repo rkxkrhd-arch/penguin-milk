@@ -170,6 +170,7 @@ CREATE TABLE topic (
 );
 CREATE INDEX idx_topic_occurred    ON topic (occurred_on DESC);
 CREATE INDEX idx_topic_country_ind ON topic (country_code, industry, occurred_on DESC);
+CREATE INDEX idx_topic_title_trgm  ON topic USING gin (title gin_trgm_ops);   -- 006 제목 2순위 매칭
 
 CREATE TABLE topic_company (                                        -- 직접 영향 종목 (007 FR-009 → 002 FR-017, 005 FR-016)
     topic_id     BIGINT NOT NULL REFERENCES topic(id) ON DELETE CASCADE,

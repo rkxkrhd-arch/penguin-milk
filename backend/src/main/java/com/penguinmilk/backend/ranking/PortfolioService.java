@@ -289,14 +289,29 @@ public class PortfolioService {
     @Nullable
     private BigDecimal bestSoldSurgePct(long userId) {
         OffsetDateTime since = OffsetDateTime.now(clock).minusDays(SOLD_LOOKBACK_DAYS);
+        List<Order> solds = orderRepository.findLiveByUserIdAndSideAndExecutedAtAfter(userId, SELL, since);
+        if (solds.isEmpty()) {
+            return null;
+        }
+        // 예전에는 매도 한 건마다 getQuote(companyId)를 불렀다. 그 오버로드는 findById까지 하므로
+        // DB와 Redis 양쪽에 N+1이었다 — 종목을 한 번, 시세를 한 번 읽는다(012).
+        List<Company> companies = companyRepository.findAllById(
+                solds.stream().map(Order::getCompanyId).distinct().toList());
+        Map<Long, QuoteService.Quote> quotes = quoteService.getQuotes(companies);
+
         BigDecimal best = null;
-        for (Order sold : orderRepository.findLiveByUserIdAndSideAndExecutedAtAfter(userId, SELL, since)) {
+        for (Order sold : solds) {
             BigDecimal soldAt = sold.getPriceLocal();
             if (soldAt.signum() <= 0) {
                 continue;
             }
-            BigDecimal now = quoteService.getQuote(sold.getCompanyId()).price();
-            BigDecimal surge = now.subtract(soldAt)
+            QuoteService.Quote quote = quotes.get(sold.getCompanyId());
+            if (quote == null) {
+                // 위 marketAveragePct와 같은 이유로 던진다 — 예전 단건 경로의 동작이다.
+                // 결측을 건너뛰는 편이 더 나아 보이지만 그건 degrade 정책 변경이라 별건이다.
+                throw new CustomError(ErrorCode.QUOTE_UNAVAILABLE);
+            }
+            BigDecimal surge = quote.price().subtract(soldAt)
                     .multiply(HUNDRED)
                     .divide(soldAt, 2, RoundingMode.HALF_UP);
             if (best == null || surge.compareTo(best) > 0) {
@@ -318,10 +333,21 @@ public class PortfolioService {
         if (companies.isEmpty()) {
             return null;
         }
+        // 24종목을 한 번에 읽는다 — 예전에는 종목마다 GET이었다(012).
+        //
+        // 하나라도 없으면 던진다. 단건 getQuote()가 첫 결측에서 QUOTE_UNAVAILABLE을 던졌고
+        // 위쪽 컷인 판정이 그 예외를 삼켜 컷인을 생략했다 — PortfolioControllerIT의
+        // `시세를 못 읽으면 컷인만 빠지고 포트폴리오는 200이다`가 그 동작을 고정하고 있다.
+        // 여기서 부분 평균을 내면 그 계약이 조용히 바뀐다. 이 변경은 왕복을 줄이는 것이지
+        // degrade 정책을 바꾸는 것이 아니다.
+        Map<Long, QuoteService.Quote> quotes = quoteService.getQuotes(companies);
+        if (quotes.size() != companies.size()) {
+            throw new CustomError(ErrorCode.QUOTE_UNAVAILABLE);
+        }
         BigDecimal sum = BigDecimal.ZERO;
         int counted = 0;
-        for (Company company : companies) {
-            BigDecimal changePct = quoteService.getQuote(company).changePct();
+        for (QuoteService.Quote quote : quotes.values()) {
+            BigDecimal changePct = quote.changePct();
             if (changePct != null) {
                 sum = sum.add(changePct);
                 counted++;

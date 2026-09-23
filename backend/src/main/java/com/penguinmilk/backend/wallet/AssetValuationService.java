@@ -1,5 +1,7 @@
 package com.penguinmilk.backend.wallet;
 
+import com.penguinmilk.backend.common.error.CustomError;
+import com.penguinmilk.backend.common.error.ErrorCode;
 import com.penguinmilk.backend.company.Company;
 import com.penguinmilk.backend.company.CompanyRepository;
 import com.penguinmilk.backend.fx.FxGate;
@@ -89,6 +91,10 @@ public class AssetValuationService {
         });
         FxQuote fx = holdsUsd ? fxGate.getUsdKrwRate() : null;
 
+        // 포지션마다 GET을 내지 않는다 — MGET 한 번이다(012). 이 함수는 헤더·지갑 화면·랭킹
+        // 갱신·체결이 모두 부르므로 여기서 줄이면 네 경로가 같이 빨라진다.
+        Map<Long, QuoteService.Quote> quotes = quoteService.getQuotes(List.copyOf(companies.values()));
+
         BigDecimal marketSum = BigDecimal.ZERO;
         BigDecimal costSum = BigDecimal.ZERO;
         BigDecimal priceEffectSum = BigDecimal.ZERO;
@@ -97,7 +103,12 @@ public class AssetValuationService {
 
         for (Position position : positions) {
             Company company = companies.get(position.getCompanyId());
-            QuoteService.Quote quote = quoteService.getQuote(company);
+            QuoteService.Quote quote = quotes.get(position.getCompanyId());
+            if (quote == null) {
+                // 한 종목이라도 시세가 없으면 총 평가자산을 낼 수 없다 — 부분 합은 틀린 값이고,
+                // 그 값이 랭킹 점수까지 간다(NF-01). 단건 getQuote()가 던지던 것과 같은 예외다.
+                throw new CustomError(ErrorCode.QUOTE_UNAVAILABLE);
+            }
             BigDecimal qty = BigDecimal.valueOf(position.getQty());
             BigDecimal rate = USD.equals(quote.currency()) ? fx.rate() : BigDecimal.ONE;
             BigDecimal avgFx = position.getAvgFxRate();

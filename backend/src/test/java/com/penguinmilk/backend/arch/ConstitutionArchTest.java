@@ -9,7 +9,7 @@ import com.tngtech.archunit.lang.syntax.ArchRuleDefinition;
 /**
  * 헌법 검사(T031·T076, ArchUnit) — 위반 시 빌드 실패.
  * III 환율 단일 통과: fx_rate 테이블(FxRate·FxRateRepository) 접근은 fx 패키지만. 다른 코드는 FxGate 인터페이스만 본다.
- * VI 리포지토리 계층: EntityManager·JdbcTemplate·RedisTemplate 직접 사용은 fx·quote·리포지토리·SeedRunner만.
+ * VI 리포지토리 계층: EntityManager·JdbcTemplate·RedisTemplate 직접 사용은 fx·quote·ranking·search·리포지토리·SeedRunner만.
  * 컨트롤러는 리포지토리를 직접 주입받지 않는다(서비스 경유).
  * SC-004 원화 환산 지점: 환율 숫자를 꺼내는 패키지를 넷으로 고정한다.
  *
@@ -29,12 +29,13 @@ class ConstitutionArchTest {
     @ArchTest
     static final ArchRule lowLevelDataAccessOnlyInAllowedPlaces = ArchRuleDefinition.noClasses()
             .that().resideOutsideOfPackages("com.penguinmilk.backend.fx", "com.penguinmilk.backend.quote",
-                    "com.penguinmilk.backend.ranking")
+                    "com.penguinmilk.backend.ranking", "com.penguinmilk.backend.search")
             .and().doNotHaveSimpleName("SeedRunner")
             .should().dependOnClassesThat().haveNameMatching(
                     ".*(jakarta\\.persistence\\.EntityManager|JdbcTemplate|RedisTemplate|StringRedisTemplate).*")
-            .because("헌법 VI — DB·Redis 저수준 접근은 리포지토리 계층과 fx·quote·ranking·SeedRunner에만 둔다. "
-                    + "Redis 키마다 소유자가 하나다: fx:*는 fx, price:*는 quote, ranking:live는 ranking");
+            .because("헌법 VI — DB·Redis 저수준 접근은 리포지토리 계층과 fx·quote·ranking·search·SeedRunner에만 둔다. "
+                    + "Redis 키마다 소유자가 하나다: fx:*는 fx, price:*는 quote, ranking:live·saw:agg는 ranking, "
+                    + "search:spiking:*는 search(SpikingKeywordBoard)");
 
     /**
      * 헌법 IV — <b>서빙 요청 경로에 LLM 호출이 없다</b>(005 T011 · SC-005).

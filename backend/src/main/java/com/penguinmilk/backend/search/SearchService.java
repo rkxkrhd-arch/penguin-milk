@@ -78,12 +78,14 @@ public class SearchService {
     private final SearchRepository searchRepository;
     private final CompanyShortcutLookup companyShortcutLookup;
     private final CompanyTopicRepository companyTopicRepository;
+    private final SpikingKeywordBoard spikingKeywordBoard;
 
     public SearchService(SearchRepository searchRepository, CompanyShortcutLookup companyShortcutLookup,
-            CompanyTopicRepository companyTopicRepository) {
+            CompanyTopicRepository companyTopicRepository, SpikingKeywordBoard spikingKeywordBoard) {
         this.searchRepository = searchRepository;
         this.companyShortcutLookup = companyShortcutLookup;
         this.companyTopicRepository = companyTopicRepository;
+        this.spikingKeywordBoard = spikingKeywordBoard;
     }
 
     @Transactional(readOnly = true)
@@ -180,12 +182,10 @@ public class SearchService {
         // 경우도 같은 처지다(사전에는 있지만 라벨 있는 토픽이 없는 키워드). 그때 제안을 비우면
         // 빈 화면에 문구만 남아 SC-004("0건 화면 100%에 제안 또는 해제 안내")를 어긴다.
         // 그래서 조건을 `필터 없이 0건`으로 넓혔다 — 계약 §8에 그 판단을 적어 두었다.
+        // 첫 화면 칩(TrendingKeywordService)과 같은 캐시를 읽는다 — SC-010 "칩과 제안이 100% 일치".
+        // 필터가 없을 때만 오므로 anchor는 존이 고정된 오늘이다(SearchFilters.anchor).
         List<KeywordChip> suggestions = total == 0 && !filters.any()
-                ? searchRepository.findSpikingKeywords(filters.anchor(), TREND_DAYS,
-                                SUGGESTION_RECENT_DAYS, SUGGESTIONS)
-                        .stream()
-                        .map(k -> new KeywordChip(k.getId(), k.getTerm()))
-                        .toList()
+                ? spikingKeywordBoard.top(filters.anchor(), SUGGESTIONS)
                 : List.of();
 
         return new SearchResponse(q, total, matchedChips, related, shortcut, items, daily,

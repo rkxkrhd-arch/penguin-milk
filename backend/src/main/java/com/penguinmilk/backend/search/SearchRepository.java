@@ -554,23 +554,43 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
      * <p>동점 정렬에 {@code doc_freq}·{@code id}를 붙인다 — 없으면 순서가 실행마다 흔들려
      * 테스트가 재현되지 않는다.
      *
+     * <h4>최근 창에 활동이 있는 키워드로 먼저 좁힌다 ({@code S15P21E103-293})</h4>
+     * 종전에는 90일치 {@code keyword_daily} 전부를 {@code keyword}와 조인한 뒤 집계하고
+     * {@code having}으로 걸렀다. 009 백필이 그 표를 205만 행으로 채운 뒤로 90일 창이 384,397행이
+     * 됐고, 73,397개 그룹을 만들어 8,619개만 남기느라 조인과 집계가 디스크로 넘쳐 971ms였다
+     * (2026-09-23 pm 실측). {@code having}이 남기는 것은 정의상 <b>최근 창에 행이 있는 키워드</b>이므로
+     * 그 집합을 먼저 뽑고({@code active}, 14,131행 → 8,619개) 그 키워드의 90일만 집계한다.
+     * 971ms → 354ms이고 상위 5 id가 같다. {@code keyword}는 집계가 끝난 8,619개에만 붙는다.
+     * 이 쿼리를 부르는 두 곳은 {@link SpikingKeywordBoard}를 거치므로 이 값은 캐시 미스 때의 비용이다.
+     *
      * @param today 기준일. {@code current_date}를 쓰지 않는 이유는 {@link #findDailyCounts} 참고
      * @param windowDays 평균을 재는 창. 계약 §8의 90
      * @param recentDays 급증을 보는 창. 계약 §8의 7
      * @param cap 상위 몇 개. 계약 §8의 3
      */
     @Query(value = """
+            with active as (
+                select distinct keyword_id
+                from keyword_daily
+                where obs_date > cast(:today as date) - cast(:recentDays as integer)
+                  and obs_date <= cast(:today as date)
+            ),
+            agg as (
+                select d.keyword_id,
+                       sum(case when d.obs_date > cast(:today as date) - cast(:recentDays as integer)
+                                then d.doc_count else 0 end) as recent,
+                       sum(d.doc_count) as total
+                from keyword_daily d
+                join active a on a.keyword_id = d.keyword_id
+                where d.obs_date > cast(:today as date) - cast(:windowDays as integer)
+                  and d.obs_date <= cast(:today as date)
+                group by d.keyword_id
+            )
             select k.id as id, k.term as term
-            from keyword_daily d
-            join keyword k on k.id = d.keyword_id
-            where d.obs_date > cast(:today as date) - cast(:windowDays as integer)
-              and d.obs_date <= cast(:today as date)
-            group by k.id, k.term, k.doc_freq
-            having sum(case when d.obs_date > cast(:today as date) - cast(:recentDays as integer)
-                            then d.doc_count else 0 end) > 0
-            order by sum(case when d.obs_date > cast(:today as date) - cast(:recentDays as integer)
-                              then d.doc_count else 0 end)::numeric
-                     / (sum(d.doc_count)::numeric / cast(:windowDays as integer)) desc,
+            from agg
+            join keyword k on k.id = agg.keyword_id
+            where agg.recent > 0
+            order by agg.recent::numeric / (agg.total::numeric / cast(:windowDays as integer)) desc,
                      k.doc_freq desc, k.id
             limit :cap
             """, nativeQuery = true)

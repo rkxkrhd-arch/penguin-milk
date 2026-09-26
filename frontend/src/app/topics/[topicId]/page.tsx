@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, use, useEffect } from "react";
+import { Suspense, use, useEffect, type ReactNode } from "react";
 import { ApiError } from "@/api/client";
 import { AffectedStockChip } from "@/components/news/AffectedStockChip";
 import { ArticleGroup } from "@/components/news/ArticleGroup";
@@ -10,10 +10,12 @@ import { KeywordChip } from "@/components/news/KeywordChip";
 import { DirectionBadge, ImpactBadge, IndustryBadge } from "@/components/news/badges";
 import { RetryCard } from "@/components/shell/RetryCard";
 import { SUMMARY_PENDING_MESSAGE, SummaryPendingBadge } from "@/components/shell/SummaryPending";
+import { BackLink } from "@/components/ui/BackLink";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useTopicReport } from "@/lib/news";
 import { useReplayLinkContext } from "@/lib/replay";
+import { replaySessionHref, type ReplayLinkContext } from "@/lib/routes";
 import { markScreenReady, SCREEN_ENTRY } from "@/lib/perf";
 
 /**
@@ -48,6 +50,41 @@ export default function TopicReportPage({
     <Suspense fallback={null}>
       <TopicReportRoute params={params} />
     </Suspense>
+  );
+}
+
+/**
+ * 화면 첫 줄의 나가는 길과 본문 폭 — **네 갈래(404·실패·조회 중·레포트)가 같은 틀을 쓴다.**
+ *
+ * <p><b>`history`다.</b> 이 화면은 들어오는 문이 하나가 아니다 — 002 관련 뉴스·겹침 캡션,
+ * 005 토픽 카드·오늘의 헤드라인, 006 검색 결과, 004 내가 본 토픽·주문 목록이 모두 같은
+ * `/topics/{id}`로 들어온다(FR-017). 목적지를 하나로 못 박으면 검색에서 온 사람이 뉴스로
+ * 떨어진다. 지갑·내 포트폴리오가 같은 이유로 같은 선택을 했다(`ui/BackLink` 주석).
+ *
+ * <p><b>조회 중·실패·404에도 붙인다.</b> 나갈 길이 가장 필요한 순간이 그때다. 레포트가
+ * 그려진 뒤에만 붙이면 없는 토픽을 연 사람에게는 나갈 길이 없다 — 내 포트폴리오가
+ * *"로딩·실패 때 나갈 길이 가장 필요하다"*고 적어 둔 것과 같은 판단이다.
+ *
+ * <p><b>돌아갈 자리가 없을 때 갈 곳이 세션 여부로 갈린다.</b> 세션 안에서 열린 레포트
+ * (`?replay=`)를 `/news`로 내보내면 `3주차 · 2020-06-20 기준`을 보던 사람이 현 시점 화면에
+ * 서게 된다 — 칩 셋이 이미 막아 둔 것과 같은 새는 자리다(FR-050). 그래서 그때는 그 회차로
+ * 돌아간다.
+ */
+function TopicFrame({ replay, children }: { replay: ReplayLinkContext | null; children: ReactNode }) {
+  return (
+    <div className="mx-auto flex max-w-[720px] flex-col gap-4 py-8">
+      {/*
+        여백을 링크 밖에서 준다. `BackLink`는 자기 클래스를 스스로 갖고(`ui/BackLink` 주석)
+        `className`을 받지 않는다 — 화면마다 다른 간격을 그 컴포넌트에 들이면 네 화면의
+        나가는 길이 조금씩 달라진다. 이 화면만 본문과의 사이를 더 띄운다.
+      */}
+      <div className="mb-8">
+        <BackLink href={replay ? replaySessionHref(replay.sessionId) : "/news"} history>
+          뒤로가기
+        </BackLink>
+      </div>
+      {children}
+    </div>
   );
 }
 
@@ -88,100 +125,109 @@ function TopicReportRoute({ params }: { params: Promise<{ topicId: string }> }) 
 
   if (error?.status === 404) {
     return (
-      <EmptyState
-        message="이 토픽을 찾을 수 없습니다"
-        className="mx-auto max-w-[720px] py-16"
-        actions={
-          <Link href="/news" className="text-sm text-neon-blue hover:underline">
-            뉴스로 돌아가기
-          </Link>
-        }
-      />
+      <TopicFrame replay={replay}>
+        {/*
+          `뉴스로 돌아가기`를 위의 `뒤로가기`와 함께 남긴다. 둘은 같은 것이 아니다 — 주소로
+          직접 열었거나 새 탭으로 연 사람에게는 돌아갈 자리가 없어 `뒤로가기`도 `/news`로 가는데,
+          그 사람에게는 어디로 가는지 이름이 붙은 길이 하나 있는 편이 낫다.
+        */}
+        <EmptyState
+          message="이 토픽을 찾을 수 없습니다"
+          className="py-8"
+          actions={
+            <Link href="/news" className="text-sm text-neon-blue hover:underline">
+              뉴스로 돌아가기
+            </Link>
+          }
+        />
+      </TopicFrame>
     );
   }
 
   if (error) {
     // RetryCard가 문구를 소유한다 — 화면이 다시 쓰지 않는다(AGENTS.md §3).
     return (
-      <div className="mx-auto max-w-[720px] py-10">
+      <TopicFrame replay={replay}>
         <RetryCard onRetry={() => void report.refetch()} />
-      </div>
+      </TopicFrame>
     );
   }
 
   if (report.isPending || !report.data) {
     return (
-      <div className="mx-auto flex max-w-[720px] flex-col gap-4 py-10">
+      <TopicFrame replay={replay}>
         <Skeleton className="h-7 w-2/3" />
         <Skeleton className="h-4 w-1/3" />
         <Skeleton className="h-24 w-full" />
-      </div>
+      </TopicFrame>
     );
   }
 
   const r = report.data;
 
   return (
-    <article className="mx-auto flex max-w-[720px] flex-col gap-6 py-8">
-      <header className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <IndustryBadge industry={r.industry} replay={replay} />
-          <DirectionBadge direction={r.direction} />
-          <ImpactBadge impact={r.impact} />
-          {r.fallback && <SummaryPendingBadge />}
-          <span className="num ml-auto text-xs text-ink-faint">{r.date}</span>
-        </div>
-
-        <h1 className="font-display text-2xl leading-snug font-bold text-ink">{r.title}</h1>
-
-        <div className="flex items-center gap-2 text-sm text-ink-dim">
-          <span>{r.country.name}</span>
-        </div>
-      </header>
-
-      {/*
-        폴백(`fallback=true`)이면 제목은 대표 키워드 나열이고 요약은 없다 — 배치가 제목을 못
-        만든 것뿐이고 기사는 정상이다(FR-015). 그 자리를 비워 두지 않고 상태를 한 문장으로
-        말한다. 왜 그렇게 바꿨는지와 문구는 `shell/SummaryPending`이 갖는다(S15P21E103-184).
-      */}
-      {r.fallback ? (
-        <p className="text-sm leading-relaxed text-ink-dim">{SUMMARY_PENDING_MESSAGE}</p>
-      ) : (
-        r.summary && <p className="text-sm leading-relaxed text-ink">{r.summary}</p>
-      )}
-
-      {r.keywords.length > 0 && (
-        <section className="flex flex-col gap-2">
-          <h2 className="text-sm font-bold text-ink-dim">대표 키워드</h2>
-          <div className="flex flex-wrap gap-1">
-            {r.keywords.map((k) => (
-              <KeywordChip key={k.id} term={k.term} replay={replay} />
-            ))}
+    <TopicFrame replay={replay}>
+      <article className="flex flex-col gap-6">
+        <header className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <IndustryBadge industry={r.industry} replay={replay} />
+            <DirectionBadge direction={r.direction} />
+            <ImpactBadge impact={r.impact} />
+            {r.fallback && <SummaryPendingBadge />}
+            <span className="num ml-auto text-xs text-ink-faint">{r.date}</span>
           </div>
-        </section>
-      )}
 
-      {r.companies.length > 0 && (
-        <section data-tour="affected" className="flex flex-col gap-2">
-          <h2 className="text-sm font-bold text-ink-dim">영향 종목</h2>
-          <div className="flex flex-wrap gap-1.5">
-            {r.companies.map((c) => (
-              <AffectedStockChip key={c.company.id} item={c} replay={replay} />
-            ))}
+          <h1 className="font-display text-2xl leading-snug font-bold text-ink">{r.title}</h1>
+
+          <div className="flex items-center gap-2 text-sm text-ink-dim">
+            <span>{r.country.name}</span>
           </div>
-        </section>
-      )}
+        </header>
 
-      {r.articleGroups.length > 0 && (
-        <section className="flex flex-col gap-5">
-          <h2 className="text-sm font-bold text-ink-dim">근거 기사</h2>
-          {r.articleGroups.map((g) => (
-            <ArticleGroup key={g.country ?? "unknown"} group={g} />
-          ))}
-          {/* FR-013 — 본문을 싣지 않는 이유를 사용자에게 한 줄로 알린다. */}
-          <p className="text-xs text-ink-faint">기사 전문은 원문 매체에서 확인하세요</p>
-        </section>
-      )}
-    </article>
+        {/*
+          폴백(`fallback=true`)이면 제목은 대표 키워드 나열이고 요약은 없다 — 배치가 제목을 못
+          만든 것뿐이고 기사는 정상이다(FR-015). 그 자리를 비워 두지 않고 상태를 한 문장으로
+          말한다. 왜 그렇게 바꿨는지와 문구는 `shell/SummaryPending`이 갖는다(S15P21E103-184).
+        */}
+        {r.fallback ? (
+          <p className="text-sm leading-relaxed text-ink-dim">{SUMMARY_PENDING_MESSAGE}</p>
+        ) : (
+          r.summary && <p className="text-sm leading-relaxed text-ink">{r.summary}</p>
+        )}
+
+        {r.keywords.length > 0 && (
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-bold text-ink-dim">대표 키워드</h2>
+            <div className="flex flex-wrap gap-1">
+              {r.keywords.map((k) => (
+                <KeywordChip key={k.id} term={k.term} replay={replay} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {r.companies.length > 0 && (
+          <section data-tour="affected" className="flex flex-col gap-2">
+            <h2 className="text-sm font-bold text-ink-dim">영향 종목</h2>
+            <div className="flex flex-wrap gap-1.5">
+              {r.companies.map((c) => (
+                <AffectedStockChip key={c.company.id} item={c} replay={replay} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {r.articleGroups.length > 0 && (
+          <section className="flex flex-col gap-5">
+            <h2 className="text-sm font-bold text-ink-dim">근거 기사</h2>
+            {r.articleGroups.map((g) => (
+              <ArticleGroup key={g.country ?? "unknown"} group={g} />
+            ))}
+            {/* FR-013 — 본문을 싣지 않는 이유를 사용자에게 한 줄로 알린다. */}
+            <p className="text-xs text-ink-faint">기사 전문은 원문 매체에서 확인하세요</p>
+          </section>
+        )}
+      </article>
+    </TopicFrame>
   );
 }

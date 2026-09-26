@@ -330,6 +330,37 @@ class SearchQueryShapeIT extends PostgresRedisContainers {
                 .doesNotContain("Seq Scan on topic t4");
     }
 
+    /**
+     * 2글자 단어가 <b>바이그램 표를 타는지</b> 본다(R-05 · {@code S15P21E103-292}).
+     *
+     * <p>트라이그램은 3글자가 최소 단위라 {@code '%금리%'}에서는 조각을 못 만든다. 그래서 운영에서
+     * {@code 금리}는 {@code idx_keyword_term_trgm}을 타고도 18만 행을 후보로 올려 886ms였고,
+     * 3글자 이상 검색어는 6ms였다. {@code keyword_bigram}이 그 질문의 답을 미리 계산해 둔 표고,
+     * 2글자 단어는 그 표에서 완전 일치로 찾아야 한다.
+     *
+     * <p>잡으려는 회귀는 {@code w_short} 갈래가 사라져 2글자가 다시 {@code ilike}로 흘러가는 것이다.
+     * 목 사전 20행에서는 느려짐으로 드러나지 않으므로 인덱스 <b>이름</b>으로 잡는다. 유사 매칭
+     * ({@code idx_keyword_jamo_trgm})은 길이와 무관하게 남아 있어야 하므로 함께 본다.
+     */
+    @Test
+    @Transactional
+    @DisplayName("2글자 키워드 조회가 바이그램 표를 탄다")
+    void shortKeywordLookupUsesTheBigramTable() {
+        String word = "금리";
+        Map<String, String> literals = new LinkedHashMap<>();
+        literals.put("candidateCap", "50");
+        literals.put("threshold", String.valueOf(SearchService.SIMILARITY_THRESHOLD));
+        literals.put("words", quote(word));
+        literals.put("keys", quote(Jamo.decompose(word)));
+
+        String plan = explainWithoutSeqScan(sqlOf("findMatchedKeywords"), literals);
+
+        assertThat(plan).as("계획 전문:%n%s", plan)
+                .contains("keyword_bigram_pkey")
+                .contains("idx_keyword_jamo_trgm")
+                .doesNotContain("Seq Scan on keyword k");
+    }
+
     // 도우미
 
     /** {@code @Query}에 적힌 SQL을 그대로 읽는다. 이름이 겹치는 메서드는 없다. */

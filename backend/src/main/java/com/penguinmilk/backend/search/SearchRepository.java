@@ -209,6 +209,18 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
      * ({@code matchedKeywords}·{@code daily}·{@code relatedKeywords})가 모두 그 집합을 입력으로
      * 쓰므로 파급이 크다(R-04). {@code string_agg}면 집계를 그대로 두고도 대응이 남는다.
      *
+     * <h4>2글자 단어는 바이그램 표로 ({@code S15P21E103-292})</h4>
+     * 트라이그램은 3글자가 최소 단위다. {@code '%금리%'}에서는 온전한 조각을 하나도 못 만들어
+     * {@code idx_keyword_term_trgm}을 타고도 {@code keyword} 18만 행을 전부 후보로 올렸다가 버린다
+     * (2026-09-23 pm 실측 886ms, 4글자 {@code 삼성전자}는 같은 쿼리가 6ms). 인기 검색어 상위 500개 중
+     * 11%가 2글자라 예외가 아니다. 그래서 {@code w}를 길이로 갈라, 2글자 부분 일치는
+     * {@code keyword_bigram}(모든 키워드의 2글자 창을 미리 뽑아 둔 표, V10)에서 완전 일치로 찾는다.
+     * {@code '%금리%'}와 같은 집합이고(80건 동일), 임시 표로 흉내 내 재 보니 913ms → 10.4ms였다.
+     * 유사 매칭은 2.1ms라 길이와 무관하게 그대로 둔다.
+     *
+     * <p>플래그를 조건 안에 넣지 않고 목록을 가른 이유는 {@code S15P21E103-291}과 같다 — 실행 시점
+     * 값은 인덱스 조건으로 내려가지 않는다.
+     *
      * @param words 정규화된 단어들을 {@link #WORD_DELIMITER}로 이은 것
      * @param keys 같은 순서의 유사 매칭 키(한글이면 자모, 아니면 원문)
      * @param candidateCap 후보 상한 — 최종 10개보다 넉넉해야 한다
@@ -218,6 +230,11 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
                 select unnest(string_to_array(:words, ' ')) as text,
                        unnest(string_to_array(:keys,  ' ')) as key
             ),
+            -- 길이로 가른다. 3글자 이상은 트라이그램 인덱스가 부분 일치를 받아 주지만, 2글자는
+            -- 온전한 조각을 못 만들어 인덱스가 아무것도 걸러 주지 못한다(S15P21E103-292 · 금리 886ms).
+            -- 플래그를 조건 안에 넣으면 인덱스 조건으로 내려가지 않으므로 목록 자체를 가른다.
+            w_long as (select * from w where char_length(text) >= 3),
+            w_short as (select * from w where char_length(text) = 2),
             direct as (
                 select k.id, k.term, k.doc_freq,
                        min(case
@@ -235,9 +252,41 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
                        -- 어느 단어가 이 키워드를 잡았는지 남긴다(§6 · MatchedKeyword.getWords)
                        string_agg(distinct w.text, ' ') as words
                 from keyword k
-                join w on k.term ilike '%' || w.text || '%'
+                join w_long w on k.term ilike '%' || w.text || '%'
                        or (k.term_jamo % w.key and similarity(k.term_jamo, w.key) >= :threshold)
                        or (k.term      % w.key and similarity(k.term,      w.key) >= :threshold)
+                group by k.id, k.term, k.doc_freq
+            ),
+            shortDirect as (
+                -- 2글자 부분 일치는 keyword_bigram에서 완전 일치로 찾는다. '%금리%'와 같은 집합이다
+                select k.id, k.term, k.doc_freq,
+                       min(case
+                             when lower(k.term) = w.text                then 0
+                             when k.term ilike w.text || '%'            then 1
+                             else 2
+                           end) as tier,
+                       max(case
+                             when lower(k.term) = w.text then cast(1.0 as real)
+                             else greatest(
+                                 similarity(coalesce(k.term_jamo, ''), w.key),
+                                 similarity(k.term, w.key))
+                           end) as similarity,
+                       string_agg(distinct w.text, ' ') as words
+                from w_short w
+                join keyword_bigram kb on kb.bigram = lower(w.text)
+                join keyword k on k.id = kb.keyword_id
+                group by k.id, k.term, k.doc_freq
+            ),
+            shortFuzzy as (
+                -- 2글자 유사 일치. 오타 보정은 길이와 무관하게 그대로 둔다(2.1ms짜리다)
+                select k.id, k.term, k.doc_freq, 3 as tier,
+                       max(greatest(
+                           similarity(coalesce(k.term_jamo, ''), w.key),
+                           similarity(k.term, w.key))) as similarity,
+                       string_agg(distinct w.text, ' ') as words
+                from keyword k
+                join w_short w on (k.term_jamo % w.key and similarity(k.term_jamo, w.key) >= :threshold)
+                                or (k.term      % w.key and similarity(k.term,      w.key) >= :threshold)
                 group by k.id, k.term, k.doc_freq
             ),
             viaAlias as (
@@ -251,7 +300,10 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
             )
             select id as id, term as term, doc_freq as docFreq, max(similarity) as similarity,
                    string_agg(words, ' ') as words
-            from (select * from direct union all select * from viaAlias) m
+            from (select * from direct
+                  union all select * from shortDirect
+                  union all select * from shortFuzzy
+                  union all select * from viaAlias) m
             group by id, term, doc_freq
             order by min(tier) asc, max(similarity) desc, doc_freq desc, term
             limit :candidateCap
@@ -502,23 +554,43 @@ public interface SearchRepository extends JpaRepository<Company, Long> {
      * <p>동점 정렬에 {@code doc_freq}·{@code id}를 붙인다 — 없으면 순서가 실행마다 흔들려
      * 테스트가 재현되지 않는다.
      *
+     * <h4>최근 창에 활동이 있는 키워드로 먼저 좁힌다 ({@code S15P21E103-293})</h4>
+     * 종전에는 90일치 {@code keyword_daily} 전부를 {@code keyword}와 조인한 뒤 집계하고
+     * {@code having}으로 걸렀다. 009 백필이 그 표를 205만 행으로 채운 뒤로 90일 창이 384,397행이
+     * 됐고, 73,397개 그룹을 만들어 8,619개만 남기느라 조인과 집계가 디스크로 넘쳐 971ms였다
+     * (2026-09-23 pm 실측). {@code having}이 남기는 것은 정의상 <b>최근 창에 행이 있는 키워드</b>이므로
+     * 그 집합을 먼저 뽑고({@code active}, 14,131행 → 8,619개) 그 키워드의 90일만 집계한다.
+     * 971ms → 354ms이고 상위 5 id가 같다. {@code keyword}는 집계가 끝난 8,619개에만 붙는다.
+     * 이 쿼리를 부르는 두 곳은 {@link SpikingKeywordBoard}를 거치므로 이 값은 캐시 미스 때의 비용이다.
+     *
      * @param today 기준일. {@code current_date}를 쓰지 않는 이유는 {@link #findDailyCounts} 참고
      * @param windowDays 평균을 재는 창. 계약 §8의 90
      * @param recentDays 급증을 보는 창. 계약 §8의 7
      * @param cap 상위 몇 개. 계약 §8의 3
      */
     @Query(value = """
+            with active as (
+                select distinct keyword_id
+                from keyword_daily
+                where obs_date > cast(:today as date) - cast(:recentDays as integer)
+                  and obs_date <= cast(:today as date)
+            ),
+            agg as (
+                select d.keyword_id,
+                       sum(case when d.obs_date > cast(:today as date) - cast(:recentDays as integer)
+                                then d.doc_count else 0 end) as recent,
+                       sum(d.doc_count) as total
+                from keyword_daily d
+                join active a on a.keyword_id = d.keyword_id
+                where d.obs_date > cast(:today as date) - cast(:windowDays as integer)
+                  and d.obs_date <= cast(:today as date)
+                group by d.keyword_id
+            )
             select k.id as id, k.term as term
-            from keyword_daily d
-            join keyword k on k.id = d.keyword_id
-            where d.obs_date > cast(:today as date) - cast(:windowDays as integer)
-              and d.obs_date <= cast(:today as date)
-            group by k.id, k.term, k.doc_freq
-            having sum(case when d.obs_date > cast(:today as date) - cast(:recentDays as integer)
-                            then d.doc_count else 0 end) > 0
-            order by sum(case when d.obs_date > cast(:today as date) - cast(:recentDays as integer)
-                              then d.doc_count else 0 end)::numeric
-                     / (sum(d.doc_count)::numeric / cast(:windowDays as integer)) desc,
+            from agg
+            join keyword k on k.id = agg.keyword_id
+            where agg.recent > 0
+            order by agg.recent::numeric / (agg.total::numeric / cast(:windowDays as integer)) desc,
                      k.doc_freq desc, k.id
             limit :cap
             """, nativeQuery = true)

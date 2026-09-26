@@ -205,6 +205,27 @@ CREATE TABLE keyword (
 CREATE INDEX idx_keyword_term_trgm ON keyword USING gin (term      gin_trgm_ops);
 CREATE INDEX idx_keyword_jamo_trgm ON keyword USING gin (term_jamo gin_trgm_ops);
 
+CREATE TABLE keyword_bigram (                                       -- 006 2글자 검색어 부분 일치 (S15P21E103-292) — 트라이그램은 2글자 조각을 못 만든다
+    bigram      TEXT   NOT NULL,                                    -- lower()로 저장. 쿼리도 lower()로 찾는다
+    keyword_id  BIGINT NOT NULL REFERENCES keyword(id) ON DELETE CASCADE,
+    PRIMARY KEY (bigram, keyword_id)
+);
+
+CREATE FUNCTION keyword_bigram_sync() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    DELETE FROM keyword_bigram WHERE keyword_id = NEW.id;
+    INSERT INTO keyword_bigram (bigram, keyword_id)
+    SELECT DISTINCT lower(substr(NEW.term, i, 2)), NEW.id
+      FROM generate_series(1, char_length(NEW.term) - 1) AS i;
+    RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER trg_keyword_bigram_sync                              -- 007 UPSERT는 term을 바꾸지 않으므로 새 키워드에서만 돈다
+AFTER INSERT OR UPDATE OF term ON keyword
+FOR EACH ROW EXECUTE FUNCTION keyword_bigram_sync();
+
 CREATE TABLE keyword_alias (                                        -- 001 KeywordAlias + 종목 별칭 (006 FR-016)
     alias       TEXT   PRIMARY KEY,                                 -- 소문자로 정규화해 저장. 별칭 하나 → 대상 하나 (007 FR-011)
     keyword_id  BIGINT REFERENCES keyword(id) ON DELETE CASCADE,

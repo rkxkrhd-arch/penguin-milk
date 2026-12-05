@@ -55,46 +55,32 @@
 ## 시스템 구성
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 320
+---
 flowchart TB
-    subgraph SRC["외부 데이터"]
-      NEWS["GDELT · 국내 RSS<br/>뉴스"]
-      KIS["KIS Open API<br/>현재가 · 일봉"]
-      ETC["수출입은행 · ECOS · DART · EDGAR<br/>환율 · 매크로 · 재무"]
-    end
-
-    subgraph DATA["데이터 파이프라인 (data 프로파일)"]
-      COL["수집기"]
-      KAFKA[("Kafka")]
-      ETL["Spark on YARN · HDFS<br/>뉴스 ETL"]
-      AIB["ai-batch<br/>키워드 · 군집 · 업종 매핑"]
-      REP["report-generate<br/>토픽 제목 · 요약 (LLM)"]
-      STR["stream-realtime<br/>현재가 · 랭킹 갱신"]
-    end
-
-    subgraph CORE["서비스 (core 프로파일)"]
-      NGX["nginx"]
-      FE["프론트엔드<br/>Next.js"]
-      BE["백엔드<br/>Spring Boot · blue/green"]
-      PG[("PostgreSQL")]
-      RD[("Redis")]
-    end
-
+    SRC["외부 데이터<br/>GDELT · 국내 RSS · KIS Open API<br/>수출입은행 · ECOS · DART · EDGAR"]
+    COL["수집기"]
+    KAFKA[("Kafka<br/>뉴스 · 시세 · 환율")]
+    BATCH["뉴스 배치<br/>Spark ETL → ai-batch → report-generate"]
+    STR["stream-realtime<br/>현재가 · 랭킹 갱신"]
+    PG[("PostgreSQL")]
+    RD[("Redis")]
     USER["사용자"]
+    NGX["nginx"]
+    FE["프론트엔드<br/>Next.js"]
+    BE["백엔드<br/>Spring Boot · blue/green"]
 
-    NEWS --> COL
-    KIS --> COL
-    ETC --> COL
-    COL -- "뉴스 · 시세 · 환율" --> KAFKA
-    COL -- "일별 배치 (재무 · 매크로 · 일봉)" --> PG
-    KAFKA --> ETL
-    ETL --> AIB
-    AIB --> REP
-    AIB -- "토픽 · 키워드" --> PG
-    REP -- "제목 · 요약" --> PG
+    SRC --> COL
+    COL --> KAFKA
+    COL -- "일별 배치<br/>재무 · 매크로 · 일봉" --> PG
+    KAFKA --> BATCH
     KAFKA --> STR
-    STR -- "현재가 · 랭킹" --> RD
+    BATCH -- "토픽 · 키워드 · 요약" --> PG
     STR -- "환율" --> PG
-
+    STR -- "현재가 · 랭킹" --> RD
     USER --> NGX
     NGX --> FE
     NGX -- "/api · /oauth2" --> BE
@@ -102,7 +88,9 @@ flowchart TB
     BE --> RD
 ```
 
-키워드 추출·군집화·업종 매핑에는 LLM을 쓰지 않고, LLM은 사람이 읽을 토픽 제목과 요약을 쓰는 데만 사용합니다. 화면을 그리는 경로(서빙)에는 LLM이 없습니다.
+- **뉴스 배치**: Spark on YARN(HDFS)의 뉴스 ETL → `ai-batch`(키워드 · 군집 · 업종 매핑) → `report-generate`(토픽 제목 · 요약) 순서로 돕니다.
+- **프로파일**: PostgreSQL · Redis · 백엔드 · 프론트엔드 · nginx는 `core` 프로파일로 뜨고, 수집기 · Kafka · Spark · `ai-batch` · `report-generate` · `stream-realtime`은 `data` 프로파일에서 추가로 뜹니다.
+- **LLM**: 키워드 추출·군집화·업종 매핑에는 LLM을 쓰지 않고, LLM은 사람이 읽을 토픽 제목과 요약을 쓰는 데만 사용합니다. 화면을 그리는 경로(서빙)에는 LLM이 없습니다.
 
 ## 기술 스택
 

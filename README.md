@@ -55,7 +55,7 @@
 ## 시스템 구성
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph SRC["외부 데이터"]
       NEWS["GDELT · 국내 RSS<br/>뉴스"]
       KIS["KIS Open API<br/>현재가 · 일봉"]
